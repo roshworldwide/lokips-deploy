@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { apiErrorMessage } from '@/lib/apiClient';
 import {
   createLTopic,
+  deleteLTopic,
   deleteOpinion,
   fetchLTopic,
   fetchLTopics,
@@ -79,7 +80,17 @@ type OpinionsState = {
   vote: (id: string, dir: 'up' | 'down') => void;
   toggleSaveOpinion: (id: string) => void;
   toggleSaveTopic: (id: string) => void;
-  removeOpinion: (id: string) => void;
+  /**
+   * Delete the viewer's own opinion. It leaves every list (thread, My
+   * Opinions, Saved) and its topic's count drops. Never throws — a failure toasts.
+   */
+  removeOpinion: (id: string) => Promise<void>;
+  /**
+   * Delete a topic the viewer created, with all its opinions, from every list
+   * (home, the profile L.Topics tab, Saved, My Opinions). Resolves false after
+   * toasting the error.
+   */
+  removeTopic: (id: string) => Promise<boolean>;
   report: (id: string) => void;
   share: (path: string) => void;
   openCompose: (topicId: string) => void;
@@ -333,27 +344,62 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
     );
   },
 
-  removeOpinion: (id) => {
+  removeOpinion: async (id) => {
     const opinion = get().opinions[id];
     if (!opinion) return;
-    deleteOpinion(id).then(
-      () =>
-        set((s) => {
-          const topic = s.topics[opinion.topicId];
-          const thread = s.threads[opinion.topicId];
-          return {
-            topics: topic
-              ? { ...s.topics, [topic.id]: { ...topic, opinionCount: Math.max(0, topic.opinionCount - 1) } }
-              : s.topics,
-            threads: thread
-              ? { ...s.threads, [opinion.topicId]: { ...thread, ids: thread.ids.filter((x) => x !== id) } }
-              : s.threads,
-            mineIds: s.mineIds.filter((x) => x !== id),
-            toast: 'Opinion deleted',
-          };
-        }),
-      (e) => set({ toast: apiErrorMessage(e) }),
-    );
+    try {
+      await deleteOpinion(id);
+    } catch (e) {
+      set({ toast: apiErrorMessage(e) });
+      return;
+    }
+    set((s) => {
+      const topic = s.topics[opinion.topicId];
+      const thread = s.threads[opinion.topicId];
+      // Out of the map too: Saved (and anything else holding the id) filters on it.
+      const opinions = { ...s.opinions };
+      delete opinions[id];
+      return {
+        opinions,
+        topics: topic
+          ? { ...s.topics, [topic.id]: { ...topic, opinionCount: Math.max(0, topic.opinionCount - 1) } }
+          : s.topics,
+        threads: thread
+          ? { ...s.threads, [opinion.topicId]: { ...thread, ids: thread.ids.filter((x) => x !== id) } }
+          : s.threads,
+        mineIds: s.mineIds.filter((x) => x !== id),
+        toast: 'Opinion deleted',
+      };
+    });
+  },
+
+  removeTopic: async (id) => {
+    try {
+      await deleteLTopic(id);
+    } catch (e) {
+      set({ toast: apiErrorMessage(e) });
+      return false;
+    }
+    set((s) => {
+      // Every screen reads topics and opinions from these maps (the profile tab
+      // and Saved keep only ids), so dropping the entries clears them all.
+      const topics = { ...s.topics };
+      delete topics[id];
+      const threads = { ...s.threads };
+      delete threads[id];
+      const opinions = { ...s.opinions };
+      for (const o of Object.values(s.opinions)) if (o.topicId === id) delete opinions[o.id];
+      return {
+        topics,
+        threads,
+        opinions,
+        homeIds: s.homeIds.filter((x) => x !== id),
+        mineIds: s.mineIds.filter((x) => opinions[x]),
+        composeTopicId: s.composeTopicId === id ? null : s.composeTopicId,
+        toast: 'Topic deleted',
+      };
+    });
+    return true;
   },
 
   report: (id) => {
@@ -425,27 +471,21 @@ function flushViews() {
   );
 }
 
-// ── Display helpers (ported from the Opinions prototype) ─────────────────────
-const PALETTE = ['#1D9BF0', '#F91880', '#00BA7C', '#FFD400', '#7856FF', '#FF7A00', '#F4212E'] as const;
+// ── Display helpers ──────────────────────────────────────────────────────────
+/** iOS `BtMark`'s palette (OpinionsViews.swift): blue, pink, green, yellow, purple. */
+const PALETTE = ['#1D9BF0', '#F91880', '#00BA7C', '#FFD400', '#7856FF'] as const;
 
-/** Deterministic solid / gradient fill for the anonymous "bt" avatar. */
+/**
+ * The anonymous "bt" mark's solid colour, picked from the seed like iOS does.
+ * FNV-1a rather than iOS's `hashValue`, which Swift re-seeds every launch.
+ */
 export function avatarBackground(seed: string): string {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
     h ^= seed.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  h >>>= 0;
-  const at = (shift: number) => PALETTE[(h >>> shift) % PALETTE.length];
-  const a = at(0);
-  let b = at(3);
-  if (b === a) b = PALETTE[(PALETTE.indexOf(a) + 1) % PALETTE.length];
-  let c = at(6);
-  if (c === a || c === b) c = PALETTE[(PALETTE.indexOf(b) + 2) % PALETTE.length];
-  const mode = h % 3;
-  if (mode === 0) return a;
-  if (mode === 1) return `linear-gradient(45deg, ${a}, ${b})`;
-  return `linear-gradient(45deg, ${a}, ${b}, ${c})`;
+  return PALETTE[(h >>> 0) % PALETTE.length];
 }
 
 export const formatCount = (n: number) => n.toLocaleString('en-US');

@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * Mirrors `backend/src/routes/opinions.routes.ts`. An [LTopic] (`L.<slug>`)
- * is public and permanent — its creator's handle is shown and it lists on
- * their profile. An [Opinion] is anonymous: the author is only ever their
+ * is public — its creator's handle is shown and it lists on their profile;
+ * only the creator can delete it. An [Opinion] is anonymous: the author is only ever their
  * [Opinion.authorOpinionId] pseudonym; [Opinion.myVote] / [Opinion.isSaved] /
  * [Opinion.isMine] are the VIEWER's own state.
  */
@@ -23,6 +23,8 @@ data class LTopic(
     val views: Int = 0,
     val creatorHandle: String = "",
     val isSaved: Boolean = false,
+    /** The viewer created it, so may delete it. Topics are attributed, so this is safe; older servers omit it. */
+    val isMine: Boolean = false,
 )
 
 @Serializable

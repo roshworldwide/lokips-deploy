@@ -302,8 +302,7 @@ private fun ConversationRow(
 private fun previewText(conv: Conversation, viewerId: String): String {
     val preview = conv.lastMessage ?: return "Start chatting..."
     val prefix = if (preview.senderId == viewerId) "You: " else ""
-    val body = preview.body.ifEmpty { "📷 Photo" }
-    return prefix + body
+    return prefix + preview.label
 }
 
 @HiltViewModel

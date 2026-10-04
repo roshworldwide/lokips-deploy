@@ -176,8 +176,10 @@ class Blank65InteractionTest {
         setContent {
             ComposeOpinionSheet(topic = topic, opinionId = "opnion7X9K2M", posting = false, onDismiss = {}, onPost = { _, _ -> })
         }
-        val line = compose.onNodeWithText("You'll appear as opnion7X9K2M. Anonymous to others, always.")
+        // iOS's two lines, merged into one node: "You'll appear as <ID>" over "Anonymous to others, always."
+        val line = compose.onNodeWithText("You'll appear as opnion7X9K2M")
         line.assertIsDisplayed()
+        compose.onNodeWithText("Anonymous to others, always.").assertIsDisplayed()
         val lineBottom = line.fetchSemanticsNode().boundsInRoot.bottom
         val fieldTop = compose.onNodeWithText("What do you think? Speak freely.").fetchSemanticsNode().boundsInRoot.top
         assert(lineBottom < fieldTop) { "identity line ($lineBottom) should sit above the text field ($fieldTop)" }

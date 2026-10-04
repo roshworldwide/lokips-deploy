@@ -81,42 +81,88 @@ uses the same lucide shapes. `LokipsIcons.Reply` (a rounded-rectangle bubble)
 is the reply icon everywhere — post and reply action bars, reels, reply
 notifications, DM "Replying to" — matching web's `ReplyIcon`.
 
-The drawer (`ui/app/NavDrawer.kt`) is the primary nav. **Opinions**
-(`ui/feature/opinions/`) took Saved's row; Saved moved into the More dropdown.
-Its behaviour and copy come from the Opinions prototype (`OpinionsApp.tsx`, a
-Grok workspace); since 2026-10-03 its **look is the app's own** (as web did on
-2026-10-01), light and dark: home (`OpinionsScreen`), a thread
-(`LTopicDetailScreen`, routed by slug via `LTopicRoute`), `MyOpinionsScreen`
-and `CreateTopicScreen` use Material `TopAppBar`s (drawer avatar on home, back
-or close elsewhere), topics and opinions are feed-post rows split by
-`colors.border` hairlines, actions reuse the feed's `Action` atom
-(`ui/feature/feed/PostActionsBar.kt`), buttons are `LokipsPillButton` /
-Follow-sized `OpinionPill`s, and "Write your opinion" / "Create a topic" put
-their submit pill in the top bar like the post composer. Blank 65 C holds
-within that look: votes are the reference's **outline triangles**
-(`VoteIcons`, SF Symbols' `arrowtriangle.*`; the thread bar's decorative pair
-is filled), the two ~12dp apart and the views ~24dp after them; the compose
-sheet pins "You'll appear as <opinion ID>" under its title, outside the
-scroll (`OpinionIdentityLine`, with the session's `opinionId` standing in
-until `GET /opinions/me` answers). Thread, My Opinions and the compose sheet
-have stateless `*Content` / `ComposeOpinionSheet` bodies for the screenshot
-and `Blank65InteractionTest` tests. Shared pieces live in `LTopicCard.kt`;
-`TopicCard` there is also the profile "L.Topics" tab's card. Screens hold their own ViewModels rather than a shared
-store, because a singleton would carry one account's opinion ID across an
-account switch. `LTopicDetailViewModel` keeps the thread ranked (`ThreadOrder`:
-score, upvotes, newest) and re-ranks only on the vote's server response, not
-the optimistic tap; votes go by opinion id read from current state, and rows
-`animateItem()` to their new rank (covered by `LTopicDetailViewModelTest`).
-**Saved** has Posts | Tools | Opinions tabs (Ideas is hidden); Opinions lists
-saved L.Topics and saved opinions from `GET /opinions/saved`, and a row opens
-the topic, or the opinion focused inside it. Share copies the `ShareLinks.opinion*` URL to the clipboard,
+The drawer (`ui/app/NavDrawer.kt`) is the primary nav. Its "More" dropdown
+uses the drawer rows' type (Inter 20 Medium, 24dp icons), and every
+`DropdownMenu` in the app is white/dark-surface because `LokipsTheme` sets
+`surfaceContainer = colors.surface` — unset, Material paints menus its baseline
+lavender (fixed 2026-10-04).
+
+**Opinions** (`ui/feature/opinions/`) took Saved's row; Saved moved into the
+More dropdown. Its behaviour and copy come from the Opinions prototype
+(`OpinionsApp.tsx`, a Grok workspace); since 2026-10-04 its **look is the iOS
+reference's** (`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`),
+replacing the 2026-10-03 "app's own look". It is **light-only** like iOS: each
+screen body wraps itself in `OpinionsLight` (`LokipsTheme(darkTheme = false)`);
+`TopicCard` and `OpinionCard` don't, so on the profile and in Saved they follow
+the page (the status/nav-bar strips are MainScaffold's and still follow the
+system). Home (`OpinionsScreen`), the thread (`LTopicDetailScreen`, routed by
+slug via `LTopicRoute`), `MyOpinionsScreen` and `CreateTopicScreen` use
+`OpinionsBar`, an iOS inline bar (leading item, centred title, trailing items,
+`line` hairline): drawer avatar + "My Opinions" capsule on home, blue "‹ Back"
+elsewhere. `LTopicCard.kt` mirrors the Swift pieces — `TopicMark`, `BtMark`
+(FNV-1a over iOS's 5 colours, since Swift's `hashValue` isn't stable),
+`BlackPill`, `OutlinePill` — and SwiftUI styles map to Inter sp (.headline 17
+semibold, .body 17, .subheadline 15, .caption 12). Blank 65 C holds: votes are
+**outline triangles** (`VoteIcons`, SF Symbols' `arrowtriangle.*`; the thread
+bar's decorative pair is filled), 12dp apart with the views 24dp after; the
+compose sheet pins topic, "Writing in …" and `OpinionIdentityLine` (the draft's
+`BtMark`, "You'll appear as <opinion ID>" / "Anonymous to others, always.", the
+session's `opinionId` standing in until `GET /opinions/me` answers) above the
+outlined editor, which takes focus on open.
+**Deleting** (2026-10-04): an opinion's ⋯ is the feed post card's menu —
+"Delete opinion" (confirmed; `DELETE /opinions/:id`) on your own, "Report
+opinion" otherwise; a topic's creator (`LTopic.isMine`, default false) gets a ⋯
+in the thread bar with "Delete topic" (confirmed;
+`DELETE /opinions/topics/:idOrSlug`, takes its opinions with it), which pops
+back to the Opinions home or wherever the thread was opened from. Home, My
+Opinions and Saved reload on return; the profile's once-loaded L.Topics tab
+hides the card via `deletedTopicIds`.
+Thread, My Opinions and the compose sheet have stateless `*Content` /
+`ComposeOpinionSheet` bodies for the screenshot and `Blank65InteractionTest`
+tests. `TopicCard` is also the profile "L.Topics" tab's card. Screens hold
+their own ViewModels rather than a shared store, because a singleton would
+carry one account's opinion ID across an account switch.
+`LTopicDetailViewModel` keeps the thread ranked (`ThreadOrder`: score,
+upvotes, newest) and re-ranks only on the vote's server response, not the
+optimistic tap; votes go by opinion id read from current state, and rows
+`animateItem()` to their new rank (`LTopicDetailViewModelTest` covers this and
+topic delete). **Saved** has Posts | Tools | Opinions tabs (Ideas is hidden);
+Opinions lists saved L.Topics and saved opinions from `GET /opinions/saved`,
+and a row opens the topic, or the opinion focused inside it. Share copies the `ShareLinks.opinion*` URL to the clipboard,
 matching web; it doesn't open the share sheet. Topic logos are `data:` URLs,
 decoded inline rather than through Coil.
 The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
 existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.
 
+## Messages
+
+Inbox rows and reply chips share ONE label rule, `messagePreviewLabel` in
+`data/model/Message.kt` (the note → "📹 Shared a clip" / "Shared a post" →
+"📎 doc" → "📷 Photo"). `Conversation.Preview` reads the additive
+`lastMessage.mediaUrl` / `sharedPostId` / `sharedPostMediaType` from
+`GET /conversations` (all default null; an older server still yields
+"📷 Photo"). Tapping a shared card opens a clip in Clips at that clip
+(`VideosRoute(startPostId)`, same as a Search clip tile) and any other post in
+`PostDetailRoute`; `ConversationScreen`'s `onOpenPost` / `onOpenClip` are
+deliberately non-defaulted — a `= {}` default is how the card shipped dead.
+`ui/components/ImageViewer.kt` is the app's only full-screen image viewer (a
+`Dialog`; back or tap closes; no pinch-zoom): DM photos use it, and the profile
+avatar uses its `circular` variant (only when there is a photo).
+
 ## Auth & networking
+
+**Signup → email code.** `SignupScreen` (3 steps) hands over to the root
+gate's `EmailVerificationScreen` once signup is accepted, which tears the
+wizard down. So the typed fields live in `SignupDraft` (in memory, never
+persisted — it holds the password): back (button or system) on a pending
+signup's code screen sets `resumeStep = 3`, cancels the pending phase, and
+whichever host returns — `AuthFlow` signed out, or MainScaffold's add-account
+sheet — reopens the wizard on the password step with every field kept; a 409
+"username … was just taken" (pending signups don't hold usernames, backend
+migration 051) reopens it on step 2 with that message. System back inside the
+wizard steps back (`BackHandler`), and `SignupViewModel.clearOutcome` runs
+first because the sheet's VM is Activity-scoped and outlives it.
 
 JWT in `core/auth/TokenStore.kt`, attached as `Authorization: Bearer` by an
 OkHttp interceptor. There's an auth event bus so a 401 anywhere propagates to a
@@ -146,8 +192,16 @@ artifacts.
   design goal of `backend/scripts/import-tools.ts`.
 - **Share in Clips opens `ui/feature/messages/SendPostScreen.kt`** (share spec
   §1–§2, `SendPostRoute`), not the OS chooser — Copy link and WhatsApp sit in its
-  header. Focusing search drops the media preview; back, clear or dismissing the
-  keyboard restores it. The feed's post share still uses the chooser. The
+  header. Focusing search drops the media preview; back or clear restores it. There
+  is ONE search field — a keyed `stickyHeader("search")` — and the preview is
+  a keyed item removed while searching; never compose a second field on focus
+  (the focus change would delete the focused field mid-tap). The screen pads
+  `WindowInsets.ime.union(WindowInsets.navigationBars)` itself: `MainActivity`
+  is `enableEdgeToEdge()`, which makes the manifest's `adjustResize` a no-op,
+  so any screen with a text field must pad for the IME (as `ConversationScreen`
+  / `PostDetailScreen` do). A video preview is tap-to-play/pause via the
+  feed's `rememberFeedVideoPlayer`; `SendPostRoute.videoUrl` carries the clip
+  because `mediaUrl` may be a poster. The feed's post share still uses the chooser. The
   5-recipient cap is client-side because there is no batch share endpoint: the
   ViewModel loops `findOrCreate` + `send` per recipient. It must stay identical
   to iOS `SendPostView.swift` — the spec requires the two to match. Web's

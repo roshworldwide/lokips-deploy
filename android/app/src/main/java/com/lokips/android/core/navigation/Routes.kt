@@ -40,6 +40,8 @@ import kotlinx.serialization.Serializable
     val isVideo: Boolean = false,
     val authorHandle: String = "",
     val authorAvatarUrl: String? = null,
+    /** The clip itself, for tap-to-play — [mediaUrl] may be a poster image. */
+    val videoUrl: String? = null,
 )
 
 @Serializable data class ProfileRoute(val username: String)

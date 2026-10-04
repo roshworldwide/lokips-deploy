@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,6 +41,9 @@ fun AuthFlow(
     onCompanyWizardActive: (Boolean) -> Unit = {},
 ) {
     val navController = rememberNavController()
+    // Back from a pending signup's code screen lands here signed out: reopen
+    // the wizard, which restores the draft one step back (SignupDraft).
+    LaunchedEffect(Unit) { if (SignupDraft.resumeStep != null) navController.navigate(SignupRoute) }
 
     NavHost(
         navController = navController,

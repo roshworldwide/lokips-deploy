@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.auth
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmojiCircle
 import com.lokips.android.ui.components.OtpBoxesField
@@ -112,8 +114,21 @@ class EmailVerificationViewModel @Inject constructor(
         _state.value = _state.value.copy(isSubmitting = true)
         viewModelScope.launch {
             try {
+                val wasPendingSignup = isPendingSignup
                 sessionManager.confirmEmailOtp(_state.value.code, _state.value.email.ifBlank { null })
+                if (wasPendingSignup) SignupDraft.clear() // the account exists now
                 _state.value = _state.value.copy(isSubmitting = false)
+            } catch (e: ApiError.Conflict) {
+                // A pending signup doesn't hold its username (backend migration
+                // 051): someone verified with it first. Back to the username
+                // step with everything else kept, rather than "Invalid code".
+                if (isPendingSignup && e.reason.contains("username", ignoreCase = true) && SignupDraft.hasData) {
+                    SignupDraft.resumeStep = 2
+                    SignupDraft.resumeError = e.reason
+                    sessionManager.cancelPendingAccount()
+                } else {
+                    _state.value = _state.value.copy(isSubmitting = false, error = e.message, code = "")
+                }
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isSubmitting = false, error = "Invalid code. Please try again.", code = "")
             }
@@ -140,6 +155,9 @@ class EmailVerificationViewModel @Inject constructor(
      * expired" when re-selecting it later.
      */
     fun goBack() {
+        // A signup awaiting its code goes back ONE step — to the wizard's
+        // password step with every field kept — not to the start.
+        if (isPendingSignup && SignupDraft.hasData) SignupDraft.resumeStep = 3
         viewModelScope.launch { sessionManager.cancelPendingAccount() }
     }
 
@@ -177,6 +195,10 @@ fun EmailVerificationScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(pendingEmail) { viewModel.onAppear(pendingEmail) }
+    // System back on a pending signup's code = "← Go back" (one step back).
+    // Without it, back on this root-level screen closed the app. A legacy
+    // signed-in unverified account keeps the system default.
+    BackHandler(enabled = pendingEmail != null) { viewModel.goBack(); onDone() }
 
     val masked = remember(state.email) { maskEmail(state.email) }
 

@@ -94,9 +94,25 @@ const routes: FastifyPluginAsync = async (app) => {
            WHERE cp.conversation_id = ?`,
         )
         .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null; is_bot: number }[];
+      // The media/share columns let the inbox label a body-less message
+      // ("Photo", "Shared a clip") instead of guessing — clients used to call
+      // every empty body a photo, so a shared clip read as "📷 Photo".
       const lastMsg = (await db
-        .prepare('SELECT body, sender_id, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
-        .get(c.id)) as { body: string; sender_id: string; created_at: number } | undefined;
+        .prepare(
+          `SELECT m.body, m.sender_id, m.created_at, m.media_url, m.shared_post_id, p.media_type AS shared_post_media_type
+             FROM messages m LEFT JOIN posts p ON p.id = m.shared_post_id
+            WHERE m.conversation_id = ? ORDER BY m.created_at DESC LIMIT 1`,
+        )
+        .get(c.id)) as
+        | {
+            body: string;
+            sender_id: string;
+            created_at: number;
+            media_url: string | null;
+            shared_post_id: string | null;
+            shared_post_media_type: string | null;
+          }
+        | undefined;
       return {
         id: c.id,
         createdAt: c.created_at,
@@ -110,7 +126,16 @@ const routes: FastifyPluginAsync = async (app) => {
           ...botBadge(p.is_bot),
         })),
         lastMessage: lastMsg
-          ? { body: lastMsg.body, senderId: lastMsg.sender_id, createdAt: lastMsg.created_at }
+          ? {
+              body: lastMsg.body,
+              senderId: lastMsg.sender_id,
+              createdAt: lastMsg.created_at,
+              // Additive (shipped clients ignore them). sharedPostMediaType is
+              // null when the shared post was deleted or has no media.
+              mediaUrl: lastMsg.media_url,
+              sharedPostId: lastMsg.shared_post_id,
+              sharedPostMediaType: lastMsg.shared_post_media_type,
+            }
           : null,
       };
     }));

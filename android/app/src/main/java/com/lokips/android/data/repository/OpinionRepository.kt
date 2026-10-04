@@ -40,6 +40,11 @@ class OpinionRepository @Inject constructor(
     suspend fun topic(idOrSlug: String, cursor: String? = null, focus: String? = null): LTopicDetailEnvelope =
         apiCall(json) { api.fetchLTopic(idOrSlug, cursor, focus) }
 
+    /** The creator deleting their topic, and every opinion in it. */
+    suspend fun deleteTopic(id: String) {
+        apiCall(json) { api.deleteLTopic(id).orThrow() }
+    }
+
     suspend fun saveTopic(id: String, saved: Boolean) {
         apiCall(json) { api.saveLTopic(id, OpinionSavePayload(saved)).orThrow() }
     }

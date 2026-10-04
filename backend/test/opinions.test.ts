@@ -191,4 +191,23 @@ describe('opinions', () => {
     expect((await call(app, 'DELETE', `/opinions/${op.id}`, author)).statusCode).toBe(200);
     expect((await call(app, 'GET', `/opinions/topics/${s}`, author)).json().opinions).toHaveLength(0);
   });
+
+  it('only lets the creator delete a topic, taking its opinions with it', async () => {
+    const creator = await signup(app);
+    const other = await signup(app);
+    const s = slug();
+    const topic = (await call(app, 'POST', '/opinions/topics', creator, { slug: s, description: 'x' })).json().topic;
+    expect(topic.isMine).toBe(true);
+    const op = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, other, { text: 'x' })).json().opinion;
+    await call(app, 'POST', '/opinions/views', other, { topicIds: [topic.id], opinionIds: [op.id] });
+    expect((await call(app, 'GET', `/opinions/topics/${s}`, other)).json().topic.isMine).toBe(false);
+
+    expect((await call(app, 'DELETE', `/opinions/topics/${s}`, other)).statusCode).toBe(403);
+    expect((await call(app, 'DELETE', `/opinions/topics/${s}`, creator)).statusCode).toBe(200);
+    expect((await call(app, 'GET', `/opinions/topics/${s}`, creator)).statusCode).toBe(404);
+    expect((await call(app, 'POST', `/opinions/${op.id}/vote`, other, { dir: 'up' })).statusCode).toBe(404);
+    expect((await call(app, 'DELETE', `/opinions/topics/${s}`, creator)).statusCode).toBe(404);
+    // The slug is free again.
+    expect((await call(app, 'GET', `/opinions/slug-available?slug=${s}`, creator)).json().available).toBe(true);
+  });
 });

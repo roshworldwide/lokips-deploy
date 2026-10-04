@@ -57,38 +57,57 @@ one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
 the path: `/opinions`, `/opinions/my-opinions`, `/opinions/new-topic`,
 `/opinions/:slug[/:opinionId]`. Slugs are letters and digits only, so the
 hyphenated names can't collide with a topic. Behaviour is ported from an
-external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-01
-the look is the app's own — shadcn tokens and `ui/button`, no private palette —
-laid out for laptop widths only (there is no phone layout). Each screen opens
-with a sticky `ScreenBar`; home and My Opinions share one with Social-style pill
-tabs, the viewer's opinion ID and "New topic". Topics are bento cards in a
-two-column grid; a thread is the opinions list beside a sticky 18rem topic rail
-that holds "Write opinion". Every Opinions root
-carries `.op-root`, which sets the sticky-offset tokens `--op-top`/`--op-bar`
-and opts the subtree out of the legacy element CSS (see Gotchas). Its state lives in
-a **zustand** store (`components/opinions/store.ts`) — the one place the app
-uses zustand — keyed by id so a vote, save or view updates every screen.
+external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-04
+the LOOK is the iOS app's (`Features/Opinions/OpinionsViews.swift`), replacing
+the 2026-10-01 shadcn/bento/topic-rail look: iOS `LokipsColor` as literal hex
+(`C` in `OpinionsUI.tsx`), SwiftUI text styles as px (`T`), the system font,
+no theme tokens — and, like iOS, **light-only**: `.op-root` sets ink and
+`color-scheme: light`, and the page lifts `dark` off `<html>` while mounted
+(`useLightOnly`), so the app frame around it goes light too; Opinions blocks on
+Saved and the profile tab stay light on a dark page. Screens are a centred
+600px column (laptop only, no phone layout) under a sticky iOS-style `NavBar`
+(‹ Back · title · trailing): home is `TopicCard` rows with a "My opinions"
+capsule and a floating "+"; a thread is description, counts, a full-width
+"Write opinion" capsule, then the opinions; My Opinions is bordered cards.
+Every Opinions root (page, profile tab, Saved tab, and the portalled ⋯ menus /
+confirm dialogs) carries `.op-root`, which sets the sticky-offset tokens
+`--op-top`/`--op-bar` and opts the subtree out of the legacy element CSS (see
+Gotchas). Its state lives in a **zustand** store
+(`components/opinions/store.ts`) — the one place the app uses zustand — keyed
+by id so a vote, save, view or delete updates every screen.
 Every screen has explicit states: a spinner while loading, an empty state with
 a call to action, and an `ErrorState` with "Try again" when the first load
 fails. A thread shows "topic is gone" only for a 404. A failed refresh over
 already-loaded data, or a failed "Show more" (`LoadMore`), toasts instead and
 keeps what is on screen. Home's infinite scroll falls back to a "Show more"
-button after a failed page. The compose dialog and Create Topic show a failed
+button after a failed page. The compose sheet and Create Topic show a failed
 submit inline and keep the draft; the store's `postOpinion` throws rather than
 toasting.
+**Deleting** (2026-10-04): every opinion has a ⋯ at its top right — "Delete
+opinion" for its author (`isMine`), "Report opinion" for everyone else; a
+topic's ⋯ ("Delete topic", on `TopicCard` and the thread bar) shows only when
+the topic's `isMine` (on every serialized topic; missing = false). Both
+confirm first (`ConfirmDelete`), then `DELETE /opinions/:id` or
+`DELETE /opinions/topics/:idOrSlug`; `removeOpinion`/`removeTopic` drop the
+entries from the store's maps, so home, thread, My Opinions, Saved and the
+profile tab lose them at once, and fix the topic's count. Errors toast; a
+deleted topic sends the thread to `/opinions`.
 Votes are OUTLINE triangles (`VoteTriangle`, like the apps' SF Symbols
 `arrowtriangle.up/down`), never filled: a cast vote shows only in the colour —
-`#1D9BF0` up, `#F4212E` down, muted otherwise — with the count beside each;
+`#1D9BF0` up, `#F4212E` down, `#536471` otherwise — with the count beside each;
 up and down sit 12px apart and the views (eye + count) 24px after them
-(2026-10-03). The compose sheet shows "You'll appear as <opinionId>. Anonymous
-to others, always." with the draft's "bt" mark in a row under its title, above
-the text box (`ComposeIdentity`; the ID from `GET /opinions/me` via the store's
-deduplicated `ensureViewer`, with loading and fallback + Retry lines). On phones
-the sheet sits in an overlay sized to the VISUAL viewport, so the keyboard
-never covers that line or the buttons. The store is bound to the signed-in
-account (`bindAccount`, called by `OpinionsAccountGate` and Saved): the "add
-account" flow signs in without a page reload, and the store used to keep the
-first account's opinion ID, My Opinions, votes and saves.
+(2026-10-03). The "bt" mark is one of iOS `BtMark`'s five solid colours, from
+an FNV hash of the seed. The compose sheet (iOS `ComposeView`: Cancel · title ·
+Post opinion on top, then the topic and "Writing in …") shows "You'll appear
+as <opinionId>. Anonymous to others, always." beside the draft's "bt" mark,
+above the outlined editor (`ComposeIdentity`; the ID from `GET /opinions/me`
+via the store's deduplicated `ensureViewer`, with loading and fallback + Retry
+lines). On phones the sheet sits in an overlay sized to the VISUAL viewport
+(`useVisibleViewport` in `hooks/useKeyboardInset.ts`, shared with the share
+dialog), so the keyboard never covers that line or the buttons. The store is
+bound to the signed-in account (`bindAccount`, called by `OpinionsAccountGate`
+and Saved): the "add account" flow signs in without a page reload, and the
+store used to keep the first account's opinion ID, My Opinions, votes and saves.
 Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`, Messages `MessageCircle`, and Opinions
 `components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
 match the Android nav. Web has no bottom bar; that bar is Android-only.
@@ -112,7 +131,17 @@ thread opened from Saved goes back to that tab. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
-**Sharing a post** (2026-10-03, share spec v2): a post's share opens `components/SendPostDialog.tsx` — `UniversalShareModal` delegates to it for `itemType === 'post'` (tools/replies keep the generic sheet), and the reel Share button in `pages/Videos.tsx` opens it too. It lists `GET /share-recipients`, sends one `sharedPostId` message per person (5 max, client-side), and Copy link / WhatsApp skip the list. On phones the preview hides while search has focus (spec §2); from `md` up it sits beside the list instead, since there is no keyboard. Inbox cards render via `components/SharedPostCard.tsx` from `Messages.tsx` (`sharedPost` on `ApiMessage`). Android/iOS counterparts: `SendPostScreen.kt` / `SendPostView.swift`.
+**Sharing a post** (2026-10-03, share spec v2): a post's share opens `components/SendPostDialog.tsx` — `UniversalShareModal` delegates to it for `itemType === 'post'` (tools/replies keep the generic sheet), and the reel Share button in `pages/Videos.tsx` opens it too. It lists `GET /share-recipients`, sends one `sharedPostId` message per person (5 max, client-side), and Copy link / WhatsApp skip the list. On phones the preview hides while a text field (search or the note) has focus (spec §2); from `md` up it sits beside the list instead, since there is no keyboard. A video preview plays/pauses on tap (muted — the reel behind keeps its sound). Since 2026-10-04 it is built from the Radix primitives, not `ui/dialog`'s `DialogContent`: the overlay and a wrapper sit at `z-[1010]`, above XLayout's phone top bar (z-index 1000, see Gotchas), the wrapper is sized to the VISUAL viewport (`useVisibleViewport`) and the dialog (`.lk-vv`) fills it — before, with search focused the search box slid under the top bar, and the dialog's `<header>` was pinned `fixed`. The wrapper stops click propagation (React bubbles portal events up the component tree; taps used to pause/unmute the reel behind), and buttons in the list/send row don't take focus from the text fields (the preview coming back mid-tap used to swallow the pick). Inbox cards render via `components/SharedPostCard.tsx` from `Messages.tsx` (`sharedPost` on `ApiMessage`): a clip opens `/videos?post=<id>` (the Clips player), any other post `/post/<id>`; the card's media is `pointer-events-none` so the tap is always the link's (a bare `<video>` doesn't reliably hand taps to an enclosing link on phones — same as `ClipGrid`). The inbox list labels a body-less last message from `GET /conversations`' additive `lastMessage.mediaUrl` / `sharedPostId` / `sharedPostMediaType` — "Shared a clip", "Shared a post", "Photo" (`lastMessageLabel` in `Messages.tsx`, the rule Android's `messagePreviewLabel` uses). Android/iOS counterparts: `SendPostScreen.kt` / `SendPostView.swift`.
+
+**Photo viewer.** `components/ImageViewer.tsx` is the one full-screen photo viewer (Radix, `z-[1100]`; X, Esc or a tap beside the photo closes it; fitted, never cropped; `round` shows a large circle, for profile pictures). A chat photo opens it on tap — detected by the bubble's gesture handlers (`photoTap` in `Messages.tsx`), because the bubble captures the pointer for swipe-to-reply, so a click handler on the `<img>` never fires. A message with a `document` doesn't render its `mediaUrl` as a photo. The profile page's big avatar opens it `round` when the user has an avatar.
+
+**Signup** (`pages/Auth.tsx`) is a 4-step modal (name/email/DOB → username →
+password → email code) whose steps are state, not URLs. Past step 1 it keeps
+one extra same-URL history entry, so browser/phone back goes ONE step back
+instead of leaving `/auth` with everything typed (2026-10-04); the in-modal
+arrow does the same. If the code step's confirm 409s because someone verified
+the username first, `EmailVerificationStep`'s `onUsernameTaken` sends the user
+to step 2 with the server's message, every other field kept.
 
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
@@ -201,6 +230,8 @@ change in those areas is worth more than a unit test on a helper.
 
 - **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile
   `LogoDropdownMenu.tsx` — and neither reads `navigationConfig.ts`. Change both.
+  Its items use the sidebar rows' classes (`gap-4 font-medium`, `w-6` icon,
+  `text-xl`) so the dropdown reads as part of the sidebar.
 - **`@testing-library/dom` is not in `package.json`**: `@testing-library/react`
   16 needs it as a peer, which `npm install` (npm 7+) adds on its own.
   `tsconfig.app.json` excludes `*.test.ts(x)`, so `npm run typecheck`/`build`
@@ -250,6 +281,12 @@ change in those areas is worth more than a unit test on a helper.
   `.lk-reset` is the same opt-out for any subtree, used by the new-posts pill
   and the Clips grid) plus avoiding those tags and substrings — rather than
   editing the global rules, which other pages depend on.
+  That `header` rule also sets `z-index: 1000`, so XLayout's phone top bar
+  covers anything lower: `ui/dialog`'s `DialogContent` (z-50, its built-in
+  overlay can't be re-z'd) renders under it at ≤768px — overlays that must
+  cover it use `z-[1010]`+. A dialog that must escape the ≤640px bottom-sheet
+  pin can carry `.lk-vv` (in `index.css`, beside `.op-compose`) inside a
+  wrapper that positions it.
 - **Tailwind v4 has no config file.** Theme tokens are declared in
   `@theme inline` inside `src/index.css` (oklch colour space, indigo hue 260).
   Creating a `tailwind.config.ts` is wrong here. Fonts are self-hosted via

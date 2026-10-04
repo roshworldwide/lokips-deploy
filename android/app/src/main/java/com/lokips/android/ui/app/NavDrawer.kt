@@ -279,8 +279,9 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
 @Composable
 private fun MoreItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     DropdownMenuItem(
-        leadingIcon = { Icon(icon, null, tint = LokipsTheme.colors.ink) },
-        text = { Text(label, color = LokipsTheme.colors.ink) },
+        // Same type as the drawer rows it drops down from (DrawerRow).
+        leadingIcon = { Icon(icon, null, tint = LokipsTheme.colors.ink, modifier = Modifier.size(24.dp)) },
+        text = { Text(label, style = LokipsType.sans(20, FontWeight.Medium), color = LokipsTheme.colors.ink) },
         onClick = onClick,
     )
 }

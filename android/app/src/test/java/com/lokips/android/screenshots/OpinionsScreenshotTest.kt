@@ -33,7 +33,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RobolectricTestRunner
 
-/** Headless render of the Opinions home (L.Topic cards) for side-by-side review with the prototype. */
+/**
+ * Headless renders of the Opinions screens for side-by-side review with the iOS
+ * reference (`OpinionsViews.swift`). Opinions is light-only like iOS, so the
+ * `_dark` captures (a dark app theme around it) must still come out light.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -110,7 +114,8 @@ class OpinionsScreenshotTest {
     @Composable
     private fun Thread(dark: Boolean) = Themed(dark) {
         LTopicDetailContent(
-            ui = LTopicDetailViewModel.UiState(topic = diwali, opinions = threadOpinions, opinionId = "opnion7X9K2M"),
+            // The viewer created this topic, so the bar shows its ⋯ (Delete topic).
+            ui = LTopicDetailViewModel.UiState(topic = diwali.copy(isMine = true), opinions = threadOpinions, opinionId = "opnion7X9K2M"),
             focusOpinionId = null,
             listState = rememberLazyListState(),
             onBack = {}, onCreateTopic = {}, onOpenProfile = {}, onShareTopic = {}, onToggleSaveTopic = {},

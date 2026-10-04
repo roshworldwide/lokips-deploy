@@ -408,8 +408,9 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate(ROUTE_PATHS.SAVED);
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
+                            <Bookmark className="w-6 h-6" />
                             <span className="text-xl">Saved</span>
                           </button>
                           <button
@@ -417,8 +418,9 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate('/ads-office');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
+                            <Sparkles className="w-6 h-6" />
                             <span className="text-xl">Ads Office</span>
                           </button>
                           {/* Innovation temporarily hidden
@@ -427,7 +429,7 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate('/innovation');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
                             <span className="text-xl">Innovation</span>
                           </button>
@@ -437,9 +439,9 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate('/dashboard');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
-                            <IndianRupee className="w-5 h-5" />
+                            <IndianRupee className="w-6 h-6" />
                             <span className="text-xl">Dashboard</span>
                           </button>
                           <button
@@ -447,8 +449,9 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate('/help');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
+                            <HelpCircle className="w-6 h-6" />
                             <span className="text-xl">Help Centre</span>
                           </button>
                           <button
@@ -456,9 +459,9 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate('/revenue-analytics');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                           >
-                            <IndianRupee className="w-5 h-5" />
+                            <BarChart3 className="w-6 h-6" />
                             <span className="text-xl">Revenue Analytics</span>
                           </button>
                         </motion.div>

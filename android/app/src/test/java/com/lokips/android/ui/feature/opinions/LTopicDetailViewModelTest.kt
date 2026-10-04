@@ -15,6 +15,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -66,5 +68,30 @@ class LTopicDetailViewModelTest {
         answer.complete(b.copy(downvotes = 1, myVote = "down"))
         // b is now score 0: below c (score 1), above d (score 0 but fewer upvotes).
         assertEquals(listOf("a", "c", "b", "d"), ids())
+    }
+
+    /** Item 5: the creator's "Delete topic" leaves the thread only once the server agrees. */
+    @Test
+    fun `deleting the topic leaves the thread only after the server deletes it`() {
+        val repo = mockk<OpinionRepository>(relaxed = true)
+        val topic = LTopic(id = "t-del", slug = "gone", name = "L.gone", description = "d", createdAt = 0, isMine = true)
+        coEvery { repo.topic("gone", null, null) } returns LTopicDetailEnvelope(topic, emptyList())
+        coEvery { repo.deleteTopic("t-del") } throws IllegalStateException("403") andThen Unit
+
+        val vm = LTopicDetailViewModel(repo)
+        vm.load("gone", focus = null, compose = false)
+        var left = 0
+        val messages = mutableListOf<String>()
+
+        vm.deleteTopic(onResult = { messages += it }, onDeleted = { left++ })
+        assertEquals(0, left)
+        assertEquals(listOf("Couldn't delete the topic."), messages)
+        assertFalse("t-del" in deletedTopicIds)
+
+        vm.deleteTopic(onResult = { messages += it }, onDeleted = { left++ })
+        assertEquals(1, left)
+        assertEquals("Topic deleted", messages.last())
+        // So the profile's once-loaded L.Topics tab drops its card too.
+        assertTrue("t-del" in deletedTopicIds)
     }
 }

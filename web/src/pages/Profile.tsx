@@ -50,6 +50,7 @@ import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { ImageViewer } from '@/components/ImageViewer';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { UserLTopics } from '@/components/opinions/OpinionsUI';
@@ -99,6 +100,7 @@ export default function Profile() {
   // the "You have blocked @user" banner over the profile's content sections.
   const { isBlocked: isBlockedByMe, block: blockUser, unblock: unblockUser } = useBlocks();
   const [showShareModal, setShowShareModal] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const verifiedState = useMemo(() => {
     try {
       const cu = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
@@ -301,6 +303,14 @@ export default function Profile() {
   }
 
   const isMe = isOwner(profileUser.id);
+  const bigAvatar = (
+    <ProfileAvatar
+      src={profileUser.avatar}
+      alt={profileUser.name}
+      fallback={profileUser.name}
+      className="w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 border-4 border-background shadow-xl rounded-2xl profile-avatar"
+    />
+  );
 
   return (
     <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8">
@@ -335,12 +345,25 @@ export default function Profile() {
       {/* Profile Header */}
       <div className="px-4 md:px-6 -mt-12 sm:-mt-16 relative z-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="relative">
-            <ProfileAvatar
-              src={profileUser.avatar}
+          {/* lk-reset: a bare <button> gets the legacy 10px 16px padding on
+              phones, which would shift the photo inside its border. */}
+          <div className="relative lk-reset">
+            {profileUser.avatar ? (
+              // Instagram: tapping the profile picture shows it enlarged.
+              <button
+                type="button"
+                onClick={() => setAvatarOpen(true)}
+                aria-label={`View ${profileUser.name}'s profile photo`}
+                className="block rounded-2xl"
+              >
+                {bigAvatar}
+              </button>
+            ) : bigAvatar}
+            <ImageViewer
+              src={avatarOpen ? profileUser.avatar : null}
               alt={profileUser.name}
-              fallback={profileUser.name}
-              className="w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 border-4 border-background shadow-xl rounded-2xl profile-avatar"
+              round
+              onClose={() => setAvatarOpen(false)}
             />
             {(profileUser.isVerified || verifiedState) && (
               <div className="absolute bottom-2 right-2 bg-background rounded-full p-1">

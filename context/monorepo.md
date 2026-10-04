@@ -115,6 +115,13 @@ with a `null` object means the post was deleted after sending, which the client
 renders as an unavailable card rather than dropping the message. Older shipped
 iOS/Android builds ignore both and are unaffected.
 
+`GET /conversations` labels the inbox row the same way: `lastMessage` also
+carries `mediaUrl`, `sharedPostId` and `sharedPostMediaType` (the shared
+post's `mediaType`, null if it was deleted) — additive, 2026-10-04. A client
+must not read an empty `body` as "photo": that is how a shared clip showed as
+"📷 Photo" in the inbox. (iOS `InboxView` still does; web and Android use the
+fields.)
+
 `GET /share-recipients?q=&limit=&cursor=` (keyset-paged; `nextCursor` is null on the last page) is the "Search people" list — eligibility
 filtered and ordered followers-first. It is **not** `/search?type=users`, which
 applies no messaging rules. See [backend.md](backend.md).

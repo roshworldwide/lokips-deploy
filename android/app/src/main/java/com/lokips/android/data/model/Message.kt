@@ -67,14 +67,39 @@ data class Message(
     fun isMine(currentUserId: String): Boolean =
         senderId == currentUserId
 
-    /** Approximate one-line preview for inbox rows / quoted-reply chips. */
+    /** Approximate one-line preview for quoted-reply chips / the reply bar. */
     val preview: String
-        get() {
-            if (body.isNotEmpty()) return body
-            if (mediaUrl != null) return "📷 Photo"
-            document?.let { return "📎 ${it.name}" }
-            return ""
-        }
+        get() = messagePreviewLabel(
+            body = body,
+            mediaUrl = mediaUrl,
+            sharedPostId = sharedPostId,
+            sharedPostIsVideo = sharedPost?.isVideo == true,
+            documentName = document?.name,
+        )
+}
+
+/**
+ * The ONE rule for summarising a message in a line — used by [Message.preview]
+ * (reply chips) and [Conversation.Preview.label] (inbox rows), which used to
+ * carry separate copies. The inbox copy labelled every empty body "📷 Photo",
+ * so a shared clip arrived as "photo sent" on both sides.
+ *
+ * The sender's own words win; only a body-less message gets a synthetic label.
+ * A document is checked before [mediaUrl] because its file also rides in
+ * `mediaUrl` — testing that first called every document a photo.
+ */
+internal fun messagePreviewLabel(
+    body: String,
+    mediaUrl: String?,
+    sharedPostId: String?,
+    sharedPostIsVideo: Boolean,
+    documentName: String? = null,
+): String = when {
+    body.isNotEmpty() -> body
+    sharedPostId != null -> if (sharedPostIsVideo) "📹 Shared a clip" else "Shared a post"
+    documentName != null -> "📎 $documentName"
+    mediaUrl != null -> "📷 Photo"
+    else -> ""
 }
 
 @Serializable

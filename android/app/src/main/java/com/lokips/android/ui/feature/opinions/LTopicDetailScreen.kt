@@ -1,37 +1,46 @@
 package com.lokips.android.ui.feature.opinions
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
@@ -40,8 +49,7 @@ import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
-import com.lokips.android.ui.components.LokipsPillButton
-import com.lokips.android.ui.components.PillKind
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -204,6 +212,24 @@ class LTopicDetailViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The creator deleting the topic, and every opinion in it (the server
+     * checks it's theirs). [onDeleted] leaves the thread; lists that load once
+     * per visit drop it via [deletedTopicIds], the rest refresh on return.
+     */
+    fun deleteTopic(onResult: (String) -> Unit, onDeleted: () -> Unit) {
+        val topic = _ui.value.topic ?: return
+        viewModelScope.launch {
+            runCatching { repository.deleteTopic(topic.id) }
+                .onSuccess {
+                    deletedTopicIds += topic.id
+                    onResult("Topic deleted")
+                    onDeleted()
+                }
+                .onFailure { e -> onResult(e.userMessage("Couldn't delete the topic.")) }
+        }
+    }
+
     fun report(opinion: Opinion, onResult: (String) -> Unit) {
         viewModelScope.launch {
             runCatching { repository.report(opinion.id, "inappropriate") }
@@ -247,10 +273,11 @@ class LTopicDetailViewModel @Inject constructor(
 }
 
 /**
- * An L.Topic's thread: the topic in the top bar (logo, name, creator), its
- * description and counts, a pinned "Write opinion", then the opinions
- * best-first, each laid out like a feed post. [focusOpinionId] highlights and
- * scrolls to one opinion (shared links, and "My Opinions" → topic).
+ * An L.Topic's thread (iOS `ThreadView`): the topic's name and creator centred
+ * in the bar, its description, counts, share and save, a full-width "Write
+ * opinion", then the opinions best-first. [focusOpinionId] highlights and
+ * scrolls to one opinion (shared links, and "My Opinions" → topic). The
+ * creator gets a ⋯ in the bar to delete the topic.
  */
 @Composable
 fun LTopicDetailScreen(
@@ -260,6 +287,7 @@ fun LTopicDetailScreen(
     onBack: () -> Unit,
     onCreateTopic: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    onDeleted: () -> Unit,
     vm: LTopicDetailViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
@@ -270,7 +298,7 @@ fun LTopicDetailScreen(
 
     val topic = ui.topic
 
-    // Two header items (about, pinned button) sit above the opinions.
+    // Two header items (about, "Write opinion") sit above the opinions.
     LaunchedEffect(focusOpinionId, topic?.id) {
         if (focusOpinionId == null || topic == null) return@LaunchedEffect
         val index = ui.opinions.indexOfFirst { it.id == focusOpinionId }
@@ -294,6 +322,7 @@ fun LTopicDetailScreen(
         onDelete = { opinion -> vm.delete(opinion) { msg -> toast.show(msg) } },
         onReport = { opinion -> vm.report(opinion) { msg -> toast.show(msg) } },
         onLoadMore = vm::loadMore,
+        onDeleteTopic = { vm.deleteTopic(onResult = { msg -> toast.show(msg) }, onDeleted = onDeleted) },
     )
 
     if (ui.composing && topic != null) {
@@ -308,8 +337,7 @@ fun LTopicDetailScreen(
     }
 }
 
-/** Stateless body of [LTopicDetailScreen] — renderable headlessly (screenshot tests) with a mock state. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Stateless body of [LTopicDetailScreen] — renderable headlessly (screenshot tests) with a mock state. Light-only, like iOS. */
 @Composable
 internal fun LTopicDetailContent(
     ui: LTopicDetailViewModel.UiState,
@@ -328,28 +356,33 @@ internal fun LTopicDetailContent(
     onDelete: (Opinion) -> Unit,
     onReport: (Opinion) -> Unit,
     onLoadMore: () -> Unit,
-) {
+    onDeleteTopic: () -> Unit = {},
+) = OpinionsLight {
     val colors = LokipsTheme.colors
     // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
     val sorted = ui.opinions
     val topic = ui.topic
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        OpinionsTopBar(
+        OpinionsBar(
+            leading = { BackButton(onBack) },
             title = { if (topic != null) TopicBarTitle(topic, onOpenProfile) },
-            navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-            },
-            actions = {
-                // The reference header's small filled ▲▼ pair (decorative), then "create a topic".
+            trailing = {
+                // The reference bar's small filled ▲▼ pair (decorative), then "create a topic".
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.clearAndSetSemantics { },
+                    modifier = Modifier.padding(end = 4.dp).clearAndSetSemantics { },
                 ) {
-                    Icon(VoteIcons.UpFilled, null, tint = colors.blue, modifier = Modifier.size(13.dp))
-                    Icon(VoteIcons.DownFilled, null, tint = colors.blue, modifier = Modifier.size(13.dp))
+                    Icon(VoteIcons.UpFilled, null, tint = colors.blue, modifier = Modifier.size(14.dp))
+                    Icon(VoteIcons.DownFilled, null, tint = colors.blue, modifier = Modifier.size(14.dp))
                 }
-                IconButton(onClick = onCreateTopic) { Icon(Icons.Filled.Add, "Create a topic", tint = colors.ink) }
+                Icon(
+                    Icons.Filled.Add,
+                    "Create a topic",
+                    tint = colors.blue,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCreateTopic).padding(6.dp).size(24.dp),
+                )
+                if (topic != null && topic.isMine) TopicMenu(topic, onDeleteTopic)
             },
         )
 
@@ -361,64 +394,56 @@ internal fun LTopicDetailContent(
                 onAction = onBack,
             )
             topic == null -> OpinionsLoading()
-            else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                state = listState,
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 item(key = "about") {
-                    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 12.dp)) {
-                        Text(topic.description, style = LokipsType.sans(16), color = colors.ink, modifier = Modifier.padding(end = 6.dp))
-                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "${opinionsLabel(topic.opinionCount)} · ${CompactNumber.format(topic.views)} views",
-                                style = LokipsType.sans(13),
-                                color = colors.muted,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ShareAction { onShareTopic(topic) }
-                            SaveAction(topic.isSaved, onToggleSaveTopic)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(topic.description, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(opinionsLabel(topic.opinionCount), style = LokipsType.sans(15), color = colors.muted)
+                            ViewsLabel(topic.views)
+                            ShareButton(colors.muted) { onShareTopic(topic) }
+                            SaveButton(topic.isSaved, colors.ink, onToggleSaveTopic)
                         }
                     }
                 }
-                stickyHeader(key = "write") {
-                    Column(Modifier.fillMaxWidth().background(colors.background)) {
-                        LokipsPillButton(
-                            text = "Write opinion",
-                            onClick = onWrite,
-                            height = 40.dp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                        HorizontalDivider(color = colors.border)
+                item(key = "write") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clip(LokipsShapes.pill)
+                            .background(colors.ink)
+                            .clickable(role = Role.Button, onClick = onWrite),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Write opinion", style = LokipsType.sans(15, FontWeight.Bold), color = colors.background)
                     }
                 }
                 if (sorted.isEmpty()) {
-                    item(key = "empty") {
-                        EmptyStateView(icon = LokipsIcons.Opinions, title = "No opinions yet", message = "Be the first to share yours.")
-                    }
+                    item(key = "empty") { OpinionsNote("No opinions yet. Be the first.", Modifier.padding(vertical = 40.dp)) }
                 }
                 items(sorted, key = { it.id }) { opinion ->
                     LaunchedEffect(opinion.id) { onSeen(opinion.id) }
-                    // animateItem: a re-ranked row slides to its new place, so the eye can follow the vote.
-                    Column(Modifier.animateItem()) {
-                        OpinionCard(
-                            opinion = opinion,
-                            onVote = { dir -> onVote(opinion.id, dir) },
-                            onShare = { onShare(topic, opinion) },
-                            onToggleSave = { onToggleSave(opinion) },
-                            onDelete = { onDelete(opinion) },
-                            onReport = { onReport(opinion) },
-                            highlight = opinion.id == focusOpinionId,
-                        )
-                        HorizontalDivider(color = colors.border)
-                    }
+                    OpinionCard(
+                        opinion = opinion,
+                        onVote = { dir -> onVote(opinion.id, dir) },
+                        onShare = { onShare(topic, opinion) },
+                        onToggleSave = { onToggleSave(opinion) },
+                        onDelete = { onDelete(opinion) },
+                        onReport = { onReport(opinion) },
+                        highlight = opinion.id == focusOpinionId,
+                        // animateItem: a re-ranked row slides to its new place, so the eye can follow the vote.
+                        modifier = Modifier.animateItem(),
+                    )
                 }
                 if (ui.cursor != null) {
                     item(key = "more") {
-                        LokipsPillButton(
-                            text = "Show more",
-                            onClick = onLoadMore,
-                            kind = PillKind.OUTLINE_BRAND,
-                            height = 36.dp,
-                            fontSize = 14,
-                            modifier = Modifier.padding(horizontal = 96.dp, vertical = 16.dp),
-                        )
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutlinePill("Show more", onLoadMore) }
                     }
                 }
             }
@@ -426,16 +451,52 @@ internal fun LTopicDetailContent(
     }
 }
 
-/** Logo, `L.name`, and "by @creator · Created …" (tap → their profile). */
+/** iOS's principal item: the name (headline, blue) over "by (@creator)" (caption bold, blue; tap → their profile). */
 @Composable
 private fun TopicBarTitle(topic: LTopic, onOpenProfile: (String) -> Unit) {
+    val colors = LokipsTheme.colors
     val handle = topic.creatorHandle
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        TopicMark(topic.name, topic.logo, size = 32.dp)
-        BarTitle(
-            title = topic.name,
-            subtitle = if (handle.isNotEmpty()) "by @$handle · ${topicCreatedLabel(topic.createdAt)}" else topicCreatedLabel(topic.createdAt),
-            onSubtitle = if (handle.isNotEmpty()) ({ onOpenProfile(handle) }) else null,
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(topic.name, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.blue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (handle.isNotEmpty()) {
+            Text(
+                "by (@$handle)",
+                style = LokipsType.sans(12, FontWeight.Bold),
+                color = colors.blue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { onOpenProfile(handle) },
+            )
+        }
+    }
+}
+
+/**
+ * The creator's ⋯ — the feed post card's menu, with just "Delete topic".
+ * Confirmed first: it takes every opinion in the topic with it.
+ */
+@Composable
+private fun TopicMenu(topic: LTopic, onDelete: () -> Unit) {
+    val colors = LokipsTheme.colors
+    var open by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    Box {
+        Icon(
+            Icons.Filled.MoreHoriz,
+            "Topic options",
+            tint = colors.blue,
+            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { open = true }.padding(6.dp).size(24.dp),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Delete topic", color = colors.error) }, onClick = { open = false; confirming = true })
+        }
+    }
+    if (confirming) {
+        ConfirmDeleteDialog(
+            title = "Delete ${topic.name}?",
+            message = "The topic and every opinion in it are removed for everyone. This can't be undone.",
+            onConfirm = { confirming = false; onDelete() },
+            onDismiss = { confirming = false },
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.lokips.android.ui.feature.messages
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,11 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,14 +63,20 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.lokips.android.data.model.SendMessagePayload
 import com.lokips.android.data.model.ShareRecipient
 import com.lokips.android.data.repository.MessageRepository
+import com.lokips.android.ui.feature.feed.rememberFeedVideoPlayer
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -91,6 +104,7 @@ private const val MAX_RECIPIENTS = 5
  * §2 (hiding the preview when search takes focus) is implemented below via
  * `searchFocused`. Web's `SendPostDialog.tsx` is the same screen. This must match iOS `SendPostView.swift` exactly — change both together.
  */
+@OptIn(ExperimentalFoundationApi::class) // stickyHeader
 @Composable
 fun SendPostScreen(
     postId: String,
@@ -102,6 +116,8 @@ fun SendPostScreen(
     onBack: () -> Unit,
     onCopyLink: (String) -> Unit,
     onShareExternally: (String) -> Unit,
+    /** The clip to play when the preview is tapped; falls back to [mediaUrl]. */
+    videoUrl: String? = null,
     viewModel: SendPostViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -131,7 +147,18 @@ fun SendPostScreen(
 
     LaunchedEffect(ui.sendComplete) { if (ui.sendComplete) onBack() }
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            // MainActivity is enableEdgeToEdge(), which turns the manifest's
+            // adjustResize into a no-op: the window no longer shrinks for the
+            // keyboard, it only reports an IME inset. Nothing here consumed it,
+            // so the keyboard covered the composer and the lower rows. Same
+            // idiom as ConversationScreen: union() = max per side, and the
+            // shell has already consumed the nav-bar part, so nothing doubles.
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+    ) {
         // Header — back, title, then Copy link + WhatsApp. §1: "These stay on
         // every state", so they must survive the §2 search-focused state too.
         Row(
@@ -181,34 +208,34 @@ fun SendPostScreen(
         }
         HorizontalDivider(color = colors.border)
 
-        // §2: when search has focus the field is pinned under the header and the
-        // list gets the whole remaining height. The preview is removed from the
-        // tree rather than hidden, so it cannot overlay a half-drawn row.
-        if (searchFocused) {
-            SearchField(
-                query = ui.query,
-                focused = true,
-                onFocusChange = { searchFocused = it },
-                onClear = {
-                    viewModel.onQueryChange("")
-                    focusManager.clearFocus()
-                },
-                onChange = { viewModel.onQueryChange(it) },
-            )
-        }
-
+        // §2: when search has focus the preview leaves the tree (removed rather
+        // than hidden, so it can't overlay a half-drawn row) and the field sits
+        // pinned under the header with the list below it.
+        //
+        // There is exactly ONE search field, a keyed sticky header. It used to
+        // be two — one inside the preview item, a second composed above the
+        // list once focused — so the tap that focused the first one also
+        // removed it: the focused field and its keyboard session were torn down
+        // mid-tap and the page jumped, leaving an unfocused copy under the
+        // header. A stable key keeps the same field, focus and all, while the
+        // preview item above it comes and goes; being sticky is what pins it.
         LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
             if (!searchFocused) {
-                item {
-                    MediaPreview(mediaUrl, isVideo, authorHandle, authorAvatarUrl)
-                    SearchField(
-                        query = ui.query,
-                        focused = false,
-                        onFocusChange = { searchFocused = it },
-                        onClear = { viewModel.onQueryChange("") },
-                        onChange = { viewModel.onQueryChange(it) },
-                    )
+                item(key = "preview") {
+                    MediaPreview(mediaUrl, videoUrl, isVideo, authorHandle, authorAvatarUrl)
                 }
+            }
+            stickyHeader(key = "search") {
+                SearchField(
+                    query = ui.query,
+                    focused = searchFocused,
+                    onFocusChange = { searchFocused = it },
+                    onClear = {
+                        viewModel.onQueryChange("")
+                        focusManager.clearFocus()
+                    },
+                    onChange = { viewModel.onQueryChange(it) },
+                )
             }
             items(ui.recipients, key = { it.id }) { r ->
                 RecipientRow(
@@ -251,30 +278,80 @@ fun SendPostScreen(
 /**
  * The media and nothing else. Both overlays sit ON it: handle pill lower-right,
  * media-type badge upper-right in a small dark circle.
+ *
+ * A clip is tap-to-play / tap-to-pause (it used to be a dead poster with a play
+ * glyph that did nothing). The player is the feed's own
+ * [rememberFeedVideoPlayer] — looping, sound on, paused when the app
+ * backgrounds, released when this preview leaves composition (which includes
+ * search taking focus). It gets a URL only on the first tap, so opening the
+ * screen downloads nothing.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun MediaPreview(
     mediaUrl: String?,
+    videoUrl: String?,
     isVideo: Boolean,
     authorHandle: String,
     authorAvatarUrl: String?,
 ) {
+    val playable = if (isVideo) videoUrl ?: mediaUrl else null
+    var started by remember { mutableStateOf(false) }
+    val player = rememberFeedVideoPlayer(if (started) playable else null)
+    var paused by remember { mutableStateOf(false) }
+    // The poster stays on top until the first frame is drawn, so the tap
+    // doesn't flash a black buffering box.
+    var firstFrame by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
+            override fun onRenderedFirstFrame() { firstFrame = true }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
+
     Box(
         Modifier.fillMaxWidth().padding(16.dp).height(260.dp)
-            .clip(RoundedCornerShape(16.dp)).background(Color.Black),
+            .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+            // Null player = preview/screenshot render: nothing to play.
+            .clickable(enabled = playable != null && player != null) {
+                if (!started) {
+                    started = true
+                } else {
+                    player?.let { it.playWhenReady = !it.playWhenReady }
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = mediaUrl,
-            contentDescription = null,
-            // Fit, never crop — same rule as the feed (see MediaAspect).
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (isVideo) {
+        if (started && player != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        // Fit, never crop — same as the feed's inline surface.
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                    }
+                },
+                update = { view -> view.player = player },
+                onRelease = { view -> view.player = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (!firstFrame) {
+            AsyncImage(
+                model = mediaUrl,
+                contentDescription = null,
+                // Fit, never crop — same rule as the feed (see MediaAspect).
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (isVideo && (!started || paused)) {
             Icon(
                 Icons.Filled.PlayArrow,
-                contentDescription = null,
+                contentDescription = "Play video",
                 tint = Color.White,
                 modifier = Modifier.size(44.dp),
             )
@@ -324,38 +401,41 @@ private fun SearchField(
     onChange: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    TextField(
-        value = query,
-        onValueChange = onChange,
-        placeholder = { Text("Search people", style = LokipsType.sans(15), color = colors.muted) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.muted) },
-        trailingIcon = {
-            if (focused || query.isNotEmpty()) {
-                // Clearing is one of the three ways §2 says the preview comes
-                // back, so it drops focus too rather than only emptying text.
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = "Clear search",
-                    tint = colors.muted,
-                    modifier = Modifier.clickable { onClear() },
-                )
-            }
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = colors.hover,
-            unfocusedContainerColor = colors.hover,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .onFocusChanged { onFocusChange(it.isFocused) },
-    )
-    Spacer(Modifier.size(8.dp))
+    // Opaque and padded on all sides: as the sticky header, rows scroll
+    // beneath it, and pinned under the header it needs its own top gap
+    // (it used to sit flush against the divider).
+    Box(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        TextField(
+            value = query,
+            onValueChange = onChange,
+            placeholder = { Text("Search people", style = LokipsType.sans(15), color = colors.muted) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.muted) },
+            trailingIcon = {
+                if (focused || query.isNotEmpty()) {
+                    // Clearing is one of the three ways §2 says the preview comes
+                    // back, so it drops focus too rather than only emptying text.
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "Clear search",
+                        tint = colors.muted,
+                        modifier = Modifier.clickable { onClear() },
+                    )
+                }
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = colors.hover,
+                unfocusedContainerColor = colors.hover,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onFocusChange(it.isFocused) },
+        )
+    }
 }
 
 @Composable

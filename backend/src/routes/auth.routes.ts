@@ -70,8 +70,9 @@ function assertPasswordPolicy(password: string): void {
 const passwordField = z.string().min(1).max(200);
 
 /**
- * How long an unverified signup holds its username/email before the row is
- * swept and the name becomes available again.
+ * How long an unverified signup (and its emailed code's account details) lives
+ * before the row is swept. It holds its EMAIL for that long, never its
+ * username — see migration 051.
  */
 const PENDING_SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
 const EMAIL_OTP_TTL_MS = 10 * 60 * 1000;
@@ -202,6 +203,10 @@ const routes: FastifyPluginAsync = async (app) => {
    * username. Now the registration lives in `pending_signups` (24h TTL) and the
    * real `users` row is created only by `POST /auth/email-verify/confirm`.
    *
+   * A pending signup does NOT reserve its username (2026-10-04, migration 051):
+   * until an email is verified the name is free for anyone, so two people may
+   * both be mid-signup with it and the first to confirm their code gets it.
+   *
    * Contract change for clients: the response contains NO `token` and NO `user`.
    *   201 { pending: true, email, expiresAt, devCode? }
    * The token + user arrive from `/auth/email-verify/confirm`.
@@ -211,8 +216,6 @@ const routes: FastifyPluginAsync = async (app) => {
     assertPasswordPolicy(body.password);
     const db = getDb();
 
-    // Free up any abandoned reservations before testing availability, so a
-    // username parked by a signup nobody finished becomes claimable again.
     await sweepExpiredPendingSignups();
 
     const existsUsername = await db.prepare('SELECT 1 FROM users WHERE username = ?').get(body.username);
@@ -223,9 +226,6 @@ const routes: FastifyPluginAsync = async (app) => {
     // Same person restarting signup (possibly with a different username):
     // drop their old reservation so it does not collide with itself.
     await db.prepare('DELETE FROM pending_signups WHERE email = ?').run(body.email);
-
-    const pendingUsername = await db.prepare('SELECT 1 FROM pending_signups WHERE username = ?').get(body.username);
-    if (pendingUsername) throw Conflict('username already taken');
 
     const now = Date.now();
     const passwordHash = await hashPassword(body.password);
@@ -247,8 +247,9 @@ const routes: FastifyPluginAsync = async (app) => {
           now + PENDING_SIGNUP_TTL_MS,
         );
     } catch (err) {
-      // Lost a race against a concurrent signup for the same username/email.
-      if (isUniqueViolation(err)) throw Conflict('username already taken');
+      // Lost a race against a concurrent signup for the same email (the only
+      // unique column left on pending_signups).
+      if (isUniqueViolation(err)) throw Conflict('email already registered');
       throw err;
     }
 
@@ -538,6 +539,13 @@ const routes: FastifyPluginAsync = async (app) => {
       | undefined;
 
     if (pending) {
+      // The username was never reserved, so someone else may have verified
+      // with it since this signup started. Say so in words the clients route
+      // on (/username/ → back to the username step); the pending row stays, so
+      // a retry of POST /auth/signup with a new name just replaces it.
+      if (await db.prepare('SELECT 1 FROM users WHERE username = ?').get(pending.username)) {
+        throw Conflict(`username @${pending.username} was just taken — go back and choose another`);
+      }
       const id = makeId('usr');
       const now = Date.now();
       const joined = new Date(now).toISOString();

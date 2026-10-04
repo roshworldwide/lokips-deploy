@@ -162,6 +162,13 @@ describe('share recipients + inbox share card', () => {
     expect(msg).toBeTruthy();
     expect(msg.sharedPost.id).toBe(postId);
     expect(msg.sharedPost.author.username).toBe(sender.user.username);
+
+    // The inbox row says what the body-less message was, so no client has to
+    // guess "📷 Photo" for it.
+    const inbox = await app.inject({ method: 'GET', url: `${BASE}/conversations`, headers: friend.auth });
+    const row = (inbox.json().conversations as any[]).find((c) => c.id === conversationId);
+    expect(row.lastMessage).toMatchObject({ body: '', sharedPostId: postId, mediaUrl: null });
+    expect(row.lastMessage).toHaveProperty('sharedPostMediaType');
   });
 
   it('rejects a share of a post that does not exist', async () => {

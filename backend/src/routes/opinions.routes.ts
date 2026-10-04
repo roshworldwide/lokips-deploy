@@ -10,7 +10,9 @@ import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
 import { authorActiveSql } from './posts.routes.js';
 
 /**
- * Opinions (migration 044): public, permanent L.Topics and anonymous opinions.
+ * Opinions (migration 044): public L.Topics and anonymous opinions. A topic's
+ * creator may delete it (and with it every opinion in it); an author may delete
+ * their own opinion. Nobody else can remove either — there is no moderator role.
  *
  * The anonymity contract lives in `serializeOpinion`: an opinion goes out with
  * its author's `opinion_id` pseudonym plus the VIEWER's own state (`isMine`,
@@ -120,7 +122,7 @@ function opinionSelect(extraCols = '', extraJoin = ''): string {
     FROM opinions o JOIN users u ON u.id = o.user_id ${extraJoin}`;
 }
 
-function serializeTopic(r: TopicRow) {
+function serializeTopic(r: TopicRow, viewerId: string) {
   return {
     id: r.id,
     slug: r.slug,
@@ -132,6 +134,9 @@ function serializeTopic(r: TopicRow) {
     views: r.views,
     creatorHandle: r.creator_handle,
     isSaved: r.is_saved,
+    // Safe to expose: topics are attributed on purpose (the handle is above).
+    // Lets clients offer "Delete topic" without comparing handles.
+    isMine: r.user_id === viewerId,
   };
 }
 
@@ -229,7 +234,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // Creators are public, so the platform-wide block rule applies to topics.
     const hidden = await hiddenUserIds(me);
     return {
-      topics: items.filter((r) => !hidden.has(r.user_id)).map(serializeTopic),
+      topics: items.filter((r) => !hidden.has(r.user_id)).map((r) => serializeTopic(r, me)),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.created_at, last.id) : null,
     };
   });
@@ -266,7 +271,7 @@ const routes: FastifyPluginAsync = async (app) => {
       throw e;
     }
     reply.code(201);
-    return { topic: serializeTopic(topic!) };
+    return { topic: serializeTopic(topic!, me) };
   });
 
   app.get('/topics/:idOrSlug', { preHandler: requireUser }, async (req) => {
@@ -291,11 +296,38 @@ const routes: FastifyPluginAsync = async (app) => {
           .get(me, me, q.focus, topic.id)) as OpinionRow | undefined)
       : undefined;
     return {
-      topic: serializeTopic(topic),
+      topic: serializeTopic(topic, me),
       opinions: rows.slice(0, limit).map((r) => serializeOpinion(r, me)),
       nextCursor: rows.length > limit ? String(offset + limit) : null,
       focus: focus ? serializeOpinion(focus, me) : null,
     };
+  });
+
+  /**
+   * Creator-only. Opinions, votes, saves and reports go with it via ON DELETE
+   * CASCADE; the view log has no FK (it keys topics and opinions alike), so its
+   * rows are cleared here in the same transaction.
+   */
+  app.delete('/topics/:idOrSlug', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { idOrSlug } = parseParams(req, TopicParam);
+    const db = getDb();
+    const row = (await db.prepare('SELECT id, user_id FROM ltopics WHERE id = ? OR slug = ?').get(idOrSlug, idOrSlug)) as
+      | { id: string; user_id: string }
+      | undefined;
+    if (!row) throw NotFound('topic');
+    if (row.user_id !== me) throw Forbidden('not your topic');
+    await db.transaction(async () => {
+      await db
+        .prepare(
+          `DELETE FROM opinion_view_log
+            WHERE (kind = 'topic' AND target_id = ?)
+               OR (kind = 'opinion' AND target_id IN (SELECT id FROM opinions WHERE topic_id = ?))`,
+        )
+        .run(row.id, row.id);
+      await db.prepare('DELETE FROM ltopics WHERE id = ?').run(row.id);
+    })();
+    return { ok: true };
   });
 
   app.post('/topics/:idOrSlug/save', { preHandler: requireUser }, async (req) => {
@@ -393,7 +425,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .all(me, me, me)) as OpinionRow[];
     const hidden = await hiddenUserIds(me);
     return {
-      topics: topics.filter((r) => !hidden.has(r.user_id)).map(serializeTopic),
+      topics: topics.filter((r) => !hidden.has(r.user_id)).map((r) => serializeTopic(r, me)),
       opinions: opinions.map((r) => serializeOpinion(r, me)),
     };
   });

@@ -170,8 +170,10 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     val drawerAccounts: DrawerAccountsViewModel = hiltViewModel()
     // "login" | "signup" while the add-account sheet is open, else null.
     var addAccountMode by remember { mutableStateOf<String?>(null) }
-    // A successful sign-in swaps the active user — close the sheet.
-    LaunchedEffect(user.id) { addAccountMode = null }
+    // A successful sign-in swaps the active user — close the sheet. Coming
+    // back from an add-account signup's code screen ("back") reopens it, and
+    // SignupScreen restores the draft one step back (SignupDraft).
+    LaunchedEffect(user.id) { addAccountMode = if (SignupDraft.resumeStep != null) "signup" else null }
 
     // Route a notification tap (carried via DeepLinkBus) — mirrors iOS routeFromPush:
     // a DM opens Messages + the conversation; everything else opens Activity.
@@ -283,6 +285,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 SendPostScreen(
                     postId = route.postId,
                     mediaUrl = route.mediaUrl,
+                    videoUrl = route.videoUrl,
                     isVideo = route.isVideo,
                     authorHandle = route.authorHandle,
                     authorAvatarUrl = route.authorAvatarUrl,
@@ -359,6 +362,10 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     conversationId = e.toRoute<ConversationRoute>().conversationId,
                     onBack = { nav.popBackStack() },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    // A shared card: a clip plays in Clips from that clip (same
+                    // route as a Search clip tile), any other post opens its page.
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onOpenClip = { nav.navigate(VideosRoute(startPostId = it)) },
                 )
             }
             composable<NewMessageRoute> {
@@ -449,6 +456,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onBack = { nav.popBackStack() },
                     onCreateTopic = { nav.navigate(CreateLTopicRoute) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    // The creator deleted it: back to the Opinions home, or wherever the thread was opened from.
+                    onDeleted = { if (!nav.popBackStack(OpinionsRoute, inclusive = false)) nav.popBackStack() },
                 )
             }
             composable<MyOpinionsRoute> {
@@ -483,6 +492,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                             SendPostRoute(
                                 postId = reel.postId ?: reel.id,
                                 mediaUrl = reel.thumbnail ?: reel.video,
+                                videoUrl = reel.video,
                                 isVideo = true,
                                 authorHandle = reel.authorHandle,
                                 authorAvatarUrl = reel.authorAvatar,

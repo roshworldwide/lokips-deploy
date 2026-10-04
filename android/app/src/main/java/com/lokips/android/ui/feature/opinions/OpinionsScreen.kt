@@ -1,6 +1,8 @@
 package com.lokips.android.ui.feature.opinions
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,13 +18,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -36,7 +43,9 @@ import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +77,7 @@ class OpinionsViewModel @Inject constructor(
         _ui.update { s -> s.copy(topics = s.topics.map { t -> counts.topics[t.id]?.let { t.copy(views = it) } ?: t }) }
     }
 
-    /** Called on every entry, so coming back from a thread refreshes the counts. */
+    /** Called on every entry, so coming back from a thread refreshes the counts (and drops a deleted topic). */
     fun load() {
         viewModelScope.launch {
             runCatching { repository.topics() }
@@ -146,9 +155,9 @@ class OpinionsViewModel @Inject constructor(
 }
 
 /**
- * Opinions home — the drawer destination that took Saved's slot. Every
- * L.Topic, newest first, laid out like the feed, "My Opinions" in the top bar,
- * and the feed's "+" button to start a topic.
+ * Opinions home (iOS `HomeView`) — the drawer destination that took Saved's
+ * slot. Every L.Topic, newest first, as [TopicCard]s; "My Opinions" at the
+ * top right and the blue "+" to start a topic.
  */
 @Composable
 fun OpinionsScreen(
@@ -190,7 +199,7 @@ fun OpinionsScreen(
     }
 }
 
-/** Stateless body of [OpinionsScreen] — Roborazzi-renderable with a mock state. */
+/** Stateless body of [OpinionsScreen] — Roborazzi-renderable with a mock state. Light-only, like iOS. */
 @Composable
 internal fun OpinionsContent(
     ui: OpinionsViewModel.UiState,
@@ -205,14 +214,37 @@ internal fun OpinionsContent(
     onSeen: (String) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit = {},
-) {
+) = OpinionsLight {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
-            OpinionsTopBar(
-                title = { BarTitle("Opinions", "Anonymous, under your opinion ID") },
-                navigationIcon = { IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) } },
-                actions = { BarTextAction("My Opinions", onOpenMine) },
+            OpinionsBar(
+                // The drawer avatar every root screen has — the way back to Social.
+                leading = { IconButton(onClick = onOpenDrawer) { DrawerAvatar() } },
+                title = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Opinions", style = LokipsType.sans(22, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        Text(
+                            "Opinions are anonymous, under your opinion ID.",
+                            style = LokipsType.sans(12),
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                trailing = {
+                    Text(
+                        "My Opinions",
+                        style = LokipsType.sans(15, FontWeight.Bold),
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clip(LokipsShapes.pill)
+                            .border(1.dp, colors.blue, LokipsShapes.pill)
+                            .clickable(role = Role.Button, onClick = onOpenMine)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                },
             )
             when {
                 !ui.loaded -> OpinionsLoading()
@@ -222,13 +254,7 @@ internal fun OpinionsContent(
                     actionLabel = "Try again",
                     onAction = onRetry,
                 )
-                ui.topics.isEmpty() -> EmptyStateView(
-                    icon = LokipsIcons.Opinions,
-                    title = "No L.Topics yet",
-                    message = "Start the first one. Opinions on it stay anonymous.",
-                    actionLabel = "Create a topic",
-                    onAction = onCreateTopic,
-                )
+                ui.topics.isEmpty() -> OpinionsNote("No L.Topics yet.", Modifier.padding(top = 64.dp))
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(ui.topics, key = { it.id }) { topic ->
                         LaunchedEffect(topic.id) { onSeen(topic.id) }
@@ -250,18 +276,19 @@ internal fun OpinionsContent(
                 }
             }
         }
-        // The feed's compose button, starting a topic here.
+        // iOS's floating "+": a 56dp blue circle with a soft shadow, 20dp in from the corner.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 18.dp)
+                .padding(20.dp)
+                .shadow(6.dp, CircleShape)
                 .size(56.dp)
                 .clip(CircleShape)
                 .background(colors.blue)
-                .clickable(onClick = onCreateTopic),
+                .clickable(role = Role.Button, onClick = onCreateTopic),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Add, "Create a topic", tint = Color.White, modifier = Modifier.size(26.dp))
+            Icon(Icons.Filled.Add, "Create a topic", tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }
 }

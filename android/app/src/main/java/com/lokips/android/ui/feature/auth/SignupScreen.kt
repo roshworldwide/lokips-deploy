@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.auth
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,6 +73,42 @@ data class SignupUiState(
     val signedIn: Boolean = false,
 )
 
+/**
+ * What the user typed in the signup wizard, kept OUTSIDE the composable.
+ *
+ * The email-code step is not part of this wizard: once signup is accepted the
+ * root gate swaps the wizard out for `EmailVerificationScreen`, and leaving
+ * that screen swaps a FRESH wizard (or the landing) back in. So "back" on the
+ * code screen used to throw away every field. Now that screen sets
+ * [resumeStep] before cancelling, and whichever host comes back (AuthFlow
+ * signed out, MainScaffold's add-account sheet) reopens the wizard, which
+ * restores these fields one step back.
+ *
+ * In memory only, never persisted — it holds the password. Main thread only.
+ * Not account-scoped on purpose: it belongs to an account that doesn't exist
+ * yet, and is cleared when that account is created or the wizard is closed.
+ */
+internal object SignupDraft {
+    var name = ""
+    var email = ""
+    var dobMonth = ""
+    var dobDay = ""
+    var dobYear = ""
+    var username = ""
+    var password = ""
+    /** Step to reopen on: 3 (password) after back from the code, 2 (username) when it was taken. */
+    var resumeStep: Int? = null
+    /** Shown on the reopened step, e.g. "username @x was just taken …". */
+    var resumeError: String? = null
+
+    val hasData: Boolean get() = email.isNotEmpty()
+
+    fun clear() {
+        name = ""; email = ""; dobMonth = ""; dobDay = ""; dobYear = ""
+        username = ""; password = ""; resumeStep = null; resumeError = null
+    }
+}
+
 @HiltViewModel
 class SignupViewModel @Inject constructor(
     private val sessionManager: SessionManager,
@@ -110,6 +147,16 @@ class SignupViewModel @Inject constructor(
             }
             if (seq == checkSeq) _state.value = _state.value.copy(usernameStatus = status)
         }
+    }
+
+    /**
+     * Forget the last attempt's outcome. The add-account sheet's VM is
+     * Activity-scoped and outlives the sheet — the gate swaps the whole app out
+     * the moment signup is accepted — so a reopened sheet would otherwise see
+     * `signedIn = true` and close itself at once.
+     */
+    fun clearOutcome() {
+        _state.value = _state.value.copy(signedIn = false, isLoading = false, serverError = null)
     }
 
     fun createAccount(name: String, username: String, email: String, password: String) {
@@ -154,20 +201,33 @@ fun SignupScreen(
     onClose: () -> Unit,
     viewModel: SignupViewModel = hiltViewModel(),
 ) {
+    // Before reading state: see clearOutcome. And: reopened from the code
+    // screen's back → the same fields, one step back; otherwise start empty.
+    val resumeStep = remember {
+        viewModel.clearOutcome()
+        SignupDraft.resumeStep.also { if (it == null) SignupDraft.clear() }
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var step by remember { mutableStateOf(1) }
-    var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var dobMonth by remember { mutableStateOf("") }
-    var dobDay by remember { mutableStateOf("") }
-    var dobYear by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var step by remember { mutableStateOf(resumeStep ?: 1) }
+    var name by remember { mutableStateOf(SignupDraft.name) }
+    var email by remember { mutableStateOf(SignupDraft.email) }
+    var dobMonth by remember { mutableStateOf(SignupDraft.dobMonth) }
+    var dobDay by remember { mutableStateOf(SignupDraft.dobDay) }
+    var dobYear by remember { mutableStateOf(SignupDraft.dobYear) }
+    var username by remember { mutableStateOf(SignupDraft.username) }
+    var password by remember { mutableStateOf(SignupDraft.password) }
     var showPassword by remember { mutableStateOf(false) }
-    var stepError by remember { mutableStateOf<String?>(null) }
+    var stepError by remember { mutableStateOf(SignupDraft.resumeError) }
     var dobError by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        SignupDraft.resumeStep = null
+        SignupDraft.resumeError = null
+        // Re-check a restored username so step 2's Next works (and a name taken
+        // meanwhile shows as taken).
+        if (username.isNotEmpty()) viewModel.checkUsername(username)
+    }
     LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
 
     val months = remember {
@@ -184,8 +244,18 @@ fun SignupScreen(
 
     fun back() {
         stepError = null
-        if (step > 1) step -= 1 else onClose()
+        if (step > 1) {
+            step -= 1
+        } else {
+            SignupDraft.clear() // closing the wizard on purpose
+            onClose()
+        }
     }
+
+    // System back = one step back, like the top-left arrow; without this it
+    // closed the whole wizard (or, in the add-account sheet, reached the app
+    // underneath) from any step.
+    BackHandler { back() }
 
     fun next1() {
         stepError = null
@@ -238,6 +308,14 @@ fun SignupScreen(
             if (password.length < 8) {
                 stepError = "Password must be at least 8 characters"
             } else {
+                // Kept for the code screen's back (see SignupDraft).
+                SignupDraft.name = name
+                SignupDraft.email = email
+                SignupDraft.dobMonth = dobMonth
+                SignupDraft.dobDay = dobDay
+                SignupDraft.dobYear = dobYear
+                SignupDraft.username = username
+                SignupDraft.password = password
                 viewModel.createAccount(name, username, email, password)
             }
         },

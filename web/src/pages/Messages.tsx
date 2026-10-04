@@ -9,7 +9,8 @@ import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
 import { useDebounce } from '@/hooks/useDebounce';
-import { ApiConversation, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
+import { ApiConversation, ConversationLastMessage, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
+import { ImageViewer } from '@/components/ImageViewer';
 import { searchUsers } from '@/lib/api/users';
 import {
   blockUserApi,
@@ -65,6 +66,21 @@ function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | nul
     return <CheckCheck style={{ ...size, opacity: 0.85 }} aria-label="Delivered" />;
   }
   return <Check style={{ ...size, opacity: 0.85 }} aria-label="Sent" />;
+}
+
+/**
+ * The inbox line for the last message. The sender's words win; a body-less
+ * message is labelled from what it carries (`GET /conversations`' additive
+ * fields). The apps called every empty body "📷 Photo", so a shared clip read
+ * as "photo sent / received" on both sides; this used to fall through to the
+ * placeholder. Same rule as Android's `messagePreviewLabel` (Message.kt).
+ */
+function lastMessageLabel(m: ConversationLastMessage | null): string {
+  if (!m) return '';
+  if (m.body) return m.body;
+  if (m.sharedPostId) return m.sharedPostMediaType === 'video' ? 'Shared a clip' : 'Shared a post';
+  if (m.mediaUrl) return 'Photo';
+  return '';
 }
 
 function fmtTime(ts: number | undefined | null): string {
@@ -319,7 +335,7 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   }}>
                     {conv.lastMessage?.senderId === myId ? 'You: ' : ''}
-                    {conv.lastMessage?.body || 'Start chatting...'}
+                    {lastMessageLabel(conv.lastMessage) || 'Start chatting...'}
                   </div>
                   {conv.unreadCount > 0 && (
                     <div style={{
@@ -515,6 +531,13 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Tap a photo → full-screen viewer (Instagram). Decided by the bubble, not
+  // by an onClick on the <img>: the bubble captures the pointer on press, and
+  // Chrome and Firefox then fire the click at the bubble, so a handler on the
+  // photo would never run. `photoTap` = the press began on the photo and has
+  // been neither a swipe nor a long-press so far.
+  const photoTap = useRef(false);
+  const [viewerSrc, setViewerSrc] = useState<string | null>(null);
   const SWIPE_TRIGGER = 44; // px before the swipe counts as "reply"
   const LONG_PRESS_MS = 1500;
 
@@ -529,12 +552,14 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   const bubbleGestures = (msg: ChatMessage) => ({
     onPointerDown: (e: React.PointerEvent) => {
       touchStart.current = { x: e.clientX, y: e.clientY };
+      photoTap.current = !!(e.target as Element).closest('[data-chat-photo]');
       // Capture the pointer so a fast drag that leaves the bubble's bounds
       // (very easy with a mouse) keeps streaming move events here instead of
       // aborting the swipe via pointerleave.
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
       cancelLongPress();
       longPressTimer.current = setTimeout(() => {
+        photoTap.current = false;
         setActionMsg(msg);
         setSwipeId(null);
         setSwipeDx(0);
@@ -546,8 +571,11 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
       if (!start) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      // Any real movement cancels the long-press.
-      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) cancelLongPress();
+      // Any real movement cancels the long-press (and the photo tap).
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+        cancelLongPress();
+        photoTap.current = false;
+      }
       // Horizontal drag only; vertical wins go to the scroller.
       if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
         setSwipeId(msg.id);
@@ -565,9 +593,14 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
     // scrolling — reset cleanly instead of leaving a half-dragged bubble.
     onPointerCancel: () => {
       cancelLongPress();
+      photoTap.current = false;
       setSwipeId(null);
       setSwipeDx(0);
       touchStart.current = null;
+    },
+    onClick: () => {
+      if (photoTap.current && msg.mediaUrl) setViewerSrc(msg.mediaUrl);
+      photoTap.current = false;
     },
     // Desktop affordance retained.
     onDoubleClick: () => setReplyTo(msg),
@@ -776,8 +809,16 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
                     {repliedMsg.body.substring(0, 50)}…
                   </div>
                 )}
-                {msg.mediaUrl && (
-                  <img src={msg.mediaUrl} alt="" style={{ width: '100%', borderRadius: 12, marginBottom: 8 }} />
+                {/* A document's file also rides in mediaUrl (Android's
+                    messagePreviewLabel checks it first for that reason) — it
+                    is not a photo. A tap opens the viewer; see `photoTap`. */}
+                {msg.mediaUrl && !msg.document && (
+                  <img
+                    src={msg.mediaUrl}
+                    alt="Photo"
+                    data-chat-photo
+                    style={{ width: '100%', borderRadius: 12, marginBottom: 8, cursor: 'zoom-in' }}
+                  />
                 )}
                 {msg.document && (
                   <div style={{
@@ -817,6 +858,8 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
         })}
         <div ref={messagesEndRef} />
       </div>
+
+      <ImageViewer src={viewerSrc} onClose={() => setViewerSrc(null)} />
 
       {/* Long-press action sheet (WhatsApp-style) */}
       {actionMsg && (

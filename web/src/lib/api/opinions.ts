@@ -14,6 +14,8 @@ export interface ApiLTopic {
   views: number;
   creatorHandle: string;
   isSaved: boolean;
+  /** The viewer created it, so may delete it. Missing on older servers — treat as false. */
+  isMine?: boolean;
 }
 
 /** Anonymous: the author is only ever their `authorOpinionId` pseudonym. */
@@ -54,6 +56,9 @@ export const fetchLTopic = (idOrSlug: string, opts: { cursor?: string; focus?: s
   apiGet<{ topic: ApiLTopic; opinions: ApiOpinion[]; nextCursor: string | null; focus: ApiOpinion | null }>(
     `/opinions/topics/${encodeURIComponent(idOrSlug)}${qs(opts)}`,
   );
+
+/** Creator only (403 otherwise). Removes the topic and every opinion in it. */
+export const deleteLTopic = (idOrSlug: string) => apiDelete(`/opinions/topics/${encodeURIComponent(idOrSlug)}`);
 
 export const saveLTopic = (id: string, saved: boolean) =>
   apiPost<{ saved: boolean }>(`/opinions/topics/${encodeURIComponent(id)}/save`, { saved });

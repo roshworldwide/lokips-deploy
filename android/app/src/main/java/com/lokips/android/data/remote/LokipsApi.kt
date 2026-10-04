@@ -621,6 +621,10 @@ interface LokipsApi {
         @Query("focus") focus: String? = null,
     ): LTopicDetailEnvelope
 
+    /** Creator only (403 otherwise); takes every opinion in the topic with it. */
+    @DELETE("opinions/topics/{idOrSlug}")
+    suspend fun deleteLTopic(@Path("idOrSlug") idOrSlug: String): Response<Unit>
+
     @POST("opinions/topics/{id}/save")
     suspend fun saveLTopic(@Path("id") id: String, @Body body: OpinionSavePayload): Response<Unit>
 

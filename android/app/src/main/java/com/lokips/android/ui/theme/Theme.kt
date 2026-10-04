@@ -40,6 +40,10 @@ fun LokipsTheme(
             onSurface = colors.ink,
             surfaceVariant = colors.hover,
             onSurfaceVariant = colors.muted,
+            // Menus (DropdownMenu) paint surfaceContainer; left unset it is
+            // Material's baseline lavender, which made every ⋯ / More menu a
+            // different colour from the drawer and screens it opens over.
+            surfaceContainer = colors.surface,
             error = colors.error,
             onError = Color.White,
             outline = colors.border,
@@ -56,6 +60,10 @@ fun LokipsTheme(
             onSurface = colors.ink,
             surfaceVariant = colors.hover,
             onSurfaceVariant = colors.muted,
+            // Menus (DropdownMenu) paint surfaceContainer; left unset it is
+            // Material's baseline lavender, which made every ⋯ / More menu a
+            // different colour from the drawer and screens it opens over.
+            surfaceContainer = colors.surface,
             error = colors.error,
             onError = Color.White,
             outline = colors.border,

@@ -106,7 +106,7 @@ reach the client (they did until 2026-10-01).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`050` in
+migrations 001–016 already baked in. Migrations `017`–`051` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -185,8 +185,13 @@ handle, and `opinionId` is in `selfUser()` only — **adding it to
 view logs are only ever returned as counts or as the viewer's own.
 
 L.Topics (`ltopics`) are `L.<slug>`: `slug` is `citext UNIQUE`, letters and
-digits only, and topics are **permanent** — there is no delete route, by
-design. The creator's handle is public and topics list on their profile.
+digits only. Since 2026-10-04 the creator can delete a topic
+(`DELETE /opinions/topics/:idOrSlug`, 403 for anyone else) — its opinions,
+votes, saves and reports cascade, the FK-less `opinion_view_log` rows are
+cleared in the same transaction, and the slug becomes free again. Each topic
+carries the viewer's `isMine` so clients know when to offer it; an author
+deletes their own opinion with `DELETE /opinions/:id`. The creator's handle is
+public and topics list on their profile.
 Logos are small `data:` URLs (clients crop to 160px). Opinions sort by
 `score` = `upvotes − downvotes`, then more upvotes, then newest (offset
 pagination, since the score moves); each opinion carries `score` so clients
@@ -243,6 +248,14 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
   symbol, not in a blocklist.
 - Signup writes a `pending_signups` row (24h TTL), **not** a `users` row — the
   user is created only when the emailed OTP is confirmed.
+  A pending signup holds its **email** (one per address; a retry replaces it)
+  but **not its username** (migration 051 dropped that UNIQUE, 2026-10-04):
+  until an email is verified the name is free for anyone, several pending
+  signups may name it, and the first to confirm its code gets it.
+  `/auth/email-verify/confirm` then 409s the others with "username @x was just
+  taken — go back and choose another"; clients route on `/username/` back to
+  their username step, and re-posting `/auth/signup` with a new name replaces
+  the pending row.
 - `lib/authThrottle.ts` adds per-action throttles with exponential lockout, and
   **fails open if the DB is unreachable** (availability over strictness).
 

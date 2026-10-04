@@ -89,6 +89,7 @@ import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.ImageViewer
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.DrawerAvatar
@@ -577,8 +578,18 @@ internal fun ProfileHeader(
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
+                // Tap the photo to see it large, as instagram.com does — only
+                // when there IS a photo; the initial-letter fallback stays inert.
+                val avatarUrl = user.avatar?.takeIf { it.isNotBlank() }
+                var viewingAvatar by remember { mutableStateOf(false) }
+                Box(
+                    Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)
+                        .clickable(enabled = avatarUrl != null, onClickLabel = "View profile photo") { viewingAvatar = true },
+                ) {
                     UserAvatar(user.name, user.avatar, size = 80.dp)
+                }
+                if (viewingAvatar && avatarUrl != null) {
+                    ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false }, circular = true)
                 }
             }
         }

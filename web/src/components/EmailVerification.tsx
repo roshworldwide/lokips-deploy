@@ -15,9 +15,16 @@ interface EmailVerificationProps {
    */
   onVerified: (result: EmailVerifyConfirmResponse) => void | Promise<void>;
   onBack: () => void;
+  /**
+   * A pending signup doesn't hold its username, so someone may have verified
+   * with it first; confirm then 409s naming the username. Given this, the step
+   * hands that over (to send the user back to pick another) instead of showing
+   * it under the code boxes.
+   */
+  onUsernameTaken?: (message: string) => void;
 }
 
-export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerificationProps) {
+export function EmailVerificationStep({ email, onVerified, onBack, onUsernameTaken }: EmailVerificationProps) {
   const [code, setCode] = useState(['', '', '', '', '', '']);
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -125,7 +132,12 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
       setIsVerifying(false);
     } catch (err) {
       setIsVerifying(false);
-      setError(apiErrorMessage(err) || 'Invalid code. Please try again.');
+      const message = apiErrorMessage(err);
+      if (onUsernameTaken && (err as { status?: number })?.status === 409 && /username/i.test(message)) {
+        onUsernameTaken(message);
+        return;
+      }
+      setError(message || 'Invalid code. Please try again.');
       setCode(['', '', '', '', '', '']);
       inputRefs[0].current?.focus();
     }

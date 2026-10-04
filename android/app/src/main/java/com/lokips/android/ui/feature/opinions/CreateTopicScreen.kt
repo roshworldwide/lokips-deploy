@@ -4,23 +4,22 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -46,8 +47,6 @@ import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.ui.components.LocalToastController
-import com.lokips.android.ui.components.LokipsPillButton
-import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -106,16 +105,17 @@ class CreateTopicViewModel @Inject constructor(
 }
 
 /**
- * "Create a topic", laid out like the post composer: close on the left, the
- * "Create" pill in the top bar, then the form in the app's input style. Topics
- * are permanent — there's no edit or delete.
+ * "Create a Topic" (iOS `CreateTopicView`): the logo (tap to pick), the
+ * `L.` name and the description in hairline fields, and a full-width blue
+ * "Create Topic" at the end. Light-only, like iOS. Only the creator can
+ * delete a topic later, from its thread.
  */
 @Composable
 fun CreateTopicScreen(
     onBack: () -> Unit,
     onCreated: () -> Unit,
     vm: CreateTopicViewModel = hiltViewModel(),
-) {
+) = OpinionsLight {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val context = LocalContext.current
@@ -138,7 +138,7 @@ fun CreateTopicScreen(
         if (uri != null) {
             scope.launch {
                 val data = readTopicLogo(context, uri)
-                logo = data
+                if (data != null) logo = data
                 logoError = if (data == null) "PNG or JPG only." else ""
             }
         }
@@ -146,65 +146,46 @@ fun CreateTopicScreen(
 
     val invalidChars = slug.isNotEmpty() && slug.any { !it.isLetterOrDigit() || it.code > 127 }
     val exists = !invalidChars && slug.isNotEmpty() && ui.takenSlug == slug.lowercase()
-    val descOver = description.length > 200
     val nameOk = SlugPattern.matches(slug) && !exists
-    val descOk = description.isNotBlank() && !descOver
+    val descOk = description.isNotBlank()
+    val canCreate = nameOk && descOk && !ui.saving
     val nameError = when {
         invalidChars -> "Letters and numbers only. No spaces or special characters."
         exists -> "This topic already exists. Try a different name."
         else -> ""
     }
+    val field = RoundedCornerShape(12.dp)
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        OpinionsTopBar(
-            title = { BarTitle("Create a topic") },
-            navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.Close, "Close", tint = colors.ink) }
-            },
-            actions = {
-                SubmitPill("Create", enabled = nameOk && descOk, busy = ui.saving) {
-                    vm.create(slug, description, logo) { msg -> toast.show(msg) }
-                }
-            },
-        )
+        OpinionsBar(leading = { BackButton(onBack) }, title = { BarTitle("Create a Topic") })
 
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text("Topics start with L. and are permanent. Choose wisely.", style = LokipsType.sans(14), color = colors.muted)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Topics start with L. and can't be renamed. Choose wisely.", style = LokipsType.sans(15), color = colors.muted)
 
-            Label("Topic logo", Modifier.padding(top = 20.dp))
             Row(
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.clickable(onClickLabel = "Choose a logo") {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TopicMark(if (slug.isEmpty()) "L" else "L.$slug", logo, size = 64.dp)
-                Column {
-                    LokipsPillButton(
-                        text = if (logo != null) "Change logo" else "Upload logo",
-                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        kind = PillKind.OUTLINE_BRAND,
-                        height = 36.dp,
-                        fontSize = 14,
-                        modifier = Modifier.width(150.dp),
-                    )
-                    Text(
-                        logoError.ifEmpty { "PNG or JPG only." },
-                        style = LokipsType.sans(12),
-                        color = if (logoError.isNotEmpty()) colors.error else colors.muted,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                Text(
+                    logoError.ifEmpty { "PNG or JPG only." },
+                    style = LokipsType.sans(12),
+                    color = if (logoError.isNotEmpty()) colors.error else colors.muted,
+                )
             }
 
-            Label("Topic name", Modifier.padding(top = 20.dp))
+            Label("Topic name")
             Row(
                 modifier = Modifier
-                    .padding(top = 8.dp)
                     .fillMaxWidth()
-                    .clip(LokipsShapes.input)
-                    .background(colors.surface)
-                    .border(1.dp, if (nameError.isNotEmpty()) colors.error else colors.border, LokipsShapes.input)
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                    .border(1.dp, if (nameError.isNotEmpty()) colors.error else colors.line, field)
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("L.", style = LokipsType.sans(17), color = colors.muted)
@@ -218,62 +199,64 @@ fun CreateTopicScreen(
                     textStyle = LokipsType.sans(17).copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.blue),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                    modifier = Modifier.weight(1f).padding(start = 2.dp),
-                    decorationBox = { field ->
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    decorationBox = { inner ->
                         Box {
                             if (slug.isEmpty()) Text("diwali2026", style = LokipsType.sans(17), color = colors.muted)
-                            field()
+                            inner()
                         }
                     },
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    nameError.ifEmpty { "Letters and numbers only. No spaces or special characters." },
-                    style = LokipsType.sans(12),
-                    color = if (nameError.isNotEmpty()) colors.error else colors.muted,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("${slug.length}/50", style = LokipsType.sans(12), color = colors.muted)
-            }
+            Text(
+                nameError.ifEmpty { "Letters and numbers only. No spaces or special characters." },
+                style = LokipsType.sans(12),
+                color = if (nameError.isNotEmpty()) colors.error else colors.muted,
+            )
 
-            Label("Description", Modifier.padding(top = 20.dp))
+            Label("Description")
             BasicTextField(
                 value = description,
-                onValueChange = { description = it },
+                // iOS keeps the first 200 characters rather than flagging the excess.
+                onValueChange = { description = it.take(200) },
+                minLines = 3,
+                maxLines = 6,
                 textStyle = LokipsType.sans(17).copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.blue),
                 modifier = Modifier
-                    .padding(top = 8.dp)
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp)
-                    .clip(LokipsShapes.input)
-                    .background(colors.surface)
-                    .border(1.dp, if (descOver) colors.error else colors.border, LokipsShapes.input)
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
-                decorationBox = { field ->
+                    .border(1.dp, colors.line, field)
+                    .padding(12.dp),
+                decorationBox = { inner ->
                     Box {
-                        if (description.isEmpty()) {
-                            Text("What's this topic about? Max 200 characters.", style = LokipsType.sans(17), color = colors.muted)
-                        }
-                        field()
+                        if (description.isEmpty()) Text("What is this topic about?", style = LokipsType.sans(17), color = colors.muted)
+                        inner()
                     }
                 },
             )
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Text(
-                    if (descOver) "Max 200 characters." else "",
-                    style = LokipsType.sans(12),
-                    color = colors.error,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("${description.length}/200", style = LokipsType.sans(12), color = if (descOver) colors.error else colors.muted)
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(LokipsShapes.pill)
+                    .background(if (canCreate || ui.saving) colors.blue else colors.blue.copy(alpha = 0.4f))
+                    .clickable(enabled = canCreate, role = Role.Button) {
+                        vm.create(slug, description, logo) { msg -> toast.show(msg) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (ui.saving) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                } else {
+                    Text("Create Topic", style = LokipsType.sans(17, FontWeight.SemiBold), color = Color.White)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = LokipsType.sans(15, FontWeight.SemiBold), color = LokipsTheme.colors.ink, modifier = modifier)
+private fun Label(text: String) {
+    Text(text, style = LokipsType.sans(15, FontWeight.Bold), color = LokipsTheme.colors.ink)
 }

@@ -25,7 +25,26 @@ data class Conversation(
         val body: String,
         val senderId: String,
         val createdAt: Long,
-    )
+        /**
+         * Additive (2026-10-04) so a body-less row can say what it is. All
+         * default to null because older servers don't send them — such a row
+         * still falls back to "📷 Photo", the pre-2026-10-04 behaviour.
+         * [sharedPostMediaType] is the shared post's `mediaType` ("video",
+         * "image"…), null when nothing was shared or the post was deleted.
+         */
+        val mediaUrl: String? = null,
+        val sharedPostId: String? = null,
+        val sharedPostMediaType: String? = null,
+    ) {
+        /** Inbox line, minus the "You: " prefix — see [messagePreviewLabel]. */
+        val label: String
+            get() = messagePreviewLabel(
+                body = body,
+                mediaUrl = mediaUrl,
+                sharedPostId = sharedPostId,
+                sharedPostIsVideo = sharedPostMediaType == "video",
+            ).ifEmpty { "📷 Photo" }
+    }
 
     /**
      * Returns the other participant from the viewer's perspective.

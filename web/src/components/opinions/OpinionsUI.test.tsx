@@ -11,7 +11,7 @@ vi.mock('@/lib/api/opinions', async (orig) => {
 
 import { fetchMyOpinions, type ApiLTopic, type ApiOpinion } from '@/lib/api/opinions';
 import { useOpinions } from './store';
-import { ComposeIdentity, ComposeModal, OpinionCard, OpinionsAccountGate, SavedOpinions } from './OpinionsUI';
+import { ComposeIdentity, ComposeModal, OpinionCard, OpinionsAccountGate, SavedOpinions, TopicCard } from './OpinionsUI';
 
 beforeAll(() => {
   // jsdom has no IntersectionObserver; the cards only use it to count views.
@@ -81,9 +81,9 @@ describe('vote marks', () => {
     expect(btn(upCard, 'up')).toHaveAttribute('aria-pressed', 'true');
     expect(btn(upCard, 'up')).toHaveTextContent('3');
     expect(btn(downCard, 'down').className).toContain('text-[#F4212E]');
-    expect(btn(downCard, 'up').className).toContain('text-muted-foreground');
-    expect(btn(noneCard, 'up').className).toContain('text-muted-foreground');
-    expect(btn(noneCard, 'down').className).toContain('text-muted-foreground');
+    expect(btn(downCard, 'up').className).toContain('text-[#536471]');
+    expect(btn(noneCard, 'up').className).toContain('text-[#536471]');
+    expect(btn(noneCard, 'down').className).toContain('text-[#536471]');
   });
 
   it('sit 12px apart, with 24px before the views', () => {
@@ -161,6 +161,27 @@ describe('compose identity ("You\'ll appear as …")', () => {
     expect(useOpinions.getState().topics.t1).toBeDefined();
     act(() => useOpinions.getState().bindAccount('acct-b'));
     expect(useOpinions.getState().topics).toEqual({});
+  });
+});
+
+describe('⋯ menus', () => {
+  it("offer a topic's options to its creator only", () => {
+    resetStore({ topics: { t1: topic, t2: { ...topic, id: 't2', isMine: true } } });
+    renderIn(<TopicCard id="t1" />);
+    expect(screen.queryByRole('button', { name: 'Topic options' })).toBeNull();
+    renderIn(<TopicCard id="t2" />);
+    expect(screen.getByRole('button', { name: 'Topic options' })).toBeInTheDocument();
+  });
+
+  it('sit at the top right of every opinion, the author\'s and everyone else\'s', () => {
+    resetStore({ opinions: { mine: opinion('mine', { isMine: true }), theirs: opinion('theirs') } });
+    renderIn(
+      <>
+        <OpinionCard id="mine" slug="Diwali2026" countView={false} />
+        <OpinionCard id="theirs" slug="Diwali2026" countView={false} />
+      </>,
+    );
+    expect(screen.getAllByRole('button', { name: 'Opinion options' })).toHaveLength(2);
   });
 });
 

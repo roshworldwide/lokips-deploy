@@ -12,28 +12,30 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -43,15 +45,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.lokips.android.core.common.CompactNumber
-import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.LTopic
-import com.lokips.android.ui.feature.feed.Action
 import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
@@ -60,21 +61,44 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /*
- * Opinions building blocks in the Android app's own design language
- * (2026-10-03): Material top bars with the drawer avatar, feed-post rows split
- * by hairlines, the post action row ([Action]), Follow-sized blue pills, the
- * shared empty state. Behaviour and copy still come from the Opinions
- * prototype; the look is the rest of the app's, light and dark.
+ * Opinions building blocks, drawn as the iOS reference draws them
+ * (`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`, client 2026-10-04:
+ * "design of opinion is different from what was sent and in iOS"). This
+ * replaces the 2026-10-03 "app's own look". Behaviour is unchanged.
+ *
+ * Colours are iOS's `LokipsColor`, which is the light token set: ink, muted,
+ * blue, danger (`error`), line (`hover`, #EFF3F4) and wash. SwiftUI text
+ * styles map to sp at the default Dynamic Type size: .title2 22, .title3 20,
+ * .headline 17 semibold, .body 17, .subheadline 15, .caption 12, .caption2 11.
  */
 
-/** Tint behind a focused opinion (a shared link, or "My Opinions" → thread). */
-internal val LokipsColors.blueWash: Color get() = blue.copy(alpha = if (isDark) 0.14f else 0.08f)
+/** iOS `LokipsColor.line` (#EFF3F4) — the light `hover` token; card and bar hairlines. */
+internal val LokipsColors.line: Color get() = hover
 
-/** Thousands-separated count ("18,421") — Saved's rows use it. */
+/** iOS `LokipsColor.wash` — tint behind a focused opinion (a shared link, or "My Opinions" → thread). */
+internal val LokipsColors.blueWash: Color get() = if (isDark) blue.copy(alpha = 0.14f) else Color(0xFFE8F5FD)
+
+/**
+ * Opinions is light-only, as on iOS (MainTabView forces the window light while
+ * it's up). The screens wrap themselves in this; [TopicCard] and [OpinionCard]
+ * don't, so on the profile and in Saved they follow the page they sit on.
+ */
+@Composable
+internal fun OpinionsLight(content: @Composable () -> Unit) = LokipsTheme(darkTheme = false, content = content)
+
+/**
+ * Topics deleted in this process. The profile's L.Topics tab loads once per
+ * visit, so a topic its creator just deleted would linger there; [TopicCard]
+ * drops it instead. Deleting is global, so this carries nothing across accounts.
+ */
+internal val deletedTopicIds = mutableStateListOf<String>()
+
+/** Thousands-separated count ("18,421") — iOS `OpinionsFormat.count`. */
 internal fun formatCount(n: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(n)
 
-internal fun opinionsLabel(n: Int): String = "${CompactNumber.format(n)} ${if (n == 1) "opinion" else "opinions"}"
+internal fun opinionsLabel(n: Int): String = "${formatCount(n)} ${if (n == 1) "opinion" else "opinions"}"
 
+/** iOS `OpinionsFormat.ago`. */
 internal fun formatAgo(ts: Long, now: Long = System.currentTimeMillis()): String {
     val min = ((now - ts).coerceAtLeast(0) / 60_000).toInt()
     if (min < 1) return "Just now"
@@ -102,7 +126,7 @@ private fun decodeDataUrl(url: String): ImageBitmap? = runCatching {
  * The reference design's vote triangles — SF Symbols `arrowtriangle.up` /
  * `.down` on a 24-unit grid with round joins (Blank 65 C1). Vote buttons always
  * use the outline and show the vote by colour; the filled pair is the thread
- * header's small decorative ▲▼.
+ * bar's small decorative ▲▼.
  */
 internal object VoteIcons {
     private const val UP = "M12 4.5L20.5 18.5H3.5Z"
@@ -131,148 +155,173 @@ internal object VoteIcons {
         }.build()
 }
 
-/**
- * Topic logo, or its letter on a blue tint — the same tinted-initial look as
- * [com.lokips.android.ui.components.UserAvatar], in a rounded square so a
- * topic never reads as a person.
- */
+/** iOS `TopicMark`: the logo, or its letter on the blue → #8ECDF8 gradient, in a 12-radius square. */
 @Composable
 internal fun TopicMark(name: String, logo: String?, size: Dp = 40.dp) {
-    val colors = LokipsTheme.colors
     // The logo is a ~10 KB 160px `data:` URL — decode it inline rather than through the image loader.
     val bitmap = remember(logo) { logo?.let(::decodeDataUrl) }
-    val shape = RoundedCornerShape(size * 0.3f)
-    val frame = Modifier.size(size).clip(shape).border(0.5.dp, colors.border, shape)
+    val frame = Modifier.size(size).clip(RoundedCornerShape(12.dp))
     if (bitmap != null) {
         Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = frame)
         return
     }
-    Box(frame.background(colors.blue.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-        Text(topicLetter(name), style = LokipsType.sans((size.value * 0.42f).toInt(), FontWeight.SemiBold), color = colors.blue)
+    Box(
+        frame.background(Brush.linearGradient(listOf(Color(0xFF1D9BF0), Color(0xFF8ECDF8)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(topicLetter(name), style = LokipsType.sans((size.value * 0.42f).toInt(), FontWeight.Bold), color = Color.White)
     }
 }
 
-private val Palette = listOf(
-    Color(0xFF1D9BF0), Color(0xFFF91880), Color(0xFF00BA7C), Color(0xFFFFD400),
-    Color(0xFF7856FF), Color(0xFFFF7A00), Color(0xFFF4212E),
-)
+/** iOS `BtMark`'s palette. */
+private val BtPalette = listOf(Color(0xFF1D9BF0), Color(0xFFF91880), Color(0xFF00BA7C), Color(0xFFFFD400), Color(0xFF7856FF))
 
-/** Deterministic solid / 2- / 3-stop fill for the anonymous "bt" avatar (FNV-1a, same as web). */
-internal fun avatarBrush(seed: String): Brush {
+/**
+ * The seed's colour. iOS picks by `seed.hashValue`, which Swift re-seeds every
+ * launch; FNV-1a keeps an opinion the same colour from one visit to the next.
+ */
+internal fun btColor(seed: String): Color {
     var h = 2166136261L.toInt()
     for (ch in seed) {
         h = h xor ch.code
         h *= 16777619
     }
-    val u = h.toLong() and 0xFFFFFFFFL
-    fun at(shift: Int) = Palette[((u ushr shift) % Palette.size).toInt()]
-    val a = at(0)
-    var b = at(3)
-    if (b == a) b = Palette[(Palette.indexOf(a) + 1) % Palette.size]
-    var c = at(6)
-    if (c == a || c == b) c = Palette[(Palette.indexOf(b) + 2) % Palette.size]
-    val start = Offset(0f, Float.POSITIVE_INFINITY)
-    val end = Offset(Float.POSITIVE_INFINITY, 0f)
-    return when ((u % 3).toInt()) {
-        0 -> Brush.linearGradient(listOf(a, a))
-        1 -> Brush.linearGradient(listOf(a, b), start = start, end = end)
-        else -> Brush.linearGradient(listOf(a, b, c), start = start, end = end)
+    return BtPalette[((h.toLong() and 0xFFFFFFFFL) % BtPalette.size).toInt()]
+}
+
+/** iOS `BtMark`: the anonymous "bt" avatar, a 36dp rounded square in the seed's colour. */
+@Composable
+internal fun BtMark(seed: String) {
+    Box(
+        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(btColor(seed)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("bt", style = LokipsType.sans(12, FontWeight.Bold), color = Color.White)
     }
 }
 
-/** The anonymous "bt" avatar — round, post-avatar sized. */
+/** iOS `BlackPill`: ink capsule, 32dp tall, caption-bold white title, at most 140dp wide. */
 @Composable
-internal fun BtAvatar(seed: String, size: Dp = 40.dp) {
+internal fun BlackPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(avatarBrush(seed)),
+        modifier
+            .widthIn(max = 140.dp)
+            .fillMaxWidth()
+            .height(32.dp)
+            .clip(LokipsShapes.pill)
+            .background(LokipsTheme.colors.ink)
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "bt",
-            style = LokipsType.sans(14, FontWeight.Bold).merge(
-                TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x59000000), Offset(0f, 1f), 2f)),
-            ),
-            color = Color.White,
+            text,
+            style = LokipsType.sans(12, FontWeight.Bold),
+            color = LokipsTheme.colors.background,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
     }
 }
 
-/** Follow-button-sized pill: blue fill for the main action, hairline outline otherwise. */
+/** MineView's "View all opinions": a hairline capsule with a subheadline-bold blue title. */
 @Composable
-internal fun OpinionPill(text: String, filled: Boolean, onClick: () -> Unit) {
+internal fun OutlinePill(text: String, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
-    Box(
-        Modifier
+    Text(
+        text,
+        style = LokipsType.sans(15, FontWeight.Bold),
+        color = colors.blue,
+        modifier = Modifier
             .clip(LokipsShapes.pill)
-            .background(if (filled) colors.blue else Color.Transparent)
-            .let { if (filled) it else it.border(1.dp, colors.border, LokipsShapes.pill) }
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = LokipsType.sans(13, FontWeight.SemiBold), color = if (filled) colors.onBrand else colors.ink, maxLines = 1)
-    }
-}
-
-/** The composer's top-bar "Post" pill: dims while it can't submit, spins while it is. */
-@Composable
-internal fun SubmitPill(text: String, enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Box(
-        Modifier
-            .padding(end = 12.dp)
-            .clip(LokipsShapes.pill)
-            .background(if (enabled && !busy) colors.blue else colors.blueDisabled)
-            .clickable(enabled = enabled && !busy, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-        } else {
-            Text(text, style = LokipsType.sans(14, FontWeight.SemiBold), color = Color.White)
-        }
-    }
-}
-
-/** The app's top bar (Notifications, Saved, the composer), with its hairline underneath. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun OpinionsTopBar(
-    title: @Composable () -> Unit,
-    navigationIcon: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    val colors = LokipsTheme.colors
-    TopAppBar(
-        title = title,
-        navigationIcon = navigationIcon,
-        actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+            .border(1.dp, colors.line, LokipsShapes.pill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     )
-    HorizontalDivider(color = colors.border)
 }
 
-/** Top-bar title with an optional muted second line (Saved's pattern); a tappable subtitle opens [onSubtitle]. */
+/**
+ * An iOS inline navigation bar: leading item, a centred title, trailing items,
+ * and the `line` hairline under it. Like UIKit, the title is centred on the
+ * bar when it fits and slides over when one side is wider.
+ */
 @Composable
-internal fun BarTitle(title: String, subtitle: String? = null, onSubtitle: (() -> Unit)? = null) {
-    val colors = LokipsTheme.colors
-    Column {
-        Text(title, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) {
-            Text(
-                subtitle,
-                style = LokipsType.sans(12),
-                color = colors.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (onSubtitle != null) Modifier.clickable(onClick = onSubtitle) else Modifier,
-            )
+internal fun OpinionsBar(
+    leading: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    Layout(
+        content = {
+            Box { leading() }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { trailing() }
+            Box { title() }
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+    ) { measurables, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val lead = measurables[0].measure(loose)
+        val trail = measurables[1].measure(loose)
+        val w = c.maxWidth
+        val t = measurables[2].measure(loose.copy(maxWidth = (w - lead.width - trail.width).coerceAtLeast(0)))
+        val h = maxOf(c.minHeight, lead.height, trail.height, t.height)
+        val x = ((w - t.width) / 2).coerceIn(lead.width, (w - trail.width - t.width).coerceAtLeast(lead.width))
+        layout(w, h) {
+            lead.place(0, (h - lead.height) / 2)
+            trail.place(w - trail.width, (h - trail.height) / 2)
+            t.place(x, (h - t.height) / 2)
         }
+    }
+    HorizontalDivider(color = LokipsTheme.colors.line)
+}
+
+/** The bar's centred title — iOS `.navigationTitle` inline: headline, ink, one line. */
+@Composable
+internal fun BarTitle(text: String) {
+    Text(text, style = LokipsType.sans(17, FontWeight.SemiBold), color = LokipsTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** iOS's back button: blue chevron and "Back" (the screen before has no title of its own). */
+@Composable
+internal fun BackButton(onBack: () -> Unit) {
+    val blue = LokipsTheme.colors.blue
+    Row(
+        Modifier.clip(LokipsShapes.pill).clickable(onClickLabel = "Back", role = Role.Button, onClick = onBack).padding(horizontal = 6.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, null, tint = blue, modifier = Modifier.size(18.dp))
+        Text("Back", style = LokipsType.sans(17), color = blue)
     }
 }
 
-/** "by @creator" — tap opens their profile. Saved's topic rows use it too. */
+/** A text button in a bar — iOS toolbar "Cancel" / "Post opinion". */
+@Composable
+internal fun BarTextButton(text: String, enabled: Boolean = true, bold: Boolean = false, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Text(
+        text,
+        style = LokipsType.sans(17, if (bold) FontWeight.SemiBold else FontWeight.Normal),
+        color = if (enabled) colors.blue else colors.muted.copy(alpha = 0.5f),
+        modifier = Modifier
+            .clip(LokipsShapes.pill)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+    )
+}
+
+/** iOS's plain muted empty-state line ("No L.Topics yet.") — body size, centred. */
+@Composable
+internal fun OpinionsNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = LokipsType.sans(17),
+        color = LokipsTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** "by @creator" — tap opens their profile. Saved's topic rows use it. */
 @Composable
 internal fun CreatorHandle(handle: String, onClick: (String) -> Unit) {
     if (handle.isEmpty()) return
@@ -286,17 +335,6 @@ internal fun CreatorHandle(handle: String, onClick: (String) -> Unit) {
     )
 }
 
-/** Blue text action in a top bar (Notifications' "Mark all read"). */
-@Composable
-internal fun BarTextAction(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = LokipsType.sans(15, FontWeight.SemiBold),
-        color = LokipsTheme.colors.blue,
-        modifier = Modifier.clip(LokipsShapes.pill).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-    )
-}
-
 @Composable
 internal fun OpinionsLoading() {
     Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
@@ -304,28 +342,46 @@ internal fun OpinionsLoading() {
     }
 }
 
+/** An SF-Symbol-sized icon button: an 18dp glyph with a small touch margin. */
 @Composable
-internal fun ShareAction(onClick: () -> Unit) =
-    Action(Icons.Outlined.Share, null, LokipsTheme.colors.muted, 18.dp, 13, "Share", onClick)
-
-@Composable
-internal fun SaveAction(saved: Boolean, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Action(
-        if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-        null,
-        if (saved) colors.blue else colors.muted,
-        18.dp,
-        13,
-        if (saved) "Unsave" else "Save",
-        onClick,
+private fun GlyphButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Icon(
+        icon,
+        contentDescription = label,
+        tint = tint,
+        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(5.dp).size(18.dp),
     )
 }
 
+/** `square.and.arrow.up` — copies the link (ShareLinks), as web does. */
+@Composable
+internal fun ShareButton(tint: Color, onClick: () -> Unit) = GlyphButton(Icons.Outlined.IosShare, "Share", tint, onClick)
+
+/** `bookmark` / `bookmark.fill` — blue once saved, [tint] otherwise. */
+@Composable
+internal fun SaveButton(saved: Boolean, tint: Color, onClick: () -> Unit) =
+    GlyphButton(
+        if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+        if (saved) "Unsave" else "Save",
+        if (saved) LokipsTheme.colors.blue else tint,
+        onClick,
+    )
+
+/** `Label(count, systemImage: "eye")` in subheadline. */
+@Composable
+internal fun ViewsLabel(views: Int, modifier: Modifier = Modifier) {
+    val muted = LokipsTheme.colors.muted
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(Icons.Outlined.Visibility, null, tint = muted, modifier = Modifier.size(17.dp))
+        Text(formatCount(views), style = LokipsType.sans(15), color = muted, maxLines = 1)
+    }
+}
+
 /**
- * One L.Topic, laid out like a feed post — shared by the Opinions home list
- * and the profile "L.Topics" tab so both look identical. The whole row opens
- * the thread; the creator's handle opens their profile.
+ * iOS `TopicCard` — shared by the Opinions home and the profile "L.Topics" tab
+ * so both look identical. Mark, blue name, "N opinions · Created …", the
+ * creator at the right (tap → their profile), the description, then two black
+ * pills, share, save and views. The top part opens the thread.
  */
 @Composable
 fun TopicCard(
@@ -337,54 +393,51 @@ fun TopicCard(
     onOpenCreator: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (topic.id in deletedTopicIds) return
     val colors = LokipsTheme.colors
     val noRipple = remember { MutableInteractionSource() }
     Column(modifier.fillMaxWidth()) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpen)
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TopicMark(topic.name, topic.logo)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(topic.name, style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (topic.creatorHandle.isNotEmpty()) {
-                            Text(
-                                "@${topic.creatorHandle}",
-                                style = LokipsType.sans(14),
-                                color = colors.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenCreator(topic.creatorHandle) },
-                            )
-                            Text("·", color = colors.muted.copy(alpha = 0.5f))
-                        }
-                        Text(RelativeTime.short(topic.createdAt), style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+            Column(
+                Modifier.fillMaxWidth().clickable(noRipple, null, onClick = onOpen),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TopicMark(topic.name, topic.logo)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(topic.name, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.blue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${opinionsLabel(topic.opinionCount)} · ${topicCreatedLabel(topic.createdAt)}",
+                            style = LokipsType.sans(15),
+                            color = colors.muted,
+                        )
+                    }
+                    if (topic.creatorHandle.isNotEmpty()) {
+                        Text(
+                            "by (@${topic.creatorHandle})",
+                            style = LokipsType.sans(15, FontWeight.Bold),
+                            color = colors.blue,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 8.dp).clickable(noRipple, null) { onOpenCreator(topic.creatorHandle) },
+                        )
                     }
                 }
+                Text(topic.description, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
             }
-            Text(topic.description, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.padding(top = 8.dp))
-            Text(
-                "${opinionsLabel(topic.opinionCount)} · ${CompactNumber.format(topic.views)} views",
-                style = LokipsType.sans(13),
-                color = colors.muted,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The pills share what's left, each up to 140dp; any rest is the Spacer iOS puts before the icons.
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BlackPill("Write opinion", Modifier.weight(1f, fill = false), onWrite)
+                    BlackPill("View opinion thread", Modifier.weight(1f, fill = false), onOpen)
+                }
+                ShareButton(colors.ink, onShare)
+                SaveButton(topic.isSaved, colors.ink, onToggleSave)
+                ViewsLabel(topic.views)
+            }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OpinionPill("Write opinion", filled = true, onClick = onWrite)
-            OpinionPill("View thread", filled = false, onClick = onOpen)
-            Spacer(Modifier.weight(1f))
-            ShareAction(onShare)
-            SaveAction(topic.isSaved, onToggleSave)
-        }
-        HorizontalDivider(color = colors.border)
+        HorizontalDivider(color = colors.line)
     }
 }

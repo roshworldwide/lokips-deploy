@@ -100,6 +100,7 @@ import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UploadRepository
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.ImageViewer
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
@@ -137,6 +138,10 @@ fun ConversationScreen(
     conversationId: String,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    /** A shared non-video post → its detail page. Required: see [MessageBubble]. */
+    onOpenPost: (String) -> Unit,
+    /** A shared clip → the Clips player starting on it (`VideosRoute(startPostId)`). */
+    onOpenClip: (String) -> Unit,
     viewModel: ConversationViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -154,6 +159,9 @@ fun ConversationScreen(
         viewerId = viewModel.viewerId,
         onBack = onBack,
         onOpenProfile = onOpenProfile,
+        // Same rule as a feed video: a clip plays in Clips, anything else
+        // opens as a post. Identical for sender and recipient.
+        onOpenSharedPost = { post -> if (post.isVideo) onOpenClip(post.id) else onOpenPost(post.id) },
         onReply = { viewModel.setReplyTarget(it) },
         onLongPress = { viewModel.setActionTarget(it) },
         onDeleteMessage = { msg, scope ->
@@ -217,8 +225,12 @@ internal fun ConversationContent(
     onToggleBlock: () -> Unit = {},
     onToggleMute: () -> Unit = {},
     onToggleFollow: () -> Unit = {},
+    onOpenSharedPost: (Message.SharedPost) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
+    // Hoisted here, not kept per bubble: the 6s poll scrolls the list to a new
+    // message, which would dispose an off-screen bubble and its open viewer.
+    var viewingImage by remember { mutableStateOf<String?>(null) }
 
     Column(
         Modifier
@@ -297,6 +309,8 @@ internal fun ConversationContent(
             onReply = onReply,
             onLongPress = onLongPress,
             onLoadOlder = onLoadOlder,
+            onOpenSharedPost = onOpenSharedPost,
+            onOpenImage = { viewingImage = it },
             modifier = Modifier.weight(1f),
         )
 
@@ -320,6 +334,8 @@ internal fun ConversationContent(
             onDelete = { scope -> onDeleteMessage(target, scope) },
         )
     }
+
+    viewingImage?.let { url -> ImageViewer(imageUrl = url, onDismiss = { viewingImage = null }) }
 }
 
 /** WhatsApp-style bottom sheet shown after a 1.5s press on a bubble. */
@@ -364,6 +380,8 @@ private fun MessagesList(
     onReply: (Message) -> Unit,
     onLongPress: (Message) -> Unit,
     onLoadOlder: () -> Unit,
+    onOpenSharedPost: (Message.SharedPost) -> Unit,
+    onOpenImage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
@@ -424,6 +442,8 @@ private fun MessagesList(
                         quotedFor = { id -> ui.messages.firstOrNull { it.id == id } },
                         onReply = onReply,
                         onLongPress = onLongPress,
+                        onOpenSharedPost = onOpenSharedPost,
+                        onOpenImage = onOpenImage,
                     )
                 }
             }
@@ -476,7 +496,7 @@ private fun DateSeparator(ts: Long) {
  * `ConversationView.sharedPostCard`; keep the two in step.
  */
 @Composable
-private fun SharedPostCard(post: Message.SharedPost?, onOpenPost: (String) -> Unit) {
+private fun SharedPostCard(post: Message.SharedPost?, onOpen: (Message.SharedPost) -> Unit) {
     val colors = LokipsTheme.colors
     if (post == null) {
         // `sharedPostId` set but no post: deleted after sharing. Distinguishable
@@ -498,8 +518,10 @@ private fun SharedPostCard(post: Message.SharedPost?, onOpenPost: (String) -> Un
             .size(width = 240.dp, height = 260.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
-            // §3: "Tap card opens the original post."
-            .clickable { onOpenPost(post.id) },
+            // §3: "Tap card opens the original post." This clickable always
+            // existed; the tap died because no caller passed a handler — the
+            // bubble's `onOpenPost = {}` default was never overridden.
+            .clickable { onOpen(post) },
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
@@ -565,10 +587,13 @@ private fun MessageBubble(
     onReply: (Message) -> Unit,
     onLongPress: (Message) -> Unit,
     /**
-     * §3: tapping a share card opens the original post. Defaulted so existing
-     * call sites that don't route anywhere stay valid.
+     * §3: tapping a share card opens the original post. Deliberately NOT
+     * defaulted any more: a `= {}` default here is exactly how the card shipped
+     * dead on both sides of the chat.
      */
-    onOpenPost: (String) -> Unit = {},
+    onOpenSharedPost: (Message.SharedPost) -> Unit,
+    /** Tapping a photo opens it full screen ([ImageViewer]). */
+    onOpenImage: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val isMine = message.isMine(viewerId)
@@ -629,19 +654,22 @@ private fun MessageBubble(
             // sender's note as a normal bubble above the card rather than as a
             // caption attached to it — the body is emitted further down.
             if (!message.deletedForEveryone && message.sharedPostId != null) {
-                SharedPostCard(post = message.sharedPost, onOpenPost = onOpenPost)
+                SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
             }
 
-            message.mediaUrl?.let { url ->
+            // A document's file also lives in mediaUrl — only a real photo
+            // renders (and opens) as an image.
+            message.mediaUrl?.takeIf { message.document == null }?.let { url ->
                 AsyncImage(
                     model = url,
-                    contentDescription = null,
+                    contentDescription = "Photo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .widthIn(max = 240.dp)
                         .heightIn(max = 260.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(colors.hover),
+                        .background(colors.hover)
+                        .clickable { onOpenImage(url) },
                 )
             }
 

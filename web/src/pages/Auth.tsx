@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { Eye, EyeOff, X, ArrowLeft, Building2 } from 'lucide-react';
@@ -168,6 +168,36 @@ export default function Auth() {
   // Step states
   const [loginStep, setLoginStep] = useState(1);
   const [signupStep, setSignupStep] = useState(1);
+
+  // Browser / phone back inside the signup wizard = one step back. The steps
+  // are component state, not URLs, so back used to leave /auth and drop
+  // everything typed so far (worst on the email-code step). While past step 1
+  // we keep ONE extra same-URL history entry; back consumes it, we step back
+  // and re-arm it if still past step 1. Returning to step 1 by the in-modal
+  // arrow removes it. When the modal closes on success it is left alone: the
+  // redirect after sign-up navigates with `replace`, which overwrites it.
+  const signupBackGuard = useRef(false);
+  useEffect(() => {
+    const wanted = showSignupModal && signupStep > 1;
+    if (wanted && !signupBackGuard.current) {
+      // Spread the router's own state (key/idx) so React Router reads the
+      // guard as the page it already shows.
+      window.history.pushState({ ...window.history.state, lokipsSignupStep: true }, '');
+      signupBackGuard.current = true;
+    } else if (!wanted && signupBackGuard.current) {
+      signupBackGuard.current = false;
+      if (showSignupModal) window.history.back();
+    }
+  }, [showSignupModal, signupStep]);
+  useEffect(() => {
+    const onPop = () => {
+      if (!signupBackGuard.current) return;
+      signupBackGuard.current = false;
+      setSignupStep((s) => Math.max(1, s - 1));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // Form state
   const [fullName, setFullName] = useState('');
@@ -1104,6 +1134,11 @@ export default function Auth() {
                 email={pendingEmail || email}
                 onVerified={handleEmailVerified}
                 onBack={() => setSignupStep(3)}
+                onUsernameTaken={(message) => {
+                  setUsernameError(message);
+                  setUsernameStatus('taken');
+                  setSignupStep(2);
+                }}
               />
             )}
           </div>

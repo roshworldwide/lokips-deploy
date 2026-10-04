@@ -241,12 +241,12 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                               className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-2xl overflow-hidden z-50"
                             >
                               {[
-                                { label: 'Saved', path: '/saved', icon: null },
-                                { label: 'Ads Office', path: '/ads-office', icon: null },
+                                { label: 'Saved', path: '/saved', icon: Bookmark },
+                                { label: 'Ads Office', path: '/ads-office', icon: Sparkles },
                                 // { label: 'Innovation', path: '/innovation' }, // temporarily hidden
                                 { label: 'Dashboard', path: '/dashboard', icon: IndianRupee },
-                                { label: 'Help Centre', path: '/help', icon: null },
-                                { label: 'Services', path: null, icon: null },
+                                { label: 'Help Centre', path: '/help', icon: HelpCircle },
+                                { label: 'Services', path: null, icon: Globe },
                               ].map((subItem) => (
                                 <button
                                   key={subItem.label}
@@ -256,9 +256,9 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                                     setShowMoreExpanded(false);
                                     onClose();
                                   }}
-                                  className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                                  className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
                                 >
-                                  {subItem.icon && <subItem.icon className="w-5 h-5" />}
+                                  {subItem.icon && <subItem.icon className="w-6 h-6" />}
                                   <span className="text-xl">{subItem.label}</span>
                                 </button>
                               ))}

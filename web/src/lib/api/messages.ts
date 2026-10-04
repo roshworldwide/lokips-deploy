@@ -14,6 +14,13 @@ export interface ConversationLastMessage {
   body: string;
   senderId: string;
   createdAt: number;
+  /** Additive (2026-10-04), absent on older servers — they let the inbox label
+   *  a body-less message instead of showing nothing. */
+  mediaUrl?: string | null;
+  sharedPostId?: string | null;
+  /** The shared post's mediaType ('video', 'image'); null when nothing was
+   *  shared or the post has since been deleted. */
+  sharedPostMediaType?: string | null;
 }
 
 export interface ApiConversation {

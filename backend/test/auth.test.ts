@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup } from './helpers.js';
-import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
@@ -48,41 +47,36 @@ describe('auth + sessions', () => {
     expect(login.statusCode).toBe(200);
   });
 
-  it('a username held by a pending signup is blocked, and freed once it expires', async () => {
+  it('a pending signup does not hold its username — the first to verify gets it', async () => {
     const username = `race${Date.now() % 100000}`;
     const first = `r1_${Date.now()}@x.com`;
     const second = `r2_${Date.now()}@x.com`;
+    const signupAs = (email: string, name = username) =>
+      app.inject({ method: 'POST', url: `${BASE}/auth/signup`, payload: { name: 'X', username: name, email, password: 'Lokips#Test7' } });
+    const confirm = (email: string, code: string) =>
+      app.inject({ method: 'POST', url: `${BASE}/auth/email-verify/confirm`, payload: { email, code } });
 
-    const a = await app.inject({
-      method: 'POST',
-      url: `${BASE}/auth/signup`,
-      payload: { name: 'A', username, email: first, password: 'Lokips#Test7' },
-    });
+    const a = await signupAs(first);
     expect(a.statusCode).toBe(201);
+    // Not registered until an email is verified, so anyone may pick it.
+    const b = await signupAs(second);
+    expect(b.statusCode).toBe(201);
 
-    // Someone else cannot grab the same username while it is reserved.
-    const b = await app.inject({
-      method: 'POST',
-      url: `${BASE}/auth/signup`,
-      payload: { name: 'B', username, email: second, password: 'Lokips#Test7' },
-    });
-    expect(b.statusCode).toBe(409);
+    const won = await confirm(second, b.json().devCode);
+    expect(won.statusCode).toBe(200);
+    expect(won.json().user.username).toBe(username);
+    expect(won.json().user.email).toBe(second);
 
-    // Abandoned: once the reservation's TTL passes, the sweep frees the name.
-    await getDb().prepare('UPDATE pending_signups SET expires_at = 1 WHERE username = ?').run(username);
-    const c = await app.inject({
-      method: 'POST',
-      url: `${BASE}/auth/signup`,
-      payload: { name: 'B', username, email: second, password: 'Lokips#Test7' },
-    });
-    expect(c.statusCode).toBe(201);
-    const verified = await app.inject({
-      method: 'POST',
-      url: `${BASE}/auth/email-verify/confirm`,
-      payload: { email: second, code: c.json().devCode },
-    });
-    expect(verified.json().user.username).toBe(username);
-    expect(verified.json().user.email).toBe(second);
+    // The slower signup learns the name is gone, in words that send it back to
+    // the username step — and can carry on with another name.
+    const lost = await confirm(first, a.json().devCode);
+    expect(lost.statusCode).toBe(409);
+    expect(lost.json().message).toMatch(/username/i);
+    const retry = await signupAs(first, `${username}b`);
+    expect(retry.statusCode).toBe(201);
+    const ok = await confirm(first, retry.json().devCode);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().user.username).toBe(`${username}b`);
   });
 
   it('a username owned by a REAL user stays taken', async () => {
