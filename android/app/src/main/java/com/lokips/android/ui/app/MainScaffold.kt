@@ -100,6 +100,7 @@ import com.lokips.android.ui.feature.feed.HashtagFeedScreen
 import com.lokips.android.ui.feature.feed.PostDetailScreen
 import com.lokips.android.ui.feature.feed.ScheduledPostsScreen
 import com.lokips.android.ui.feature.auth.LoginScreen
+import com.lokips.android.ui.feature.auth.SignupDraft
 import com.lokips.android.ui.feature.auth.SignupScreen
 import com.lokips.android.ui.feature.messages.ConversationScreen
 import com.lokips.android.ui.feature.messages.InboxScreen
