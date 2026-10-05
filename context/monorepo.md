@@ -130,8 +130,13 @@ first media URL), so clients no longer guess "video or photo" themselves.
 
 `GET /conversations` labels the inbox row the same way: `lastMessage` also
 carries `mediaUrl`, `sharedPostId` and `sharedPostMediaType` (the shared
-post's normalised `mediaType`, null if it is gone) — additive, 2026-10-04 —
-and, since 2026-10-05, `documentName` and `deletedForEveryone` (a tombstone
+post's normalised `mediaType`) — additive, 2026-10-04. Unlike the thread's
+`sharedPost`, `sharedPostMediaType` is **kept** for a soft-deleted or
+no-longer-openable post (a post delete keeps its media), so the row still reads
+"Shared a clip" while the card shows unavailable; it is null only when the post
+row is gone (FK `SET NULL`, which nulls `sharedPostId` too) or no type can be
+read off it (e.g. a text post). Since 2026-10-05 `lastMessage` also carries
+`documentName` and `deletedForEveryone` (a tombstone
 has `body: ''` and every media/share/document field null). The preview skips
 messages the viewer deleted "for me". A client
 must not read an empty `body` as "photo": that is how a shared clip showed as

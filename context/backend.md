@@ -215,7 +215,12 @@ the post** (deleted, unpublished, author inactive, block either way between the
 viewer and the author) — `sharedPostId` stays. `GET /conversations`'
 `lastMessage` adds `deletedForEveryone` and `documentName` (a tombstone has
 `body: ''` and null media/share/document fields) and is the newest message the
-viewer has **not** deleted "for me" (null if they deleted them all).
+viewer has **not** deleted "for me" (null if they deleted them all). Its
+`sharedPostMediaType` is deliberately *not* gated like `sharedPost`:
+`DELETE /posts/:id` is a soft delete that keeps the media, so a deleted clip
+still labels "Shared a clip"; it goes null only when the post row is
+hard-deleted (an account purge — the FK nulls `sharedPostId` too) or has no
+readable type.
 
 `/share-recipients` is **keyset-paginated**: `?limit&cursor`, returning
 `nextCursor` (null on the last page, so the client stops without a final empty

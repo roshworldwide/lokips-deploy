@@ -237,8 +237,13 @@ const routes: FastifyPluginAsync = async (app) => {
               createdAt: lastMsg.created_at,
               // Additive (shipped clients ignore them). sharedPostMediaType is
               // normalised like every post's mediaType (a NULL stored type is
-              // read off the first URL), and null when the shared post is gone
-              // or has no media.
+              // read off the first URL). Unlike the thread's `sharedPost` it is
+              // NOT gated on the viewer being able to open the post: deleting a
+              // post is a soft delete that keeps its media, so a deleted or
+              // no-longer-openable clip still reads "Shared a clip". It is null
+              // only when the post row is gone (FK SET NULL, which nulls
+              // sharedPostId too) or no type can be read off it (none stored,
+              // no recognisable media URL — e.g. a text post).
               mediaUrl: wiped ? null : lastMsg.media_url,
               sharedPostId: wiped ? null : lastMsg.shared_post_id,
               sharedPostMediaType:

@@ -397,6 +397,24 @@ describe('share send contract', () => {
       });
     });
 
+    it('still labels a clip deleted after it was shared; only a row that is gone loses the label', async () => {
+      const sender = await signup(app);
+      const friend = await signup(app);
+      const conv = await thread(sender, friend);
+      const clip = await post(sender, { content: '', media: [CLIP] });
+      await send(sender, conv, { sharedPostId: clip });
+
+      // A post delete is soft: the thread's card is unavailable…
+      expect((await inject(sender, 'DELETE', `/posts/${clip}`)).statusCode).toBe(200);
+      expect((await messages(friend, conv)).find((m) => m.sharedPostId === clip)!.sharedPost).toBeNull();
+      // …but the row keeps its media, so the inbox still says what was shared.
+      expect((await inboxRow(friend, conv)).lastMessage).toMatchObject({ sharedPostId: clip, sharedPostMediaType: 'video' });
+
+      // A hard delete (an account purge) nulls the FK, and with it both fields.
+      await getDb().prepare('DELETE FROM posts WHERE id = ?').run(clip);
+      expect((await inboxRow(friend, conv)).lastMessage).toMatchObject({ sharedPostId: null, sharedPostMediaType: null });
+    });
+
     it('a message deleted for everyone previews as a bare tombstone, and its share is cleared', async () => {
       const sender = await signup(app);
       const friend = await signup(app);
