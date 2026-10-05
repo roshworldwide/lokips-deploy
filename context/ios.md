@@ -103,13 +103,38 @@ and takes focus when the sheet opens, so it's plain where you're typing.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
   friction. Read `IOS_REVIEW_LOG.md` before a resubmission.
-- **Share on a feed post with media opens `Features/Messages/SendPostView.swift`**
-  (share spec §1–§2) as a sheet from `Features/Feed/PostActionsBar.swift`;
-  text-only posts and the Clips player (`VideosView.swift`) still use the system
-  `ShareLink`. Focusing search drops the media preview. The 5-recipient cap is
-  enforced here in the client because there is no batch share endpoint: the
-  screen loops `findOrCreate` + `send` per recipient. Android must match it —
-  keep the two in step.
+- **Share on any post with media opens `Features/Messages/SendPostView.swift`**
+  (share spec v2 + Blank 67) — from every `PostActionsBar` (feed, profile,
+  search, saved and hashtag cards, the post page) and from the Clips player's
+  Share (`VideosView.swift`). Text-only posts keep the system `ShareLink`.
+  **Present it only through `SendPostPresenter.shared.present(...)`**:
+  `MainTabView` owns the one `.sheet(item:)`. A sheet on a card died with it —
+  coming back from WhatsApp brings a new Social feed (`FeedStore.newFeedDue` →
+  `.id(feedRound)` rebuilds every row), which closed the screen with everything
+  picked. While it's up `VideoOverlay` (`FeedVideoAutoplay.swift`) pauses every
+  other video — `FeedVideoPlayerController`s (feed, post hero, profile) and the
+  Clips reel — and plays them on after; the preview's own player is created
+  with `ownsOverlay: true` so the overlay doesn't hold it.
+  The screen has ONE "Search people" field (a pinned section header with a
+  stable identity — two fields, one per state, tore the keyboard down on the
+  focusing tap): focusing it removes the preview (search mode); back, ×, the
+  keyboard's Search key or any unfocus leave it, and a swipe down on the sheet
+  leaves it instead of closing (`interactiveDismissDisabled` +
+  `SheetDismissAttemptReader`, which wraps — never replaces — SwiftUI's
+  presentation-controller delegate). The 5-recipient cap is client-side (no
+  batch endpoint): the screen loops `findOrCreate` + `MessageService.share` per
+  person; on a partial failure it stays open with the failed people still
+  picked and named (`ShareSendFailure`: any 403 → "This account is not
+  accepting messages."). `postShared` is tracked on an actual send / Copy link
+  / WhatsApp, never on opening. Android and web must match it — keep them in
+  step.
+- **Shared-post media is sized to the media** (`Utilities/ShareMedia.swift`,
+  `Features/Messages/SharedPostMedia.swift`): the chat card is 240 wide, the
+  Send preview full width but at most 320 tall, each with the media's aspect
+  (`mediaMeta` when the server sends it, else measured on load) clamped to
+  9:16…16:9, so the type badge and @handle pill are ON the media. A clip's still
+  is a frame of the video (`PosterFrameCache`) — never `CachedImage` on an .mp4,
+  which Nuke can't decode (NukeVideo isn't linked) and drew a grey box.
 - **Messages:** inbox rows and reply chips share one label rule,
   `Utilities/MessagePreviewLabel.swift` (the same strings as web and Android);
   `Conversation.Preview` decodes the optional `mediaUrl`, `sharedPostId`,

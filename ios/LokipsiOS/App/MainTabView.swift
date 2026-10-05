@@ -21,6 +21,11 @@ struct MainTabView: View {
     @State private var opinionsShown = false
     @State private var opinionsStore = OpinionsStore()
 
+    // The Send video / Send post screen, for every Share on a media post. Owned
+    // here, at the session's root, so nothing a screen rebuilds can close it —
+    // a feed card that owned it lost it to the refresh after WhatsApp and back.
+    @State private var sendPresenter = SendPostPresenter.shared
+
     // The system tab bar stays hidden app-wide; the Social landing page draws
     // its own LowerNavBar (Home opens this drawer), and every other screen
     // navigates through the drawer.
@@ -77,6 +82,9 @@ struct MainTabView: View {
         }
         .onOpenURL { url in open(url) }
         .preference(key: LightOnlyScreenKey.self, value: opinionsShown)
+        .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
+            SendPostView(request: request)
+        }
     }
 
     private func open(_ url: URL) {

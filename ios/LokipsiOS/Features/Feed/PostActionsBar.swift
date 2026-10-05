@@ -7,7 +7,6 @@ struct PostActionsBar: View {
     var showImpressions: Bool = true
 
     @Environment(\.feedStore) private var store
-    @State private var showSendSheet = false
 
     private var iconSize: CGFloat { compact ? 15 : 18 }
     private var countSize: CGFloat { compact ? 11 : 13 }
@@ -37,24 +36,24 @@ struct PostActionsBar: View {
             )
             Spacer(minLength: 0)
 
-            // A post with media opens the in-app Send screen (share spec §1);
-            // Copy link and WhatsApp live in that screen's header, so leaving
-            // Lokips is still one tap. A text-only post has nothing to preview,
-            // so it keeps the system share sheet.
+            // A post with media opens the in-app Send screen (share spec §1,
+            // Blank 67 P-c) — on every card that shows this bar (feed, profile,
+            // search, saved, hashtag) and on the post page. Copy link and
+            // WhatsApp live in that screen's header, so leaving Lokips is still
+            // one tap. The screen is presented app-wide (`SendPostPresenter`),
+            // not from this bar: a card is rebuilt whenever the feed refreshes,
+            // and a sheet owned by it closed with it. A text-only post has
+            // nothing to preview, so it keeps the system share sheet. Shares are
+            // counted when something is actually sent, not here.
             if post.media.first != nil {
                 Button {
-                    showSendSheet = true
-                    Task {
-                        await Analytics.shared.track(.postShared, [
-                            "post_id": .string(post.id),
-                            "dest": .string("inbox"),
-                        ])
-                    }
+                    SendPostPresenter.shared.present(SendPostRequest(post: post))
                 } label: {
                     actionLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share")
+                .accessibilityIdentifier("post-share")
             } else {
             ShareLink(
                 item: ShareLinks.post(post.id),
@@ -89,15 +88,6 @@ struct PostActionsBar: View {
                 tint: post.isSaved ? .lokipsBlue : .lokipsMuted,
                 haptic: true,
                 onTap: { Task { await store.toggleSave(post.id) } }
-            )
-        }
-        .sheet(isPresented: $showSendSheet) {
-            SendPostView(
-                postId: post.id,
-                mediaURL: post.media.first.flatMap(URL.init(string:)),
-                isVideo: post.mediaType == .video,
-                authorHandle: post.authorHandle,
-                authorAvatarURL: post.authorAvatar.flatMap(URL.init(string:))
             )
         }
     }
