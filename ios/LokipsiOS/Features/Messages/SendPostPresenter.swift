@@ -63,12 +63,18 @@ final class SendPostPresenter {
     /// the sheet it rode away with it, half read, and the app's own toast host
     /// lies under the sheet until then.
     @ObservationIgnored private var confirmation: String?
-    /// The request whose sheet is (or was last) on screen.
+    /// The request whose sheet is on screen — or still sliding away: it is
+    /// cleared only by `onDismiss`, while SwiftUI sets `request` back to nil
+    /// as the sheet STARTS to close.
     @ObservationIgnored private var shownId: UUID?
 
     func present(_ request: SendPostRequest) {
-        // A second Share while one is open (a double tap) keeps the first.
-        guard self.request == nil else { return }
+        // A second Share while one is open (a double tap) keeps the first. One
+        // tapped while the last sheet is still sliding away is dropped: that
+        // sheet's `onDismiss`, which lands after the slide, would clear it —
+        // the new screen closed as it opened, with every video playing on
+        // under it. Tapping again once it's gone works.
+        guard self.request == nil, shownId == nil else { return }
         VideoOverlay.begin()
         self.request = request
     }
@@ -84,20 +90,10 @@ final class SendPostPresenter {
     }
 
     /// The sheet is gone (`onDismiss`).
-    ///
-    /// SwiftUI sets `request` back to nil as the sheet starts to close, but
-    /// `onDismiss` only comes once it has slid away. A Share tapped in between
-    /// is already in `request` — a different one from the sheet that closed —
-    /// and SwiftUI presents it next, so it must be left alone: clearing it
-    /// closed the new screen as it opened, and ending the overlay let every
-    /// video play under it.
     func didDismiss() {
-        if let queued = request, queued.id != shownId {
-            // The next Send screen is on its way; it keeps the overlay.
-        } else {
-            request = nil
-            VideoOverlay.end()
-        }
+        shownId = nil
+        request = nil
+        VideoOverlay.end()
         if let message = confirmation {
             confirmation = nil
             ToastCenter.shared.show(message, systemImage: "paperplane.fill")
@@ -108,6 +104,7 @@ final class SendPostPresenter {
     /// session doesn't open on someone else's share.
     func reset() {
         request = nil
+        shownId = nil
         confirmation = nil
         VideoOverlay.end()
     }

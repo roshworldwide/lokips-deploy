@@ -128,9 +128,9 @@ and takes focus when the sheet opens, so it's plain where you're typing.
   accepting messages."); when everyone got it, it closes and the presenter
   shows "Sent" once the sheet is gone (`confirmOnClose` — a toast shown from
   the sheet slid away with it). The sheet's `onDismiss` lands after its slide
-  away: a Share tapped in that window is already queued in `request`, so
-  `didDismiss` leaves it (and the overlay) alone — `didShow` records which
-  request is on screen. The server re-checks every share, even in an existing
+  away, and would clear a request made meanwhile, so `present` ignores a
+  Share tapped while the last sheet is still closing (`didShow` sets
+  `shownId`, only `didDismiss`/`reset` clear it). The server re-checks every share, even in an existing
   thread (403 `NotAcceptingMessages`; 404 `PostUnavailable` shows the server's
   "This post is no longer available."). `postShared` is tracked on an actual send /
   Copy link / WhatsApp, never on opening. Android and web must match it — keep
