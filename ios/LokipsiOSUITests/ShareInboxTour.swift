@@ -762,6 +762,13 @@ final class ShareInboxTour: XCTestCase {
         XCTAssertTrue(preview.exists, "no preview of the clip")
         shot("05b-clips-send")
         note("Clips Share opened Send on the reel '\(caption)', preview \(preview.frame)")
+        // P-i: the keyboard's Search key leaves search mode too.
+        el("send-search").tap()
+        XCTAssertTrue(poll(3) { !el("send-preview").exists }, "focusing Search people didn't enter search mode")
+        el("send-search").typeText("a\n")
+        XCTAssertTrue(poll(4) { el("send-preview").exists }, "the keyboard's Search key didn't leave search mode")
+        XCTAssertTrue(poll(3) { !app.keyboards.firstMatch.exists }, "the keyboard stayed up after Search")
+        shot("05b2-after-keyboard-search")
         closeSend()
         XCTAssertTrue(poll(5) { !sendOpen }, "Send didn't close")
         sleep(1)
