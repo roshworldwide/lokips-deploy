@@ -108,8 +108,13 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   appear (as `CreateCompanyView` always did) and shows the code as its own step
   4; Back there (and on the company wizard's step 5) calls
   `AuthStore.abandonPendingSignup()`, which drops only the parked pending phase —
-  never a sign-out or account switch — so every field is kept. Swipe-down is
-  disabled on that step. Closing the form unverified abandons, then releases.
+  never a sign-out or account switch — so every field is kept. On that step
+  the sheet can't be swiped away: a swipe down goes one step back instead
+  (`Components/SheetDismissAttempt.swift` — `onSheetDismissAttempt` proxies the
+  sheet's presentation-controller delegate, which SwiftUI owns, for
+  `presentationControllerDidAttemptToDismiss`), and a swipe in from the left
+  edge goes one step back on steps 2–4 (the steps aren't pushed, so iOS gives
+  none). Closing the form unverified abandons, then releases.
   `NavDrawer`'s `AddAccountCover` ignores the nil `user` a held pending signup
   reads as. The root `EmailVerificationView` is now only reached by a signed-in
   account whose email isn't verified.

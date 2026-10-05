@@ -81,9 +81,13 @@ struct SignupView: View {
                 Image("LokipsLogo").resizable().scaledToFill().frame(width: 32, height: 32).clipShape(Circle())
             }
         }
-        // A swipe down on the code step would close the whole sign-up; Back
-        // there means one step back, so only the arrow leaves it.
+        // A swipe down on the code step would close the whole sign-up and lose
+        // it. The sheet stays, and the swipe goes one step back like the arrow.
         .interactiveDismissDisabled(step == 4)
+        .onSheetDismissAttempt { if step == 4 { back() } }
+        // The steps aren't pushed screens, so iOS gives this one no swipe from
+        // the left edge; this one goes one step back, as a pushed screen's would.
+        .simultaneousGesture(edgeSwipeBack)
         .onAppear { authStore.holdAuthFlow() }
         .onDisappear {
             cooldownTask?.cancel()
@@ -272,6 +276,17 @@ struct SignupView: View {
         let domain = String(address[at...])
         let stars = String(repeating: "*", count: min(local.count - 2, 5))
         return String(local.prefix(2)) + stars + domain
+    }
+
+    /// A drag in from the left edge, mostly sideways: `back()` from step 2 on.
+    /// (On step 1 Back closes the form — a swipe there does nothing.)
+    private var edgeSwipeBack: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { drag in
+                guard step > 1, drag.startLocation.x < 32, drag.translation.width > 80,
+                      abs(drag.translation.height) < drag.translation.width else { return }
+                back()
+            }
     }
 
     /// One step back. From the code that means the password step with every
