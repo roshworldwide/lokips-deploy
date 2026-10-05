@@ -64,6 +64,7 @@ struct PostActionsBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share")
+            .accessibilityIdentifier("post-share-sheet")
             .simultaneousGesture(TapGesture().onEnded {
                 Task {
                     await Analytics.shared.track(.postShared, [

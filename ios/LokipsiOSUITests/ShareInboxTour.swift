@@ -199,13 +199,16 @@ final class ShareInboxTour: XCTestCase {
 
     // MARK: - Screens
 
-    /// The Share button of the feed card captioned `caption`, scrolled into view.
-    private func feedShareButton(_ caption: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
+    /// The Share button of the feed card captioned `caption`, scrolled into
+    /// view: `post-share` (the Send screen, a media post) or
+    /// `post-share-sheet` (the system sheet, a text-only post).
+    private func feedShareButton(_ caption: String, id: String = "post-share",
+                                 file: StaticString = #filePath, line: UInt = #line) -> XCUIElement? {
         let text = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", caption)).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 20), "'\(caption)' isn't in the feed", file: file, line: line)
         let barTop = bar("lower-nav-home").exists ? bar("lower-nav-home").frame.minY : screen.maxY
         for _ in 0..<8 {
-            let button = app.buttons.matching(identifier: "post-share").allElementsBoundByIndex
+            let button = app.buttons.matching(identifier: id).allElementsBoundByIndex
                 .filter { $0.exists && $0.frame.minY > text.frame.maxY }
                 .min { $0.frame.minY < $1.frame.minY }
             if let button, button.frame.maxY < barTop - 4, button.frame.minY > 100 { return button }
@@ -959,5 +962,30 @@ final class ShareInboxTour: XCTestCase {
         assertClipsPlaying("Share tour: legacy clip with no media type")
         shot("08e-legacy-clip-playing")
         goBack()
+    }
+
+    /// P-c: Share on a text-only post keeps the system share sheet — there's
+    /// no media to preview — and never opens the Send screen.
+    func test_9_textOnlyKeepsTheShareSheet() async throws {
+        let stamp = String(Int(Date().timeIntervalSince1970) % 1_000_000)
+        let words = "Share \(stamp) words only by Priya"
+        let created = try await api("POST", "/posts", ["content": words], token: try await token("priyasharma"))
+        XCTAssertNotNil(created["post"], "text post failed: \(created)")
+        launch()
+        guard let share = feedShareButton(words, id: "post-share-sheet") else { return }
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"].firstMatch
+        let sheetUp = poll(10) { sheet.exists || app.buttons["Copy"].firstMatch.exists }
+        sleep(1)
+        shot("09a-text-post-share-sheet")
+        XCTAssertTrue(sheetUp, "no system share sheet for a text-only post")
+        XCTAssertFalse(el("send-title").exists, "a text-only post opened the Send screen")
+        // Close it: its close button, or a swipe down.
+        let close = app.buttons["Close"].firstMatch
+        if close.exists { close.tap() } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
+        XCTAssertTrue(poll(6) { !sheet.exists }, "the share sheet didn't close")
     }
 }
