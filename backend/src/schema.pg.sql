@@ -96,9 +96,10 @@ CREATE TABLE IF NOT EXISTS email_verifications (
 
 -- migration 017: pending (unverified) signups.
 -- A signup no longer creates a `users` row. It parks the registration here until
--- the email OTP is confirmed, so an abandoned signup never permanently burns a
--- username. Rows are swept once `expires_at` passes (24h TTL), which frees the
--- username/email again. Uniqueness is enforced here AND against `users`.
+-- the email OTP is confirmed. A pending row holds its EMAIL (UNIQUE here, one per
+-- address; a retry replaces it, and rows are swept once `expires_at` passes —
+-- 24h TTL — which frees it) but never its username: that is checked against
+-- `users` only (migration 051).
 CREATE TABLE IF NOT EXISTS pending_signups (
   id             text PRIMARY KEY,
   name           text NOT NULL,
