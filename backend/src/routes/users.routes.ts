@@ -17,6 +17,7 @@ import {
   scheduleDeletion,
 } from '../lib/accountActions.js';
 import { pushTo } from '../lib/pushNotify.js';
+import { followerCount, followState } from '../lib/follows.js';
 import { publishedSql, authorActiveSql } from './posts.routes.js';
 
 const UpdateMeBody = z
@@ -99,13 +100,8 @@ async function loadExtras(userId: string) {
     cvPublished: await isCvPublished(userId),
     // Counts exclude non-active accounts, so a deactivated follower stops being
     // counted on everyone else's profile and the number matches the list
-    // rendered beneath it.
-    followers: ((await db
-      .prepare(
-        `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.follower_id
-          WHERE f.followed_id = ? AND ${activeUserSql('u')}`,
-      )
-      .get(userId)) as { c: number }).c,
+    // rendered beneath it. Shared with the follow/unfollow responses.
+    followers: await followerCount(userId),
     following: ((await db
       .prepare(
         `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.followed_id
@@ -446,13 +442,16 @@ const routes: FastifyPluginAsync = async (app) => {
         hasBlockedYou: true,
       };
     }
+    // The signed-in viewer's own relationship to this account — `isFollowing`,
+    // `isFollowRequested`, `followsYou` — on the full profile and the locked
+    // stub alike, so the follow button is drawn from the server's answer on
+    // every load. Clients that derived it from a cached following list showed
+    // "Follow" again after a refresh (B7). Absent for anonymous requests.
+    const relation = viewer ? await followState(viewer, row.id) : null;
     // Private accounts only expose the full profile to approved followers
     // (previously the API served everything and the web notice was cosmetic).
     if ((row as { is_private?: number }).is_private && viewer !== row.id) {
-      const follows = viewer
-        ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, row.id)
-        : null;
-      if (!follows) {
+      if (!relation?.isFollowing) {
         return {
           user: {
             id: row.id,
@@ -462,6 +461,7 @@ const routes: FastifyPluginAsync = async (app) => {
             isPrivate: true,
             isLocked: true,
             ...botBadge(row.is_bot),
+            ...(relation ?? {}),
           },
           isLocked: true,
         };
@@ -518,7 +518,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     // The account holder viewing their own profile still gets their own record.
     const shape = viewer === row.id ? selfUser : publicUser;
-    return { user: { ...shape(row, await loadExtras(row.id)), blockedByMe, contactEmail } };
+    return { user: { ...shape(row, await loadExtras(row.id)), blockedByMe, contactEmail, ...(relation ?? {}) } };
   });
 };
 

@@ -94,6 +94,21 @@ job.** Scaling horizontally needs this addressed first.
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
 
+**Follow state is the server's (B7, 2026-10-05).** With a valid bearer token,
+`GET /users/:username`'s `user` — the full profile and the locked private stub,
+not the `hasBlockedYou` stub — carries the viewer's `isFollowing`,
+`isFollowRequested` (a pending request to a private account) and `followsYou`;
+anonymous requests get none of them. `POST /follows/:userId` is idempotent and
+race-safe (`INSERT … ON CONFLICT DO NOTHING RETURNING` — only the call that
+created the follow / request notifies and pushes; 201 when it created
+something, 200 when already in place) and answers `{ ok, isFollowing, pending,
+followers }`; `DELETE /follows/:userId` also withdraws a pending request (and
+its `follow_request` notification) and answers `{ ok, isFollowing: false,
+pending: false, followers }`. `followers` is the target's count after the call,
+counted exactly as the profile counts it (`lib/follows.ts`, active accounts
+only) — clients show it instead of adding one locally, which is what
+double-counted after a refresh.
+
 **Error bodies.** Fastify binds a route's error handler when the route is
 registered, so the root `app.setErrorHandler` in `server.ts` (registered after
 the routes) **never reaches `/api/v1`**. Those routes answer with Fastify's

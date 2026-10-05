@@ -10,6 +10,7 @@ import { pushTo } from '../lib/pushNotify.js';
 import { notifyEngagement } from '../lib/engagementPush.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { activeUserSql } from '../lib/accountStatus.js';
+import { followerCount } from '../lib/follows.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -44,6 +45,20 @@ async function userExtras(userId: string) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
+  /**
+   * Follow (public account) or request to follow (private account).
+   *
+   * Idempotent and race-safe: a double tap, a retry, or eight parallel calls
+   * end in one follow / one request, and only the call whose INSERT actually
+   * created the row writes the notification and sends the push. (The insert
+   * used to be a check-then-insert: concurrent calls 500'd on the primary key,
+   * and every repeat on a private account re-notified its owner.) 201 when
+   * this call created something, 200 when it was already in place.
+   *
+   * `followers` is the target's count after the call, counted exactly as the
+   * profile counts it, so a client shows this number instead of adding one
+   * locally — the local +1 is what double-counted after a refresh (B7).
+   */
   app.post('/follows/:userId', { preHandler: requireUser }, async (req, reply) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
@@ -59,7 +74,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .get(me, userId);
     if (existed) {
       reply.code(200);
-      return { ok: true, isFollowing: true, pending: false };
+      return { ok: true, isFollowing: true, pending: false, followers: await followerCount(userId) };
     }
 
     const meRow = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as
@@ -70,31 +85,45 @@ const routes: FastifyPluginAsync = async (app) => {
     // Private target → hold a pending request (kept out of `follows` so existing
     // follower counts/feeds are unaffected until the owner approves).
     if (target.is_private) {
-      await db.prepare('INSERT INTO follow_requests (requester_id, target_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(me, userId, Date.now());
-      await db.prepare(
-        `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
-         VALUES (?, ?, ?, 'follow_request', ?, ?)`,
-      ).run(makeId('ntf'), userId, me, payload, Date.now());
-      void pushTo(userId, { title: meRow?.name ?? 'Someone', body: 'requested to follow you', type: 'follow_request', actorId: me });
-      reply.code(201);
-      return { ok: true, isFollowing: false, pending: true };
+      const requested = await db
+        .prepare(
+          `INSERT INTO follow_requests (requester_id, target_id, created_at) VALUES (?, ?, ?)
+           ON CONFLICT DO NOTHING RETURNING 1 AS ok`,
+        )
+        .get(me, userId, Date.now());
+      if (requested) {
+        await db.prepare(
+          `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
+           VALUES (?, ?, ?, 'follow_request', ?, ?)`,
+        ).run(makeId('ntf'), userId, me, payload, Date.now());
+        void pushTo(userId, { title: meRow?.name ?? 'Someone', body: 'requested to follow you', type: 'follow_request', actorId: me });
+      }
+      reply.code(requested ? 201 : 200);
+      return { ok: true, isFollowing: false, pending: true, followers: await followerCount(userId) };
     }
 
     // Public target → instant follow.
-    await db.prepare('INSERT INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?)').run(me, userId, Date.now());
-    const notificationId = makeId('ntf');
-    await db.prepare(
-      `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
-       VALUES (?, ?, ?, 'follow', ?, ?)`,
-    ).run(notificationId, userId, me, payload, Date.now());
-    void notifyEngagement(userId, 'follow', 'follow', {
-      title: `${meRow?.name ?? 'Someone'} started following you`,
-      body: 'Nayaa fan mila. Follow back optional, no pressure.',
-      actorId: me,
-      notificationId,
-    });
-    reply.code(201);
-    return { ok: true, isFollowing: true, pending: false };
+    const followed = await db
+      .prepare(
+        `INSERT INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?)
+         ON CONFLICT DO NOTHING RETURNING 1 AS ok`,
+      )
+      .get(me, userId, Date.now());
+    if (followed) {
+      const notificationId = makeId('ntf');
+      await db.prepare(
+        `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
+         VALUES (?, ?, ?, 'follow', ?, ?)`,
+      ).run(notificationId, userId, me, payload, Date.now());
+      void notifyEngagement(userId, 'follow', 'follow', {
+        title: `${meRow?.name ?? 'Someone'} started following you`,
+        body: 'Nayaa fan mila. Follow back optional, no pressure.',
+        actorId: me,
+        notificationId,
+      });
+    }
+    reply.code(followed ? 201 : 200);
+    return { ok: true, isFollowing: true, pending: false, followers: await followerCount(userId) };
   });
 
   // GET /follows/requests — pending requests TO the signed-in user.
@@ -137,11 +166,28 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * Unfollow — and, for a private account, withdraw a pending request (the
+   * "Requested" button's undo). The request's notification goes with it, so
+   * the owner isn't left with an Accept button for a request that no longer
+   * exists, and a later re-request doesn't stack a second one beside it.
+   */
   app.delete('/follows/:userId', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
-    await getDb().prepare('DELETE FROM follows WHERE follower_id = ? AND followed_id = ?').run(me, userId);
-    return { ok: true, isFollowing: false };
+    const db = getDb();
+    await db.transaction(async () => {
+      await db.prepare('DELETE FROM follows WHERE follower_id = ? AND followed_id = ?').run(me, userId);
+      const withdrawn = await db
+        .prepare('DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ? RETURNING 1 AS ok')
+        .get(me, userId);
+      if (withdrawn) {
+        await db
+          .prepare(`DELETE FROM notifications WHERE user_id = ? AND actor_id = ? AND type = 'follow_request'`)
+          .run(userId, me);
+      }
+    })();
+    return { ok: true, isFollowing: false, pending: false, followers: await followerCount(userId) };
   });
 
   /**
