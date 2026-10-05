@@ -191,6 +191,8 @@ export function VerifiedBadge({
       height={size}
       viewBox="0 0 24 24"
       fill="none"
+      role="img"
+      aria-label="Verified"
       style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
     >
       <circle cx="12" cy="12" r="10" fill={fill} />

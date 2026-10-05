@@ -158,6 +158,35 @@ async function hydrateOnce(): Promise<User | null> {
   return hydrateInflight;
 }
 
+/**
+ * A follow / unfollow just succeeded (announced by lib/api/follows.ts from any
+ * screen): patch the signed-in user's cached `followingList` and `following`
+ * count and tell every mounted `useAuth`, instead of waiting for the next
+ * /auth/me — which is debounced, so a profile opened or refreshed meanwhile
+ * read "Follow" for someone already followed (B7). No-op when the list already
+ * agrees, so an echo can't double the count.
+ */
+export function applyFollowChange(targetId: string, following: boolean): void {
+  const u = sharedUser;
+  if (!u || !targetId || targetId === u.id) return;
+  const list = u.followingList ?? [];
+  if (list.includes(targetId) === following) return;
+  const next: User = {
+    ...u,
+    followingList: following ? [...list, targetId] : list.filter((id) => id !== targetId),
+    following: Math.max(0, (u.following ?? 0) + (following ? 1 : -1)),
+  };
+  writeCachedUser(next);
+  broadcast(next);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('lokips-follow-changed', (e) => {
+    const detail = (e as CustomEvent<{ userId?: string; following?: boolean }>).detail;
+    if (detail?.userId && typeof detail.following === 'boolean') applyFollowChange(detail.userId, detail.following);
+  });
+}
+
 /** Imperatively force a re-hydrate from /auth/me, bypassing the debounce. */
 export function refreshAuthUser(): Promise<User | null> {
   hydrateLastSuccessAt = 0;

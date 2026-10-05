@@ -12,6 +12,8 @@ export interface ApiPost {
   content: string;
   media: string[];
   mediaType: 'image' | 'video' | null;
+  /** Parallel to `media` (migration 050); [] when unknown. Absent on old servers. */
+  mediaMeta?: ({ width?: number | null; height?: number | null; duration?: number | null } | null)[];
   hashtags: string[];
   clubId: string | null;
   threadId: string | null;
@@ -86,6 +88,7 @@ export function adaptApiPost(p: ApiPost): Post {
     content: p.content,
     media,
     mediaType: p.mediaType ?? undefined,
+    mediaMeta: Array.isArray(p.mediaMeta) ? p.mediaMeta : undefined,
     likes: p.likes,
     reposts: p.reposts,
     comments: p.comments,

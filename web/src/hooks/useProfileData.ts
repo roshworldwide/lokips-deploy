@@ -28,9 +28,12 @@ export interface ProfileData {
   hasMorePosts: boolean;
   loadMorePosts: () => void;
 
-  /** Follow state (optimistic). */
+  /** Follow state: the server's viewer-relative answer, kept current. */
   isFollowing: boolean;
+  /** A follow request to this private account is waiting — "Requested". */
+  isRequested: boolean;
   followersCount: number;
+  /** Follow / unfollow, or withdraw a pending request. */
   handleFollow: () => void;
   followPending: boolean;
 }
@@ -38,10 +41,13 @@ export interface ProfileData {
 /**
  * Loads a public profile by username from the backend and manages:
  *   - cursor-paginated post feed
- *   - optimistic follow / unfollow with instant counter update
+ *   - follow / unfollow / follow requests (P-k)
  *
- * Pass `currentUser` from `useAuth()` so follow state is derived from live
- * auth data rather than a stale localStorage scan.
+ * Follow state comes from the server's viewer-relative `isFollowing` /
+ * `isFollowRequested` when the profile response carries them, else from the
+ * signed-in user's `followingList` (`currentUser` from `useAuth()`). It used
+ * to come ONLY from that list, which went stale after a follow: a refreshed
+ * profile read "Follow" for someone just followed (B7).
  */
 export function useProfileData(username: string | undefined, currentUser: User | null): ProfileData {
   const [profileUser, setProfileUser] = useState<User | null>(null);
@@ -55,8 +61,14 @@ export function useProfileData(username: string | undefined, currentUser: User |
   const [hasMorePosts, setHasMorePosts] = useState(false);
 
   const [isFollowing, setIsFollowing] = useState(false);
+  const [isRequested, setIsRequested] = useState(false);
   const [followersCount, setFollowersCount] = useState(0);
   const [followPending, setFollowPending] = useState(false);
+  // Whether the viewer's followingList had this profile when last looked at —
+  // only a CHANGE of that membership (a follow made elsewhere, or /auth/me
+  // catching up) may move the button; the list's first reading must not
+  // override the server's answer.
+  const listedRef = useRef<boolean | null>(null);
 
   const [hasBlockedYou, setHasBlockedYou] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -76,6 +88,8 @@ export function useProfileData(username: string | undefined, currentUser: User |
     setHasMorePosts(false);
     setHasBlockedYou(false);
     setIsLocked(false);
+    setIsRequested(false);
+    listedRef.current = null;
 
     fetchUserProfile(username)
       .then((res: ProfileResponse) => {
@@ -85,8 +99,10 @@ export function useProfileData(username: string | undefined, currentUser: User |
         setHasBlockedYou(res.hasBlockedYou);
         setIsLocked(res.isLocked);
         setFollowersCount(adapted.followers ?? 0);
-        // Derive follow state from the logged-in user's followingList.
-        setIsFollowing(!!currentUser?.followingList?.includes(adapted.id));
+        // The server's answer when it gives one; older servers don't, and
+        // then the logged-in user's followingList is all there is.
+        setIsFollowing(res.isFollowing ?? !!currentUser?.followingList?.includes(adapted.id));
+        setIsRequested(!!res.isFollowRequested);
       })
       .catch((e: Error) => {
         if (reqId.current !== myReq) return;
@@ -98,10 +114,18 @@ export function useProfileData(username: string | undefined, currentUser: User |
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username]);
 
-  // Re-derive isFollowing if the auth user's followingList changes.
+  // Follow this profile through changes to the viewer's followingList — a
+  // follow / unfollow made on another screen, or /auth/me replacing a stale
+  // cached list. Only a change counts: re-reading an unchanged (possibly
+  // stale) list used to flip a correct "Following" back to "Follow".
   useEffect(() => {
     if (!profileUser) return;
-    setIsFollowing(!!currentUser?.followingList?.includes(profileUser.id));
+    const listed = !!currentUser?.followingList?.includes(profileUser.id);
+    if (listedRef.current !== null && listedRef.current !== listed) {
+      setIsFollowing(listed);
+      if (listed) setIsRequested(false);
+    }
+    listedRef.current = listed;
   }, [currentUser?.followingList, profileUser]);
 
   // ── First page of posts (fires once profileUser is known) ──────────────────
@@ -163,27 +187,50 @@ export function useProfileData(username: string | undefined, currentUser: User |
   }, []);
 
   // ── Follow / Unfollow ──────────────────────────────────────────────────────
+  // The button flips at once; the follower COUNT is the server's (`followers`
+  // in the response), so a repeated follow can't add the viewer twice. Only an
+  // older server without that field gets a local ±1, and only for a real
+  // change. A private account answers with a pending request: "Requested",
+  // no +1; tapping it again withdraws the request.
   const handleFollow = useCallback(() => {
     if (!currentUser || !profileUser || followPending) return;
-    const next = !isFollowing;
-
-    // Optimistic update.
-    setIsFollowing(next);
-    setFollowersCount((c) => Math.max(0, next ? c + 1 : c - 1));
+    const id = profileUser.id;
+    const wasFollowing = isFollowing;
+    const wasRequested = isRequested;
     setFollowPending(true);
 
-    const call = next
-      ? followUserApi(profileUser.id)
-      : unfollowUserApi(profileUser.id);
+    if (wasFollowing || wasRequested) {
+      setIsFollowing(false);
+      setIsRequested(false);
+      unfollowUserApi(id)
+        .then(({ followers }) => {
+          if (typeof followers === 'number') setFollowersCount(followers);
+          else if (wasFollowing) setFollowersCount((c) => Math.max(0, c - 1));
+        })
+        .catch(() => {
+          setIsFollowing(wasFollowing);
+          setIsRequested(wasRequested);
+        })
+        .finally(() => setFollowPending(false));
+      return;
+    }
 
-    call
+    const looksPrivate = !!profileUser.isPrivate || isLocked;
+    if (looksPrivate) setIsRequested(true);
+    else setIsFollowing(true);
+    followUserApi(id)
+      .then((r) => {
+        setIsFollowing(r.isFollowing);
+        setIsRequested(r.pending);
+        if (typeof r.followers === 'number') setFollowersCount(r.followers);
+        else if (r.isFollowing) setFollowersCount((c) => c + 1);
+      })
       .catch(() => {
-        // Roll back on failure.
-        setIsFollowing(!next);
-        setFollowersCount((c) => Math.max(0, next ? c - 1 : c + 1));
+        setIsFollowing(false);
+        setIsRequested(false);
       })
       .finally(() => setFollowPending(false));
-  }, [currentUser, profileUser, isFollowing, followPending]);
+  }, [currentUser, profileUser, isFollowing, isRequested, isLocked, followPending]);
 
   // For the signed-in user's OWN profile, prefer the live auth user so profile
   // edits (name, avatar, bio, open-to-work / hiring) and the avatar ring/badge
@@ -205,6 +252,7 @@ export function useProfileData(username: string | undefined, currentUser: User |
     hasMorePosts,
     loadMorePosts,
     isFollowing,
+    isRequested,
     followersCount,
     handleFollow,
     followPending,

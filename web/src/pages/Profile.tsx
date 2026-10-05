@@ -84,6 +84,7 @@ export default function Profile() {
     hasMorePosts,
     loadMorePosts,
     isFollowing,
+    isRequested,
     followersCount,
     handleFollow,
     followPending,
@@ -383,15 +384,17 @@ export default function Profile() {
               </Button>
             ) : (
               <>
+                {/* "Requested" = a follow request to a private account is
+                    waiting (no +1 on the count); a tap withdraws it. */}
                 <Button
                   className={`rounded-full px-6 font-semibold ${
-                    isFollowing ? 'bg-muted text-foreground hover:bg-destructive hover:text-destructive-foreground' : ''
+                    isFollowing || isRequested ? 'bg-muted text-foreground hover:bg-destructive hover:text-destructive-foreground' : ''
                   }`}
-                  variant={isFollowing ? 'outline' : 'default'}
+                  variant={isFollowing || isRequested ? 'outline' : 'default'}
                   onClick={handleFollow}
                   disabled={followPending}
                 >
-                  {followPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isFollowing ? 'Following' : 'Follow'}
+                  {followPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
                 </Button>
                 <Button variant="outline" className="rounded-full" onClick={() => navigate(`${ROUTE_PATHS.MESSAGES}?user=${profileUser.id}&name=${encodeURIComponent(profileUser.name)}&username=${profileUser.username}&avatar=${encodeURIComponent(profileUser.avatar || '')}`)}>
                   <Mail className="w-4 h-4 mr-2" /> Message
@@ -685,7 +688,9 @@ export default function Profile() {
                     <Lock className="w-12 h-12 mx-auto mb-4 text-muted-foreground/40" />
                     <h3 className="text-lg font-semibold mb-2">This account is private</h3>
                     <p className="text-sm text-muted-foreground max-w-sm mx-auto">
-                      Follow @{profileUser.username} to see their posts.
+                      {isRequested
+                        ? `Follow request sent. You'll see @${profileUser.username}'s posts once they approve it.`
+                        : `Follow @${profileUser.username} to see their posts.`}
                     </p>
                   </div>
                 ) : postsLoading && userPosts.length === 0 ? (
@@ -787,9 +792,9 @@ export default function Profile() {
                       </p>
                       <Button 
                         onClick={handleFollow}
-                        variant="default"
+                        variant={isRequested ? 'outline' : 'default'}
                       >
-                        Follow
+                        {isRequested ? 'Requested' : 'Follow'}
                       </Button>
                     </div>
                   ) : (

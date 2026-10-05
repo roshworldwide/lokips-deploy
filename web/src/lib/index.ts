@@ -163,6 +163,9 @@ export interface Post {
   content: string;
   media?: string | string[] | null; // Single media URL or array of URLs
   mediaType?: 'image' | 'video'; // Type of media attached
+  /** Per-item `{ width, height, duration? }` parallel to `media` (migration
+   *  050) — entries may be null, the array short or absent. */
+  mediaMeta?: ({ width?: number | null; height?: number | null; duration?: number | null } | null)[];
   likes: number;
   comments: number;
   shares: number;

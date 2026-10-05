@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Heart, Repeat2, Share2, Bookmark, BarChart3 } from 'lucide-react';
 import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { useUniversalPostActions } from '@/contexts/UniversalPostActionsContext'
 import { useReplies } from '@/contexts/ReplyContext';
 import { formatCompactNumber, formatImpressions, generateImpressions } from '@/lib/index';
 import { cn } from '@/lib/utils';
-import { ShareDropdown } from './ShareDropdown';
+import { SendPostDialog, sendTargetFor } from './SendPostDialog';
 import { XReplyModal, type ReplyThreadPart } from './XReplyModal';
 
 interface UniversalPostActionsProps {
@@ -53,9 +53,8 @@ export function UniversalPostActions({
 
   // Get current interaction state - use state to force re-renders
   const [interaction, setInteraction] = useState(() => getPostInteraction(post.id));
-  const [showShareDropdown, setShowShareDropdown] = useState(false);
+  const [showSend, setShowSend] = useState(false);
   const [showReplyModal, setShowReplyModal] = useState(false);
-  const shareButtonRef = useRef<HTMLButtonElement>(null);
 
   // Update interaction state when context changes
   useEffect(() => {
@@ -145,11 +144,14 @@ export function UniversalPostActions({
     console.log('🔄 handleSave → toggleSave called');
   };
 
-  // Handle share - support both mouse and touch events
+  // Share opens the Send screen (share spec v2, B6) — on feed cards, the post
+  // page and the inline detail alike; it used to be a Copy-link dropdown, so
+  // media could only be sent from the PostDetailModal. Copy link and WhatsApp
+  // live in the Send header. A text-only post gets it too, with a text preview.
   const handleShare = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    setShowShareDropdown(prev => !prev);
+    setShowSend(true);
   };
 
   // Handle comment/reply - support both mouse and touch events
@@ -280,9 +282,9 @@ export function UniversalPostActions({
         {/* Share Button */}
         <div className="relative">
           <Button 
-            ref={shareButtonRef}
             variant="ghost" 
             size="sm" 
+            aria-label="Share"
             className={cn(buttonClass, 'justify-start gap-1 px-0')}
             onClick={handleShare}
             onTouchEnd={handleShare}
@@ -290,13 +292,7 @@ export function UniversalPostActions({
             <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
           </Button>
           
-          {/* Share Dropdown */}
-          <ShareDropdown
-            isOpen={showShareDropdown}
-            onClose={() => setShowShareDropdown(false)}
-            itemUrl={`${window.location.origin}/post/${post.id}`}
-            buttonRef={shareButtonRef}
-          />
+          <SendPostDialog open={showSend} onClose={() => setShowSend(false)} post={sendTargetFor(post)} />
         </div>
 
         {/* Impressions - Inline */}

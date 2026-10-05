@@ -1,4 +1,4 @@
-import { apiGet, apiPost, setAuthToken } from '../apiClient';
+import { ApiError, apiGet, apiPost, setAuthToken } from '../apiClient';
 
 /**
  * Backend user shape — mirrors `publicUser()` in backend/src/lib/serializers.ts.
@@ -224,4 +224,40 @@ export async function checkIdentifierExists(identifier: string): Promise<{ exist
   return apiGet<{ exists: boolean; userId: string | null }>(
     `/auth/exists?identifier=${encodeURIComponent(identifier)}`,
   );
+}
+
+/** The signup username rule — the backend's `usernameRegex` (auth.routes.ts). */
+export const USERNAME_PATTERN = /^[a-z][a-z0-9_]{2,19}$/;
+
+export interface UsernameAvailability {
+  available: boolean;
+  /** Why not: someone has it, or the server rejects its format. */
+  reason: 'taken' | 'invalid' | null;
+}
+
+/**
+ * Is this username free for a new account? `GET /auth/username-available` is
+ * an exact, case-insensitive match against REGISTERED accounts: a signup that
+ * hasn't verified its email holds no name (A1), so two people may both see a
+ * name as free — the first to verify gets it and the other is sent back to the
+ * username step by the confirm's 409.
+ *
+ * On a server that predates the endpoint (404) this falls back to an exact
+ * match over the user search. Any other failure THROWS: the caller must say
+ * the name couldn't be checked — never that it's available (P-l).
+ */
+export async function checkUsernameAvailable(username: string): Promise<UsernameAvailability> {
+  try {
+    const r = await apiGet<{ available: boolean; reason?: 'taken' | 'invalid' | null }>(
+      `/auth/username-available?username=${encodeURIComponent(username)}`,
+    );
+    const available = !!r.available;
+    return { available, reason: available ? null : (r.reason ?? 'taken') };
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404) throw err;
+  }
+  const params = new URLSearchParams({ q: username, limit: '20' });
+  const r = await apiGet<{ users: { username: string }[] }>(`/users/search?${params}`);
+  const taken = (r.users ?? []).some((u) => u.username.toLowerCase() === username.toLowerCase());
+  return { available: !taken, reason: taken ? 'taken' : null };
 }

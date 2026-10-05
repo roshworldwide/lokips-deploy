@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from '@/lib/apiClient';
+import type { MediaMetaEntry } from '@/lib/sharedPost';
 
 export interface ConversationParticipant {
   id: string;
@@ -19,8 +20,14 @@ export interface ConversationLastMessage {
   mediaUrl?: string | null;
   sharedPostId?: string | null;
   /** The shared post's mediaType ('video', 'image'); null when nothing was
-   *  shared or the post has since been deleted. */
+   *  shared or the post has since been deleted. Normalised server-side for
+   *  legacy rows with no stored type (a clip is 'video' by its file). */
   sharedPostMediaType?: string | null;
+  /** Additive (2026-10-05): a tombstone ("This message was deleted") — body
+   *  is '' and the media/share fields are null. */
+  deletedForEveryone?: boolean;
+  /** Additive (2026-10-05): the file name when the message is a document. */
+  documentName?: string | null;
 }
 
 export interface ApiConversation {
@@ -55,6 +62,10 @@ export interface SharedPost {
   mediaType: string | null;
   content: string;
   author: { id: string; username: string; name: string; avatar: string | null } | null;
+  /** Additive (2026-10-05): per-item `{ width, height, duration? }` parallel to
+   *  `media` (entries may be null; [] when unknown) — sizes the card before
+   *  the media loads. */
+  mediaMeta?: (MediaMetaEntry | null)[];
 }
 
 export interface ShareRecipient {
@@ -63,6 +74,8 @@ export interface ShareRecipient {
   username: string;
   avatar: string | null;
   isVerified?: boolean;
+  /** They follow the sender — the list puts these first. */
+  followsMe?: boolean;
 }
 
 /** "Search people" list — eligibility-filtered, followers first. Not /search. */

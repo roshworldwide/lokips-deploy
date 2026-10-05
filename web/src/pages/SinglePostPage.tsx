@@ -15,6 +15,7 @@ import { useUniversalPostActions } from '@/contexts/UniversalPostActionsContext'
 import { useReplies } from '@/contexts/ReplyContext';
 import { ApiError, friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
 import { PostSkeleton, FeedErrorState } from '@/components/feed/FeedStates';
+import { POST_UNAVAILABLE } from '@/lib/sharedPost';
 
 export default function SinglePostPage() {
   // `replyId` set = the X-style "reply as its own thread" view: same post
@@ -87,9 +88,10 @@ export default function SinglePostPage() {
               Back
             </button>
           </div>
+          {/* The same words as a share card whose post is gone (P-j). */}
           {error?.status === 404 ? (
             <div className="border border-dashed border-border rounded-2xl py-12 text-center text-muted-foreground">
-              This post doesn't exist or has been deleted.
+              {POST_UNAVAILABLE}
             </div>
           ) : (
             <FeedErrorState

@@ -5,10 +5,14 @@ import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { SendPostDialog } from '@/components/SendPostDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
+import { ApiError, apiErrorMessage, friendlyErrorMessage } from '@/lib/apiClient';
+import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
+import { toast } from 'sonner';
+import { POST_UNAVAILABLE } from '@/lib/sharedPost';
 import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
 import { measureAspect, objectFitFor, type MediaShape } from '@/lib/mediaAspect';
 import { buildReelList, toReelSlot, type ReelSlot as Slot } from '@/lib/reelList';
-import type { Post } from '@/lib/index';
+import { ROUTE_PATHS, type Post } from '@/lib/index';
 
 interface Reel {
   id: string;
@@ -21,6 +25,8 @@ interface Reel {
   video?: string;
   mediaUrl?: string;
   mediaType?: string;
+  /** The post's stored dimensions — lets the Send preview size itself before it loads. */
+  mediaMeta?: Post['mediaMeta'];
   likes?: number;
   reposts?: number;
   comments?: number;
@@ -58,6 +64,8 @@ interface ReelItemProps {
   isNear?: boolean;
   currentUserId: string;
   isFollowing: boolean;
+  /** A follow request to this (private) author is waiting. */
+  isRequested?: boolean;
   onFollow: () => void;
   onViewPost: (scrollToComments?: boolean) => void;
   onBack: () => void;
@@ -170,7 +178,7 @@ function ReelScrubber({
   );
 }
 
-function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
+function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, isRequested = false, onFollow, onViewPost, onBack }: ReelItemProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   // Mirrors the element's own paused flag via onPlay/onPause, so the Play
   // overlay always matches reality (blocked autoplay included) instead of a
@@ -646,12 +654,12 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
                 fontSize: 13,
                 fontWeight: 700,
                 cursor: 'pointer',
-                border: isFollowing ? '1px solid rgba(255,255,255,0.5)' : 'none',
-                background: isFollowing ? 'transparent' : '#FFFFFF',
-                color: isFollowing ? '#FFFFFF' : '#0F1419',
+                border: isFollowing || isRequested ? '1px solid rgba(255,255,255,0.5)' : 'none',
+                background: isFollowing || isRequested ? 'transparent' : '#FFFFFF',
+                color: isFollowing || isRequested ? '#FFFFFF' : '#0F1419',
               }}
             >
-              {isFollowing ? 'Following' : 'Follow'}
+              {isFollowing ? 'Following' : isRequested ? 'Requested' : 'Follow'}
             </button>
           )}
         </div>
@@ -788,6 +796,8 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             <Share2 style={{ width: 22, height: 22, color: '#FFFFFF', strokeWidth: 2 }} />
           </div>
         </button>
+        {/* The open dialog pauses this reel (and resumes it on close) itself —
+            P-e: nothing else plays while the Send screen is up. */}
         <SendPostDialog
           open={sendOpen}
           onClose={() => setSendOpen(false)}
@@ -795,6 +805,8 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             id: reel.id,
             media: reel.video ?? reel.mediaUrl ?? reel.media,
             mediaType: 'video',
+            mediaMeta: reel.mediaMeta,
+            content: reel.content,
             authorHandle: reel.authorHandle,
             authorAvatar: reel.authorAvatar,
           }}
@@ -843,6 +855,7 @@ function apiPostToReel(post: Post, video: string): Reel {
     content: post.content,
     video,
     mediaType: 'video',
+    mediaMeta: post.mediaMeta,
     likes: post.likes,
     reposts: post.reposts,
     comments: post.comments,
@@ -864,7 +877,6 @@ export default function Videos() {
   const requestedPostId = searchParams.get('post');
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [, forceRender] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // The tab title (this page has no <SEO>: its history.replaceState would wipe
@@ -920,22 +932,34 @@ export default function Videos() {
   // is always the first slot — whether or not the stream's first page has it.
   const [deepLink, setDeepLink] = useState<ReelSlot | null>(null);
   const [deepLinkSettled, setDeepLinkSettled] = useState(!requestedPostId);
+  // Why the requested clip can't play. A shared clip that was deleted, or that
+  // this viewer may not see, used to fall through to the general stream — so
+  // tapping a share card silently played some other clip (P-j). `gone` says
+  // so; any other failure (offline…) offers a retry.
+  const [deepLinkProblem, setDeepLinkProblem] = useState<{ gone: boolean; message: string } | null>(null);
+  const [deepLinkAttempt, setDeepLinkAttempt] = useState(0);
   useEffect(() => {
     if (!requestedPostId) {
       setDeepLink(null);
+      setDeepLinkProblem(null);
       setDeepLinkSettled(true);
       return;
     }
     let cancelled = false;
     setDeepLinkSettled(false);
+    setDeepLinkProblem(null);
     fetchPost(requestedPostId)
       .then((post) => {
+        if (cancelled) return;
         const v = apiPostVideoUrl(post);
-        if (!cancelled) setDeepLink(v ? toReelSlot(apiPostToReel(post, v)) : null);
+        setDeepLink(v ? toReelSlot(apiPostToReel(post, v)) : null);
+        if (!v) setDeepLinkProblem({ gone: true, message: POST_UNAVAILABLE });
       })
-      .catch(() => {
-        /* post gone / not a video — the stream alone */
-        if (!cancelled) setDeepLink(null);
+      .catch((err) => {
+        if (cancelled) return;
+        setDeepLink(null);
+        const gone = err instanceof ApiError && [403, 404, 410].includes(err.status);
+        setDeepLinkProblem({ gone, message: gone ? POST_UNAVAILABLE : friendlyErrorMessage(err, "Couldn't load this clip.") });
       })
       .finally(() => {
         if (!cancelled) setDeepLinkSettled(true);
@@ -943,7 +967,7 @@ export default function Videos() {
     return () => {
       cancelled = true;
     };
-  }, [requestedPostId]);
+  }, [requestedPostId, deepLinkAttempt]);
 
   const reels = useMemo(() => buildReelList(deepLink, streamSlots), [deepLink, streamSlots]);
   // Nothing renders until both have settled, so the first clip to play is the
@@ -1010,31 +1034,28 @@ export default function Videos() {
     navigate(`/social?post=${postId}${hash}`);
   }
 
-  // Follow/unfollow user
-  function toggleFollow(userId: string) {
-    if (!user) return;
-    
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-    const followingList = currentUser.followingList || [];
-    
-    if (followingList.includes(userId)) {
-      currentUser.followingList = followingList.filter((id: string) => id !== userId);
-    } else {
-      currentUser.followingList = [...followingList, userId];
+  // Follow / unfollow the reel's author through the API. This used to edit the
+  // cached user in localStorage only — the server never heard of it, yet the
+  // profile then read "Following" from that cache (B7). The signed-in user's
+  // followingList now follows the API (lib/api/follows announces each change).
+  const [requested, setRequested] = useState<Set<string>>(() => new Set());
+  const followBusy = useRef<Set<string>>(new Set());
+  async function toggleFollow(userId: string) {
+    if (!user || followBusy.current.has(userId)) return;
+    followBusy.current.add(userId);
+    try {
+      if (isFollowing(userId) || requested.has(userId)) {
+        await unfollowUserApi(userId);
+        setRequested((prev) => { const next = new Set(prev); next.delete(userId); return next; });
+      } else {
+        const r = await followUserApi(userId);
+        if (r.pending) setRequested((prev) => new Set(prev).add(userId));
+      }
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    } finally {
+      followBusy.current.delete(userId);
     }
-    
-    localStorage.setItem('lokips_current_user', JSON.stringify(currentUser));
-    
-    // Update in all users list
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    const userIndex = allUsers.findIndex((u: any) => u.id === currentUser.id);
-    if (userIndex !== -1) {
-      allUsers[userIndex] = currentUser;
-      localStorage.setItem('lokips_all_users', JSON.stringify(allUsers));
-    }
-    
-    // Force re-render
-    forceRender((n) => n + 1);
   }
 
   // "Still loading" = the stream's first page (and the deep-linked clip, if
@@ -1042,10 +1063,7 @@ export default function Videos() {
   const isVideosLoading = !hasLoaded;
 
   function isFollowing(userId: string): boolean {
-    if (!user) return false;
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-    const followingList = currentUser.followingList || [];
-    return followingList.includes(userId);
+    return !!user?.followingList?.includes(userId);
   }
 
   return (
@@ -1088,6 +1106,40 @@ export default function Videos() {
             />
             <style>{`@keyframes lokips-reels-spin { to { transform: rotate(360deg); } }`}</style>
           </div>
+        ) : deepLinkProblem ? (
+          <div
+            role="alert"
+            style={{
+              height: '100vh',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 16,
+              color: '#FFFFFF',
+              padding: 24,
+              textAlign: 'center',
+            }}
+          >
+            <p style={{ fontSize: 18, fontWeight: 700 }}>{deepLinkProblem.message}</p>
+            <div style={{ display: 'flex', gap: 12 }}>
+              {!deepLinkProblem.gone && (
+                <button
+                  onClick={() => setDeepLinkAttempt((n) => n + 1)}
+                  style={{ padding: '10px 20px', borderRadius: 9999, background: '#FFFFFF', color: '#0F1419', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                >
+                  Try again
+                </button>
+              )}
+              {/* An explicit choice, never a silent fallback to other clips. */}
+              <button
+                onClick={() => navigate(ROUTE_PATHS.VIDEOS, { replace: true })}
+                style={{ padding: '10px 20px', borderRadius: 9999, background: 'rgba(255,255,255,0.15)', color: '#FFFFFF', fontWeight: 700, border: '1px solid rgba(255,255,255,0.35)', cursor: 'pointer' }}
+              >
+                Watch other clips
+              </button>
+            </div>
+          </div>
         ) : reels.length === 0 ? (
           <div style={{
             height: '100vh',
@@ -1114,7 +1166,8 @@ export default function Videos() {
               isNear={Math.abs(index - currentIndex) <= NEAR_SLOTS}
               currentUserId={user?.id || ''}
               isFollowing={isFollowing(reel.authorId)}
-              onFollow={() => toggleFollow(reel.authorId)}
+              isRequested={requested.has(reel.authorId)}
+              onFollow={() => { void toggleFollow(reel.authorId); }}
               onViewPost={(scrollToComments) => viewPost(reel.id, scrollToComments)}
               onBack={() => navigate(-1)}
             />
@@ -1126,7 +1179,7 @@ export default function Videos() {
             each ReelItem carries its own back button, so rendering this one too
             stacked two identical buttons on the first reel (and, being inside
             the scroll container, it scrolled out of view on later reels). */}
-        {reels.length === 0 && (
+        {(reels.length === 0 || deepLinkProblem) && (
           <button
             onClick={() => navigate(-1)}
             style={{

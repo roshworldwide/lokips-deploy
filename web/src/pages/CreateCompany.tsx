@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { COUNTRIES } from '@/data/countries';
@@ -11,8 +11,15 @@ import { CustomToast } from '@/components/CustomToast';
 import { useAuth, establishSession } from '@/hooks/useAuth';
 import { createCompany } from '@/lib/api/companies';
 import { uploadFile } from '@/lib/api/users';
-import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
+import {
+  requestEmailVerification,
+  confirmEmailVerification,
+  checkUsernameAvailable,
+  USERNAME_PATTERN,
+} from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
+
+const USERNAME_RULE = 'Company User ID must be 3-20 characters: lowercase letters, numbers and underscores, starting with a letter.';
 
 /** "www.example.com" → "https://www.example.com" (backend validates with z.url()). */
 function normalizeWebsite(raw: string): string | undefined {
@@ -50,6 +57,14 @@ export default function CreateCompany() {
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ show: true, message, type });
   };
+
+  // Company User ID availability (P-l), checked as it's typed — the same exact
+  // check as the individual signup. A pending signup holds no name (A1), so
+  // the server can still say at the code step that someone verified it first;
+  // that answer (`usernameError`) brings the wizard back to step 1.
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'error'>('idle');
+  const [usernameError, setUsernameError] = useState('');
+  const [usernameCheck, setUsernameCheck] = useState(0);
   
   
   const [formData, setFormData] = useState({
@@ -114,6 +129,71 @@ export default function CreateCompany() {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
+  useEffect(() => {
+    setUsernameError('');
+    const name = formData.username;
+    if (!name || name.length < 3) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!USERNAME_PATTERN.test(name)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    setUsernameStatus('checking');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const r = await checkUsernameAvailable(name);
+        if (!cancelled) setUsernameStatus(r.available ? 'available' : r.reason === 'invalid' ? 'invalid' : 'taken');
+      } catch {
+        // Couldn't check — never claim "available".
+        if (!cancelled) setUsernameStatus('error');
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.username, usernameCheck]);
+
+  // Browser / phone back inside the wizard = one step back with everything
+  // kept (A2) — on the code step that's step 4. The steps are state, not URLs,
+  // so back used to leave /create-company and drop every field. Past step 1 we
+  // keep ONE extra same-URL history entry; back consumes it, we step back and
+  // re-arm it while still past step 1. The same guard as pages/Auth.tsx.
+  const stepBackGuard = useRef(false);
+  useEffect(() => {
+    const wanted = step > 1;
+    if (wanted && !stepBackGuard.current) {
+      // Spread the router's own state (key/idx) so React Router reads the
+      // guard as the page it already shows.
+      window.history.pushState({ ...window.history.state, lokipsCompanyStep: true }, '');
+      stepBackGuard.current = true;
+    } else if (!wanted && stepBackGuard.current) {
+      stepBackGuard.current = false;
+      window.history.back();
+    }
+  }, [step]);
+  useEffect(() => {
+    const onPop = () => {
+      if (!stepBackGuard.current) return;
+      stepBackGuard.current = false;
+      setStep((s) => Math.max(1, s - 1));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  /** Back to the Company User ID with the server's reason under it; every other field kept. */
+  const backToUsername = (message: string) => {
+    setStep(1);
+    setVerificationCode('');
+    setVerificationError('');
+    setUsernameStatus('taken');
+    setUsernameError(message);
+  };
+
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
@@ -161,13 +241,18 @@ export default function CreateCompany() {
         showToast('Please fill in all required fields', 'error');
         return;
       }
-      // Validate username format
-      if (formData.username.length < 3) {
-        showToast('Company User ID must be at least 3 characters long', 'error');
+      // The server's rule (3-20, starts with a letter) — the old client rule
+      // let through IDs the signup then rejected at step 4.
+      if (!USERNAME_PATTERN.test(formData.username) || usernameStatus === 'invalid') {
+        showToast(USERNAME_RULE, 'error');
         return;
       }
-      if (!/^[a-z0-9_]+$/.test(formData.username)) {
-        showToast('Company User ID can only contain lowercase letters, numbers, and underscores', 'error');
+      if (usernameStatus === 'taken') {
+        showToast(usernameError || `@${formData.username} is already taken. Try another.`, 'error');
+        return;
+      }
+      if (usernameStatus === 'checking') {
+        showToast('Still checking that Company User ID…', 'info');
         return;
       }
     } else if (step === 2) {
@@ -248,7 +333,10 @@ export default function CreateCompany() {
       setStep(5);
       showToast(`✉️ Verification code sent to ${adminEmail}`, 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not send verification code', 'error');
+      const msg = apiErrorMessage(err) || 'Could not send verification code';
+      // "username already taken" / "invalid username" belong to step 1's field.
+      if (/username/i.test(msg)) backToUsername(msg);
+      else showToast(msg, 'error');
     } finally {
       setIsSendingCode(false);
     }
@@ -294,8 +382,17 @@ export default function CreateCompany() {
         try {
           confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
         } catch (err) {
-          setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+          const msg = apiErrorMessage(err) || 'Incorrect verification code. Please try again.';
           setIsVerifying(false);
+          // Someone verified with this Company User ID first (a pending signup
+          // never holds it, A1): back to step 1 to choose another, with every
+          // other field kept. "Continue to Verification" then re-posts the
+          // signup (replacing the pending one) and sends a new code.
+          if ((err as { status?: number })?.status === 409 && /username/i.test(msg)) {
+            backToUsername(msg);
+            return;
+          }
+          setVerificationError(msg);
           return;
         }
         // Publish the brand-new session so the calls below are authed. This
@@ -364,7 +461,8 @@ export default function CreateCompany() {
       }
 
       setShowSuccess(true);
-      setTimeout(() => navigate('/'), 2000);
+      // `replace` overwrites the step guard's history entry.
+      setTimeout(() => navigate('/', { replace: true }), 2000);
     } catch (err) {
       // NOT an OTP problem — the email is already verified by this point
       // (sessionReadyRef). Attribute the failure to company creation and make
@@ -518,9 +616,31 @@ export default function CreateCompany() {
                       handleInputChange('username', value);
                     }}
                     placeholder="companyuserid"
-                    className="text-lg p-6"
-                    maxLength={30}
+                    aria-label="Company User ID"
+                    aria-invalid={!!usernameError || usernameStatus === 'taken' || usernameStatus === 'invalid'}
+                    className={`text-lg p-6 ${usernameError || usernameStatus === 'taken' ? 'border-red-500' : ''}`}
+                    maxLength={20}
                   />
+                  {/* The server's own words when it refused the ID (taken by
+                      someone who verified first), else the live check. */}
+                  {usernameError ? (
+                    <p className="text-sm text-red-500 mt-1" role="alert">{usernameError}</p>
+                  ) : usernameStatus === 'checking' ? (
+                    <p className="text-xs text-muted-foreground mt-1">Checking availability…</p>
+                  ) : usernameStatus === 'available' ? (
+                    <p className="text-xs text-green-600 mt-1">✓ @{formData.username} is available</p>
+                  ) : usernameStatus === 'taken' ? (
+                    <p className="text-xs text-red-500 mt-1">✗ @{formData.username} is already taken. Try another.</p>
+                  ) : usernameStatus === 'invalid' ? (
+                    <p className="text-xs text-red-500 mt-1">{USERNAME_RULE}</p>
+                  ) : usernameStatus === 'error' ? (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Couldn't check if @{formData.username} is available — check your connection.{' '}
+                      <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} className="text-primary font-medium hover:underline">
+                        Try again
+                      </button>
+                    </p>
+                  ) : null}
                   <p className="text-xs text-muted-foreground mt-1">
                     Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.
                   </p>

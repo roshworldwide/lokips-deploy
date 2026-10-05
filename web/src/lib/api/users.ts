@@ -9,7 +9,20 @@ export interface ProfileResponse {
   hasBlockedYou: boolean;
   /** Private account the viewer doesn't follow — `user` is a small stub. */
   isLocked: boolean;
+  /**
+   * The signed-in viewer's relationship to this account, from the server
+   * (additive, 2026-10-05 — on the full profile and the locked stub). Undefined
+   * when the server predates them or nobody is signed in: the caller then
+   * falls back to the viewer's own `followingList`.
+   */
+  isFollowing?: boolean;
+  /** The viewer has a pending follow request to this (private) account. */
+  isFollowRequested?: boolean;
+  /** This account follows the viewer. */
+  followsYou?: boolean;
 }
+
+const optionalBool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 
 /**
  * Fields the profile UI reads unconditionally. The blocked / locked responses
@@ -34,10 +47,14 @@ export async function fetchUserProfile(username: string): Promise<ProfileRespons
   const r = await apiGet<{ user: ApiUser; hasBlockedYou?: boolean; isLocked?: boolean }>(
     `/users/${encodeURIComponent(username)}`,
   );
+  const viewer = r.user as unknown as { isFollowing?: unknown; isFollowRequested?: unknown; followsYou?: unknown };
   return {
     user: { ...STUB_DEFAULTS, ...r.user } as ApiUser,
     hasBlockedYou: !!r.hasBlockedYou,
     isLocked: !!r.isLocked,
+    isFollowing: optionalBool(viewer.isFollowing),
+    isFollowRequested: optionalBool(viewer.isFollowRequested),
+    followsYou: optionalBool(viewer.followsYou),
   };
 }
 

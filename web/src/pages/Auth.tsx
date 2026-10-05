@@ -8,7 +8,7 @@ import { ForgotPasswordFlow } from '@/components/ForgotPassword';
 import { useAuth, cancelAddAccount, establishSession } from '@/hooks/useAuth';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { fetchMe } from '@/lib/api/auth';
-import { checkIdentifierExists } from '@/lib/api/auth';
+import { checkIdentifierExists, checkUsernameAvailable, USERNAME_PATTERN } from '@/lib/api/auth';
 import { searchUsers } from '@/lib/api/users';
 import {
   completeOnboarding,
@@ -227,7 +227,9 @@ export default function Auth() {
   const [emailError, setEmailError] = useState('');
   const [usernameError, setUsernameError] = useState('');
   const [dobError, setDobError] = useState('');
-  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  // 'error' = the check itself failed (offline…): say so, never "available".
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'error'>('idle');
+  const [usernameCheck, setUsernameCheck] = useState(0);
 
   // Clear login errors when user starts typing
   useEffect(() => {
@@ -256,8 +258,7 @@ export default function Auth() {
     }
 
     // Validate format
-    const regex = /^[a-z][a-z0-9_]{2,19}$/;
-    if (!regex.test(username)) {
+    if (!USERNAME_PATTERN.test(username)) {
       setUsernameStatus('invalid');
       return;
     }
@@ -265,12 +266,13 @@ export default function Auth() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const users = await searchUsers(username, 10);
+        // Exact match against registered accounts only — a pending signup
+        // doesn't hold a name (A1). It used to "assume free" on any error.
+        const r = await checkUsernameAvailable(username);
         if (cancelled) return;
-        const taken = users.some((u) => u.username.toLowerCase() === username.toLowerCase());
-        setUsernameStatus(taken ? 'taken' : 'available');
+        setUsernameStatus(r.available ? 'available' : r.reason === 'invalid' ? 'invalid' : 'taken');
       } catch {
-        if (!cancelled) setUsernameStatus('available'); // assume free; real signup will reject if not
+        if (!cancelled) setUsernameStatus('error');
       }
     }, 300);
 
@@ -278,7 +280,7 @@ export default function Auth() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [username]);
+  }, [username, usernameCheck]);
   useEffect(() => {
     // Check if user wants to create new account or login (URL params)
     const params = new URLSearchParams(location.search);
@@ -473,7 +475,9 @@ export default function Auth() {
     setSignupStep(2);
   };
   const handleSignupNext2 = () => {
-    if (usernameStatus !== 'available') {
+    // A check that couldn't run doesn't block: the server decides at signup
+    // and again when the code is confirmed.
+    if (usernameStatus !== 'available' && usernameStatus !== 'error') {
       if (usernameStatus === 'taken') {
         setUsernameError('Username already taken. Try another.');
       } else if (usernameStatus === 'invalid') {
@@ -1085,18 +1089,29 @@ export default function Auth() {
           }}>
                     Username must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.
                   </div>}
+                {usernameStatus === 'error' && <div style={{
+            color: '#536471',
+            fontSize: 13,
+            marginTop: -16,
+            marginBottom: 16
+          }}>
+                    Couldn't check if @{username} is available — check your connection.{' '}
+                    <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} style={{ background: 'none', border: 'none', padding: 0, color: '#1D9BF0', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
+                      Try again
+                    </button>
+                  </div>}
                 
                 <div className="mt-auto pt-4">
-                  <button onClick={handleSignupNext2} disabled={usernameStatus !== 'available'} style={{
+                  <button onClick={handleSignupNext2} disabled={usernameStatus !== 'available' && usernameStatus !== 'error'} style={{
               width: '100%',
               padding: '14px 0',
               borderRadius: 9999,
-              background: usernameStatus === 'available' ? '#1D9BF0' : '#EFF3F4',
-              color: usernameStatus === 'available' ? '#FFFFFF' : '#536471',
+              background: usernameStatus === 'available' || usernameStatus === 'error' ? '#1D9BF0' : '#EFF3F4',
+              color: usernameStatus === 'available' || usernameStatus === 'error' ? '#FFFFFF' : '#536471',
               fontSize: 15,
               fontWeight: 700,
               border: 'none',
-              cursor: usernameStatus === 'available' ? 'pointer' : 'not-allowed'
+              cursor: usernameStatus === 'available' || usernameStatus === 'error' ? 'pointer' : 'not-allowed'
             }}>
                     Next
                   </button>

@@ -8,8 +8,8 @@ vi.mock('@/lib/apiClient', async (orig) => {
   return { ...actual, apiPost: vi.fn(), apiGet: vi.fn(), setAuthToken: vi.fn() };
 });
 
-import { apiPost, setAuthToken } from '@/lib/apiClient';
-import { signup, confirmEmailVerification } from '@/lib/api/auth';
+import { ApiError, apiGet, apiPost, setAuthToken } from '@/lib/apiClient';
+import { signup, confirmEmailVerification, checkUsernameAvailable } from '@/lib/api/auth';
 
 const FAKE_USER: Record<string, unknown> = {
   id: 'u1', name: 'A', username: 'a', email: 'a@b.com', type: 'individual',
@@ -54,5 +54,41 @@ describe('signup is pending-only — no account until the code is confirmed', ()
 
     expect(res).toEqual({ ok: true });
     expect(setAuthToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('username availability (A1, P-l)', () => {
+  beforeEach(() => vi.mocked(apiGet).mockReset());
+
+  it('asks the exact endpoint (registered accounts only) and passes its answer on', async () => {
+    vi.mocked(apiGet).mockResolvedValueOnce({ available: false, reason: 'taken' } as never);
+    expect(await checkUsernameAvailable('Asha_1')).toEqual({ available: false, reason: 'taken' });
+    expect(apiGet).toHaveBeenCalledWith('/auth/username-available?username=Asha_1');
+
+    vi.mocked(apiGet).mockResolvedValueOnce({ available: true, reason: null } as never);
+    expect(await checkUsernameAvailable('newname')).toEqual({ available: true, reason: null });
+
+    vi.mocked(apiGet).mockResolvedValueOnce({ available: false, reason: 'invalid' } as never);
+    expect(await checkUsernameAvailable('9lives')).toEqual({ available: false, reason: 'invalid' });
+  });
+
+  it('falls back to an exact match over the user search on a server without the endpoint (404)', async () => {
+    vi.mocked(apiGet)
+      .mockRejectedValueOnce(new ApiError(404, 'Not Found', 'Route not found'))
+      .mockResolvedValueOnce({ users: [{ username: 'ashaa' }, { username: 'ASHA' }] } as never);
+    expect(await checkUsernameAvailable('asha')).toEqual({ available: false, reason: 'taken' });
+    expect(vi.mocked(apiGet).mock.calls[1][0]).toBe('/users/search?q=asha&limit=20');
+
+    vi.mocked(apiGet)
+      .mockRejectedValueOnce(new ApiError(404, 'Not Found', 'Route not found'))
+      .mockResolvedValueOnce({ users: [{ username: 'ashaa' }] } as never);
+    expect(await checkUsernameAvailable('asha')).toEqual({ available: true, reason: null });
+  });
+
+  it('never claims "available" when the check itself fails', async () => {
+    vi.mocked(apiGet).mockRejectedValueOnce(new ApiError(0, 'NetworkError', 'offline'));
+    await expect(checkUsernameAvailable('asha')).rejects.toBeInstanceOf(ApiError);
+    vi.mocked(apiGet).mockRejectedValueOnce(new ApiError(429, 'Too Many Requests', 'slow down'));
+    await expect(checkUsernameAvailable('asha')).rejects.toBeInstanceOf(ApiError);
   });
 });

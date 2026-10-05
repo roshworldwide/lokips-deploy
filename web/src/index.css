@@ -240,6 +240,21 @@
   position: relative !important;
   inset: auto !important;
 }
+/* Media that fills a box JS has already sized to the media's own aspect — the
+   Send preview and the inbox share card (SendPostDialog, SharedPostCard). The
+   legacy `img { height: auto }` (all widths; `!important` ≤768px) otherwise
+   keeps a photo at its natural height inside a clamped box: top-aligned, short
+   of the box or cropped by it, with the badge and @handle left on black.
+   `img.lk-fill` outranks the bare `img` rule at equal `!important`. */
+img.lk-fill,
+video.lk-fill {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  object-fit: contain;
+}
 
 @layer base {
   * {

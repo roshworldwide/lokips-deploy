@@ -1,53 +1,113 @@
-import { Image as ImageIcon, Play, Video } from 'lucide-react';
+import { useState } from 'react';
+import { Play } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ROUTE_PATHS } from '@/lib/index';
+import { AuthorHandleTag, MediaKindBadge } from '@/components/ShareMediaMarks';
+import { feedCardAspect } from '@/lib/mediaAspect';
+import { POST_UNAVAILABLE, firstMedia, isVideoPost, mediaMetaAspect, sharedPostHref } from '@/lib/sharedPost';
 import type { SharedPost } from '@/lib/api/messages';
 
+/** The card's fixed width (P-g: 240 pt/dp/px on every client); the height follows the media. */
+export const SHARE_CARD_WIDTH = 240;
+
 /**
- * Inbox share card — share spec §3. The card is the media and nothing else: no
- * caption block (the sender's note is a normal bubble above it), play button
- * only on video, type badge upper-right, @handle pill lower-right. Fit, never
- * crop (see lib/mediaAspect). Android: `ConversationScreen.SharedPostCard`;
- * iOS: `ConversationView.sharedPostCard`.
+ * Inbox share card — share spec v2 §S9–S12. The card is the photo or the
+ * video and nothing else: no caption block (the sender's note is a normal
+ * bubble above it), a play button only on video, the type badge upper-right
+ * and the author's @handle lower-right, both ON the media. It is 240px wide
+ * and as tall as the media's aspect makes it (from `mediaMeta`, else measured
+ * when it loads, clamped 9:16 … 16:9) — a fixed box letterboxed every clip and
+ * left the overlays on the bars. A text-only post is a compact text card, not
+ * an empty black box. Android: `ConversationScreen.SharedPostCard`; iOS:
+ * `ConversationView.sharedPostCard`.
  *
- * A tap opens a clip in the Clips player (`/videos?post=<id>` plays that clip
- * first — the same link a Search clip tile uses) and any other post on its own
- * page. The media is `pointer-events-none` so the tap always lands on the link:
- * the <video> filled the whole card, and a tap on a bare <video> isn't reliably
- * handed to an enclosing link by mobile browsers (iOS Safari keeps it), so the
- * card did nothing on either side of the chat. ClipGrid's tiles do the same.
+ * A tap opens a clip in the Clips player at that clip (`/videos?post=<id>`)
+ * and any other post on its page. In a chat the bubble around the card owns
+ * the pointer (swipe to reply, hold for the menu) and decides what a tap is,
+ * so with `tapHandledByParent` pointer clicks on the link are left to it; a
+ * keyboard activation (Enter — `detail` 0) still follows the link here.
  */
-export function SharedPostCard({ post }: { post: SharedPost | null | undefined }) {
+export function SharedPostCard({
+  post,
+  tapHandledByParent = false,
+}: {
+  post: SharedPost | null | undefined;
+  tapHandledByParent?: boolean;
+}) {
+  const [measured, setMeasured] = useState<number | null>(null);
   if (!post) {
-    // id set but no post: deleted after sending — not the same as "never shared".
-    return <div className="rounded-2xl bg-muted px-3 py-3 text-sm text-muted-foreground">This post is no longer available</div>;
+    // id set but no post: deleted since, or not visible to this viewer.
+    return (
+      <div data-testid="shared-post-unavailable" className="rounded-2xl bg-muted px-3 py-3 text-sm text-muted-foreground" style={{ width: SHARE_CARD_WIDTH }}>
+        {POST_UNAVAILABLE}
+      </div>
+    );
   }
-  const isVideo = post.mediaType === 'video';
-  const src = post.media[0];
+  const isVideo = isVideoPost(post);
+  const src = firstMedia(post.media);
+  const handle = post.author?.username;
+  const onClick = (e: React.MouseEvent) => {
+    if (tapHandledByParent && e.detail !== 0) e.preventDefault();
+  };
+  const common = {
+    to: sharedPostHref(post),
+    onClick,
+    draggable: false,
+    'data-share-card': true,
+    'data-testid': 'shared-post-card',
+  } as const;
+
+  if (!src) {
+    return (
+      <Link
+        {...common}
+        aria-label="Open shared post"
+        className="relative block rounded-2xl border bg-background px-3 pb-9 pt-2.5 text-left text-[#0F1419]"
+        style={{ width: SHARE_CARD_WIDTH }}
+      >
+        <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm leading-snug">{post.content}</p>
+        {handle && <AuthorHandleTag small handle={handle} avatar={post.author?.avatar} />}
+      </Link>
+    );
+  }
+
+  const aspect = mediaMetaAspect(post.mediaMeta) ?? measured ?? (isVideo ? 9 / 16 : 1);
   return (
     <Link
-      to={isVideo ? `${ROUTE_PATHS.VIDEOS}?post=${encodeURIComponent(post.id)}` : `/post/${post.id}`}
+      {...common}
       aria-label={isVideo ? 'Play shared clip' : 'Open shared post'}
-      className="relative block h-64 w-60 overflow-hidden rounded-2xl bg-black"
+      className="relative block overflow-hidden rounded-2xl bg-black"
+      style={{ width: SHARE_CARD_WIDTH, aspectRatio: String(aspect) }}
     >
-      {/* `#t=0.1`: no poster exists server-side; this makes browsers (Safari
-          included) paint the first frame from metadata instead of black. */}
-      {src && (isVideo
-        ? <video src={src.includes('#') ? src : `${src}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} className="pointer-events-none size-full object-contain" />
-        : <img src={src} alt="" className="pointer-events-none size-full object-contain" />)}
-      {isVideo && <Play className="pointer-events-none absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 fill-white text-white" />}
-      <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/60 text-white">
-        {isVideo ? <Video className="size-3" /> : <ImageIcon className="size-3" />}
-      </span>
-      {post.author && (
-        <span className="pointer-events-none absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-full bg-black/55 py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-white">
-          {post.author.avatar
-            // objectFit inline: a class containing "cover" is forced 120px tall ≤768px.
-            ? <img src={post.author.avatar} alt="" className="size-4 rounded-full" style={{ objectFit: 'cover' }} />
-            : <span className="size-4 rounded-full bg-white/30" />}
-          @{post.author.username}
+      {/* The media is `pointer-events-none` so a tap is always the card's: a
+          bare <video> isn't reliably handed to an enclosing link on phones.
+          `#t=0.1` paints the clip's own first frame (no poster exists). */}
+      {isVideo ? (
+        <video
+          src={src.includes('#') ? src : `${src}#t=0.1`}
+          muted
+          playsInline
+          preload="metadata"
+          tabIndex={-1}
+          draggable={false}
+          onLoadedMetadata={(e) => setMeasured(feedCardAspect(e.currentTarget.videoWidth, e.currentTarget.videoHeight))}
+          className="lk-fill pointer-events-none"
+        />
+      ) : (
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          onLoad={(e) => setMeasured(feedCardAspect(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight))}
+          className="lk-fill pointer-events-none"
+        />
+      )}
+      {isVideo && (
+        <span className="pointer-events-none absolute left-1/2 top-1/2 grid size-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45">
+          <Play className="ml-0.5 size-6 fill-white text-white" />
         </span>
       )}
+      <MediaKindBadge small video={isVideo} />
+      {handle && <AuthorHandleTag small handle={handle} avatar={post.author?.avatar} />}
     </Link>
   );
 }

@@ -9,7 +9,8 @@ import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
 import { useDebounce } from '@/hooks/useDebounce';
-import { ApiConversation, ConversationLastMessage, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
+import { ApiConversation, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
+import { isVideoPost, messagePreviewLabel, sharedPostHref } from '@/lib/sharedPost';
 import { ImageViewer } from '@/components/ImageViewer';
 import { searchUsers } from '@/lib/api/users';
 import {
@@ -55,12 +56,18 @@ function otherOf(participants: ConversationParticipant[], myId: string) {
  *   sent      → one tick (accepted by the server)
  * Sits next to the time in the bubble's lower-right corner.
  */
-function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | null; deliveredAt: number; createdAt: number }) {
+function MessageTicks({ readAt, deliveredAt, createdAt, onLight = false }: {
+  readAt: number | null;
+  deliveredAt: number;
+  createdAt: number;
+  /** Drawn on the chat background (under a share card), not on the blue bubble. */
+  onLight?: boolean;
+}) {
   const size = { width: 15, height: 15, flexShrink: 0 } as const;
   if (readAt != null) {
     // Blue that stays visible on the sender's blue bubble — WhatsApp's read-blue
     // on a light chip; here the bubble is #1D9BF0, so use a light cyan.
-    return <CheckCheck style={{ ...size, color: '#7FFFEF' }} aria-label="Read" />;
+    return <CheckCheck style={{ ...size, color: onLight ? '#1D9BF0' : '#7FFFEF' }} aria-label="Read" />;
   }
   if (deliveredAt >= createdAt) {
     return <CheckCheck style={{ ...size, opacity: 0.85 }} aria-label="Delivered" />;
@@ -69,18 +76,23 @@ function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | nul
 }
 
 /**
- * The inbox line for the last message. The sender's words win; a body-less
- * message is labelled from what it carries (`GET /conversations`' additive
- * fields). The apps called every empty body "📷 Photo", so a shared clip read
- * as "photo sent / received" on both sides; this used to fall through to the
- * placeholder. Same rule as Android's `messagePreviewLabel` (Message.kt).
+ * A message's one-line label (reply quotes, the "Replying to" bar) — the same
+ * rule as the inbox row (`messagePreviewLabel`, lib/sharedPost.ts), fed from
+ * the full message instead of `GET /conversations`' summary fields.
  */
-function lastMessageLabel(m: ConversationLastMessage | null): string {
-  if (!m) return '';
-  if (m.body) return m.body;
-  if (m.sharedPostId) return m.sharedPostMediaType === 'video' ? 'Shared a clip' : 'Shared a post';
-  if (m.mediaUrl) return 'Photo';
-  return '';
+function chatMessageLabel(m: ChatMessage): string {
+  return messagePreviewLabel({
+    body: m.body,
+    mediaUrl: m.mediaUrl,
+    sharedPostId: m.sharedPostId,
+    sharedPostMediaType: m.sharedPost && isVideoPost(m.sharedPost) ? 'video' : null,
+    documentName: m.document?.name ?? null,
+    deletedForEveryone: m.deletedForEveryone,
+  });
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 function fmtTime(ts: number | undefined | null): string {
@@ -334,8 +346,12 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
                     fontWeight: conv.unreadCount > 0 ? 600 : 400,
                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   }}>
+                    {/* P-f, the same on every client: "📹 Shared a clip",
+                        "Shared a post", "📷 Photo", "📎 <file>", "This message
+                        was deleted" — the apps used to call every empty body a
+                        photo, so a shared clip read "photo sent / received". */}
                     {conv.lastMessage?.senderId === myId ? 'You: ' : ''}
-                    {lastMessageLabel(conv.lastMessage) || 'Start chatting...'}
+                    {messagePreviewLabel(conv.lastMessage) || 'Start chatting...'}
                   </div>
                   {conv.unreadCount > 0 && (
                     <div style={{
@@ -531,12 +547,13 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Tap a photo → full-screen viewer (Instagram). Decided by the bubble, not
-  // by an onClick on the <img>: the bubble captures the pointer on press, and
-  // Chrome and Firefox then fire the click at the bubble, so a handler on the
-  // photo would never run. `photoTap` = the press began on the photo and has
-  // been neither a swipe nor a long-press so far.
-  const photoTap = useRef(false);
+  // Tap a photo → full-screen viewer (Instagram); tap a share card → the clip
+  // in the Clips player, or the post. Decided by the bubble, not by an onClick
+  // on the <img> or the card's link: the bubble captures the pointer on press,
+  // and Chrome and Firefox then fire the click at the bubble, so a handler on
+  // the photo or the card would never run. `tapOn` = what the press began on,
+  // while it has been neither a swipe nor a long-press so far.
+  const tapOn = useRef<'photo' | 'card' | null>(null);
   const [viewerSrc, setViewerSrc] = useState<string | null>(null);
   const SWIPE_TRIGGER = 44; // px before the swipe counts as "reply"
   const LONG_PRESS_MS = 1500;
@@ -551,15 +568,18 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   /** Pointer handlers applied to every (non-deleted) bubble. */
   const bubbleGestures = (msg: ChatMessage) => ({
     onPointerDown: (e: React.PointerEvent) => {
+      // A right-click is the browser's context menu, not a press-and-hold.
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       touchStart.current = { x: e.clientX, y: e.clientY };
-      photoTap.current = !!(e.target as Element).closest('[data-chat-photo]');
+      const target = e.target as Element;
+      tapOn.current = target.closest('[data-chat-photo]') ? 'photo' : target.closest('[data-share-card]') ? 'card' : null;
       // Capture the pointer so a fast drag that leaves the bubble's bounds
       // (very easy with a mouse) keeps streaming move events here instead of
       // aborting the swipe via pointerleave.
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
       cancelLongPress();
       longPressTimer.current = setTimeout(() => {
-        photoTap.current = false;
+        tapOn.current = null;
         setActionMsg(msg);
         setSwipeId(null);
         setSwipeDx(0);
@@ -571,10 +591,10 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
       if (!start) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      // Any real movement cancels the long-press (and the photo tap).
+      // Any real movement cancels the long-press (and the tap).
       if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
         cancelLongPress();
-        photoTap.current = false;
+        tapOn.current = null;
       }
       // Horizontal drag only; vertical wins go to the scroller.
       if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
@@ -593,14 +613,21 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
     // scrolling — reset cleanly instead of leaving a half-dragged bubble.
     onPointerCancel: () => {
       cancelLongPress();
-      photoTap.current = false;
+      tapOn.current = null;
       setSwipeId(null);
       setSwipeDx(0);
       touchStart.current = null;
     },
     onClick: () => {
-      if (photoTap.current && msg.mediaUrl) setViewerSrc(msg.mediaUrl);
-      photoTap.current = false;
+      if (tapOn.current === 'photo' && msg.mediaUrl) setViewerSrc(msg.mediaUrl);
+      // S13: the same on the sender's and the receiver's side.
+      else if (tapOn.current === 'card' && msg.sharedPost) navigate(sharedPostHref(msg.sharedPost));
+      tapOn.current = null;
+    },
+    // Holding a photo or a card must open OUR menu, not the browser's
+    // (Android fires contextmenu on a long touch; iOS shows a link callout).
+    onContextMenu: (e: React.MouseEvent) => {
+      if (touchStart.current) e.preventDefault();
     },
     // Desktop affordance retained.
     onDoubleClick: () => setReplyTo(msg),
@@ -650,7 +677,11 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 
   // Auto-scroll: on first load and whenever the message list grows.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: messages.length <= 30 ? 'instant' : 'smooth' });
+    // Scroll the message list itself, not every ancestor: `scrollIntoView`
+    // also scrolled the app shell, sliding the chat's own header (name, back)
+    // under the phone top bar.
+    const box = messagesEndRef.current?.parentElement;
+    box?.scrollTo?.({ top: box.scrollHeight, behavior: messages.length <= 30 ? 'instant' : 'smooth' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length]);
 
@@ -759,19 +790,58 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
           const isFailed = msg._status === 'error';
           const isDeleted = !!msg.deletedForEveryone;
           if (!isDeleted && msg.sharedPostId) {
+            // A share (S9–S11, P-j): the sender's note is an ordinary message
+            // bubble — blue on the sender's side — ABOVE the card, the card is
+            // the media alone, and the time / ticks sit under the card. The
+            // whole group takes the bubble gestures, so a share can be replied
+            // to, copied and unsent like any message.
             return (
-              <div
-                key={msg.id}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', gap: 6, marginBottom: 12 }}
-              >
-                {msg.body && (
-                  <div style={{ maxWidth: '75%', padding: '8px 14px', borderRadius: 18, background: '#EFF3F4', color: '#0F1419', fontSize: 15, wordBreak: 'break-word' }}>
-                    {msg.body}
+              <div key={msg.id} style={{ display: 'flex', justifyContent: isMe ? 'flex-end' : 'flex-start', marginBottom: 12 }}>
+                <div
+                  {...bubbleGestures(msg)}
+                  data-testid="share-message"
+                  style={{
+                    display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', gap: 4,
+                    maxWidth: '75%',
+                    opacity: isSending ? 0.6 : 1,
+                    transform: swipeId === msg.id ? `translateX(${swipeDx}px)` : undefined,
+                    transition: swipeId === msg.id ? 'none' : 'transform 0.18s ease-out, opacity 0.2s',
+                    touchAction: 'pan-y',
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                    WebkitTouchCallout: 'none',
+                  }}
+                >
+                  {msg.body && (
+                    <div
+                      data-testid="share-note"
+                      style={{
+                        padding: '10px 14px',
+                        borderRadius: isMe ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
+                        background: isMe ? '#1D9BF0' : '#EFF3F4',
+                        color: isMe ? '#fff' : '#0F1419',
+                        fontSize: 15, lineHeight: 1.4, wordBreak: 'break-word',
+                      }}
+                    >
+                      {msg.body}
+                    </div>
+                  )}
+                  <SharedPostCard post={msg.sharedPost} tapHandledByParent />
+                  <div style={{ fontSize: 11, color: '#536471', display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {isFailed ? (
+                      <span style={{ color: '#F4212E', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
+                        Failed
+                        <AlertCircle style={{ width: 12, height: 12 }} />
+                      </span>
+                    ) : (
+                      <>
+                        {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                        {isMe && (isSending
+                          ? <Loader2 className="animate-spin" style={{ width: 11, height: 11 }} />
+                          : <MessageTicks onLight readAt={msg.readAt} deliveredAt={otherDeliveredAt} createdAt={msg.createdAt} />)}
+                      </>
+                    )}
                   </div>
-                )}
-                <SharedPostCard post={msg.sharedPost} />
-                <div style={{ fontSize: 11, color: '#536471' }}>
-                  {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
                 </div>
               </div>
             );
@@ -797,6 +867,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
                   touchAction: 'pan-y',
                   userSelect: 'none',
                   WebkitUserSelect: 'none',
+                  WebkitTouchCallout: 'none',
                 }}
               >
                 {isDeleted && <div>This message was deleted</div>}
@@ -806,17 +877,18 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
                     background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)',
                     marginBottom: 8, fontSize: 13, opacity: 0.8,
                   }}>
-                    {repliedMsg.body.substring(0, 50)}…
+                    {clip(chatMessageLabel(repliedMsg), 50)}
                   </div>
                 )}
                 {/* A document's file also rides in mediaUrl (Android's
                     messagePreviewLabel checks it first for that reason) — it
-                    is not a photo. A tap opens the viewer; see `photoTap`. */}
+                    is not a photo. A tap opens the viewer; see `tapOn`. */}
                 {msg.mediaUrl && !msg.document && (
                   <img
                     src={msg.mediaUrl}
                     alt="Photo"
                     data-chat-photo
+                    draggable={false}
                     style={{ width: '100%', borderRadius: 12, marginBottom: 8, cursor: 'zoom-in' }}
                   />
                 )}
@@ -874,13 +946,16 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
             <button
               style={sheetBtn}
               onClick={() => {
-                const text = actionMsg.body ?? '';
-                void navigator.clipboard?.writeText(text).catch(() => {});
+                // A share with no note copies the post's link.
+                const link = !actionMsg.body && actionMsg.sharedPostId
+                  ? `${window.location.origin}/post/${actionMsg.sharedPostId}`
+                  : null;
+                void navigator.clipboard?.writeText(link ?? actionMsg.body ?? '').catch(() => {});
                 setActionMsg(null);
-                toast.success('Copied');
+                toast.success(link ? 'Link copied' : 'Copied');
               }}
             >
-              Copy
+              {!actionMsg.body && actionMsg.sharedPostId ? 'Copy link' : 'Copy'}
             </button>
             <button style={sheetBtn} onClick={() => void runDelete('me')}>
               Delete for me
@@ -904,7 +979,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
             <div style={{ fontSize: 12, color: '#536471', marginBottom: 2 }}>
               Replying to {replyTo.senderId === myId ? 'yourself' : other.name}
             </div>
-            <div style={{ fontSize: 14, color: '#0F1419' }}>{replyTo.body.substring(0, 60)}…</div>
+            <div style={{ fontSize: 14, color: '#0F1419' }}>{clip(chatMessageLabel(replyTo), 60)}</div>
           </div>
           <button onClick={() => setReplyTo(null)} style={{ background: 'none', border: 'none', fontSize: 16, cursor: 'pointer', color: '#536471' }}>✕</button>
         </div>
@@ -949,9 +1024,12 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 
 export default function MessagesPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { conversations, loading, markRead, openWith, refresh } = useInbox();
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  // The open chat lives in the URL (`?c=<id>`), so coming back from a clip or
+  // post opened from a share card (S13) lands in the same chat, not the inbox.
+  const activeConvId = new URLSearchParams(location.search).get('c');
   const [showNewMessage, setShowNewMessage] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
@@ -963,24 +1041,41 @@ export default function MessagesPage() {
 
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
 
+  /**
+   * Open a chat. From the inbox it's a new history entry (marked `fromInbox`,
+   * so the chat's back arrow can simply pop it); switching from one open chat
+   * to another replaces the entry instead of stacking chats behind each other.
+   */
+  function openConv(id: string, opts: { replace?: boolean } = {}) {
+    const replace = opts.replace ?? !!activeConvId;
+    const fromInbox = replace ? !!(location.state as { fromInbox?: boolean } | null)?.fromInbox : true;
+    navigate(`${location.pathname}?c=${encodeURIComponent(id)}`, { replace, state: { fromInbox } });
+  }
+
+  function closeConv() {
+    if ((location.state as { fromInbox?: boolean } | null)?.fromInbox) navigate(-1);
+    else navigate(location.pathname, { replace: true });
+  }
+
   function selectConv(conv: ApiConversation) {
-    setActiveConvId(conv.id);
+    openConv(conv.id);
     if (conv.unreadCount > 0) markRead(conv.id);
   }
 
   // Auto-open from URL params: ?user=<id>&name=…&username=… or ?to=<username>
+  // The `?user=` entry is replaced by the chat's own, so back doesn't reopen it.
   useEffect(() => {
     if (!user) return;
     const params = new URLSearchParams(location.search);
     const targetId = params.get('user');
     if (!targetId || targetId === user.id) return;
-    openWith(targetId).then((convId) => setActiveConvId(convId)).catch(() => {});
+    openWith(targetId).then((convId) => openConv(convId, { replace: true })).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search, user?.id]);
 
   async function handleNewStart(convId: string) {
     setShowNewMessage(false);
-    setActiveConvId(convId);
+    openConv(convId);
   }
 
   if (!user) {
@@ -1012,7 +1107,7 @@ export default function MessagesPage() {
       conv={activeConv}
       myId={user.id}
       markRead={markRead}
-      onBack={() => { setActiveConvId(null); void refresh(true); }}
+      onBack={() => { closeConv(); void refresh(true); }}
     />
   ) : (
     <div className="flex flex-col items-center justify-center h-full p-10">
