@@ -2,11 +2,13 @@ package com.lokips.android.ui.feature.search
 
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.core.network.Page
+import com.lokips.android.data.model.FollowResponse
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.data.model.ReplySettings
 import com.lokips.android.data.model.SearchResults
+import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.PostRepository.FeedKind
 import com.lokips.android.data.repository.SearchRepository
@@ -47,7 +49,9 @@ class SearchViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = SearchViewModel(searchRepo, postRepo, mockk(relaxed = true), mockk(relaxed = true), cache, mockk(relaxed = true))
+    private val follows = mockk<FollowRepository>(relaxed = true)
+
+    private fun vm() = SearchViewModel(searchRepo, postRepo, follows, mockk(relaxed = true), cache, mockk(relaxed = true))
 
     private fun clip(id: String, media: List<String> = listOf("https://cdn.example/$id.mp4")) = Post(
         id = id, userId = "u", authorName = "A", authorHandle = "a", content = id,
@@ -139,5 +143,32 @@ class SearchViewModelTest {
     fun `results tabs are Posts, People, Tools, Clips and browse tabs are Trending, News, Clips`() {
         assertEquals(listOf("Posts", "People", "Tools", "Clips"), ResultTab.entries.map { it.label })
         assertEquals(listOf("Trending", "News", "Clips"), SearchTab.entries.map { it.label })
+    }
+
+    @Test
+    fun `People - following a private account reads Requested, and the next tap withdraws it`() {
+        coEvery { follows.follow("priv") } returns FollowResponse(isFollowing = false, pending = true, followers = 3)
+        coEvery { follows.unfollow("priv") } returns FollowResponse(isFollowing = false, pending = false, followers = 3)
+        val vm = vm()
+
+        vm.toggleFollow("priv", following = false)
+        assertEquals(false, vm.ui.value.followState["priv"])
+        assertTrue("priv" in vm.ui.value.followRequested)
+
+        vm.toggleFollow("priv", following = false)
+        coVerify(exactly = 1) { follows.unfollow("priv") }
+        assertFalse("priv" in vm.ui.value.followRequested)
+    }
+
+    @Test
+    fun `People - a row the session already follows unfollows on tap, not a second follow`() {
+        coEvery { follows.unfollow("bea") } returns FollowResponse(isFollowing = false, pending = false, followers = 9)
+        val vm = vm()
+
+        // What the row showed: "Following", from the session's list.
+        vm.toggleFollow("bea", following = true)
+
+        coVerify(exactly = 0) { follows.follow(any()) }
+        assertEquals(false, vm.ui.value.followState["bea"])
     }
 }

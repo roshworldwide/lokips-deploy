@@ -87,6 +87,7 @@ fun HashtagFeedScreen(
     val people by viewModel.people.collectAsStateWithLifecycle()
     val peopleLoading by viewModel.peopleLoading.collectAsStateWithLifecycle()
     val followed by viewModel.followed.collectAsStateWithLifecycle()
+    val requested by viewModel.requested.collectAsStateWithLifecycle()
 
     HashtagFeedContent(
         tag = tag,
@@ -97,6 +98,7 @@ fun HashtagFeedScreen(
         people = people,
         peopleLoading = peopleLoading,
         followed = followed,
+        requested = requested,
         onBack = onBack,
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
@@ -125,6 +127,8 @@ internal fun HashtagFeedContent(
     onOpenTool: (String) -> Unit,
     onSubmitQuery: (String) -> Unit,
     onToggleFollow: (User) -> Unit,
+    /** Private accounts with a pending follow request — their button reads "Requested". */
+    requested: Set<String> = emptySet(),
 ) {
     val colors = LokipsTheme.colors
 
@@ -266,6 +270,7 @@ internal fun HashtagFeedContent(
                         PersonRow(
                             user = user,
                             isFollowing = user.id in followed,
+                            isRequested = user.id in requested,
                             onOpenProfile = { onOpenProfile(user.username) },
                             onToggleFollow = { onToggleFollow(user) },
                         )
@@ -363,10 +368,13 @@ private fun ToolRow(tool: Tool, onOpen: () -> Unit) {
 private fun PersonRow(
     user: User,
     isFollowing: Boolean,
+    isRequested: Boolean,
     onOpenProfile: () -> Unit,
     onToggleFollow: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // A pending request to a private account is outlined like "Following".
+    val outlined = isFollowing || isRequested
     Row(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -387,13 +395,17 @@ private fun PersonRow(
             }
         }
         Text(
-            text = if (isFollowing) "Following" else "Follow",
+            text = when {
+                isFollowing -> "Following"
+                isRequested -> "Requested"
+                else -> "Follow"
+            },
             style = LokipsType.sans(13, FontWeight.Bold),
-            color = if (isFollowing) colors.ink else colors.onBrand,
+            color = if (outlined) colors.ink else colors.onBrand,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(if (isFollowing) Color.Transparent else colors.blue)
-                .border(1.dp, if (isFollowing) colors.border else Color.Transparent, RoundedCornerShape(50))
+                .background(if (outlined) Color.Transparent else colors.blue)
+                .border(1.dp, if (outlined) colors.border else Color.Transparent, RoundedCornerShape(50))
                 .clickable(remember { MutableInteractionSource() }, null) { onToggleFollow() }
                 .padding(horizontal = 16.dp, vertical = 7.dp),
         )

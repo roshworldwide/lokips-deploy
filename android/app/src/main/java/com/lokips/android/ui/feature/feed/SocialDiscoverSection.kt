@@ -44,6 +44,7 @@ fun WhoToFollowCard(
     val colors = LokipsTheme.colors
     val suggested = viewModel?.suggested?.collectAsStateWithLifecycle()?.value ?: emptyList()
     val followed = viewModel?.followed?.collectAsStateWithLifecycle()?.value ?: emptySet()
+    val requested = viewModel?.requested?.collectAsStateWithLifecycle()?.value ?: emptySet()
 
     Column(
         modifier = modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
@@ -56,6 +57,7 @@ fun WhoToFollowCard(
                     SuggestionRow(
                         user = user,
                         isFollowing = user.id in followed,
+                        isRequested = user.id in requested,
                         onOpenProfile = { onOpenProfile(user.username) },
                         onToggleFollow = { viewModel?.toggleFollow(user) },
                     )
@@ -86,10 +88,13 @@ private fun DiscoverCard(title: String, content: @Composable () -> Unit) {
 private fun SuggestionRow(
     user: User,
     isFollowing: Boolean,
+    isRequested: Boolean,
     onOpenProfile: () -> Unit,
     onToggleFollow: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // A pending request to a private account is outlined like "Following".
+    val outlined = isFollowing || isRequested
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.weight(1f).clickable { onOpenProfile() },
@@ -103,13 +108,17 @@ private fun SuggestionRow(
             }
         }
         Text(
-            text = if (isFollowing) "Following" else "Follow",
+            text = when {
+                isFollowing -> "Following"
+                isRequested -> "Requested"
+                else -> "Follow"
+            },
             style = LokipsType.sans(13, FontWeight.Bold),
-            color = if (isFollowing) colors.ink else colors.onBrand,
+            color = if (outlined) colors.ink else colors.onBrand,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(if (isFollowing) Color.Transparent else colors.blue)
-                .border(1.dp, if (isFollowing) colors.border else Color.Transparent, RoundedCornerShape(50))
+                .background(if (outlined) Color.Transparent else colors.blue)
+                .border(1.dp, if (outlined) colors.border else Color.Transparent, RoundedCornerShape(50))
                 .clickable { onToggleFollow() }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )

@@ -72,6 +72,7 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
+import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
@@ -127,6 +128,7 @@ fun SearchScreen(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val feedStore = LocalFeedStore.current
+    val followingIds = LocalCurrentUser.current?.followingList.orEmpty()
 
     // Seed + submit once per incoming query, so re-tapping the same hashtag from
     // within results still re-runs it (a new nav entry = a new composition).
@@ -169,7 +171,8 @@ fun SearchScreen(
         onLoadMoreNews = { viewModel.loadMoreNews() },
         onRetryClips = { viewModel.loadClips() },
         onRetryResultClips = { viewModel.loadResultClips() },
-        onToggleFollow = { viewModel.toggleFollow(it) },
+        // Undo or follow by what the row shows — see the PEOPLE results.
+        onToggleFollow = { id -> viewModel.toggleFollow(id, ui.followState[id] ?: (id in followingIds)) },
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
@@ -567,11 +570,16 @@ private fun SearchResultsSection(
             if (users.isEmpty()) {
                 ResultsEmpty("No people found for \"${ui.query.trim()}\"")
             } else {
+                // Until a row is toggled here, its state is the session's
+                // following list — which every follow anywhere keeps current —
+                // so someone already followed doesn't offer "Follow" again.
+                val followingIds = LocalCurrentUser.current?.followingList.orEmpty()
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(users, key = { it.id }) { user ->
                         UserRow(
                             user = user,
-                            isFollowing = ui.followState[user.id] ?: false,
+                            isFollowing = ui.followState[user.id] ?: (user.id in followingIds),
+                            isRequested = user.id in ui.followRequested,
                             onToggleFollow = onToggleFollow,
                             onOpenProfile = onOpenProfile,
                         )
@@ -903,6 +911,7 @@ private fun UserRow(
     isFollowing: Boolean,
     onToggleFollow: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    isRequested: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     Column {
@@ -926,29 +935,38 @@ private fun UserRow(
                 }
                 Text("${CompactNumber.format(user.followers)} followers", style = LokipsType.sans(12), color = colors.muted)
             }
-            FollowButton(isFollowing = isFollowing, onClick = { onToggleFollow(user.id) })
+            FollowButton(isFollowing = isFollowing, isRequested = isRequested, onClick = { onToggleFollow(user.id) })
         }
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
     }
 }
 
-/** Compact Follow/Following toggle — port of web's rounded-full pill button. */
+/**
+ * Compact Follow/Following toggle — port of web's rounded-full pill button. A
+ * pending request to a private account reads "Requested", outlined like
+ * "Following"; tapping either undoes it.
+ */
 @Composable
-private fun FollowButton(isFollowing: Boolean, onClick: () -> Unit) {
+private fun FollowButton(isFollowing: Boolean, isRequested: Boolean, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
+    val outlined = isFollowing || isRequested
     Box(
         Modifier
             .clip(LokipsShapes.pill)
-            .background(if (isFollowing) Color.Transparent else colors.blue)
-            .let { if (isFollowing) it.border(1.dp, colors.border, LokipsShapes.pill) else it }
+            .background(if (outlined) Color.Transparent else colors.blue)
+            .let { if (outlined) it.border(1.dp, colors.border, LokipsShapes.pill) else it }
             .clickable(remember { MutableInteractionSource() }, null) { onClick() }
             .padding(horizontal = 16.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (isFollowing) "Following" else "Follow",
+            when {
+                isFollowing -> "Following"
+                isRequested -> "Requested"
+                else -> "Follow"
+            },
             style = LokipsType.sans(13, FontWeight.SemiBold),
-            color = if (isFollowing) colors.ink else colors.onBrand,
+            color = if (outlined) colors.ink else colors.onBrand,
         )
     }
 }
@@ -990,8 +1008,14 @@ class SearchViewModel @Inject constructor(
         val clips: List<Post> = emptyList(),
         val clipsLoading: Boolean = false,
         val clipsFailed: Boolean = false,
-        /** Per-user follow state for the results' People tab, keyed by user id (default = not following). */
+        /**
+         * Per-user follow state for the results' People tab, keyed by user id,
+         * once toggled here; a missing entry falls back to the session's
+         * following list.
+         */
         val followState: Map<String, Boolean> = emptyMap(),
+        /** Private accounts asked to follow from here and not yet answered — "Requested". */
+        val followRequested: Set<String> = emptySet(),
         // ── Live autocomplete (desktop parity): suggestions appear AS YOU TYPE,
         // before submitting. Hashtags + people, debounced 300 ms.
         val suggestions: SearchResults? = null,
@@ -1138,14 +1162,23 @@ class SearchViewModel @Inject constructor(
         if (tab == SearchTab.CLIPS) loadClips()
     }
 
-    /** Follow / unfollow a matched account. */
-    fun toggleFollow(userId: String) {
-        val currentlyFollowing = _ui.value.followState[userId] == true
+    /**
+     * Follow / unfollow a matched account, or withdraw a pending request.
+     * [following] is what the row shows. The server's answer is kept as-is: a
+     * private account only gets a request (`pending`), which is "Requested",
+     * not "Following" (Blank 67, P-k).
+     */
+    fun toggleFollow(userId: String, following: Boolean = _ui.value.followState[userId] == true) {
+        val undo = following || userId in _ui.value.followRequested
         viewModelScope.launch {
             try {
-                val now = if (currentlyFollowing) followRepository.unfollow(userId).isFollowing
-                else followRepository.follow(userId).isFollowing
-                _ui.update { it.copy(followState = it.followState + (userId to now)) }
+                val res = if (undo) followRepository.unfollow(userId) else followRepository.follow(userId)
+                _ui.update {
+                    it.copy(
+                        followState = it.followState + (userId to res.isFollowing),
+                        followRequested = if (res.pending) it.followRequested + userId else it.followRequested - userId,
+                    )
+                }
             } catch (_: ApiError) {
                 // leave state unchanged on failure
             }

@@ -27,6 +27,10 @@ class DiscoverViewModel @Inject constructor(
     private val _followed = MutableStateFlow<Set<String>>(emptySet())
     val followed: StateFlow<Set<String>> = _followed.asStateFlow()
 
+    /** Private accounts asked to follow and not yet answered — the button reads "Requested". */
+    private val _requested = MutableStateFlow<Set<String>>(emptySet())
+    val requested: StateFlow<Set<String>> = _requested.asStateFlow()
+
     private var loaded = false
 
     init { load() }
@@ -46,14 +50,34 @@ class DiscoverViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Follow, or undo a follow / request. Optimistic, then settled by the
+     * server's answer — a private account only gets a request, shown as
+     * "Requested" rather than a "Following" it isn't (Blank 67, P-k). The
+     * repository records the result in the session for every other screen.
+     */
     fun toggleFollow(user: User) {
-        val wasFollowing = user.id in _followed.value
-        _followed.value = if (wasFollowing) _followed.value - user.id else _followed.value + user.id
+        val id = user.id
+        val followedBefore = _followed.value
+        val requestedBefore = _requested.value
+        val undo = id in followedBefore || id in requestedBefore
+        if (undo) {
+            _followed.value = followedBefore - id
+            _requested.value = requestedBefore - id
+        } else if (user.isPrivate == true || user.isLocked) {
+            _requested.value = requestedBefore + id
+        } else {
+            _followed.value = followedBefore + id
+        }
         viewModelScope.launch {
             runCatching {
-                if (wasFollowing) followRepository.unfollow(user.id) else followRepository.follow(user.id)
+                if (undo) followRepository.unfollow(id) else followRepository.follow(id)
+            }.onSuccess { res ->
+                _followed.value = if (res.isFollowing) _followed.value + id else _followed.value - id
+                _requested.value = if (res.pending) _requested.value + id else _requested.value - id
             }.onFailure {
-                _followed.value = if (wasFollowing) _followed.value + user.id else _followed.value - user.id
+                _followed.value = if (id in followedBefore) _followed.value + id else _followed.value - id
+                _requested.value = if (id in requestedBefore) _requested.value + id else _requested.value - id
             }
         }
     }

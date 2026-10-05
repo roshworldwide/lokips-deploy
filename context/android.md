@@ -214,8 +214,12 @@ profile re-opened after a follow used to say "Follow" and count it again.
 `GET /users/:username` may carry viewer-relative `isFollowing` /
 `isFollowRequested` / `followsYou` (`User`, nullable = not sent); when present
 they win over `followingList`. A private account's request shows "Requested"
-(profile button, Clips pill) with no +1, and tapping it withdraws (DELETE).
-Counts come from the server's response. The profile has pull-to-refresh
+(profile button, Clips pill, and the people lists — Who to follow, a
+hashtag's People, Search → People) with no +1, and tapping it withdraws
+(DELETE). Those lists settle on the response, not their optimistic guess, and
+Search's rows fall back to the session's `followingList` until toggled (they
+used to offer "Follow" for people already followed). Counts come from the
+server's response. The profile has pull-to-refresh
 (`ProfileViewModel.refresh`).
 
 JWT in `core/auth/TokenStore.kt`, attached as `Authorization: Bearer` by an
