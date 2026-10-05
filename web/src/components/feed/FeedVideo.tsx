@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { saveFeedReturn } from '@/lib/feedReturn';
 import { feedCardAspect } from '@/lib/mediaAspect';
+import { isPlaybackHeld, onPlaybackReleased } from '@/lib/playbackHold';
 
 interface FeedVideoProps {
   src: string;
@@ -116,7 +117,10 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
       if (soundUnlocked) {
         v.muted = false;
         v.play()
-          .catch(() => {
+          .catch((err) => {
+            // A pause() that lands before playback starts (scrolled away, the
+            // Send screen opening) rejects with AbortError — not a block.
+            if ((err as { name?: string } | null)?.name === 'AbortError') return;
             // Unmuted autoplay blocked — remember that and fall back to muted.
             soundUnlocked = false;
             v.muted = true;
@@ -130,13 +134,24 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
       }
     };
 
+    // While the Send screen holds playback (lib/playbackHold.ts) a video that
+    // comes into view waits, and starts when the hold ends if still in view.
+    let startWhenFree = false;
+    const stopWaiting = onPlaybackReleased(() => {
+      if (!startWhenFree) return;
+      startWhenFree = false;
+      activate();
+    });
+
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1];
         if (entry.intersectionRatio >= AUTOPLAY_VISIBILITY) {
-          activate();
-        } else if (!v.paused) {
-          v.pause();
+          if (isPlaybackHeld()) startWhenFree = true;
+          else activate();
+        } else {
+          startWhenFree = false;
+          if (!v.paused) v.pause();
         }
       },
       { threshold: [0, AUTOPLAY_VISIBILITY] },
@@ -145,6 +160,7 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
 
     return () => {
       observer.disconnect();
+      stopWaiting();
       if (!v.paused) v.pause();
       releasePlayback(v);
     };

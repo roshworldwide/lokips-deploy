@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { fetchShareRecipients, findOrCreateConversation, sendMessageApi, type ShareRecipient } from '@/lib/api/messages';
 import { ApiError } from '@/lib/apiClient';
 import { SendPostDialog, sendTargetFor, type SendPostTarget } from './SendPostDialog';
+import { isPlaybackHeld } from '@/lib/playbackHold';
 
 const person = (username: string, extra: Partial<ShareRecipient> = {}): ShareRecipient => ({
   id: `u_${username}`, name: username[0].toUpperCase() + username.slice(1), username, avatar: null, ...extra,
@@ -139,6 +140,30 @@ describe('preview (S2–S4, P-g, P-c)', () => {
     rerender(<SendPostDialog open={false} onClose={vi.fn()} post={CLIP} />);
     expect(playSpy.mock.contexts).toContain(reel);
     reel.remove();
+  });
+
+  it('holds playback while open, stops a video that starts anyway and resumes it after (P-e)', () => {
+    let feedPaused = true;
+    const feed = document.createElement('video');
+    Object.defineProperty(feed, 'paused', { configurable: true, get: () => feedPaused });
+    document.body.appendChild(feed);
+    const { rerender } = render(<SendPostDialog open onClose={vi.fn()} post={CLIP} />);
+    expect(isPlaybackHeld()).toBe(true);
+    expect(pauseSpy.mock.contexts).not.toContain(feed);
+    // e.g. the reel's `autoPlay` once its data arrives — `play` doesn't bubble.
+    feedPaused = false;
+    feed.dispatchEvent(new Event('play'));
+    expect(pauseSpy.mock.contexts).toContain(feed);
+    // The preview's own clip is never stopped.
+    const own = screen.getByTestId('send-preview-media').querySelector('video')!;
+    Object.defineProperty(own, 'paused', { configurable: true, get: () => false });
+    own.dispatchEvent(new Event('play'));
+    expect(pauseSpy.mock.contexts).not.toContain(own);
+    playSpy.mockClear();
+    rerender(<SendPostDialog open={false} onClose={vi.fn()} post={CLIP} />);
+    expect(playSpy.mock.contexts).toContain(feed);
+    expect(isPlaybackHeld()).toBe(false);
+    feed.remove();
   });
 });
 

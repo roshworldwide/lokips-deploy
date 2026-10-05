@@ -11,6 +11,7 @@ import { apiErrorMessage } from '@/lib/apiClient';
 import { feedCardAspect } from '@/lib/mediaAspect';
 import { firstMedia, isVideoPost, mediaMetaAspect, shareFailureText, type MediaMetaEntry } from '@/lib/sharedPost';
 import { useVisibleViewport } from '@/hooks/useKeyboardInset';
+import { holdPlayback } from '@/lib/playbackHold';
 import {
   fetchShareRecipients, findOrCreateConversation, sendMessageApi, type ShareRecipient,
 } from '@/lib/api/messages';
@@ -218,18 +219,30 @@ export function SendPostDialog({
   };
 
   // P-e: nothing else plays while the Send screen is open — the reel behind
-  // it, a feed video — and whatever was playing resumes afterwards.
+  // it, a feed video — and whatever was playing resumes afterwards. Three
+  // parts: pause what plays now; hold playback (lib/playbackHold.ts) so the
+  // feed doesn't START a video that scrolls into view as Share is tapped (it
+  // did, with sound, a moment after the dialog opened); and pause anything
+  // that starts anyway (the reel's `autoPlay` once its data arrives) — `play`
+  // doesn't bubble, so the listener captures. On close: resume, then release,
+  // so a feed video the hold kept waiting still goes through FeedVideo's
+  // one-at-a-time coordinator.
   useEffect(() => {
     if (!open) return;
     const paused: HTMLVideoElement[] = [];
-    document.querySelectorAll('video').forEach((v) => {
-      if (!v.paused && !contentRef.current?.contains(v)) {
-        v.pause();
-        paused.push(v);
-      }
-    });
+    const stop = (v: EventTarget | null) => {
+      if (!(v instanceof HTMLVideoElement) || v.paused || contentRef.current?.contains(v)) return;
+      v.pause();
+      if (!paused.includes(v)) paused.push(v);
+    };
+    document.querySelectorAll('video').forEach(stop);
+    const release = holdPlayback();
+    const onPlay = (e: Event) => stop(e.target);
+    document.addEventListener('play', onPlay, true);
     return () => {
+      document.removeEventListener('play', onPlay, true);
       for (const v of paused) if (v.isConnected) v.play().catch(() => {});
+      release();
     };
   }, [open]);
 

@@ -321,7 +321,10 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, i
       setIsMuted(false);
       v.play()
         .then(() => setShowUnmuteHint(false))
-        .catch(() => {
+        .catch((err) => {
+          // A pause() before playback started (the Send screen opening over
+          // the reel) rejects with AbortError — not a block, so stay unmuted.
+          if ((err as { name?: string } | null)?.name === 'AbortError') return;
           // Unmuted autoplay blocked — retry muted so the reel still plays.
           v.muted = true;
           setIsMuted(true);
