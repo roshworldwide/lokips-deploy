@@ -5,17 +5,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -55,7 +60,11 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
  *
  * A [Dialog] rather than an overlay inside the screen: it covers the shell's
  * top bar and the chat composer, and back closes it for free
- * (`dismissOnBackPress`).
+ * (`dismissOnBackPress`). Its window runs edge to edge
+ * ([FullScreenDialogWindow]), so the black reaches right under the status and
+ * navigation bars — a default Dialog window stops at them, and the dimmed chat
+ * showed through there — and the close button keeps clear of them by the real
+ * insets.
  *
  *  - Default (chat photo, Blank 67 B8 / P-m): black, the image FIT — never
  *    cropped, the media rule in `core/common/MediaAspect.kt` — with pinch to
@@ -67,7 +76,12 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
  */
 @Composable
 fun ImageViewer(imageUrl: String, onDismiss: () -> Unit, circular: Boolean = false) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = true, decorFitsSystemWindows = false),
+    ) {
+        // White status / navigation icons: both looks are dark.
+        FullScreenDialogWindow(lightBars = false)
         if (circular) AvatarViewer(imageUrl, onDismiss) else PhotoViewer(imageUrl, onDismiss)
     }
 }
@@ -94,13 +108,16 @@ private fun AvatarViewer(imageUrl: String, onDismiss: () -> Unit) {
             contentScale = ContentScale.Crop,
             // Square that fits both ways (landscape too), capped so a tablet
             // doesn't get a wall-sized face. Taps on the photo itself are
-            // swallowed — only the backdrop closes.
+            // swallowed — only the backdrop closes — by a bare tap detector
+            // rather than an empty `clickable {}`, which TalkBack announced as
+            // a button that does nothing.
             modifier = Modifier
                 .padding(40.dp)
                 .widthIn(max = 360.dp)
                 .aspectRatio(1f)
                 .clip(CircleShape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                .pointerInput(Unit) { detectTapGestures { } }
+                .testTag("avatar-viewer-photo"),
         )
         CloseButton(onDismiss, Modifier.align(Alignment.TopEnd))
     }
@@ -134,6 +151,9 @@ private fun PhotoViewer(imageUrl: String, onDismiss: () -> Unit) {
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
+                // Double tap: zoom in around the finger, or back out. This
+                // detector sits OUTSIDE the drag/pinch handler below, so it
+                // only sees a tap that handler left unconsumed.
                 .pointerInput(Unit) {
                     boxSize = size
                     detectTapGestures(
@@ -152,23 +172,44 @@ private fun PhotoViewer(imageUrl: String, onDismiss: () -> Unit) {
                 }
                 .pointerInput(Unit) {
                     boxSize = size
+                    val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
+                        // Until the fingers travel past the touch slop this may
+                        // still be a tap — half of a double tap — so nothing is
+                        // moved or consumed. A real finger always drifts a pixel
+                        // or two while tapping; consuming that drift cancelled
+                        // the tap above, and double-tap zoom almost never worked
+                        // on a device. The slop is measured the way
+                        // detectTransformGestures measures it: pan travel, or
+                        // the pinch's change in spread.
+                        var pastSlop = false
+                        var pendingZoom = 1f
+                        var pendingPan = Offset.Zero
                         var pinched = false
                         do {
                             val event = awaitPointerEvent()
                             val fingers = event.changes.count { it.pressed }
-                            val moved = event.changes.any { it.positionChanged() }
-                            if (fingers > 1 || scale > 1f) {
-                                // Pinch to zoom, drag to pan while zoomed.
-                                pinched = pinched || fingers > 1
-                                scale = (scale * event.calculateZoom()).coerceIn(1f, MAX_ZOOM)
-                                offset = if (scale > 1f) clamp(offset + event.calculatePan(), scale) else Offset.Zero
-                            } else if (!pinched) {
-                                // Normal size, one finger: swipe down to dismiss.
-                                dragY += event.calculatePan().y
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            if (!pastSlop) {
+                                pendingZoom *= zoomChange
+                                pendingPan += panChange
+                                val zoomMotion = abs(1f - pendingZoom) * event.calculateCentroidSize(useCurrent = false)
+                                pastSlop = zoomMotion > touchSlop || pendingPan.getDistance() > touchSlop
                             }
-                            if (moved) event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            if (pastSlop) {
+                                if (fingers > 1 || scale > 1f) {
+                                    // Pinch to zoom, drag to pan while zoomed.
+                                    pinched = pinched || fingers > 1
+                                    scale = (scale * zoomChange).coerceIn(1f, MAX_ZOOM)
+                                    offset = if (scale > 1f) clamp(offset + panChange, scale) else Offset.Zero
+                                } else if (!pinched) {
+                                    // Normal size, one finger: swipe down to dismiss.
+                                    dragY += panChange.y
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
                         } while (event.changes.any { it.pressed })
                         if (scale <= 1f && dragY != 0f) {
                             if (dragY > boxSize.height / 6f) {
@@ -198,7 +239,9 @@ private fun CloseButton(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
         contentDescription = "Close",
         tint = Color.White,
         modifier = modifier
-            .statusBarsPadding()
+            // The window runs under the bars: clear the status bar, and a
+            // cutout on that side in landscape.
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
             .padding(12.dp)
             .size(40.dp)
             .clip(CircleShape)
