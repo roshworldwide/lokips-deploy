@@ -3,7 +3,6 @@ package com.lokips.android.ui.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,11 +85,13 @@ import com.lokips.android.core.navigation.SavedRoute
 import com.lokips.android.core.navigation.ScheduledPostsRoute
 import com.lokips.android.core.navigation.SearchRoute
 import com.lokips.android.core.navigation.SendPostRoute
+import com.lokips.android.core.navigation.sendPostRoute
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
 import com.lokips.android.core.navigation.SupportRoute
 import com.lokips.android.core.navigation.ToolsRoute
+import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.User
 import com.lokips.android.ui.components.DrawerUser
 import com.lokips.android.ui.components.LocalDrawerUser
@@ -230,8 +231,13 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         Box(Modifier.fillMaxSize()) {
         // Expose the signed-in user so every screen's top bar can render their
         // avatar as the drawer button (replaces the hamburger). Updates live when
-        // the user changes their photo/name.
-        CompositionLocalProvider(LocalDrawerUser provides DrawerUser(user.name, user.avatar)) {
+        // the user changes their photo/name. LocalSendPost is every post card's
+        // Share for a post with media (Blank 67 B6): the in-app Send screen.
+        val sendPost = remember(nav) { { post: Post -> sendPostRoute(post)?.let { nav.navigate(it) } ?: Unit } }
+        CompositionLocalProvider(
+            LocalDrawerUser provides DrawerUser(user.name, user.avatar),
+            LocalSendPost provides sendPost,
+        ) {
         NavHost(
             navController = nav,
             startDestination = SocialRoute,
@@ -290,6 +296,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     isVideo = route.isVideo,
                     authorHandle = route.authorHandle,
                     authorAvatarUrl = route.authorAvatarUrl,
+                    mediaWidth = route.mediaWidth,
+                    mediaHeight = route.mediaHeight,
                     shareUrl = ShareLinks.post(route.postId),
                     onBack = { nav.popBackStack() },
                     onCopyLink = { url ->
@@ -298,18 +306,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     },
                     // Leaves Lokips entirely, so it skips the recipient list and
                     // its privacy rules — the spec is explicit that it does.
-                    onShareExternally = { url ->
-                        ctx.startActivity(
-                            Intent.createChooser(
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, url)
-                                    setPackage("com.whatsapp")
-                                },
-                                "Share",
-                            ),
-                        )
-                    },
+                    // WhatsApp, then WhatsApp Business, then wa.me (P-h).
+                    onShareExternally = { url -> ShareLinks.whatsApp(ctx, url) },
                 )
             }
             composable<HashtagRoute> { e ->
@@ -492,11 +490,15 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                         nav.navigate(
                             SendPostRoute(
                                 postId = reel.postId ?: reel.id,
+                                // The clip itself: the preview pulls a frame from
+                                // it (ClipFrames), never decodes it as an image.
                                 mediaUrl = reel.thumbnail ?: reel.video,
                                 videoUrl = reel.video,
                                 isVideo = true,
                                 authorHandle = reel.authorHandle,
                                 authorAvatarUrl = reel.authorAvatar,
+                                mediaWidth = reel.size?.width,
+                                mediaHeight = reel.size?.height,
                             ),
                         )
                     },

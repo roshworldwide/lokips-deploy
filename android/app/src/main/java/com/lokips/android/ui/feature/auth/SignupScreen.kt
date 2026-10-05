@@ -44,7 +44,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.UserType
+import com.lokips.android.data.model.UsernameAvailabilityResponse
+import com.lokips.android.data.repository.AuthRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.AuthPhase
 import com.lokips.android.store.SessionManager
@@ -54,6 +57,7 @@ import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,8 +66,14 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import javax.inject.Inject
 
-/** Username availability — port of iOS `SignupView.UsernameStatus`. */
-enum class UsernameStatus { IDLE, CHECKING, AVAILABLE, TAKEN, INVALID }
+/**
+ * Username availability — port of iOS `SignupView.UsernameStatus`.
+ * [UNKNOWN]: the check itself failed (offline, rate-limited, server error). It
+ * is never reported as available — the old fail-open check claimed "✓ is
+ * available" for any name while offline — but it doesn't block Next either:
+ * signup itself rejects a taken name and sends the user back here.
+ */
+enum class UsernameStatus { IDLE, CHECKING, AVAILABLE, TAKEN, INVALID, UNKNOWN }
 
 data class SignupUiState(
     val usernameStatus: UsernameStatus = UsernameStatus.IDLE,
@@ -71,7 +81,50 @@ data class SignupUiState(
     val serverError: String? = null,
     /** Signup accepted — we're now awaiting the emailed code (no account yet). */
     val signedIn: Boolean = false,
+    /**
+     * Signup was refused because of the username (409 "username already
+     * taken"): the screen goes back to the username step and shows this under
+     * the field, every other field kept.
+     */
+    val usernameRejected: String? = null,
 )
+
+/**
+ * The live username check both signups share (Blank 67, P-l).
+ *
+ * [exact] is `GET /auth/username-available` — exact, registered accounts only,
+ * so a name a pending signup picked is still free. A server without it 404s;
+ * then [legacyTaken] answers with the screen's old check. Anything that fails
+ * is [UsernameStatus.UNKNOWN] — "couldn't check", never "available".
+ */
+internal suspend fun lookUpUsername(
+    username: String,
+    exact: suspend (String) -> UsernameAvailabilityResponse,
+    legacyTaken: suspend (String) -> Boolean,
+): UsernameStatus = try {
+    val answer = exact(username)
+    when {
+        answer.available -> UsernameStatus.AVAILABLE
+        answer.reason == "invalid" -> UsernameStatus.INVALID
+        else -> UsernameStatus.TAKEN
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (_: ApiError.NotFound) {
+    try {
+        if (legacyTaken(username)) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        UsernameStatus.UNKNOWN
+    }
+} catch (_: Exception) {
+    UsernameStatus.UNKNOWN
+}
+
+/** A 409 from signup / its code confirm that is about the username, not the code. */
+internal fun Throwable?.isUsernameConflict(): Boolean =
+    this is ApiError.Conflict && reason.contains("username", ignoreCase = true)
 
 /**
  * What the user typed in the signup wizard, kept OUTSIDE the composable.
@@ -113,6 +166,7 @@ internal object SignupDraft {
 class SignupViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val userRepository: UserRepository,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SignupUiState())
@@ -138,13 +192,12 @@ class SignupViewModel @Inject constructor(
         viewModelScope.launch {
             delay(300) // debounce
             if (seq != checkSeq) return@launch
-            val status = try {
-                val results = userRepository.search(u, limit = 10)
-                if (seq != checkSeq) return@launch
-                if (results.any { it.username.lowercase() == u }) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE
-            } catch (e: Exception) {
-                UsernameStatus.AVAILABLE // fail open, like the web
-            }
+            val status = lookUpUsername(
+                u,
+                exact = authRepository::usernameAvailable,
+                // The pre-endpoint check: a fuzzy user search, matched exactly.
+                legacyTaken = { name -> userRepository.search(name, limit = 10).any { it.username.lowercase() == name } },
+            )
             if (seq == checkSeq) _state.value = _state.value.copy(usernameStatus = status)
         }
     }
@@ -156,7 +209,12 @@ class SignupViewModel @Inject constructor(
      * `signedIn = true` and close itself at once.
      */
     fun clearOutcome() {
-        _state.value = _state.value.copy(signedIn = false, isLoading = false, serverError = null)
+        _state.value = _state.value.copy(signedIn = false, isLoading = false, serverError = null, usernameRejected = null)
+    }
+
+    /** The screen moved to the username step for [SignupUiState.usernameRejected]. */
+    fun consumeUsernameRejected() {
+        _state.value = _state.value.copy(usernameRejected = null)
     }
 
     fun createAccount(name: String, username: String, email: String, password: String) {
@@ -177,13 +235,20 @@ class SignupViewModel @Inject constructor(
             // false success). Success is now exactly: the call went through and we
             // are parked on THIS email awaiting its code.
             val pending = sessionManager.phase.value as? AuthPhase.PendingEmailVerification
-            val success = sessionManager.lastError.value == null &&
+            val error = sessionManager.lastError.value
+            val success = error == null &&
                 pending != null &&
                 pending.email.equals(submitted, ignoreCase = true)
+            // Taken after all (the live check couldn't run, or lost a race):
+            // back to the username step, not an error under the password.
+            if (!success && error.isUsernameConflict()) {
+                _state.value = _state.value.copy(isLoading = false, usernameRejected = error?.message)
+                return@launch
+            }
             _state.value = _state.value.copy(
                 isLoading = false,
                 signedIn = success,
-                serverError = if (success) null else (sessionManager.lastError.value?.message ?: "Couldn't create account. Please try again."),
+                serverError = if (success) null else (error?.message ?: "Couldn't create account. Please try again."),
             )
         }
     }
@@ -229,6 +294,14 @@ fun SignupScreen(
         if (username.isNotEmpty()) viewModel.checkUsername(username)
     }
     LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
+    LaunchedEffect(state.usernameRejected) {
+        state.usernameRejected?.let { reason ->
+            step = 2
+            stepError = reason
+            viewModel.consumeUsernameRejected()
+            viewModel.checkUsername(username)
+        }
+    }
 
     val months = remember {
         listOf(
@@ -298,9 +371,11 @@ fun SignupScreen(
         onUsernameChange = { v ->
             val s = v.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
             username = s
+            // A new name: the server's "was just taken" no longer applies.
+            stepError = null
             viewModel.checkUsername(s)
         },
-        onNext2 = { if (state.usernameStatus == UsernameStatus.AVAILABLE) step = 3 },
+        onNext2 = { if (state.usernameStatus.allowsNext()) step = 3 },
         onPasswordChange = { password = it },
         onTogglePassword = { showPassword = !showPassword },
         onCreate = {
@@ -435,13 +510,20 @@ internal fun SignupContent(
                             onValueChange = onUsernameChange,
                         )
 
-                        UsernameStatusView(usernameStatus, username)
+                        // Sent back from the code (or signup) because the name
+                        // was taken meanwhile: the server's own words, in place
+                        // of the live status, until the name is edited.
+                        if (stepError != null) {
+                            Text(stepError, style = LokipsType.sans(13), color = colors.error)
+                        } else {
+                            UsernameStatusView(usernameStatus, username)
+                        }
 
                         LokipsPillButton(
                             text = "Next",
                             onClick = onNext2,
                             kind = PillKind.FILLED,
-                            enabled = usernameStatus == UsernameStatus.AVAILABLE,
+                            enabled = usernameStatus.allowsNext(),
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
@@ -509,9 +591,19 @@ private fun UsernameStatusView(status: UsernameStatus, username: String) {
                 style = LokipsType.sans(13),
                 color = colors.error,
             )
+        UsernameStatus.UNKNOWN ->
+            Text(USERNAME_UNCHECKED, style = LokipsType.sans(13), color = colors.muted)
         UsernameStatus.IDLE -> Unit
     }
 }
+
+/** Next is open for a name known to be free, or one that couldn't be checked (signup decides). */
+internal fun UsernameStatus.allowsNext(): Boolean =
+    this == UsernameStatus.AVAILABLE || this == UsernameStatus.UNKNOWN
+
+/** Shared with the company wizard so both signups say the same thing. */
+internal const val USERNAME_UNCHECKED =
+    "Couldn't check if this username is available. Check your connection — we'll check again when you create the account."
 
 @Composable
 private fun DobMenu(

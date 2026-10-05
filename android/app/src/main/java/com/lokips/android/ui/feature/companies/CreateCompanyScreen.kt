@@ -2,6 +2,7 @@ package com.lokips.android.ui.feature.companies
 
 import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,7 +83,10 @@ import com.lokips.android.data.repository.UploadRepository
 import com.lokips.android.store.CompanyWizardDraft
 import com.lokips.android.store.CompanyWizardDraftStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.feature.auth.USERNAME_UNCHECKED
 import com.lokips.android.ui.feature.auth.UsernameStatus
+import com.lokips.android.ui.feature.auth.isUsernameConflict
+import com.lokips.android.ui.feature.auth.lookUpUsername
 import com.lokips.android.ui.components.CountryCodePickerButton
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsPillButton
@@ -217,6 +221,12 @@ fun CreateCompanyScreen(
     val bannerPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { it?.let(vm::pickBanner) }
+
+    // System back = the top-left arrow: one step back with every field kept.
+    // On the email-code step it used to pop the whole wizard — the draft was
+    // wiped and the user landed on a bare code screen (Blank 67, A2). On step
+    // 1 the system default (leave the wizard) still applies.
+    BackHandler(enabled = ui.step > 1) { vm.back() }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -459,8 +469,14 @@ private fun Step1(
             LokipsTextField(ui.username, onUsername, placeholder = "companyuserid", imeAction = ImeAction.Next)
             // Live availability, same states + copy as the individual SignupScreen.
             // Without this a taken ID only surfaced at signup, four steps later
-            // (client 2026-08-11).
-            UsernameStatusView(ui.usernameStatus, ui.username)
+            // (client 2026-08-11). Sent back here by a 409 ("username … was just
+            // taken"), the server's own words stand in for it until the ID is edited.
+            val serverSaid = ui.usernameError
+            if (serverSaid != null) {
+                Text(serverSaid, style = LokipsType.sans(12), color = colors.error)
+            } else {
+                UsernameStatusView(ui.usernameStatus, ui.username)
+            }
             Text(
                 "Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.",
                 style = LokipsType.sans(12),
@@ -748,6 +764,8 @@ private fun UsernameStatusView(status: UsernameStatus, username: String) {
                 style = LokipsType.sans(12),
                 color = colors.error,
             )
+        UsernameStatus.UNKNOWN ->
+            Text(USERNAME_UNCHECKED, style = LokipsType.sans(12), color = colors.muted)
         UsernameStatus.IDLE -> Unit
     }
 }
@@ -769,6 +787,8 @@ private fun EmailStatusView(status: UsernameStatus, email: String) {
             )
         UsernameStatus.INVALID ->
             Text("Enter a valid email address.", style = LokipsType.sans(12), color = colors.error)
+        UsernameStatus.UNKNOWN ->
+            Text("Couldn't check this address. Check your connection.", style = LokipsType.sans(12), color = colors.muted)
         UsernameStatus.IDLE -> Unit
     }
 }
@@ -890,8 +910,15 @@ class CreateCompanyViewModel @Inject constructor(
         // Step 1
         val name: String = "",
         val username: String = "",
-        /** Live availability of [username] against `GET /auth/exists`. */
+        /** Live availability of [username] (`GET /auth/username-available`). */
         val usernameStatus: UsernameStatus = UsernameStatus.IDLE,
+        /**
+         * The server refused this ID after all — a 409 from signup or from the
+         * code confirm ("username … was just taken"). Shown under the field on
+         * step 1, where the wizard returns with everything else kept; cleared as
+         * soon as the ID is edited (Blank 67, A1 / P-l).
+         */
+        val usernameError: String? = null,
         val industry: String = "",
         val size: String = "",
         // Step 2
@@ -976,7 +1003,7 @@ class CreateCompanyViewModel @Inject constructor(
         // looser client rule ("^[a-z0-9_]+$", 30 chars) let IDs through step 1
         // that `POST /auth/signup` then rejected at the very end of the wizard.
         val cleaned = v.lowercase().filter { c -> c.isDigit() || c in 'a'..'z' || c == '_' }.take(20)
-        _ui.update { it.copy(username = cleaned) }
+        _ui.update { it.copy(username = cleaned, usernameError = if (cleaned == it.username) it.usernameError else null) }
         checkUsername(cleaned)
     }
 
@@ -1010,9 +1037,11 @@ class CreateCompanyViewModel @Inject constructor(
     private var emailCheckSeq = 0
 
     /**
-     * Debounced `GET /auth/exists` on the company user ID. Fails OPEN on a
-     * transport error (like the individual signup) — the authoritative uniqueness
-     * check is the signup call itself.
+     * Debounced exact check on the company user ID — `GET /auth/username-available`,
+     * falling back to `GET /auth/exists` on a server without it. A failed check
+     * is UNKNOWN ("couldn't check"), never "available"; the authoritative
+     * uniqueness check is still the signup / code confirm, whose 409 brings the
+     * wizard back to this step.
      */
     private fun checkUsername(raw: String) {
         val seq = ++usernameCheckSeq
@@ -1029,11 +1058,13 @@ class CreateCompanyViewModel @Inject constructor(
         viewModelScope.launch {
             delay(AVAILABILITY_DEBOUNCE_MS)
             if (seq != usernameCheckSeq) return@launch
-            val taken = runCatching { authRepository.exists(raw).first }.getOrDefault(false)
+            val status = lookUpUsername(
+                raw,
+                exact = authRepository::usernameAvailable,
+                legacyTaken = { name -> authRepository.exists(name).first },
+            )
             if (seq != usernameCheckSeq) return@launch
-            _ui.update {
-                it.copy(usernameStatus = if (taken) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE)
-            }
+            _ui.update { it.copy(usernameStatus = status) }
         }
     }
 
@@ -1180,6 +1211,25 @@ class CreateCompanyViewModel @Inject constructor(
 
     fun back() = _ui.update { if (it.step > 1) it.copy(step = it.step - 1, error = null) else it }
 
+    /**
+     * The server refused the Company User ID (409). Step 1, with [reason] under
+     * the field and every other field — credentials included — kept; the code
+     * just typed is dropped, since a new signup sends a new one.
+     */
+    private fun backToUsername(reason: String) {
+        _ui.update {
+            it.copy(
+                step = 1,
+                usernameStatus = UsernameStatus.TAKEN,
+                usernameError = reason,
+                verificationCode = "",
+                verificationError = null,
+                error = null,
+            )
+        }
+        persistDraft(verified = false)
+    }
+
     /** Validate the current step, then advance / verify / submit — mirrors the web flow. */
     fun advance() {
         val s = _ui.value
@@ -1282,6 +1332,13 @@ class CreateCompanyViewModel @Inject constructor(
                 )
                 sessionManager.lastError.value?.let { it.message ?: "Couldn't start signup" }
             }
+            // The ID was taken after all (the live check couldn't run, or lost
+            // a race): back to step 1 with the server's message under the field.
+            if (!sessionManager.isSignedIn && sessionManager.lastError.value.isUsernameConflict()) {
+                backToUsername(failure ?: "That Company User ID is already taken. Please choose another.")
+                _ui.update { it.copy(isSubmitting = false) }
+                return@launch
+            }
             _ui.update {
                 if (failure != null) {
                     it.copy(isSubmitting = false, error = failure)
@@ -1346,10 +1403,19 @@ class CreateCompanyViewModel @Inject constructor(
                     sessionManager.confirmEmailOtp(s.verificationCode.trim(), adminEmail)
                 }
                 if (confirmed.isFailure) {
+                    val failure = confirmed.exceptionOrNull()
+                    // Pending signups don't hold their username (backend
+                    // migration 051): someone verified with this ID first. That
+                    // is not a wrong code — back to step 1, everything else kept.
+                    if (failure.isUsernameConflict()) {
+                        backToUsername(failure?.message ?: "That Company User ID was just taken. Please choose another.")
+                        _ui.update { it.copy(isVerifying = false) }
+                        return@launch
+                    }
                     _ui.update {
                         it.copy(
                             isVerifying = false,
-                            verificationError = confirmed.exceptionOrNull()?.message
+                            verificationError = failure?.message
                                 ?: "Incorrect verification code. Please try again.",
                         )
                     }

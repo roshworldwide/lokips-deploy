@@ -112,6 +112,9 @@ fun VideosScreen(
         muted = ui.muted,
         startIndex = ui.startIndex,
         followed = ui.followed,
+        requested = ui.requested,
+        startUnavailable = ui.startUnavailable,
+        startError = ui.startError,
         currentUserId = vm.currentUserId,
         onBack = onBack,
         onToggleMute = vm::toggleMute,
@@ -158,7 +161,18 @@ internal fun VideosContent(
     onReelViewed: (String) -> Unit = {},
     /** The page the pager settled on — drives continuous loading of the stream. */
     onPageSettled: (Int) -> Unit = {},
+    /** Private authors with a pending follow request — their pill reads "Requested". */
+    requested: Set<String> = emptySet(),
+    /** Opened on a clip that can't be fetched (see [VideosViewModel.UiState.startUnavailable]). */
+    startUnavailable: Boolean = false,
+    /** Opened on a clip that failed to load for another reason (offline, server). */
+    startError: String? = null,
 ) {
+    if (startUnavailable || startError != null) {
+        ClipUnavailable(onBack, problem = startError)
+        return
+    }
+
     // Still fetching: a black screen with a spinner, NOT "No Clips Yet". The empty
     // state is only truthful once the load has actually completed.
     if (isLoading && reels.isEmpty()) {
@@ -221,6 +235,7 @@ internal fun VideosContent(
             isActive = page == pagerState.currentPage,
             muted = muted,
             isFollowing = reel.authorId in followed,
+            isRequested = reel.authorId in requested,
             isCurrentUser = reel.authorId == currentUserId,
             onBack = onBack,
             onToggleMute = onToggleMute,
@@ -235,12 +250,61 @@ internal fun VideosContent(
     }
 }
 
+/**
+ * A shared clip (or any clip the player was opened on) that no longer exists
+ * for this viewer — deleted, its author deactivated, a block either way. Said
+ * plainly, with a way back; the stream is NOT started in its place, which
+ * would look like the share opened the wrong video (Blank 67, P-j).
+ */
+@Composable
+private fun ClipUnavailable(onBack: () -> Unit, problem: String? = null) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 12.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.15f))
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Column(
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Offline or a server error is said as such — "no longer
+            // available" only when the clip really is gone.
+            Text(
+                problem ?: "This post is no longer available",
+                style = LokipsType.sans(17, FontWeight.SemiBold),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (problem == null) {
+                Text(
+                    "It may have been deleted, or its account is no longer available.",
+                    style = LokipsType.sans(14),
+                    color = Color.White.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ReelPage(
     reel: VideoReel,
     isActive: Boolean,
     muted: Boolean,
     isFollowing: Boolean,
+    isRequested: Boolean,
     isCurrentUser: Boolean,
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
@@ -367,7 +431,7 @@ private fun ReelPage(
                 Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
                 if (!isCurrentUser) {
                     Spacer(Modifier.size(2.dp))
-                    FollowPill(isFollowing, onFollow)
+                    FollowPill(isFollowing, isRequested, onFollow)
                 }
             }
 
@@ -610,14 +674,21 @@ private fun VideoSurface(
 }
 
 @Composable
-private fun FollowPill(isFollowing: Boolean, onClick: () -> Unit) {
+private fun FollowPill(isFollowing: Boolean, isRequested: Boolean, onClick: () -> Unit) {
+    // A pending request to a private author reads "Requested", outlined like
+    // "Following" — it is not a follow, and must not look like an open Follow.
+    val outlined = isFollowing || isRequested
     Text(
-        if (isFollowing) "Following" else "Follow",
+        when {
+            isFollowing -> "Following"
+            isRequested -> "Requested"
+            else -> "Follow"
+        },
         style = LokipsType.sans(13, FontWeight.Bold),
-        color = if (isFollowing) Color.White else Color.Black,
+        color = if (outlined) Color.White else Color.Black,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .then(if (isFollowing) Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(50)) else Modifier.background(Color.White))
+            .then(if (outlined) Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(50)) else Modifier.background(Color.White))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 6.dp),
     )

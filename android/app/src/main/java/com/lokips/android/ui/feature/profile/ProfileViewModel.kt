@@ -66,8 +66,17 @@ class ProfileViewModel @Inject constructor(
         val ltopics: List<LTopic> = emptyList(),
         val loadedLTopics: Boolean = false,
         val isFollowing: Boolean = false,
+        /**
+         * The viewer has asked to follow this PRIVATE account and it hasn't
+         * answered: the button reads "Requested" and the count stays put. From
+         * the server's `isFollowRequested` / the follow response's `pending`.
+         */
+        val followRequested: Boolean = false,
         val followersCount: Int = 0,
+        /** A follow / unfollow call is in flight (the button is disabled). */
         val followPending: Boolean = false,
+        /** Pull-to-refresh is fetching the profile again. */
+        val isRefreshing: Boolean = false,
         val tab: ProfileTab = ProfileTab.POSTS,
     )
 
@@ -139,7 +148,9 @@ class ProfileViewModel @Inject constructor(
                 isLoadingProfile = cached == null,
                 notFound = false, loadError = null,
                 followersCount = cached?.followers ?: 0,
-                isFollowing = cached != null && sessionManager.user?.followingList?.contains(cached.id) == true,
+                isFollowing = cached != null && followsNow(cached),
+                followRequested = cached?.isFollowRequested == true,
+                followPending = false,
                 postIds = cachedPosts?.ids.orEmpty(),
                 postsCursor = cachedPosts?.cursor,
                 postsHasMore = cachedPosts?.hasMore ?: true,
@@ -178,18 +189,67 @@ class ProfileViewModel @Inject constructor(
                 return@launch
             }
             profileCache.put(user)
-            _ui.update {
-                it.copy(
-                    user = user, isLoadingProfile = false, notFound = false, loadError = null,
-                    followersCount = user.followers,
-                    isFollowing = sessionManager.user?.followingList?.contains(user.id) == true,
-                )
-            }
+            applyFetched(user)
+            _ui.update { it.copy(isLoadingProfile = false, notFound = false, loadError = null) }
             // A withheld profile (they blocked us) has no content to fetch.
             if (user.hasBlockedYou) return@launch
             loadPosts(user.id, reset = true)
         }
     }
+
+    /**
+     * Pull-to-refresh: fetch the profile again (never the 60s cache) and keep
+     * what's on screen until the answer lands — no spinner swap. Blank 67 B7
+     * was reported exactly here: after following, a refresh showed "Follow"
+     * and counted the follow a second time.
+     */
+    fun refresh() {
+        val username = loadedUsername ?: return
+        if (_ui.value.isRefreshing) return
+        _ui.update { it.copy(isRefreshing = true) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            try {
+                val user = userRepository.byUsername(username)
+                profileCache.put(user)
+                applyFetched(user)
+                if (!user.hasBlockedYou) loadPosts(user.id, reset = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The copy on screen stays; a failed refresh isn't worth a banner.
+            } finally {
+                _ui.update { it.copy(isRefreshing = false) }
+            }
+        }
+    }
+
+    /**
+     * Adopt a freshly fetched profile. The follow state is the server's
+     * viewer-relative answer when it gave one ([followsNow]) and the count is
+     * the server's — never the old count plus a local +1. Skipped while a
+     * follow call is in flight, whose own response is newer than this read.
+     */
+    private fun applyFetched(user: User) = _ui.update {
+        if (it.followPending) {
+            it.copy(user = user)
+        } else {
+            it.copy(
+                user = user,
+                followersCount = user.followers,
+                isFollowing = followsNow(user),
+                followRequested = user.isFollowRequested == true,
+            )
+        }
+    }
+
+    /**
+     * Does the viewer follow [user]? The profile's own `isFollowing` when the
+     * server sent it — a fresh, viewer-relative answer — else the session's
+     * `followingList`, which [FollowRepository] keeps current after every follow.
+     */
+    private fun followsNow(user: User): Boolean =
+        user.isFollowing ?: (sessionManager.user?.followingList?.contains(user.id) == true)
 
     /** Retry after [loadError] — forces a fresh fetch of the current username. */
     fun retry() {
@@ -299,14 +359,52 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Follow ↔ unfollow, and for a private account Follow → "Requested" (tapping
+     * "Requested" withdraws it — the same DELETE). Optimistic, then settled by
+     * the response: `isFollowing` / `pending` say which state is real, and
+     * `followers` is the server's count after the call, so nothing is counted
+     * twice (Blank 67, B7). A request never moves the count.
+     */
     fun toggleFollow() {
-        val user = _ui.value.user ?: return
-        if (_ui.value.followPending) return
-        val next = !_ui.value.isFollowing
-        _ui.update { it.copy(isFollowing = next, followersCount = it.followersCount + if (next) 1 else -1, followPending = true) }
+        val before = _ui.value
+        val user = before.user ?: return
+        if (before.followPending) return
+        val undo = before.isFollowing || before.followRequested
+        val asksFirst = user.isPrivate == true || user.isLocked
+        _ui.update {
+            when {
+                it.isFollowing -> it.copy(isFollowing = false, followersCount = (it.followersCount - 1).coerceAtLeast(0))
+                it.followRequested -> it.copy(followRequested = false)
+                asksFirst -> it.copy(followRequested = true)
+                else -> it.copy(isFollowing = true, followersCount = it.followersCount + 1)
+            }.copy(followPending = true)
+        }
         viewModelScope.launch {
-            runCatching { if (next) followRepository.follow(user.id) else followRepository.unfollow(user.id) }
-                .onFailure { _ui.update { it.copy(isFollowing = !next, followersCount = it.followersCount + if (next) -1 else 1) } }
+            runCatching { if (undo) followRepository.unfollow(user.id) else followRepository.follow(user.id) }
+                .onSuccess { res ->
+                    _ui.update {
+                        it.copy(
+                            isFollowing = res.isFollowing,
+                            followRequested = res.pending,
+                            // An older server sends no count: derive it from the
+                            // state change that actually happened, not the guess.
+                            followersCount = res.followers ?: (
+                                before.followersCount +
+                                    (if (res.isFollowing) 1 else 0) - (if (before.isFollowing) 1 else 0)
+                                ).coerceAtLeast(0),
+                        )
+                    }
+                }
+                .onFailure {
+                    _ui.update {
+                        it.copy(
+                            isFollowing = before.isFollowing,
+                            followRequested = before.followRequested,
+                            followersCount = before.followersCount,
+                        )
+                    }
+                }
             _ui.update { it.copy(followPending = false) }
         }
     }

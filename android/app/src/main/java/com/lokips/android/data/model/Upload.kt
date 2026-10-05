@@ -33,3 +33,20 @@ data class MediaMeta(
     /** Seconds, video only. */
     val duration: Double? = null,
 )
+
+/**
+ * One entry of a post's `mediaMeta` as the server SENDS it (posts, and the
+ * `sharedPost` on a DM share). Decode-only and lenient — every field has a
+ * default — because the array is best-effort (migration 050): an entry may be
+ * null or partial, and one odd entry must not fail the whole thread or feed
+ * decode. [MediaMeta] stays the strict shape the upload path sends.
+ */
+@Serializable
+data class MediaDimensions(
+    val width: Int = 0,
+    val height: Int = 0,
+    val duration: Double? = null,
+) {
+    /** Both sides known — only then is there an aspect to lay out with. */
+    val isKnown: Boolean get() = width > 0 && height > 0
+}

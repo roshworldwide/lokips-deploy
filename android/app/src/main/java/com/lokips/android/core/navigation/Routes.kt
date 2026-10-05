@@ -1,5 +1,6 @@
 package com.lokips.android.core.navigation
 
+import com.lokips.android.data.model.Post
 import kotlinx.serialization.Serializable
 
 /**
@@ -31,8 +32,9 @@ import kotlinx.serialization.Serializable
 
 /**
  * Send video / Send post — share spec §1. The media details ride in the route
- * rather than being re-fetched: the caller (feed card or reels player) already
- * has the post in hand, and §1's preview must render immediately.
+ * rather than being re-fetched: the caller (any post card with media, the post
+ * page, or the Clips player) already has the post in hand, and §1's preview
+ * must render immediately. Build it with `sendPostRoute(post)` / from a reel.
  */
 @Serializable data class SendPostRoute(
     val postId: String,
@@ -42,7 +44,30 @@ import kotlinx.serialization.Serializable
     val authorAvatarUrl: String? = null,
     /** The clip itself, for tap-to-play — [mediaUrl] may be a poster image. */
     val videoUrl: String? = null,
+    /** The first media item's size from the post's `mediaMeta`, when known — shapes the preview at once. */
+    val mediaWidth: Int? = null,
+    val mediaHeight: Int? = null,
 )
+
+/**
+ * The Send screen for [post], or null for a text-only post — which keeps the
+ * system share sheet on Android (Blank 67 P-c; iOS does the same). A photo
+ * post opens it as "Send post", a clip (legacy ones included) as "Send video".
+ */
+fun sendPostRoute(post: Post): SendPostRoute? {
+    val first = post.heroMediaUrl ?: return null
+    val size = post.mediaMeta.firstOrNull()?.takeIf { it.isKnown }
+    return SendPostRoute(
+        postId = post.id,
+        mediaUrl = first,
+        isVideo = post.isVideo,
+        authorHandle = post.authorHandle,
+        authorAvatarUrl = post.authorAvatar,
+        videoUrl = first.takeIf { post.isVideo },
+        mediaWidth = size?.width,
+        mediaHeight = size?.height,
+    )
+}
 
 @Serializable data class ProfileRoute(val username: String)
 @Serializable data class HashtagRoute(val tag: String)

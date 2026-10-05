@@ -29,8 +29,14 @@ sealed interface AuthPhase {
      * Signup accepted, awaiting the emailed OTP. The account does NOT exist yet
      * (the backend only reserved the username/email), so there is no user and no
      * token to hold — just the address the code went to.
+     *
+     * [attempt] numbers each accepted signup. The code screen's ViewModel is
+     * keyed by it: keyed by the email alone, a retry with the same address
+     * (after a "username was just taken" 409 sent the user back to pick another
+     * name) reused the old instance — still "Verifying…", the old digits in the
+     * boxes, and every new code ignored (Blank 67, A1).
      */
-    data class PendingEmailVerification(val email: String) : AuthPhase
+    data class PendingEmailVerification(val email: String, val attempt: Int = 0) : AuthPhase
 }
 
 /**
@@ -71,6 +77,9 @@ class SessionManager @Inject constructor(
      * signup writes nothing — so cancelling just restores this phase.
      */
     private var pendingPreviousUser: User? = null
+
+    /** Numbers accepted signups — see [AuthPhase.PendingEmailVerification.attempt]. */
+    private var signupAttempts = 0
 
     init {
         // React to global 401s from the network layer (iOS: .lokipsUnauthorized).
@@ -137,7 +146,7 @@ class SessionManager @Inject constructor(
             // the token store: when a second account is being added, the current
             // account's token must survive a cancelled signup.
             pendingPreviousUser = user
-            _phase.value = AuthPhase.PendingEmailVerification(res.email.ifBlank { email })
+            _phase.value = AuthPhase.PendingEmailVerification(res.email.ifBlank { email }, attempt = ++signupAttempts)
         } catch (e: ApiError) {
             _lastError.value = e
         }
@@ -310,6 +319,30 @@ class SessionManager @Inject constructor(
         _phase.value = AuthPhase.SignedIn(updated)
         saveCachedUser(updated)
         refreshSavedAccount(updated)
+    }
+
+    /**
+     * Record a follow / unfollow the server just confirmed in the signed-in
+     * user's `followingList` (and their `following` count), live and in the
+     * on-disk copy.
+     *
+     * Blank 67 B7: every screen that asks "do I follow X?" without a
+     * viewer-relative field from the server reads this list. Nothing updated it
+     * after a follow, so the next visit to that profile — a fresh screen, a
+     * fresh ViewModel — said "Follow" again and offered to follow twice. Called
+     * by [com.lokips.android.data.repository.FollowRepository] on every
+     * successful call, so no screen can forget. A pending request to a private
+     * account is not a follow and must arrive here as `following = false`.
+     */
+    fun setFollowing(userId: String, following: Boolean) {
+        val me = user ?: return
+        if (userId == me.id || (userId in me.followingList) == following) return
+        val updated = me.copy(
+            followingList = if (following) me.followingList + userId else me.followingList - userId,
+            following = (me.following + if (following) 1 else -1).coerceAtLeast(0),
+        )
+        _phase.value = AuthPhase.SignedIn(updated)
+        saveCachedUser(updated)
     }
 
     suspend fun requestPhoneOtp(e164: String) = authRepository.requestPhoneVerification(e164)

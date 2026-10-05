@@ -42,7 +42,7 @@ import com.lokips.android.data.model.IdResponse
 import com.lokips.android.data.model.InnovationIdeaEnvelope
 import com.lokips.android.data.model.InnovationIdeaListEnvelope
 import com.lokips.android.data.model.IsBlockedResponse
-import com.lokips.android.data.model.IsFollowingResponse
+import com.lokips.android.data.model.FollowResponse
 import com.lokips.android.data.model.IsLikedResponse
 import com.lokips.android.data.model.IsMutedResponse
 import com.lokips.android.data.model.IsRepostedResponse
@@ -128,6 +128,16 @@ interface LokipsApi {
     /** Does this email/username exist? Pre-password check in the add-account flow. */
     @GET("auth/exists")
     suspend fun authExists(@Query("identifier") identifier: String): com.lokips.android.data.model.ExistsResponse
+
+    /**
+     * Signup's live username check (Blank 67, A1): exact and case-insensitive
+     * against registered accounts only — pending signups never reserve a name.
+     * A server without it 404s; callers then fall back to their old check.
+     */
+    @GET("auth/username-available")
+    suspend fun usernameAvailable(
+        @Query("username") username: String,
+    ): com.lokips.android.data.model.UsernameAvailabilityResponse
 
     @POST("auth/login")
     suspend fun signIn(@Body body: com.lokips.android.data.model.SignInPayload): AuthResponse
@@ -252,10 +262,11 @@ interface LokipsApi {
     // ----------------------------------------------------------------------
 
     @POST("follows/{userId}")
-    suspend fun follow(@Path("userId") userId: String): IsFollowingResponse
+    suspend fun follow(@Path("userId") userId: String): FollowResponse
 
+    /** Unfollow — and, for a private account, withdraw a pending request. */
     @DELETE("follows/{userId}")
-    suspend fun unfollow(@Path("userId") userId: String): IsFollowingResponse
+    suspend fun unfollow(@Path("userId") userId: String): FollowResponse
 
     /** Remove a FOLLOWER — drops their follow of the signed-in account. */
     @DELETE("follows/followers/{userId}")

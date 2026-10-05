@@ -35,14 +35,28 @@ data class Conversation(
         val mediaUrl: String? = null,
         val sharedPostId: String? = null,
         val sharedPostMediaType: String? = null,
+        /**
+         * Additive (Blank 67). A tombstone comes back with `body` "" and the
+         * media/share/document fields null, so without this flag it fell
+         * through to "📷 Photo". [documentName] names a file-only message,
+         * which used to read as a photo for the same reason.
+         */
+        val deletedForEveryone: Boolean = false,
+        val documentName: String? = null,
     ) {
-        /** Inbox line, minus the "You: " prefix — see [messagePreviewLabel]. */
+        /**
+         * Inbox line, minus the "You: " prefix — see [messagePreviewLabel].
+         * `sharedPostMediaType` arrives normalized (a legacy clip says
+         * "video"), so the type alone decides clip vs post here.
+         */
         val label: String
             get() = messagePreviewLabel(
                 body = body,
                 mediaUrl = mediaUrl,
                 sharedPostId = sharedPostId,
-                sharedPostIsVideo = sharedPostMediaType == "video",
+                sharedPostIsVideo = sharedPostMediaType.equals("video", ignoreCase = true),
+                documentName = documentName,
+                deletedForEveryone = deletedForEveryone,
             ).ifEmpty { "📷 Photo" }
     }
 

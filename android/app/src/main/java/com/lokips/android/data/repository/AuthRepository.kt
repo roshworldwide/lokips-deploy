@@ -42,6 +42,15 @@ class AuthRepository @Inject constructor(
     suspend fun exists(identifier: String): Pair<Boolean, String?> =
         apiCall(json) { api.authExists(identifier).let { it.exists to it.userId } }
 
+    /**
+     * `GET /auth/username-available` — the signups' live check: exact,
+     * case-insensitive, against registered accounts only, with the same format
+     * rules as signup. Throws [com.lokips.android.core.network.ApiError.NotFound]
+     * on a server that predates the endpoint, so callers can fall back.
+     */
+    suspend fun usernameAvailable(username: String): com.lokips.android.data.model.UsernameAvailabilityResponse =
+        apiCall(json) { api.usernameAvailable(username) }
+
     suspend fun signIn(identifier: String, password: String): AuthResponse =
         apiCall(json) { api.signIn(SignInPayload(identifier, password)) }
 

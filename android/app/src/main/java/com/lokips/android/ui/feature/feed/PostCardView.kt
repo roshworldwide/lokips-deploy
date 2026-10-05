@@ -367,7 +367,10 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
     var open by remember { mutableStateOf(false) }
     var pinned by remember(currentUser?.pinnedPostId) { mutableStateOf(currentUser?.pinnedPostId == post.id) }
     var showReportDialog by remember { mutableStateOf(false) }
-    var following by remember { mutableStateOf(currentUser?.followingList?.contains(post.userId) == true) }
+    // Keyed on the session's answer: a follow made anywhere else (a profile,
+    // Clips) lands in followingList and must show here too (Blank 67, B7).
+    val followsAuthor = currentUser?.followingList?.contains(post.userId) == true
+    var following by remember(followsAuthor) { mutableStateOf(followsAuthor) }
     var showImpressions by remember { mutableStateOf(false) }
     var showReplySettings by remember { mutableStateOf(false) }
 
@@ -435,8 +438,19 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                         open = false
                         val wasFollowing = following
                         following = !wasFollowing
-                        toast.show(if (wasFollowing) "Unfollowed @${post.authorHandle}" else "Following @${post.authorHandle}")
-                        actionsVm?.toggleFollow(post.userId, wasFollowing) { following = it }
+                        // Toast what the server did: a private author only gets
+                        // a request, which is not "Following".
+                        actionsVm?.toggleFollow(post.userId, wasFollowing) { now, requested, failed ->
+                            following = now
+                            toast.show(
+                                when {
+                                    failed -> "Couldn't update follow. Try again."
+                                    requested -> "Follow request sent to @${post.authorHandle}"
+                                    now -> "Following @${post.authorHandle}"
+                                    else -> "Unfollowed @${post.authorHandle}"
+                                },
+                            )
+                        }
                     },
                 )
                 DropdownMenuItem(

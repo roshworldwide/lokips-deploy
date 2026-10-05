@@ -26,6 +26,7 @@ import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.app.LocalSendPost
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -46,6 +47,7 @@ fun PostActionsBar(
     val colors = LokipsTheme.colors
     val store = LocalFeedStore.current
     val context = LocalContext.current
+    val sendPost = LocalSendPost.current
     val iconSize = if (compact) 15.dp else 18.dp
     val countSize = if (compact) 11 else 13
 
@@ -75,9 +77,16 @@ fun PostActionsBar(
         ) { store.toggleLike(post.id) }
 
         Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
-            // Plain link only — the Lokips logo/preview comes from the link's
-            // Open Graph unfurl, not extra app-side text (client spec 2026-08-14).
-            ShareLinks.send(context, ShareLinks.post(post.id))
+            // A post with media opens the in-app Send screen — the same one
+            // Clips uses, with Copy link and WhatsApp in its header (Blank 67
+            // B6 / P-c). Text-only posts keep the share sheet, with the plain
+            // link only — the preview comes from the link's Open Graph unfurl,
+            // not extra app-side text (client spec 2026-08-14).
+            if (sendPost != null && post.media.isNotEmpty()) {
+                sendPost(post)
+            } else {
+                ShareLinks.send(context, ShareLinks.post(post.id))
+            }
         }
 
         if (showImpressions) {

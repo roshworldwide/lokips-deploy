@@ -1143,8 +1143,8 @@ class SearchViewModel @Inject constructor(
         val currentlyFollowing = _ui.value.followState[userId] == true
         viewModelScope.launch {
             try {
-                val now = if (currentlyFollowing) followRepository.unfollow(userId)
-                else followRepository.follow(userId)
+                val now = if (currentlyFollowing) followRepository.unfollow(userId).isFollowing
+                else followRepository.follow(userId).isFollowing
                 _ui.update { it.copy(followState = it.followState + (userId to now)) }
             } catch (_: ApiError) {
                 // leave state unchanged on failure

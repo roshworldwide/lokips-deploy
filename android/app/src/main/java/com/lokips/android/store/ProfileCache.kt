@@ -77,6 +77,26 @@ class ProfileCache @Inject constructor(
         posts[userId] = TimedEntry(Posts(ids, cursor, hasMore), System.currentTimeMillis())
     }
 
+    /**
+     * Fold a confirmed follow / unfollow / request into the cached copy of that
+     * profile (Blank 67, B7), keeping its fetch time — so the next visit paints
+     * the right button and the server's count instead of the pre-follow snapshot
+     * (which, for up to a minute, showed "Follow" with the old count).
+     * [followers] is the server's count after the call; null keeps the cached one.
+     */
+    fun applyFollow(userId: String, isFollowing: Boolean, requested: Boolean, followers: Int?) {
+        users.entries.firstOrNull { it.value.value.id == userId }?.let { (key, entry) ->
+            users[key] = TimedEntry(
+                entry.value.copy(
+                    isFollowing = isFollowing,
+                    isFollowRequested = requested,
+                    followers = followers ?: entry.value.followers,
+                ),
+                entry.fetchedAt,
+            )
+        }
+    }
+
     /** Force the next load of [username] to go to the network (pull-to-refresh, retry). */
     fun invalidate(username: String) {
         users.remove(key(username))?.let { posts.remove(it.value.id) }

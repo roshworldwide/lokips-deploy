@@ -23,6 +23,13 @@ data class Post(
     val content: String,
     val media: List<String>,
     val mediaType: PostMediaType? = null,
+    /**
+     * Migration 050 — parallel to [media], `{width, height, duration?}` per
+     * item, entries null when unknown and the array possibly short. Decoded so
+     * the Send screen can shape its preview before anything loads; every
+     * reader must still fall back to measuring.
+     */
+    val mediaMeta: List<MediaDimensions?> = emptyList(),
     val hashtags: List<String>,
 
     val clubId: String? = null,
@@ -62,6 +69,14 @@ data class Post(
     /** Best display URL for the post's hero media (first item), or null. */
     val heroMediaUrl: String?
         get() = media.firstOrNull()
+
+    /**
+     * Video by the shared rule ([MediaKind]): `mediaType` VIDEO, or no type and
+     * a video file. A post from before `media_type` existed is still a clip.
+     */
+    val isVideo: Boolean
+        get() = mediaType == PostMediaType.VIDEO ||
+            (mediaType == null && com.lokips.android.core.common.MediaKind.looksLikeVideo(heroMediaUrl))
 
     /**
      * Identifies the thread this post belongs to; null for a standalone post.

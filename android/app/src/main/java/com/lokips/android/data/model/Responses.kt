@@ -29,9 +29,31 @@ data class IdResponse(val id: String)
 @Serializable
 data class CountResponse(val count: Int)
 
-/** `{ isFollowing }` — POST/DELETE `/follows/:id`. */
+/**
+ * POST/DELETE `/follows/:id` — `{ ok, isFollowing, pending, followers }`.
+ *
+ * Following a PRIVATE account doesn't follow it: it files a request, so the
+ * answer is `isFollowing: false, pending: true` and the count doesn't move.
+ * [followers] is the target's follower count after the call (Blank 67, B7);
+ * null from an older server, in which case callers keep their own arithmetic.
+ */
 @Serializable
-data class IsFollowingResponse(val isFollowing: Boolean)
+data class FollowResponse(
+    val isFollowing: Boolean = false,
+    val pending: Boolean = false,
+    val followers: Int? = null,
+)
+
+/**
+ * `GET /auth/username-available?username=` — an exact, case-insensitive check
+ * against REGISTERED accounts only (a pending signup never holds a name).
+ * [reason] is "taken" or "invalid" when unavailable, else null.
+ */
+@Serializable
+data class UsernameAvailabilityResponse(
+    val available: Boolean = false,
+    val reason: String? = null,
+)
 
 /** `{ isLiked }` — POST `/replies/:id/like`. */
 @Serializable

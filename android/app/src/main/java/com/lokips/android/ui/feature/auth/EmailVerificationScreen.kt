@@ -122,9 +122,13 @@ class EmailVerificationViewModel @Inject constructor(
                 // A pending signup doesn't hold its username (backend migration
                 // 051): someone verified with it first. Back to the username
                 // step with everything else kept, rather than "Invalid code".
-                if (isPendingSignup && e.reason.contains("username", ignoreCase = true) && SignupDraft.hasData) {
+                if (isPendingSignup && e.isUsernameConflict() && SignupDraft.hasData) {
                     SignupDraft.resumeStep = 2
                     SignupDraft.resumeError = e.reason
+                    // Leave nothing behind: the next attempt gets a fresh
+                    // instance (keyed per attempt), but a stuck "Verifying…"
+                    // here is exactly what blocked the retry (Blank 67, A1).
+                    _state.value = _state.value.copy(isSubmitting = false, code = "", error = null)
                     sessionManager.cancelPendingAccount()
                 } else {
                     _state.value = _state.value.copy(isSubmitting = false, error = e.message, code = "")

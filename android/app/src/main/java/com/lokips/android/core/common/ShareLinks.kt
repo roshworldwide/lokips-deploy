@@ -1,7 +1,9 @@
 package com.lokips.android.core.common
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 
 /**
  * Single source of truth for every "Share" action in the app (Post / Tool /
@@ -86,4 +88,38 @@ object ShareLinks {
         }
         context.startActivity(Intent.createChooser(intent, chooserTitle))
     }
+
+    /**
+     * Hand [text] straight to WhatsApp — the Send screen's green button (share
+     * spec S1/S18, Blank 67 P-h). No chooser: the button already said
+     * WhatsApp. It used to wrap a WhatsApp-only intent in a chooser, which cost
+     * a tap, showed an EMPTY sheet without WhatsApp installed and never offered
+     * WhatsApp Business. Tries each of [whatsAppIntents] in order.
+     */
+    fun whatsApp(context: Context, text: String) {
+        whatsAppIntents(text).firstOrNull { intent ->
+            try {
+                context.startActivity(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            }
+        }
+    }
+
+    /**
+     * WhatsApp, then WhatsApp Business, then `https://wa.me/?text=…` — which
+     * opens either app if one appeared meanwhile, else WhatsApp Web / the
+     * store. iOS and web open the same wa.me link.
+     */
+    internal fun whatsAppIntents(text: String): List<Intent> =
+        WHATSAPP_PACKAGES.map { pkg ->
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                setPackage(pkg)
+            }
+        } + Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=" + Uri.encode(text)))
+
+    private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
 }

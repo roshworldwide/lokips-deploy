@@ -182,12 +182,23 @@ class PostCardActionsViewModel @Inject constructor(
         viewModelScope.launch { runCatching { blockRepository.block(userId) } }
     }
 
-    /** Follow / unfollow the post author; [onResult] reports the resulting state. */
-    fun toggleFollow(userId: String, currentlyFollowing: Boolean, onResult: (Boolean) -> Unit) {
+    /**
+     * Follow / unfollow the post author. [onResult] gets the state the server
+     * settled on — `following`, and `requested` when the author is private and
+     * this only filed a request. [FollowRepository] has already written it into
+     * the session, so every other card and profile agrees.
+     */
+    fun toggleFollow(
+        userId: String,
+        currentlyFollowing: Boolean,
+        onResult: (following: Boolean, requested: Boolean, failed: Boolean) -> Unit,
+    ) {
         viewModelScope.launch {
             runCatching {
                 if (currentlyFollowing) followRepository.unfollow(userId) else followRepository.follow(userId)
-            }.onSuccess { onResult(!currentlyFollowing) }.onFailure { onResult(currentlyFollowing) }
+            }
+                .onSuccess { res -> onResult(res.isFollowing, res.pending, false) }
+                .onFailure { onResult(currentlyFollowing, false, true) }
         }
     }
 

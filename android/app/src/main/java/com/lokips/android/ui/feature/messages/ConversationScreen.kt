@@ -7,8 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +45,9 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.HideImage
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,7 +84,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -438,6 +443,7 @@ private fun MessagesList(
                         previous = previous,
                         viewerId = viewerId,
                         otherName = ui.otherName,
+                        otherAvatar = ui.otherAvatar,
                         otherDeliveredAt = ui.otherDeliveredAt,
                         quotedFor = { id -> ui.messages.firstOrNull { it.id == id } },
                         onReply = onReply,
@@ -488,47 +494,81 @@ private fun DateSeparator(ts: Long) {
     }
 }
 
+/** The share card's width (P-g) — 240 on every client; the height follows the media. */
+private val SHARE_CARD_WIDTH = 240.dp
+
 /**
- * §3: "Card height = media height. No extra caption block." The card is only
- * the photo or video — the post's own text is deliberately not rendered, and
- * the sender's note is a separate bubble above. Overlays match the Send screen:
- * handle pill lower-right, type badge upper-right. Port of iOS
+ * The inbox share card (share spec S9/S11/S12, Blank 67 P-g/P-j). The card is
+ * ONLY the photo or the video: its height comes from the media's own aspect
+ * (the post's `mediaMeta`, else measured once the still loads), clamped to
+ * 9:16 … 16:9, so the card IS the media — no bars, no caption block. The post's
+ * own text is deliberately not rendered, and the sender's note is a normal
+ * bubble above the card ([MessageBubble]). Overlays match the Send screen:
+ * handle pill lower-right, type badge upper-right, play button on video only.
+ *
+ * A text-only post gets a compact text card instead of an empty black box;
+ * a post that can't be opened any more says so (P-j).
+ *
+ * Tap opens the post — a clip in the Clips player at that clip ([onOpen]);
+ * long-press opens the message's action sheet. Both live on this ONE
+ * `combinedClickable`: a plain `clickable` here consumed the press, so the
+ * bubble's long-press never fired on a share card. Port of iOS
  * `ConversationView.sharedPostCard`; keep the two in step.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SharedPostCard(post: Message.SharedPost?, onOpen: (Message.SharedPost) -> Unit) {
+private fun SharedPostCard(
+    post: Message.SharedPost?,
+    onOpen: (Message.SharedPost) -> Unit,
+    onLongPress: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     if (post == null) {
-        // `sharedPostId` set but no post: deleted after sharing. Distinguishable
-        // from "never shared", which is why the id stays set.
-        Text(
-            "This post is no longer available",
-            style = LokipsType.sans(13),
-            color = colors.muted,
+        // `sharedPostId` set but no post: deleted, unpublished, its author
+        // gone, or a block either way. Distinguishable from "never shared",
+        // which is why the id stays set. Nothing to open — and never another
+        // post in its place.
+        Row(
             modifier = Modifier
-                .widthIn(max = 240.dp)
+                .width(SHARE_CARD_WIDTH)
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.hover)
-                .padding(12.dp),
-        )
+                .combinedClickable(onClick = {}, onLongClick = onLongPress)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
+                .testTag("share-card-unavailable"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Outlined.HideImage, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp))
+            Text("This post is no longer available", style = LokipsType.sans(13), color = colors.muted)
+        }
         return
     }
+    if (!post.hasMedia) {
+        TextShareCard(post, onOpen, onLongPress)
+        return
+    }
+    var measured by remember(post.id) { mutableStateOf<Float?>(null) }
+    val aspect = post.firstMediaSize?.let { shareAspect(it.width, it.height) } ?: measured
+    // Square until the shape is known; then exactly the media's.
+    val height = aspect?.let { SHARE_CARD_WIDTH / it } ?: SHARE_CARD_WIDTH
     Box(
         modifier = Modifier
-            .size(width = 240.dp, height = 260.dp)
+            .size(width = SHARE_CARD_WIDTH, height = height)
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
-            // §3: "Tap card opens the original post." This clickable always
-            // existed; the tap died because no caller passed a handler — the
-            // bubble's `onOpenPost = {}` default was never overridden.
-            .clickable { onOpen(post) },
+            .combinedClickable(
+                onClickLabel = if (post.isVideo) "Play clip" else "Open post",
+                onLongClick = onLongPress,
+                onClick = { onOpen(post) },
+            )
+            .testTag("share-card"),
         contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = post.firstMediaUrl,
-            contentDescription = null,
-            // Fit, never crop — the media rule applies here too.
-            contentScale = ContentScale.Fit,
+        SharedMediaStill(
+            url = post.firstMediaUrl,
+            isVideo = post.isVideo,
+            onSize = { w, h -> if (measured == null) measured = shareAspect(w, h) },
             modifier = Modifier.fillMaxSize(),
         )
         // Play button only on video, per the spec.
@@ -540,48 +580,70 @@ private fun SharedPostCard(post: Message.SharedPost?, onOpen: (Message.SharedPos
                 modifier = Modifier.size(40.dp),
             )
         }
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (post.isVideo) Icons.Filled.Videocam else Icons.Filled.Image,
-                contentDescription = if (post.isVideo) "Video" else "Photo",
-                tint = Color.White,
-                modifier = Modifier.size(13.dp),
-            )
-        }
+        MediaTypeBadge(post.isVideo, size = 24.dp, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
         post.author?.let { author ->
-            Row(
-                Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AsyncImage(
-                    model = author.avatar,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(16.dp).clip(CircleShape),
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    "@${author.username}",
-                    style = LokipsType.sans(11, FontWeight.SemiBold),
-                    color = Color.White,
-                )
-            }
+            AuthorHandlePill(
+                handle = author.username,
+                avatarUrl = author.avatar,
+                avatarSize = 16.dp,
+                fontSize = 11,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+            )
         }
     }
 }
 
+/**
+ * A shared post with no media (shared from web, which sends text posts too):
+ * an excerpt and the author pill, opening the post page — not the empty black
+ * box with a photo badge it used to be (P-j).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TextShareCard(
+    post: Message.SharedPost,
+    onOpen: (Message.SharedPost) -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier
+            .width(SHARE_CARD_WIDTH)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+            .combinedClickable(onClickLabel = "Open post", onLongClick = onLongPress, onClick = { onOpen(post) })
+            .padding(12.dp)
+            .testTag("share-card-text"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            post.content.ifBlank { "Post" },
+            style = LokipsType.sans(14),
+            color = colors.ink,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+        )
+        post.author?.let { author ->
+            AuthorHandlePill(
+                handle = author.username,
+                avatarUrl = author.avatar,
+                avatarSize = 16.dp,
+                fontSize = 11,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: Message,
     previous: Message?,
     viewerId: String,
     otherName: String?,
+    otherAvatar: String?,
     otherDeliveredAt: Long,
     quotedFor: (String) -> Message?,
     onReply: (Message) -> Unit,
@@ -606,7 +668,7 @@ private fun MessageBubble(
     ) {
         if (!isMine) {
             if (isStreakStart) {
-                UserAvatar(name = otherName ?: "?", imageUrl = null, size = 28.dp)
+                UserAvatar(name = otherName ?: "?", imageUrl = otherAvatar, size = 28.dp)
             } else {
                 Spacer(Modifier.size(28.dp))
             }
@@ -650,15 +712,29 @@ private fun MessageBubble(
                 }
             }
 
-            // §3 inbox share card. Above any note, because the spec renders the
-            // sender's note as a normal bubble above the card rather than as a
-            // caption attached to it — the body is emitted further down.
+            // A share (S10, P-j): the sender's note is a NORMAL bubble ABOVE
+            // the card — the server stores note + share as one message, and
+            // drawing the note under the card read as a caption — then the
+            // card, then the time / ticks under the card. Returns early: a
+            // share carries no photo or document of its own.
             if (!message.deletedForEveryone && message.sharedPostId != null) {
-                SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
+                if (message.body.isNotEmpty()) {
+                    TextBubble(message.body, isMine)
+                }
+                SharedPostCard(
+                    post = message.sharedPost,
+                    onOpen = onOpenSharedPost,
+                    onLongPress = { onLongPress(message) },
+                )
+                MessageMetaRow(message, isMine, otherDeliveredAt, inBubble = false)
+                return@Column
             }
 
             // A document's file also lives in mediaUrl — only a real photo
-            // renders (and opens) as an image.
+            // renders (and opens) as an image. Tap opens it full screen;
+            // long-press still reaches Copy / Delete — on ONE
+            // combinedClickable, because a plain clickable here consumed the
+            // press before the bubble's long-press could see it.
             message.mediaUrl?.takeIf { message.document == null }?.let { url ->
                 AsyncImage(
                     model = url,
@@ -669,7 +745,12 @@ private fun MessageBubble(
                         .heightIn(max = 260.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.hover)
-                        .clickable { onOpenImage(url) },
+                        .combinedClickable(
+                            onClickLabel = "View photo",
+                            onLongClick = { onLongPress(message) },
+                            onClick = { onOpenImage(url) },
+                        )
+                        .testTag("chat-photo"),
                 )
             }
 
@@ -726,7 +807,7 @@ private fun MessageBubble(
                 }
             } else {
                 // Media/document-only message — meta row sits under the content.
-                MessageMetaRow(message, isMine, otherDeliveredAt)
+                MessageMetaRow(message, isMine, otherDeliveredAt, inBubble = false)
             }
         }
 
@@ -735,14 +816,44 @@ private fun MessageBubble(
 }
 
 /**
+ * A plain text bubble with no meta row — a share's note, which sits above the
+ * card while the time and ticks go under the card. Same shape and colours as
+ * any other message (the sender's blue for the sender).
+ */
+@Composable
+private fun TextBubble(body: String, isMine: Boolean) {
+    val colors = LokipsTheme.colors
+    Text(
+        body,
+        style = LokipsType.sans(15),
+        color = if (isMine) Color.White else colors.ink,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (isMine) colors.blue else colors.hover)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+/**
  * Sent time ("h:mm AM/PM") plus, for the viewer's own messages, WhatsApp-style
  * status ticks: one grey = sent, two grey = delivered (the recipient's app has
  * fetched it), two blue = read (they opened the chat).
  */
 @Composable
-private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: Long) {
+private fun MessageMetaRow(
+    message: Message,
+    isMine: Boolean,
+    otherDeliveredAt: Long,
+    /**
+     * False when the row sits on the page (under a photo, document or share
+     * card) rather than inside my blue bubble — where white text vanished on
+     * the light background.
+     */
+    inBubble: Boolean = true,
+) {
     val colors = LokipsTheme.colors
-    val onBubble = if (isMine) Color.White.copy(alpha = 0.85f) else colors.muted
+    val onBlue = isMine && inBubble
+    val onBubble = if (onBlue) Color.White.copy(alpha = 0.85f) else colors.muted
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(bubbleTime(message.createdAt), style = LokipsType.sans(11), color = onBubble)
         if (isMine) {
@@ -754,7 +865,7 @@ private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: 
                 val isPending = message.id.startsWith("tmp-")
                 val (icon, tint, label) = when {
                     message.readAt != null ->
-                        Triple(Icons.Filled.DoneAll, Color(0xFF7FFFEF), "Read")
+                        Triple(Icons.Filled.DoneAll, if (onBlue) Color(0xFF7FFFEF) else colors.blue, "Read")
                     !isPending && message.createdAt <= otherDeliveredAt ->
                         Triple(Icons.Filled.DoneAll, onBubble, "Delivered")
                     else ->
@@ -1159,9 +1270,9 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 if (next) followRepository.follow(otherId) else followRepository.unfollow(otherId)
-            }.onSuccess { isFollowing ->
-                _ui.update { it.copy(isFollowing = isFollowing) }
-                sessionManager.refreshMe(silently = true)
+            }.onSuccess { res ->
+                // FollowRepository has already recorded it in the session.
+                _ui.update { it.copy(isFollowing = res.isFollowing) }
             }.onFailure { e ->
                 _ui.update { it.copy(isFollowing = !next) }
                 onError((e as? ApiError)?.message ?: "Couldn't update follow")

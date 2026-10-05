@@ -71,6 +71,20 @@ data class User(
     /** True when this private account is hidden from the viewer (not a follower). */
     val isLocked: Boolean = false,
 
+    /**
+     * Viewer-relative follow state — additive on `GET /users/:username` when the
+     * request is signed in (Blank 67, B7). Null when the server didn't say
+     * (anonymous, an older server, or any other endpoint), which is the signal
+     * to fall back to the session's `followingList`. When present it WINS over
+     * that list: the list is a cached snapshot, and trusting it is how a
+     * refreshed profile showed "Follow" for someone the viewer follows.
+     */
+    val isFollowing: Boolean? = null,
+    /** The viewer has a pending request to this (private) account. */
+    val isFollowRequested: Boolean? = null,
+    /** This account follows the viewer. */
+    val followsYou: Boolean? = null,
+
     val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
     val subscriptionStartedAt: Long? = null,
 

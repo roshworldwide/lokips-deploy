@@ -63,10 +63,12 @@ fun LokipsApp() {
                 holdAuthFlow -> AuthFlow(onCompanyWizardActive = { companyWizardActive = it })
                 // Signed up but not verified yet: the account doesn't exist server-
                 // side, so there is no user to gate on — route on the pending email.
-                // Keyed by that email so a second pending signup gets fresh VM state.
+                // Keyed per signup ATTEMPT, not just the email: retrying with the
+                // same address (a new username after a 409) must get fresh state,
+                // or the old "Verifying…" swallows every new code.
                 current is AuthPhase.PendingEmailVerification -> EmailVerificationScreen(
                     pendingEmail = current.email,
-                    viewModel = hiltViewModel(key = "email-verify-pending-${current.email}"),
+                    viewModel = hiltViewModel(key = "email-verify-pending-${current.email}-${current.attempt}"),
                 )
                 current is AuthPhase.SignedIn -> CompositionLocalProvider(
                     LocalFeedStore provides rootViewModel.feedStore,

@@ -1,5 +1,6 @@
 package com.lokips.android.data.model
 
+import com.lokips.android.core.common.MediaKind
 import kotlinx.serialization.Serializable
 
 /** One message in a conversation. Mirrors `messages` row. */
@@ -47,6 +48,13 @@ data class Message(
         val mediaType: String? = null,
         val content: String = "",
         val author: Author? = null,
+        /**
+         * Additive (Blank 67): `{width, height, duration?}` per media item,
+         * parallel to [media], null entries when unknown, `[]` from older
+         * servers. Sizes the card before the image arrives (P-g); without it
+         * the card measures the media once loaded.
+         */
+        val mediaMeta: List<MediaDimensions?> = emptyList(),
     ) {
         @Serializable
         data class Author(
@@ -56,8 +64,15 @@ data class Message(
             val avatar: String? = null,
         )
 
-        val isVideo: Boolean get() = mediaType == "video"
+        /** P-f — see [MediaKind]: a legacy clip with no `mediaType` is still a clip. */
+        val isVideo: Boolean get() = MediaKind.isVideo(mediaType, firstMediaUrl)
         val firstMediaUrl: String? get() = media.firstOrNull()
+
+        /** A text-only post: rendered as a compact text card, never a black box. */
+        val hasMedia: Boolean get() = media.isNotEmpty()
+
+        /** The first item's size when the server knows it, else null. */
+        val firstMediaSize: MediaDimensions? get() = mediaMeta.firstOrNull()?.takeIf { it.isKnown }
     }
 
     /**
@@ -75,6 +90,7 @@ data class Message(
             sharedPostId = sharedPostId,
             sharedPostIsVideo = sharedPost?.isVideo == true,
             documentName = document?.name,
+            deletedForEveryone = deletedForEveryone,
         )
 }
 
@@ -84,9 +100,11 @@ data class Message(
  * carry separate copies. The inbox copy labelled every empty body "📷 Photo",
  * so a shared clip arrived as "photo sent" on both sides.
  *
- * The sender's own words win; only a body-less message gets a synthetic label.
- * A document is checked before [mediaUrl] because its file also rides in
- * `mediaUrl` — testing that first called every document a photo.
+ * Blank 67 P-f, the same strings on every client: a tombstone reads "This
+ * message was deleted" whatever it once held; otherwise the sender's own words
+ * win, and only a body-less message gets a synthetic label. A document is
+ * checked before [mediaUrl] because its file also rides in `mediaUrl` — testing
+ * that first called every document a photo.
  */
 internal fun messagePreviewLabel(
     body: String,
@@ -94,13 +112,18 @@ internal fun messagePreviewLabel(
     sharedPostId: String?,
     sharedPostIsVideo: Boolean,
     documentName: String? = null,
+    deletedForEveryone: Boolean = false,
 ): String = when {
+    deletedForEveryone -> DELETED_MESSAGE_LABEL
     body.isNotEmpty() -> body
     sharedPostId != null -> if (sharedPostIsVideo) "📹 Shared a clip" else "Shared a post"
     documentName != null -> "📎 $documentName"
     mediaUrl != null -> "📷 Photo"
     else -> ""
 }
+
+/** What a "delete for everyone" leaves behind — in the thread and in the inbox. */
+internal const val DELETED_MESSAGE_LABEL = "This message was deleted"
 
 @Serializable
 data class MessageListEnvelope(

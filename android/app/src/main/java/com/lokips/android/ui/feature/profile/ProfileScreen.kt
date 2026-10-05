@@ -57,6 +57,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -204,6 +207,7 @@ fun ProfileScreen(
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
         onRetry = viewModel::retry,
+        onRefresh = viewModel::refresh,
     )
 }
 
@@ -244,6 +248,8 @@ internal fun ProfileContent(
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
     onRetry: () -> Unit = {},
+    /** Pull-to-refresh: fetch the profile again (see [ProfileViewModel.refresh]). */
+    onRefresh: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val user = ui.user
@@ -323,6 +329,24 @@ internal fun ProfileContent(
                 val profileVideoPlayer =
                     if (videoUrlsById.isEmpty()) null
                     else com.lokips.android.ui.feature.feed.rememberFeedVideoPlayer(activeVideoPostId?.let { videoUrlsById[it] })
+                // Pull down to fetch the profile again — the follow button and
+                // the counts come back from the server, not from a cached guess.
+                val pullState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = ui.isRefreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                    state = pullState,
+                    indicator = {
+                        PullToRefreshDefaults.Indicator(
+                            state = pullState,
+                            isRefreshing = ui.isRefreshing,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                            containerColor = colors.background,
+                            color = colors.blue,
+                        )
+                    },
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -335,7 +359,7 @@ internal fun ProfileContent(
                         .only(WindowInsetsSides.Bottom)
                         .asPaddingValues(),
                 ) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe, followRequested = ui.followRequested) }
                     item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
@@ -445,6 +469,7 @@ internal fun ProfileContent(
                             item { AboutUsSection(user) }
                         }
                     }
+                }
                 }
             }
         }
@@ -566,6 +591,8 @@ internal fun ProfileHeader(
     onUnblock: () -> Unit = {},
     /** True when the viewer has blocked this profile → menu shows Unblock. */
     blockedByMe: Boolean = false,
+    /** A follow request to this private account is waiting → "Requested". */
+    followRequested: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -602,7 +629,18 @@ internal fun ProfileHeader(
             } else {
                 Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(9.dp))
                 Spacer(Modifier.size(8.dp))
-                Pill(if (isFollowing) "Following" else "Follow", filled = !isFollowing, enabled = !followPending, onClick = onFollow)
+                // "Requested" is outlined like "Following" — it isn't an
+                // invitation to tap Follow again — and tapping it withdraws.
+                Pill(
+                    when {
+                        isFollowing -> "Following"
+                        followRequested -> "Requested"
+                        else -> "Follow"
+                    },
+                    filled = !isFollowing && !followRequested,
+                    enabled = !followPending,
+                    onClick = onFollow,
+                )
             }
             Spacer(Modifier.size(8.dp))
             var showMenu by remember { mutableStateOf(false) }
