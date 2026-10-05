@@ -20,7 +20,7 @@ independent codebases that all speak to the same Fastify backend at `/api/v1`.
 | `web/` (app in `web/src/`) | React 18 + Vite + TS + Tailwind v4 + shadcn | 277 files, ~76k lines |
 | `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 31 route modules |
 | `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
-| `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
+| `android/` | Kotlin + Compose + Hilt | 225 Kotlin files, 84 test files |
 | `web/middleware.ts` + `web/api/` + `web/lib/` | Vercel edge functions | 12 files, ~600 lines |
 | 6 satellite sites | static HTML or standalone Vite apps | ~390 files |
 

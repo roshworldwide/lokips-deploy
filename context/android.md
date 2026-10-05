@@ -1,9 +1,10 @@
 # Android app — `android/`
 
-**Last verified:** 2026-10-05 · Kotlin + Jetpack Compose + Hilt, 278 Kotlin files
+**Last verified:** 2026-10-05 · Kotlin + Jetpack Compose + Hilt, 225 Kotlin files
 
-A shipped native app. Largest sub-project by file count (454 tracked files
-including resources), with the most tests of any client — **66 test files**.
+A shipped native app. Largest sub-project by file count (519 tracked files
+including resources and 175 committed screenshots), with the most tests of any
+client — **84 test files**.
 
 | Setting | Value | Source |
 |---|---|---|
@@ -31,10 +32,18 @@ that in mind before using newer JDK APIs.
 ```bash
 cd android
 ./gradlew assembleDebug        # APK
-./gradlew testDebugUnitTest    # 66 test files
+./gradlew testDebugUnitTest    # 84 test files
 ./gradlew lintDebug
 ./gradlew bundleRelease        # AAB; bumps versionCode
 ```
+
+Screenshot tests (Roborazzi on Robolectric, SDK 35 — `src/test/resources/
+robolectric.properties`) write `app/screenshots/**` **only** under
+`./gradlew recordRoborazziDebug` (add `--tests` to re-record one class).
+Plain `testDebugUnitTest` runs them and asserts but writes nothing, so a
+committed PNG is whatever was last recorded — several `phase*/` ones predate
+later UI changes. `lintDebug` fails on one pre-existing error
+(`NotificationPublisher.kt` NewApi, `getImportance` below API 26).
 
 ## Layout
 
