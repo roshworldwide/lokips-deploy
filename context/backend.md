@@ -326,7 +326,13 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
   `/auth/email-verify/confirm` then 409s the others with "username @x was just
   taken — go back and choose another"; clients route on `/username/` back to
   their username step, and re-posting `/auth/signup` with a new name replaces
-  the pending row.
+  the pending row. `schema.pg.sql` declares the column without `UNIQUE` too
+  (2026-10-05), so a fresh baseline already matches 051.
+- `GET /auth/username-available?username=` (2026-10-05) is the signup form's
+  live check: `200 { available, reason: 'taken' | 'invalid' | null }`. Exact
+  and case-insensitive against registered `users` only (pending signups never
+  count), `invalid` = fails signup's own username schema, 60/min per IP.
+  Clients fall back to the old user-search check if it 404s (an older server).
 - `lib/authThrottle.ts` adds per-action throttles with exponential lockout, and
   **fails open if the DB is unreachable** (availability over strictness).
 

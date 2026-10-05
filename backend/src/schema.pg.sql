@@ -102,7 +102,11 @@ CREATE TABLE IF NOT EXISTS email_verifications (
 CREATE TABLE IF NOT EXISTS pending_signups (
   id             text PRIMARY KEY,
   name           text NOT NULL,
-  username       citext NOT NULL UNIQUE,
+  -- Deliberately NOT unique (migration 051): an unverified signup never
+  -- reserves its username. Several pending signups may name it; the first to
+  -- confirm its email code gets it (users.username is the UNIQUE that counts),
+  -- and /auth/email-verify/confirm sends the rest back to choose another.
+  username       citext NOT NULL,
   email          citext NOT NULL UNIQUE,
   password_hash  text NOT NULL,
   type           text NOT NULL DEFAULT 'individual' CHECK(type IN ('individual','company','club')),
