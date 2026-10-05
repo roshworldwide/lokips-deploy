@@ -155,8 +155,12 @@ describe('follow state', () => {
         expect(
           await count(`SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND actor_id = ? AND type = 'follow'`, star.user.id, fan.user.id),
         ).toBe(1);
-        expect(pushesTo(star, 'follow', fan)).toBe(1);
+        // A public follow's push goes through notifyEngagement, which the route
+        // fires without awaiting (two DB reads, then pushTo) — on a loaded box
+        // it lands after the counts above, so wait for it rather than race it.
+        await vi.waitFor(() => expect(pushesTo(star, 'follow', fan)).toBe(1), { timeout: 10_000 });
         expect((await profile(star, fan)).user).toMatchObject({ isFollowing: true, followers: 2 });
+        expect(pushesTo(star, 'follow', fan)).toBe(1); // …and still one, not one per call
       }
     });
 
