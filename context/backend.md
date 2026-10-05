@@ -261,7 +261,8 @@ digits only. Since 2026-10-04 the creator can delete a topic
 votes, saves and reports cascade, the FK-less `opinion_view_log` rows are
 cleared in the same transaction, and the slug becomes free again. Each topic
 carries the viewer's `isMine` so clients know when to offer it; an author
-deletes their own opinion with `DELETE /opinions/:id`. The creator's handle is
+deletes their own opinion with `DELETE /opinions/:id` (its `opinion_view_log`
+rows are cleared in the same transaction, 2026-10-05). The creator's handle is
 public and topics list on their profile.
 Logos are small `data:` URLs (clients crop to 160px). Opinions sort by
 `score` = `upvotes − downvotes`, then more upvotes, then newest (offset
@@ -391,7 +392,7 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-47 files in `backend/test/`, Vitest + `app.inject()`.
+54 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.
 
 They run against a **real Postgres**, not an in-memory DB. `test/helpers.ts`
 calls `resetSchema()` (`DROP SCHEMA CASCADE`, reapply `schema.pg.sql` + all

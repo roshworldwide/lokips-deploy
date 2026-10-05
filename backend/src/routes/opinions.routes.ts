@@ -485,6 +485,11 @@ const routes: FastifyPluginAsync = async (app) => {
     return { saved };
   });
 
+  /**
+   * Author-only. Votes, saves and reports cascade; the view log has no FK (it
+   * keys topics and opinions alike), so its rows are cleared here in the same
+   * transaction — as the topic delete above does for a whole thread.
+   */
   app.delete('/:id', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
@@ -492,7 +497,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const row = (await db.prepare('SELECT user_id FROM opinions WHERE id = ?').get(id)) as { user_id: string } | undefined;
     if (!row) throw NotFound('opinion');
     if (row.user_id !== me) throw Forbidden('not your opinion');
-    await db.prepare('DELETE FROM opinions WHERE id = ?').run(id);
+    await db.transaction(async () => {
+      await db.prepare(`DELETE FROM opinion_view_log WHERE kind = 'opinion' AND target_id = ?`).run(id);
+      await db.prepare('DELETE FROM opinions WHERE id = ?').run(id);
+    })();
     return { ok: true };
   });
 

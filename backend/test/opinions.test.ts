@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
+import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
@@ -190,6 +191,24 @@ describe('opinions', () => {
     }
     expect((await call(app, 'DELETE', `/opinions/${op.id}`, author)).statusCode).toBe(200);
     expect((await call(app, 'GET', `/opinions/topics/${s}`, author)).json().opinions).toHaveLength(0);
+  });
+
+  it("deleting an opinion clears its view log (no FK would), and leaves the topic's", async () => {
+    const author = await signup(app);
+    const reader = await signup(app);
+    const s = slug();
+    const topic = (await call(app, 'POST', '/opinions/topics', author, { slug: s, description: 'x' })).json().topic;
+    const op = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, author, { text: 'x' })).json().opinion;
+    await call(app, 'POST', '/opinions/views', reader, { topicIds: [topic.id], opinionIds: [op.id] });
+    const logged = async (kind: string, id: string) =>
+      ((await getDb()
+        .prepare('SELECT COUNT(*) AS c FROM opinion_view_log WHERE kind = ? AND target_id = ?')
+        .get(kind, id)) as { c: number }).c;
+    expect(await logged('opinion', op.id)).toBe(1);
+
+    expect((await call(app, 'DELETE', `/opinions/${op.id}`, author)).statusCode).toBe(200);
+    expect(await logged('opinion', op.id)).toBe(0);
+    expect(await logged('topic', topic.id)).toBe(1);
   });
 
   it('only lets the creator delete a topic, taking its opinions with it', async () => {
