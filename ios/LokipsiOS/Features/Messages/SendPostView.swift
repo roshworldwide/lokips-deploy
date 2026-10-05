@@ -28,6 +28,7 @@ struct SendPostView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.inboxStore) private var inboxStore
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The product cap: a share goes to at most five people at once. There is no
     /// batch endpoint, so this lives in the clients (Android and web match it).
@@ -113,6 +114,15 @@ struct SendPostView: View {
             await reload()
         }
         .onDisappear { releasePreview() }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the app (WhatsApp, Home) stops the preview — iOS pauses
+            // it anyway — so it shows its play button again on the way back
+            // instead of claiming to play.
+            if phase != .active, previewPlaying {
+                previewPlayer?.pause()
+                previewPlaying = false
+            }
+        }
     }
 
     // MARK: - Header
@@ -595,7 +605,8 @@ struct SendPostView: View {
         }
         if failed.isEmpty {
             Haptics.success()
-            ToastCenter.shared.show("Sent", systemImage: "paperplane.fill")
+            // Shown once the sheet is gone, on the screen underneath.
+            SendPostPresenter.shared.confirmOnClose("Sent")
             dismiss()
         } else {
             // P-b: the screen stays. Those it reached leave the selection; those

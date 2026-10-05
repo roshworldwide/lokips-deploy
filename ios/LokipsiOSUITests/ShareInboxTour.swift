@@ -228,17 +228,34 @@ final class ShareInboxTour: XCTestCase {
 
     private func row(_ username: String) -> XCUIElement { app.buttons["send-row-\(username)"].firstMatch }
 
-    private func selectRow(_ username: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// Picks @username: straight from the list when the row is in view, else
+    /// through Search people. A search it typed is cleared afterwards (× also
+    /// leaves search mode) unless `keepSearch`, so the whole list is back.
+    private func selectRow(_ username: String, keepSearch: Bool = false,
+                           file: StaticString = #filePath, line: UInt = #line) {
         let r = row(username)
         XCTAssertTrue(r.waitForExistence(timeout: 10), "@\(username) isn't in Search people", file: file, line: line)
-        if !onScreen(r) || r.frame.maxY > (keyboardTop ?? screen.maxY) - 60 {
+        var searched = false
+        if !onScreen(r) || r.frame.maxY > (keyboardTop ?? footerTop) - 30 {
             el("send-search").tap()
             el("send-search").typeText(username)
             _ = poll(5) { onScreen(row(username)) }
+            searched = true
         }
         r.tap()
         XCTAssertTrue(poll(3) { row(username).value as? String == "Selected" }, "@\(username) didn't get selected",
                       file: file, line: line)
+        if searched && !keepSearch {
+            el("send-search-clear").tap()
+            _ = poll(3) { el("send-preview").exists }
+        }
+    }
+
+    /// The top of the composer under the list (the note and send button), or
+    /// the screen's bottom when it's hidden.
+    private var footerTop: CGFloat {
+        let noteField = el("send-note")
+        return noteField.exists ? noteField.frame.minY - 10 : screen.maxY
     }
 
     private var keyboardTop: CGFloat? {
@@ -303,15 +320,21 @@ final class ShareInboxTour: XCTestCase {
         sleep(2)
     }
 
-    /// The inbox row of the chat with `name`, and its last-message line.
+    /// The inbox row of the chat with `name`, and its last-message line. The
+    /// label CONTAINS the name: an avatar without a photo reads its initials
+    /// first ("A, Arjun Mehta, now, …").
+    private func inboxRow(with name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "\(name), ")).firstMatch
+    }
+
     private func inboxLine(with name: String) -> String? {
-        let rowButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let rowButton = inboxRow(with: name)
         guard rowButton.waitForExistence(timeout: 10) else { return nil }
         return rowButton.label
     }
 
     private func openChat(with name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let rowButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        let rowButton = inboxRow(with: name)
         XCTAssertTrue(rowButton.waitForExistence(timeout: 10), "no chat with \(name) in the inbox", file: file, line: line)
         rowButton.tap()
         sleep(2)
@@ -410,17 +433,35 @@ final class ShareInboxTour: XCTestCase {
         for r in rows {
             XCTAssertGreaterThanOrEqual(r.frame.minY, search.frame.maxY - 1, "S6: \(r.identifier) is under the search field")
         }
-        let list = app.scrollViews.containing(.any, identifier: "send-search").firstMatch
-        if list.exists {
-            XCTAssertLessThanOrEqual(list.frame.maxY, keyboard + 1, "S6: the list runs under the keyboard: \(list.frame)")
-            XCTAssertGreaterThanOrEqual(list.frame.minY, headerBottom - 1, "S6: the list starts under the header")
-        }
         for id in ["send-copy-link", "send-whatsapp", "send-back"] {
             XCTAssertTrue(onScreen(el(id)), "S8: \(id) left the header while searching")
         }
         note("search mode: field \(search.frame), header bottom \(headerBottom), keyboard top \(keyboard), rows above it \(rows.count)")
         shot("01e-search-mode")
         dump("01e-search-mode")
+
+        // The list scrolls above the keyboard: like every iOS scroll view it
+        // runs on under the system keyboard, with an inset that lets its last
+        // row come up clear of it — and scrolling keeps search mode.
+        for _ in 0..<3 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        }
+        sleep(1)
+        let lastRow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'send-row-'")).allElementsBoundByIndex
+            .filter(\.exists).max { $0.frame.maxY < $1.frame.maxY }
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "S6: scrolling the list dropped the keyboard")
+        XCTAssertFalse(el("send-preview").exists, "S6: scrolling the list left search mode")
+        if let lastRow {
+            let top = keyboardTop ?? screen.maxY
+            XCTAssertLessThanOrEqual(lastRow.frame.maxY, top + 1,
+                                     "S6: the last row \(lastRow.identifier) \(lastRow.frame) can't scroll above the keyboard (\(top))")
+            XCTAssertGreaterThanOrEqual(search.frame.minY, headerBottom - 1, "S6: scrolling moved the field under the header")
+            note("scrolled to the end: last row \(lastRow.identifier) \(lastRow.frame), keyboard top \(top)")
+        } else {
+            XCTFail("S6: no rows after scrolling")
+        }
+        shot("01e2-search-scrolled-to-end")
         search.typeText("a")
         sleep(2)
         XCTAssertFalse(el("send-preview").exists, "S6: typing brought the preview back")
@@ -438,7 +479,9 @@ final class ShareInboxTour: XCTestCase {
         XCTAssertTrue(poll(3) { !el("send-preview").exists })
         el("send-search-clear").tap()
         XCTAssertTrue(poll(3) { el("send-preview").exists }, "× didn't bring the preview back")
-        XCTAssertEqual((el("send-search").value as? String) ?? "", "Search people", "× didn't clear the search")
+        // An empty field reads as its placeholder or as nothing, by iOS version.
+        let cleared = (el("send-search").value as? String) ?? ""
+        XCTAssertTrue(cleared.isEmpty || cleared == "Search people", "× didn't clear the search: '\(cleared)'")
 
         // P-i: a swipe down on the sheet while searching leaves search mode
         // instead of closing the screen.
@@ -473,8 +516,10 @@ final class ShareInboxTour: XCTestCase {
         shot("01i-two-selected-with-note")
         el("send-submit").tap()
         XCTAssertTrue(poll(10) { !sendOpen }, "the Send screen didn't close after sending")
-        XCTAssertTrue(app.staticTexts["Sent"].firstMatch.waitForExistence(timeout: 3), "no 'Sent' confirmation")
+        // "Sent" is a 2 s toast on the screen underneath, once the sheet is gone.
+        let sawSent = poll(3) { app.staticTexts["Sent"].firstMatch.exists }
         shot("01j-sent")
+        XCTAssertTrue(sawSent, "no 'Sent' confirmation after the screen closed")
 
         // The same clip to Priya again, without a note: the inbox says what it is.
         openSend(from: fresh.clip)
@@ -517,6 +562,14 @@ final class ShareInboxTour: XCTestCase {
         } else {
             XCTFail("no card under the note")
         }
+        // For the record: the note and its card on screen together, then back.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+        sleep(1)
+        shot("01l2-note-above-card")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+        sleep(1)
 
         // Long-press still opens the message menu on a share card.
         let last = cards.allElementsBoundByIndex.filter(\.exists).max { $0.frame.minY < $1.frame.minY }!
@@ -697,20 +750,47 @@ final class ShareInboxTour: XCTestCase {
         launch()
         openSend(from: fresh.photo)
         selectRow("priyasharma")
-        if !el("send-preview").exists { el("send-back").tap(); sleep(1) }
-        selectRow("kavyarao")
-        if !el("send-preview").exists { el("send-back").tap(); sleep(1) }
+        // Kavya is further down: picked through Search people. While searching
+        // with someone picked, a compact send bar stands in for the composer.
+        selectRow("kavyarao", keepSearch: true)
+        XCTAssertFalse(el("send-note").exists, "P-i: the note field is up while searching")
+        XCTAssertTrue(onScreen(el("send-submit")), "P-i: no compact send bar while searching with people picked")
+        if let top = keyboardTop {
+            XCTAssertLessThanOrEqual(el("send-submit").frame.maxY, top + 1, "the send bar is under the keyboard")
+        }
+        shot("06a-search-compact-send-bar")
+        el("send-search-clear").tap()
+        XCTAssertTrue(poll(3) { el("send-preview").exists }, "× didn't leave search mode")
+
+        // Kavya stops taking messages from people she doesn't follow — after
+        // the list loaded. Navtester has no thread with her, so this is a new one.
         try await api("PATCH", "/users/me", ["whoCanMessage": "followers"], token: kavya)
         el("send-submit").tap()
         let error = el("send-error")
         XCTAssertTrue(error.waitForExistence(timeout: 10), "no error after a refused send")
         sleep(1)
-        shot("06a-refused")
+        shot("06b-refused")
         note("refusal text: '\(error.label)'")
         XCTAssertEqual(error.label, "Kavya Rao: This account is not accepting messages.")
         XCTAssertTrue(sendOpen, "the Send screen closed on a partial failure")
-        XCTAssertEqual(row("kavyarao").value as? String, "Selected", "Kavya isn't still selected")
-        XCTAssertEqual(row("priyasharma").value as? String, "Not selected", "Priya (delivered) is still selected")
+
+        // Kavya is still picked, with the reason under her name; Priya, who
+        // got it, no longer is. (Searched for: rows far down a lazy list
+        // aren't built until they scroll in.)
+        for (username, expected) in [("kavyarao", "Selected"), ("priyasharma", "Not selected")] {
+            el("send-search").tap()
+            el("send-search").typeText(username)
+            XCTAssertTrue(poll(6) { onScreen(row(username)) && app.buttons.matching(
+                NSPredicate(format: "identifier BEGINSWITH 'send-row-'")).count == 1 }, "searching @\(username)")
+            XCTAssertEqual(row(username).value as? String, expected, "@\(username) after the partial failure")
+            if username == "kavyarao" {
+                XCTAssertTrue(row(username).label.contains("This account is not accepting messages."),
+                              "no reason under Kavya's name: \(row(username).label)")
+                shot("06c-refused-row")
+            }
+            el("send-search-clear").tap()
+            _ = poll(3) { el("send-preview").exists }
+        }
         try await api("PATCH", "/users/me", ["whoCanMessage": "everyone"], token: kavya)
         closeSend()
     }

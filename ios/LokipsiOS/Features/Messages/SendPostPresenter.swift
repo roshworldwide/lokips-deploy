@@ -59,23 +59,39 @@ final class SendPostPresenter {
     /// The open Send screen; set back to nil when it closes.
     var request: SendPostRequest?
 
+    /// The confirmation to show once the sheet has gone ("Sent"). Shown from
+    /// the sheet it rode away with it, half read, and the app's own toast host
+    /// lies under the sheet until then.
+    @ObservationIgnored private var confirmation: String?
+
     func present(_ request: SendPostRequest) {
         // A second Share while one is open (a double tap) keeps the first.
         guard self.request == nil else { return }
         VideoOverlay.begin()
+        confirmation = nil
         self.request = request
+    }
+
+    /// The Send screen is about to close after a send that reached everyone.
+    func confirmOnClose(_ message: String) {
+        confirmation = message
     }
 
     /// The sheet is gone (`onDismiss`).
     func didDismiss() {
         request = nil
         VideoOverlay.end()
+        if let message = confirmation {
+            confirmation = nil
+            ToastCenter.shared.show(message, systemImage: "paperplane.fill")
+        }
     }
 
     /// Signed out or switched account with the sheet up: drop it, so the next
     /// session doesn't open on someone else's share.
     func reset() {
         request = nil
+        confirmation = nil
         VideoOverlay.end()
     }
 }
