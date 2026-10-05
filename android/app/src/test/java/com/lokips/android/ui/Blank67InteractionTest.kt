@@ -1,8 +1,10 @@
 package com.lokips.android.ui
 
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -10,10 +12,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,17 +33,28 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.lokips.android.core.common.Haptics
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.MediaDimensions
 import com.lokips.android.data.model.Message
+import com.lokips.android.data.model.Post
+import com.lokips.android.data.model.PostMediaType
+import com.lokips.android.data.model.ReplyPermission
+import com.lokips.android.data.model.ReplySettings
 import com.lokips.android.data.model.ShareRecipient
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UsernameAvailabilityResponse
 import com.lokips.android.screenshots.Blank67Fixtures
+import com.lokips.android.store.FeedStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.app.LocalSendPost
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.ToastController
 import com.lokips.android.ui.feature.companies.CreateCompanyScreen
 import com.lokips.android.ui.feature.companies.CreateCompanyViewModel
+import com.lokips.android.ui.feature.feed.PostActionsBar
 import com.lokips.android.ui.feature.messages.ConversationContent
 import com.lokips.android.ui.feature.messages.ConversationViewModel
 import com.lokips.android.ui.feature.messages.SendPostContent
@@ -48,6 +65,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +81,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -269,6 +288,7 @@ class Blank67InteractionTest {
         compose.onNodeWithTag("chat-photo").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("photo-viewer").assertIsDisplayed()
+        captureScreenRoboImage("screenshots/blank67/chat_photo_viewer.png")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("photo-viewer").assertDoesNotExist()
@@ -305,6 +325,7 @@ class Blank67InteractionTest {
         compose.onNode(photo).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("avatar-viewer").assertIsDisplayed()
+        captureScreenRoboImage("screenshots/blank67/profile_photo_viewer.png")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("avatar-viewer").assertDoesNotExist()
@@ -360,5 +381,82 @@ class Blank67InteractionTest {
         assertEquals("admin@acme.io", vm.ui.value.adminEmail)
         assertEquals("password123", vm.ui.value.password)
         compose.onRoot().captureRoboImage("screenshots/blank67/company_code_back_light.png")
+    }
+
+    @Test
+    fun `a company ID taken while the code was pending goes back to step 1 with the server's words`() {
+        val taken = ApiError.Conflict("username @acmelabs was just taken — go back and choose another")
+        val session = mockk<SessionManager>(relaxed = true) {
+            every { isSignedIn } returns false
+            every { user } returns null
+            every { lastError } returns MutableStateFlow(null)
+            coEvery { confirmEmailOtp(any(), any()) } throws taken
+        }
+        val vm = CreateCompanyViewModel(
+            context = RuntimeEnvironment.getApplication(),
+            companyRepository = mockk(relaxed = true),
+            uploadRepository = mockk(relaxed = true),
+            authRepository = mockk(relaxed = true) {
+                coEvery { usernameAvailable(any()) } returns UsernameAvailabilityResponse(true, null)
+            },
+            sessionManager = session,
+            draftStore = mockk(relaxed = true),
+        )
+        vm.setName("Acme Labs"); vm.setUsername("acmelabs"); vm.setIndustry("Technology"); vm.setSize("1-10 employees")
+        vm.advance()
+        vm.setEmail("hello@acme.io"); vm.setCity("Pune")
+        vm.advance()
+        vm.setDescription("We build things.")
+        vm.advance()
+        vm.setAdminEmail("admin@acme.io"); vm.setPassword("password123"); vm.setConfirmPassword("password123")
+        vm.advance()
+        vm.setVerificationCode("123456")
+        vm.advance()
+        assertEquals(1, vm.ui.value.step)
+
+        compose.setContent {
+            LokipsTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalToastController provides ToastController()) {
+                    CreateCompanyScreen(onBack = {}, onCreated = {}, vm = vm)
+                }
+            }
+        }
+        compose.onNodeWithText(taken.reason).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("screenshots/blank67/company_username_taken_light.png")
+    }
+
+    // ── Post cards: Share (B6, P-c) ──────────────────────────────────────
+
+    private fun cardPost(id: String, media: List<String>) = Post(
+        id = id, userId = "u-$id", authorName = "Maya", authorHandle = "maya.codes", content = "Post $id",
+        media = media, mediaType = if (media.isEmpty()) null else PostMediaType.IMAGE, hashtags = emptyList(),
+        replySettings = ReplySettings(ReplyPermission.EVERYONE, true),
+        timestamp = "", createdAt = 1_750_000_000_000L, likes = 1, reposts = 0, comments = 0, shares = 0, impressions = 3,
+    )
+
+    @Test
+    fun `a media post's Share opens the Send screen, a text-only post keeps the share sheet`() {
+        val sent = mutableListOf<Post>()
+        val store = FeedStore(mockk(relaxed = true), object : Haptics { override fun lightTap() {} }, CoroutineScope(Dispatchers.Unconfined))
+        compose.setContent {
+            LokipsTheme(darkTheme = false) {
+                CompositionLocalProvider(
+                    LocalFeedStore provides store,
+                    LocalSendPost provides { p: Post -> sent += p },
+                ) {
+                    Column {
+                        Box(Modifier.testTag("photo-post")) { PostActionsBar(cardPost("photo", listOf(Blank67Fixtures.PHOTO_URL))) }
+                        Box(Modifier.testTag("text-post")) { PostActionsBar(cardPost("text", emptyList())) }
+                    }
+                }
+            }
+        }
+        compose.onNode(hasContentDescription("Share") and hasAnyAncestor(hasTestTag("photo-post"))).performClick()
+        assertEquals(listOf("photo"), sent.map { it.id })
+        assertEquals(null, shadowOf(compose.activity).nextStartedActivity)
+
+        compose.onNode(hasContentDescription("Share") and hasAnyAncestor(hasTestTag("text-post"))).performClick()
+        assertEquals(1, sent.size)
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(compose.activity).nextStartedActivity?.action)
     }
 }
