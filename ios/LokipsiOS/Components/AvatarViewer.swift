@@ -72,6 +72,8 @@ struct AvatarViewer: View {
             .accessibilityIdentifier("avatar-viewer-close")
         }
         .presentationBackground(.clear)
+        // VoiceOver's escape (a two-finger Z) closes it like the ×.
+        .accessibilityAction(.escape) { close() }
         .onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
     }
 

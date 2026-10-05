@@ -301,7 +301,10 @@ struct ProfileView: View {
                 if let website = user.website, !website.isEmpty {
                     websiteLink(website)
                 }
-            metaLabel("Joined \(RelativeTime.monthYear(fromUnixMs: user.createdAt))")
+                // A private account's locked stub has no date (it read "Joined Jan 70").
+                if user.createdAt > 0 {
+                    metaLabel("Joined \(RelativeTime.monthYear(fromUnixMs: user.createdAt))")
+                }
             }
             .padding(.top, 8)
 
@@ -954,7 +957,14 @@ struct ProfileView: View {
         guard !isFollowPending else { return }
         isFollowPending = true
         followEpoch += 1
-        defer { isFollowPending = false }
+        // Bumped again on the way out: a refresh pulled while the call was in
+        // flight may have been answered before the follow landed on the server
+        // and still arrive after it — its follow fields are as stale as those
+        // of a fetch started before the tap.
+        defer {
+            isFollowPending = false
+            followEpoch += 1
+        }
         let previous = followState
         let shownCount = followersCount
         let follow = previous == .notFollowing
@@ -972,7 +982,12 @@ struct ProfileView: View {
                 ? try await followService.follow(user.id)
                 : try await followService.unfollow(user.id)
             followState = FollowState(result)
-            followersCount = FollowState.followers(after: result, from: previous, shown: shownCount)
+            // A private account's locked page carries no counts (the server's
+            // stub has none), so a request — no follower — leaves the number
+            // shown alone rather than swapping in one the next refresh drops.
+            followersCount = user.isLocked && !result.isFollowing
+                ? shownCount
+                : FollowState.followers(after: result, from: previous, shown: shownCount)
             profileUser?.isFollowing = result.isFollowing
             profileUser?.isFollowRequested = followState == .requested
             profileUser?.followers = followersCount

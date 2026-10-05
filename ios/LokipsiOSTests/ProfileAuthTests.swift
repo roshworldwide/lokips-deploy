@@ -7,8 +7,9 @@ import XCTest
 /// keeps the sign-up form under its email-code step (A2).
 ///
 /// The server's new fields (`isFollowing`, `pending`, `followers`,
-/// `/auth/username-available`) are stubbed here; the local backend the UI tour
-/// runs against predates them, so the tour covers the fallbacks.
+/// `/auth/username-available`) are stubbed here, older servers' answers too;
+/// the UI tour (`ProfileAuthTour`) runs the same paths against a real Blank 67
+/// backend.
 @MainActor
 final class ProfileAuthTests: XCTestCase {
 
@@ -178,6 +179,20 @@ final class ProfileAuthTests: XCTestCase {
         let kim = try XCTUnwrap(ProfileCache.cached("kim")?.user)
         XCTAssertEqual(kim.followers, 4)
         XCTAssertEqual(kim.isFollowRequested, true)
+    }
+
+    /// Search rows warm the cache but carry no counts and nothing
+    /// viewer-relative: they fill a gap, never replace a fetched profile.
+    func test_searchRowsNeverReplaceAFetchedProfile() throws {
+        ProfileCache.store(try user(#"{"id":"usr_priya","name":"Priya","username":"priya","followers":7,"isFollowing":true}"#))
+        ProfileCache.warm([
+            try user(#"{"id":"usr_priya","name":"Priya","username":"priya","followers":0}"#),
+            try user(#"{"id":"usr_kim","name":"Kim","username":"kim","followers":0}"#),
+        ])
+        let priya = try XCTUnwrap(ProfileCache.cached("priya")?.user)
+        XCTAssertEqual(priya.followers, 7)
+        XCTAssertEqual(priya.isFollowing, true)
+        XCTAssertNotNil(ProfileCache.cached("kim"), "a profile nobody fetched yet is still warmed")
     }
 
     func test_setFollowingWaitsOutAPendingSignup() async throws {

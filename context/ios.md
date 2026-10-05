@@ -90,9 +90,16 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   `LokipsApp` skips its sign-in work when the account is the same
   (`isSameSession`) — otherwise every follow re-identified and re-registered push.
 - `ProfileView` ignores the follow fields of a fetch that started before a tap
-  landed (`followEpoch`), so a pull-to-refresh never downgrades a confirmed
+  landed or while it was in flight (`followEpoch`, bumped as the call starts
+  and again as it ends), so a pull-to-refresh never downgrades a confirmed
   state; its `.refreshable` runs in its own `Task` (SwiftUI cancelled the pull's
-  task, and the requests with it).
+  task, and the requests with it). A private account's locked stub has no
+  counts on the wire, so a request leaves the shown follower count alone.
+- `ProfileCache.warm` (search rows) only fills gaps — a search row's
+  `followers` is always 0 and it has no viewer fields, and search re-runs on
+  every return to it, so overwriting made a revisit open on "0 Followers".
+- The Clips Follow pill (`VideosView`) mirrors the session's `followingList`
+  both ways (`onChange`), so an unfollow on a profile opened from a clip shows.
 - Tapping a profile photo opens `Components/AvatarViewer.swift` (B9: a large
   circle on a dim backdrop, × or a tap outside closes; only when there is a
   photo) — a full-screen cover presented without its slide
@@ -150,7 +157,7 @@ and takes focus when the sheet opens, so it's plain where you're typing.
 - **Response-shape changes in the backend break this app in the field.** It's a
   binary on user devices; you cannot redeploy it alongside the web app. Add
   fields, don't rename or remove them. See [monorepo.md](monorepo.md).
-- Version `1.0.14` here vs Android `2.0.28` — the two clients version
+- Version `1.0.16` here vs Android `2.0.28` — the two clients version
   independently and have diverged. Don't infer one from the other.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review

@@ -19,8 +19,13 @@ enum ProfileCache {
         entries[key(user.username)] = Entry(user: user, fetchedAt: Date())
     }
 
+    /// Search rows, so a profile opened from them has something to show at
+    /// once. Only fills gaps: a search row carries no counts (`followers` reads
+    /// 0) and nothing viewer-relative, so it never replaces a profile that was
+    /// fetched or followed — search re-runs when you come back to it, and a
+    /// revisit then opened on "0 Followers" until the refetch landed.
     static func warm(_ users: [User]) {
-        for u in users { store(u) }
+        for u in users where entries[key(u.username)] == nil { store(u) }
     }
 
     /// A follow change the server just confirmed (`AuthStore.setFollowing`):

@@ -175,6 +175,12 @@ struct VideosView: View {
             // swipe may end after the bar's drag.
             if !fingerDown { Task { @MainActor in VideoScrub.isActive = false } }
         }
+        // A follow or unfollow made anywhere else — the author's profile
+        // opened from a clip, say — reaches the session's list through
+        // `AuthStore.setFollowing`; the pill follows it, both ways.
+        .onChange(of: authStore.user?.followingList ?? []) { _, list in
+            followed = Set(list)
+        }
         .task {
             if let latched = VideosLaunch.shared.consume() { pendingStartPostId = latched }
             // Load once: coming back from a pushed screen (View Post, a profile)
@@ -528,7 +534,7 @@ struct VideosView: View {
             reels.separateSameAuthor(from: 1)
             nextCursor = result.nextCursor
         }
-        if let following = authStore.user?.followingList { followed.formUnion(following) }
+        if let following = authStore.user?.followingList { followed = Set(following) }
         await applyPendingStart()
         if currentId == nil { currentId = reels.first?.id }
     }
