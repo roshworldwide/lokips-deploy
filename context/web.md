@@ -228,14 +228,14 @@ likes and impressions — and only slots near the one on screen mount a `<video>
 
 ## Tests
 
-All Vitest (`npx vitest run`, 32 files as of 2026-10-05): helpers (`apiClient`,
+All Vitest (`npx vitest run`, 35 files as of 2026-10-05): helpers (`apiClient`,
 `api/{auth,analytics,mediaAnalysis}`, `useAuth`, `payments`, `timezone`,
 `storageUtils`, `feedShuffle`, `feedOrder`, `reelList`, `mediaAspect`,
 `mediaMeasure`, `multiAccountStore`, `composer/attachments`,
 `usePullToRefresh`), the feed (`contexts/PostDistributionContext`,
-`hooks/useFeedFreshness`, `feed/NewPostsPill`), Opinions (`opinions/store`,
-`opinions/OpinionsUI`), sharing (`lib/sharedPost`, `SendPostDialog`,
-`SharedPostCard`, `pages/Messages`, `pages/Videos`), follow state
+`hooks/useFeedFreshness`, `feed/NewPostsPill`, `feed/FeedVideo`), Opinions (`opinions/store`,
+`opinions/OpinionsUI`), sharing (`lib/sharedPost`, `lib/playbackHold`, `SendPostDialog`,
+`UniversalPostActions`, `SharedPostCard`, `pages/Messages`, `pages/Videos`), follow state
 (`hooks/useProfileData`, `hooks/useAuth.follow`), `ImageViewer` and pages
 (`EnhancedDashboard`, `SearchPage` — which also covers the search results'
 tabs — and `CreateCompany`). `vitest.config.ts` compiles JSX with the
