@@ -85,7 +85,7 @@ job.** Scaling horizontally needs this addressed first.
 | Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post), `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
@@ -93,6 +93,21 @@ job.** Scaling horizontally needs this addressed first.
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
+
+**Follow state is the server's (B7, 2026-10-05).** With a valid bearer token,
+`GET /users/:username`'s `user` — the full profile and the locked private stub,
+not the `hasBlockedYou` stub — carries the viewer's `isFollowing`,
+`isFollowRequested` (a pending request to a private account) and `followsYou`;
+anonymous requests get none of them. `POST /follows/:userId` is idempotent and
+race-safe (`INSERT … ON CONFLICT DO NOTHING RETURNING` — only the call that
+created the follow / request notifies and pushes; 201 when it created
+something, 200 when already in place) and answers `{ ok, isFollowing, pending,
+followers }`; `DELETE /follows/:userId` also withdraws a pending request (and
+its `follow_request` notification) and answers `{ ok, isFollowing: false,
+pending: false, followers }`. `followers` is the target's count after the call,
+counted exactly as the profile counts it (`lib/follows.ts`, active accounts
+only) — clients show it instead of adding one locally, which is what
+double-counted after a refresh.
 
 **Error bodies.** Fastify binds a route's error handler when the route is
 registered, so the root `app.setErrorHandler` in `server.ts` (registered after
@@ -132,24 +147,85 @@ Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
 duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
 probes image dimensions from the file's own bytes (`lib/imageSize.ts`) and takes
 video dimensions/duration from client-sent multipart fields; `POST /posts`
-accepts an optional `mediaMeta` array. See [monorepo.md](monorepo.md) "Media
-shape" — no client sends `mediaMeta` yet.
+accepts an optional `mediaMeta` array, which all three clients now send (see
+[monorepo.md](monorepo.md) "Media shape").
+
+**A post's `mediaType` is normalised on read** (`effectiveMediaType` in
+`lib/serializers.ts`, 2026-10-05): a stored `media_type` always wins; a NULL one
+is read off the **first** media URL's extension, case-insensitive, query and
+fragment ignored — `.mp4/.mov/.m4v/.webm/.avi` → `video`,
+`.jpg/.jpeg/.png/.gif/.webp/.heic` → `image`, otherwise null. `publicPost`
+(every post surface), the DM share card and the inbox's `sharedPostMediaType`
+all use it, so no client guesses. No rows are rewritten. (The feed's `VIDEO_SQL`
+filter is a separate, looser rule — any URL anywhere in `media_json`.)
 
 Migration 049 adds `messages.shared_post_id` (nullable FK → `posts`,
 **`ON DELETE SET NULL`** so deleting a post never deletes someone's message) for
 the inbox share card. Its `ALTER` lives in the POSTS section of
 `schema.pg.sql`, not beside the other `messages` columns, because `messages` is
-created *before* `posts` and the FK needs its target to exist.
+created *before* `posts` and the FK needs its target to exist. "Delete for
+everyone" clears it along with the body, media and document (2026-10-05).
 
-> **`/share-recipients` and `POST /conversations` must agree.** The list applies
-> the same block / `allow_messages` / `is_private` / `who_can_message` predicate
-> that the send path enforces. If they diverge, the app offers a row and then
-> rejects the send — the exact failure the share spec was written to prevent.
-> Change one, change both; `test/share-inbox.test.ts` asserts both halves.
+> **One messaging rule — `lib/messaging.ts`.** `canMessageSql` is the SQL
+> predicate `/share-recipients` filters with; `messagingCheck` evaluates the
+> *same fragment* for one recipient (`POST /conversations`, a share send) and
+> only reads other columns to explain a refusal. The recipient must be live
+> (not deactivated / pending deletion / deleted), `allow_messages = 1`, no
+> block either way, and pass `who_can_message`: `following` → the recipient
+> follows the sender; `followers` → the sender follows the recipient; a
+> private account is `followers` whatever it stored. The list adds one
+> list-only condition (product decision P-a, 2026-10-05): **a private account
+> is listed only when it and the sender follow each other**, so the list is a
+> subset of what the send accepts, never wider. Don't reintroduce a second
+> copy of the rule — `test/share-send.test.ts` starts a chat with every listed
+> row across all privacy × follow combinations.
+
+**Sending a share** (`POST /conversations/:id/messages` with `sharedPostId`,
+decision P-b, 2026-10-05). Plain DMs in an existing thread stay grandfathered;
+a share does not:
+
+- `messagingCheck` runs against every other participant even in an existing
+  thread → **403 `{ code: 'NotAcceptingMessages', message: 'This account is
+  not accepting messages.' }`** (a block included — a plain DM across a block
+  keeps `Blocked`). Clients show that message verbatim.
+- The post must open for the sender **and** every recipient — exists, not
+  deleted, published (no future `scheduled_at`), author active, no block either
+  way with either → else **404 `{ code: 'PostUnavailable', message: 'This post
+  is no longer available.' }`**. The check is `loadSharedPosts`, the same
+  function that hydrates cards, so an accepted share always renders.
+- A whitespace-only note is stored as `''`. Each share inserts a `post_shares`
+  row on channel `'dm'` (so the post's `shares` counts it — clients must not
+  also call `POST /posts/:id/share` for a DM send).
+- A share with no note notifies `<name> shared a clip with you` / `… a post
+  with you` (clip = normalised `mediaType` `video`) as the notification's
+  `messagePreview` and the push title; every share's notification payload
+  carries `sharedPostId`.
+- The 201 `message` carries `sharedPostId`, `sharedPost` (hydrated for the
+  sender, the GET shape) and `deletedForEveryone: false` (additive).
+
+`POST /conversations` (find-or-create) refuses a NEW thread with a deactivated
+/ pending-deletion / deleted target with 403 `NotAcceptingMessages`; its other
+refusals keep their codes (`Blocked`, `Forbidden`, `MessagesFollowingOnly`,
+`MessagesFollowersOnly`). An existing thread is still returned regardless.
+
+`sharedPost` in `GET /conversations/:id/messages` is `{ id, media, mediaMeta,
+mediaType, content, author }` (`mediaMeta` parallel to `media`, `[]` when
+unknown; `mediaType` normalised) and is **null whenever the viewer can't open
+the post** (deleted, unpublished, author inactive, block either way between the
+viewer and the author) — `sharedPostId` stays. `GET /conversations`'
+`lastMessage` adds `deletedForEveryone` and `documentName` (a tombstone has
+`body: ''` and null media/share/document fields) and is the newest message the
+viewer has **not** deleted "for me" (null if they deleted them all). Its
+`sharedPostMediaType` is deliberately *not* gated like `sharedPost`:
+`DELETE /posts/:id` is a soft delete that keeps the media, so a deleted clip
+still labels "Shared a clip"; it goes null only when the post row is
+hard-deleted (an account purge — the FK nulls `sharedPostId` too) or has no
+readable type.
 
 `/share-recipients` is **keyset-paginated**: `?limit&cursor`, returning
 `nextCursor` (null on the last page, so the client stops without a final empty
-request). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
+request). `q` matches username or name case-insensitively, with `%`, `_` and
+`\` taken literally (escaped, not wildcards). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
 normalised in SQL to three *ascending* ranks (`1 - flag`) so one row-value
 comparison expresses "everything after this row" instead of nested ORs. The
 eligibility set is an inner query because `follows_me` is computed per row and
@@ -190,7 +266,8 @@ digits only. Since 2026-10-04 the creator can delete a topic
 votes, saves and reports cascade, the FK-less `opinion_view_log` rows are
 cleared in the same transaction, and the slug becomes free again. Each topic
 carries the viewer's `isMine` so clients know when to offer it; an author
-deletes their own opinion with `DELETE /opinions/:id`. The creator's handle is
+deletes their own opinion with `DELETE /opinions/:id` (its `opinion_view_log`
+rows are cleared in the same transaction, 2026-10-05). The creator's handle is
 public and topics list on their profile.
 Logos are small `data:` URLs (clients crop to 160px). Opinions sort by
 `score` = `upvotes − downvotes`, then more upvotes, then newest (offset
@@ -255,7 +332,14 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
   `/auth/email-verify/confirm` then 409s the others with "username @x was just
   taken — go back and choose another"; clients route on `/username/` back to
   their username step, and re-posting `/auth/signup` with a new name replaces
-  the pending row.
+  the pending row. `schema.pg.sql` declares the column without `UNIQUE` too
+  (2026-10-05), so a fresh baseline already matches 051.
+- `GET /auth/username-available?username=` (2026-10-05) is the signup form's
+  live check: `200 { available, reason: 'taken' | 'invalid' | null }`. Exact
+  and case-insensitive against registered `users` only (pending signups never
+  count), `invalid` = fails signup's own username schema (whatever its length —
+  an over-long value is `invalid`, not a 400), 60/min per IP.
+  Clients fall back to the old user-search check if it 404s (an older server).
 - `lib/authThrottle.ts` adds per-action throttles with exponential lockout, and
   **fails open if the DB is unreachable** (availability over strictness).
 
@@ -314,7 +398,7 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-47 files in `backend/test/`, Vitest + `app.inject()`.
+54 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.
 
 They run against a **real Postgres**, not an in-memory DB. `test/helpers.ts`
 calls `resetSchema()` (`DROP SCHEMA CASCADE`, reapply `schema.pg.sql` + all

@@ -132,6 +132,11 @@ const LoginBody = z
   .strict();
 
 const ExistsQuery = z.object({ identifier: z.string().trim().min(1).max(254) }).strict();
+// No `max` on purpose: a value that isn't a valid username — however long, e.g.
+// a paragraph pasted into the field — is answered 200 `invalid`, never a 400 the
+// form would have to show as "couldn't check". Node's 16 KB header limit bounds
+// it, and the check itself is signup's anchored regex.
+const UsernameAvailableQuery = z.object({ username: z.string().default('') }).strict();
 
 const PasswordResetRequestBody = z.object({ identifier: z.string().min(1).max(254) }).strict();
 const PasswordResetConfirmBody = z
@@ -258,6 +263,31 @@ const routes: FastifyPluginAsync = async (app) => {
     const res: Record<string, unknown> = { pending: true, email: body.email, expiresAt };
     if (env.NODE_ENV !== 'production') res.devCode = code;
     return res;
+  });
+
+  /**
+   * The signup form's live "is this username free?" check (A1).
+   *
+   * Exact and case-insensitive (`users.username` is citext) against REGISTERED
+   * accounts only — a pending signup never reserves its name (migration 051),
+   * so this answers exactly what `POST /auth/signup` will decide. The clients
+   * used to approximate it with the fuzzy user search, which could only ever
+   * say "no match", never "taken".
+   *
+   *   200 { available: true,  reason: null }
+   *   200 { available: false, reason: 'taken' }
+   *   200 { available: false, reason: 'invalid' }  — fails signup's format rule
+   *
+   * Lenient limit: it fires as the user types, and it reveals no more than
+   * signup itself already does.
+   */
+  app.get('/username-available', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
+    const { username } = parseQuery(req, UsernameAvailableQuery);
+    // Signup's own field schema, so "valid" can never drift from what it accepts.
+    const parsed = SignupBody.shape.username.safeParse(username);
+    if (!parsed.success) return { available: false, reason: 'invalid' };
+    const taken = await getDb().prepare('SELECT 1 AS ok FROM users WHERE username = ?').get(parsed.data);
+    return taken ? { available: false, reason: 'taken' } : { available: true, reason: null };
   });
 
   /**
