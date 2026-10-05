@@ -36,9 +36,14 @@ struct FollowersFollowingView: View {
 
     private var canSeeLists: Bool {
         guard let profileUser else { return false }
-        let isPrivate = profileUser.isPrivate == true
-        return !isPrivate || isSelf
-            || (authStore.user?.followingList.contains(profileUser.id) ?? false)
+        return Self.listsVisible(of: profileUser, isSelf: isSelf, followingList: authStore.user?.followingList ?? [])
+    }
+
+    /// A private account's lists are for itself and its approved followers —
+    /// by the server's word when it gave it, else the session's list.
+    private static func listsVisible(of owner: User, isSelf: Bool, followingList: [String]) -> Bool {
+        owner.isPrivate != true || isSelf
+            || (owner.isFollowing ?? followingList.contains(owner.id))
     }
 
     private var activeTab: Tab {
@@ -290,8 +295,7 @@ struct FollowersFollowingView: View {
 
         let ownProfile = owner.id == authStore.user?.id
         let isPrivate = owner.isPrivate == true
-        let allowed = !isPrivate || ownProfile
-            || (authStore.user?.followingList.contains(owner.id) ?? false)
+        let allowed = Self.listsVisible(of: owner, isSelf: ownProfile, followingList: authStore.user?.followingList ?? [])
         if allowed {
             async let f = (try? followService.followers(of: owner.id)) ?? []
             async let g = (try? followService.following(of: owner.id)) ?? []
@@ -328,7 +332,9 @@ struct FollowersFollowingView: View {
         profileUser?.following = max(0, (profileUser?.following ?? 0) - 1)
         Task {
             do {
-                _ = try await followService.unfollow(target.id)
+                let result = try await followService.unfollow(target.id)
+                authStore.setFollowing(userId: target.id, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
             } catch {
                 following = (following + [target]).sorted { $0.name < $1.name }
                 if let previousCount { profileUser?.following = max(0, previousCount) }

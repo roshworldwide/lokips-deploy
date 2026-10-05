@@ -73,8 +73,15 @@ struct WhoToFollowCard: View {
         let wasFollowing = store.followed.contains(user.id)
         store.setFollowing(user.id, !wasFollowing)
         do {
-            if wasFollowing { _ = try await followService.unfollow(user.id) }
-            else { _ = try await followService.follow(user.id) }
+            let result = wasFollowing
+                ? try await followService.unfollow(user.id)
+                : try await followService.follow(user.id)
+            store.setFollowing(user.id, result.isFollowing)
+            authStore.setFollowing(userId: user.id, following: result.isFollowing,
+                                   requested: result.pending, followers: result.followers)
+            if result.pending {
+                ToastCenter.shared.show("Requested to follow @\(user.username)", systemImage: "person.badge.clock")
+            }
         } catch {
             store.setFollowing(user.id, wasFollowing)
         }

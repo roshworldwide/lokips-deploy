@@ -17,7 +17,6 @@ struct ProfileView: View {
     }
 
     private enum ProjectsSub { case live, offline }
-    private enum FollowState { case notFollowing, requested, following }
 
     @State private var profileUser: User?
     @State private var isLoadingProfile = true
@@ -36,6 +35,11 @@ struct ProfileView: View {
     @State private var followState: FollowState = .notFollowing
     @State private var followersCount: Int = 0
     @State private var isFollowPending = false
+    /// Bumped by every follow / unfollow tap. A profile fetch remembers it, and
+    /// if a tap came in while the fetch was in flight its answer is older than
+    /// what the tap confirmed: its follow fields and count are dropped, so a
+    /// pull-to-refresh never turns "Following" back into "Follow".
+    @State private var followEpoch = 0
 
     @State private var showEdit = false
     @State private var showCompose = false
@@ -132,7 +136,9 @@ struct ProfileView: View {
                 )
             }
         }
-        .refreshable { await loadAll(force: true) }
+        // Its own task: SwiftUI cancels the pull's task when the redraw it
+        // causes lands, and the profile / posts requests went with it.
+        .refreshable { await Task { await loadAll(force: true) }.value }
         .task {
             await Analytics.shared.track(.profileViewed, [
                 "self": .bool(username == authStore.user?.username),
@@ -146,6 +152,10 @@ struct ProfileView: View {
                 ProfileCache.store(me)
             }
         }
+        // Followed or unfollowed from elsewhere while this page is up — a post's
+        // menu on this very profile, say. A later tap here would otherwise start
+        // from the stale state and count the follower twice.
+        .onChange(of: sessionFollowsProfile) { _, _ in syncFollowFromSession() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background, .inactive: videoController.pause()
@@ -247,9 +257,17 @@ struct ProfileView: View {
                     verifyPill
                 }
             }
-            Text("@\(user.username)")
-                .font(LokipsFont.sans(15))
-                .foregroundStyle(.lokipsMuted)
+            HStack(spacing: 6) {
+                Text("@\(user.username)")
+                    .font(LokipsFont.sans(15))
+                    .foregroundStyle(.lokipsMuted)
+                if followsYou(user) {
+                    Text("Follows you")
+                        .font(LokipsFont.sans(11, .medium)).foregroundStyle(.lokipsMuted)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.lokipsHover).clipShape(RoundedRectangle(cornerRadius: 4))
+                }
+            }
 
             if user.type == .company, let tagline = user.tagline, !tagline.isEmpty {
                 Text(tagline).font(LokipsFont.sans(16, .medium)).foregroundStyle(.lokipsInk).padding(.top, 6)
@@ -289,6 +307,42 @@ struct ProfileView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    /// The server says so on a signed-in fetch; an older backend's profile
+    /// still lists whom the account follows.
+    private func followsYou(_ user: User) -> Bool {
+        guard !isSelf, let me = authStore.user?.id else { return false }
+        return user.followsYou ?? user.followingList.contains(me)
+    }
+
+    /// What the session's own record says about following this profile — see
+    /// `syncFollowFromSession`.
+    private var sessionFollowsProfile: FollowState {
+        guard let user = profileUser, !isSelf else { return .notFollowing }
+        if authStore.user?.followingList.contains(user.id) ?? false { return .following }
+        return authStore.hasRequestedToFollow(user.id) ? .requested : .notFollowing
+    }
+
+    private func syncFollowFromSession() {
+        guard !isFollowPending, var user = profileUser, !isSelf else { return }
+        // `AuthStore.setFollowing` moved the cached profile (follow fields and
+        // count) along with the session's list; a server answer stored there
+        // still outranks the list.
+        if let cached = ProfileCache.cached(user.username)?.user, cached.id == user.id {
+            user.isFollowing = cached.isFollowing
+            user.isFollowRequested = cached.isFollowRequested
+            user.followers = cached.followers
+        }
+        let state = FollowState.resolve(
+            user,
+            followingList: authStore.user?.followingList ?? [],
+            requested: authStore.hasRequestedToFollow(user.id)
+        )
+        guard state != followState else { return }
+        followState = state
+        followersCount = max(0, user.followers)
+        profileUser = user
     }
 
     private var verifyPill: some View {
@@ -583,7 +637,7 @@ struct ProfileView: View {
                         Text("Follow @\(user.username) to see their projects and request collaboration")
                             .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
                             .multilineTextAlignment(.center)
-                        filledPill("Follow") { Task { await toggleFollow(user) } }
+                        filledPill(followState == .requested ? "Requested" : "Follow") { Task { await toggleFollow(user) } }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
@@ -691,13 +745,12 @@ struct ProfileView: View {
         loadedReposts = false
         if !force, let entry = ProfileCache.cached(username) {
             profileUser = entry.user
+            applyFollow(from: entry.user)
             Task { await revalidateProfile() }
         } else {
             await loadProfile()
         }
         guard let user = profileUser else { return }
-        followState = (authStore.user?.followingList.contains(user.id) ?? false) ? .following : .notFollowing
-        followersCount = max(0, user.followers)
         guard !user.hasBlockedYou else { return }
         await loadInitialPosts(for: user.id)
     }
@@ -714,10 +767,10 @@ struct ProfileView: View {
         defer { isLoadingProfile = false }
         notFound = false
         loadError = nil
+        let epoch = followEpoch
         do {
             let fetched = try await userService.byUsername(username)
-            profileUser = fetched
-            ProfileCache.store(fetched)
+            accept(fetched, requestedAt: epoch)
         } catch let err as APIError {
             if case .notFound = err { notFound = true }
             else { loadError = err.errorDescription ?? "Couldn't load this profile." }
@@ -727,10 +780,47 @@ struct ProfileView: View {
     }
 
     private func revalidateProfile() async {
+        let epoch = followEpoch
         guard let fresh = try? await userService.byUsername(username) else { return }
-        profileUser = fresh
-        followersCount = max(0, fresh.followers)
-        ProfileCache.store(fresh)
+        accept(fresh, requestedAt: epoch)
+    }
+
+    /// A fetched profile, asked for when `followEpoch` was `epoch`.
+    private func accept(_ fetched: User, requestedAt epoch: Int) {
+        guard epoch == followEpoch, !isFollowPending else {
+            // A follow / unfollow went through while this was in flight, so the
+            // answer predates it: take the rest, keep what the tap confirmed.
+            // The tap already moved the cached copy (`AuthStore.setFollowing`).
+            var fetched = fetched
+            fetched.isFollowing = profileUser?.isFollowing
+            fetched.isFollowRequested = profileUser?.isFollowRequested
+            fetched.followers = profileUser?.followers ?? fetched.followers
+            profileUser = fetched
+            return
+        }
+        profileUser = fetched
+        ProfileCache.store(fetched)
+        applyFollow(from: fetched)
+        // The server said where the viewer stands and the session's own list
+        // disagrees (a follow from another device, a follower removed): bring
+        // the list round so the rest of the app agrees too.
+        if let isFollowing = fetched.isFollowing, !isSelf {
+            let requested = fetched.isFollowRequested ?? false
+            let listed = authStore.user?.followingList.contains(fetched.id) ?? false
+            if isFollowing != listed || requested != authStore.hasRequestedToFollow(fetched.id) {
+                authStore.setFollowing(userId: fetched.id, following: isFollowing,
+                                       requested: requested, followers: fetched.followers)
+            }
+        }
+    }
+
+    private func applyFollow(from user: User) {
+        followState = FollowState.resolve(
+            user,
+            followingList: authStore.user?.followingList ?? [],
+            requested: authStore.hasRequestedToFollow(user.id)
+        )
+        followersCount = max(0, user.followers)
     }
 
     private func loadInitialPosts(for userId: String) async {
@@ -826,41 +916,42 @@ struct ProfileView: View {
         }
     }
 
+    /// Follow, request (a private account) or — from "Following" / "Requested" —
+    /// unfollow or withdraw. Shown at once, then settled by the server's answer:
+    /// its state, and its follower count when it sends one (never counted twice).
     private func toggleFollow(_ user: User) async {
         guard !isFollowPending else { return }
         isFollowPending = true
+        followEpoch += 1
         defer { isFollowPending = false }
         let previous = followState
-        if previous == .notFollowing {
+        let shownCount = followersCount
+        let follow = previous == .notFollowing
+        if follow {
             let privateTarget = user.isPrivate == true || user.isLocked
             followState = privateTarget ? .requested : .following
-            var didIncrement = followState == .following
-            if didIncrement { followersCount += 1 }
+            if followState == .following { followersCount = shownCount + 1 }
             Haptics.lightTap()
-            do {
-                let isNowFollowing = try await followService.follow(user.id)
-                if isNowFollowing && !didIncrement {
-                    followState = .following
-                    followersCount += 1
-                    didIncrement = true
-                } else if !isNowFollowing && didIncrement {
-                    followState = .requested
-                    followersCount = max(0, followersCount - 1)
-                    didIncrement = false
-                }
-            } catch {
-                followState = previous
-                if didIncrement { followersCount = max(0, followersCount - 1) }
-            }
         } else {
             followState = .notFollowing
-            if previous == .following { followersCount = max(0, followersCount - 1) }
-            do {
-                _ = try await followService.unfollow(user.id)
-            } catch {
-                followState = previous
-                if previous == .following { followersCount += 1 }
-            }
+            if previous == .following { followersCount = max(0, shownCount - 1) }
+        }
+        do {
+            let result = follow
+                ? try await followService.follow(user.id)
+                : try await followService.unfollow(user.id)
+            followState = FollowState(result)
+            followersCount = FollowState.followers(after: result, from: previous, shown: shownCount)
+            profileUser?.isFollowing = result.isFollowing
+            profileUser?.isFollowRequested = followState == .requested
+            profileUser?.followers = followersCount
+            authStore.setFollowing(userId: user.id, following: result.isFollowing,
+                                   requested: result.pending, followers: result.followers)
+            // What this screen shows is the revisit's starting point.
+            if let shown = profileUser, shown.id == user.id { ProfileCache.store(shown) }
+        } catch {
+            followState = previous
+            followersCount = shownCount
         }
     }
 

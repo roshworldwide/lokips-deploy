@@ -492,9 +492,24 @@ struct VideosView: View {
     }
 
     private func toggleFollow(_ reel: VideoReel) {
-        let wasFollowing = followed.contains(reel.authorId)
-        if wasFollowing { followed.remove(reel.authorId) } else { followed.insert(reel.authorId) }
-        Task { _ = wasFollowing ? try? await followService.unfollow(reel.authorId) : try? await followService.follow(reel.authorId) }
+        let authorId = reel.authorId
+        let wasFollowing = followed.contains(authorId)
+        if wasFollowing { followed.remove(authorId) } else { followed.insert(authorId) }
+        Task {
+            do {
+                let result = wasFollowing
+                    ? try await followService.unfollow(authorId)
+                    : try await followService.follow(authorId)
+                if result.isFollowing { followed.insert(authorId) } else { followed.remove(authorId) }
+                authStore.setFollowing(userId: authorId, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
+                if result.pending {
+                    ToastCenter.shared.show("Requested to follow @\(reel.authorHandle)", systemImage: "person.badge.clock")
+                }
+            } catch {
+                if wasFollowing { followed.insert(authorId) } else { followed.remove(authorId) }
+            }
+        }
     }
 
     private func openComments(_ reel: VideoReel) {

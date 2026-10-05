@@ -7,9 +7,16 @@ struct UserService {
         self.client = client
     }
 
+    /// Signed in when there's a session: the server then knows who is asking, so
+    /// it can say whether the viewer follows them (`isFollowing` …), serve a
+    /// private account's full profile to its followers, and report
+    /// `blockedByMe`. Fetched anonymously, all of that came back as a stranger's
+    /// view — the follow button read "Follow" again after a refresh (Blank 67
+    /// B7). The route only soft-authenticates, so a stale token is treated as
+    /// anonymous rather than answered with a 401 that would sign the user out.
     func byUsername(_ username: String) async throws -> User {
         let env = try await client.request(
-            Endpoint(path: "/users/\(username)", method: .GET, requiresAuth: false),
+            Endpoint(path: "/users/\(username)", method: .GET),
             as: UserProfileEnvelope.self
         )
         var user = env.user

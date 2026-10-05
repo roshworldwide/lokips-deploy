@@ -2,7 +2,7 @@
 
 **Last verified:** 2026-09-27 · Native SwiftUI, iOS 17+, 197 Swift files / ~40k lines
 
-A shipped native app — not a wrapper around the web SPA. Version `1.0.14`
+A shipped native app — not a wrapper around the web SPA. Version `1.0.16`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
@@ -66,6 +66,33 @@ accounts, so token handling is per-account — check it before touching auth.
 
 Push is APNs, registered through `DeviceTokenService` → `POST /devices/register`.
 The backend no-ops push when APNs env vars are unset, so local dev is safe.
+
+## Follows, profiles and sign-up (Blank 67)
+
+- **Profiles are fetched signed in.** `UserService.byUsername` and
+  `FollowService.followers/following(of:)` send the token (the routes only
+  soft-authenticate, so a stale token reads as anonymous, never a 401). Until
+  2026-10-05 they were anonymous, so the server couldn't say whether the viewer
+  follows, served a followed private account as its locked stub, and its lists
+  403'd. `User` decodes the viewer-relative `isFollowing` / `isFollowRequested`
+  / `followsYou` as optionals (nil = an older backend or an anonymous fetch).
+- **One rule for the follow button:** `Features/Profile/FollowState.swift`.
+  The server's fields win; without them the session's record — the signed-in
+  user's `followingList` and the follow requests sent this session — decides.
+  Follower counts come from the follow response's `followers` when present,
+  else move ±1 only when the follow really changed (a request is no follower).
+- **Every successful follow/unfollow calls `AuthStore.setFollowing`** (profile,
+  post menu, Clips pill, Who to follow, hashtag people, search people, chat menu,
+  own Following list). It updates and persists the cached user's
+  `followingList`/`following`, remembers pending requests, and moves the target's
+  `ProfileCache` entry (`noteFollow`). A stale `followingList` is what made a
+  refreshed profile say "Follow" again (B7). It changes `phase` in place, so
+  `LokipsApp` skips its sign-in work when the account is the same
+  (`isSameSession`) — otherwise every follow re-identified and re-registered push.
+- `ProfileView` ignores the follow fields of a fetch that started before a tap
+  landed (`followEpoch`), so a pull-to-refresh never downgrades a confirmed
+  state; its `.refreshable` runs in its own `Task` (SwiftUI cancelled the pull's
+  task, and the requests with it).
 
 ## CI & release
 

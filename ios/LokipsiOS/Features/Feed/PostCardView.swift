@@ -419,8 +419,17 @@ struct PostCardView: View {
         )
         Task {
             do {
-                if wasFollowing { _ = try await FollowService().unfollow(post.userId) }
-                else { _ = try await FollowService().follow(post.userId) }
+                let result = wasFollowing
+                    ? try await FollowService().unfollow(post.userId)
+                    : try await FollowService().follow(post.userId)
+                authStore.setFollowing(userId: post.userId, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
+                // The session's list has it now, and keeps up with a change made
+                // anywhere else; an override here would freeze this card.
+                followingOverride = nil
+                if result.pending {
+                    ToastCenter.shared.show("Requested to follow @\(post.authorHandle)", systemImage: "person.badge.clock")
+                }
             } catch {
                 followingOverride = wasFollowing
             }

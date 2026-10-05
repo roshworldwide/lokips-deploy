@@ -23,6 +23,27 @@ enum ProfileCache {
         for u in users { store(u) }
     }
 
+    /// A follow change the server just confirmed (`AuthStore.setFollowing`):
+    /// the cached profile of `userId` takes it on, so the next visit doesn't
+    /// open on the state from before the tap. `followers` is the server's count
+    /// when it sent one; otherwise the count moves by one, and only if this
+    /// entry didn't already reflect the change — `delta` is what the session's
+    /// own list says changed, used when the entry can't tell.
+    static func noteFollow(of userId: String, following: Bool, requested: Bool, followers: Int?, delta: Int) {
+        for (key, entry) in entries where entry.user.id == userId {
+            var user = entry.user
+            if let followers {
+                user.followers = max(0, followers)
+            } else {
+                let change = user.isFollowing.map { $0 == following ? 0 : (following ? 1 : -1) } ?? delta
+                user.followers = max(0, user.followers + change)
+            }
+            user.isFollowing = following
+            user.isFollowRequested = requested
+            entries[key] = Entry(user: user, fetchedAt: entry.fetchedAt)
+        }
+    }
+
     static func invalidate(_ username: String) {
         entries.removeValue(forKey: key(username))
     }

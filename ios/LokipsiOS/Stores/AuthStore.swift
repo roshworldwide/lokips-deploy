@@ -35,6 +35,14 @@ final class AuthStore {
 
     private var pendingPreviousUser: User?
 
+    /// Follow requests (to private accounts) this session sent and hasn't
+    /// withdrawn, keyed by the signed-in account that sent them. Only a backend
+    /// older than Blank 67 needs it — the profile then says nothing about a
+    /// pending request, and without this "Requested" turned back into "Follow"
+    /// on a refresh. In memory only; the server's `isFollowRequested` is the
+    /// real record.
+    private var followRequestIds: [String: Set<String>] = [:]
+
     private let service: AuthService
     private let tokenStore: TokenStore
     private let cache: UserDefaults
@@ -360,6 +368,58 @@ final class AuthStore {
         } catch {
             lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
         }
+    }
+
+    /// A follow, unfollow or follow request the server just confirmed — call it
+    /// after every successful `FollowService.follow` / `unfollow`, wherever the
+    /// button lives. Without it the signed-in user's `followingList` (fetched at
+    /// sign-in) went stale, and every screen deriving "Following" from it —
+    /// a profile after a refresh, a post's menu, the Clips pill — read
+    /// "Follow" again (Blank 67 B7).
+    ///
+    /// Updates the cached signed-in user (persisted, so a relaunch agrees) and
+    /// its `following` count, remembers a pending request for servers that
+    /// don't report one, and moves the target's cached profile
+    /// (`ProfileCache`) to match: `followers` from the server's count when it
+    /// sent one, otherwise ±1 only when the follow really changed.
+    func setFollowing(userId: String, following: Bool, requested: Bool = false, followers: Int? = nil) {
+        guard var me = user, me.id != userId else { return }
+        let wasFollowing = me.followingList.contains(userId)
+
+        var requests = followRequestIds[me.id] ?? []
+        if requested && !following { requests.insert(userId) } else { requests.remove(userId) }
+        followRequestIds[me.id] = requests
+
+        ProfileCache.noteFollow(
+            of: userId,
+            following: following,
+            requested: requested && !following,
+            followers: followers,
+            delta: following == wasFollowing ? 0 : (following ? 1 : -1)
+        )
+
+        guard following != wasFollowing else { return }
+        if following {
+            me.followingList.append(userId)
+            me.following += 1
+        } else {
+            me.followingList.removeAll { $0 == userId }
+            me.following = max(0, me.following - 1)
+        }
+        // In place, not through `transition`: the same account with one more
+        // (or fewer) follow is not a phase change, and must not be parked
+        // behind a held auth flow.
+        if case .signedIn(let held)? = heldPhase, held.id == me.id { heldPhase = .signedIn(me) }
+        if case .signedIn(let shown) = phase, shown.id == me.id { phase = .signedIn(me) }
+        saveCachedUser(me)
+        if ProfileCache.cached(me.username) != nil { ProfileCache.store(me) }
+    }
+
+    /// The signed-in account has a follow request out to `userId` (see
+    /// `followRequestIds`).
+    func hasRequestedToFollow(_ userId: String) -> Bool {
+        guard let me = user?.id else { return false }
+        return followRequestIds[me]?.contains(userId) ?? false
     }
 
     private func refreshSavedAccount(_ user: User, createIfMissing: Bool = false) async {
