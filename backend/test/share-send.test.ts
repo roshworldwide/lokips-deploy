@@ -134,7 +134,9 @@ describe('share send contract', () => {
       // …and the rule is not vacuous: some of them are listed, some are not.
       expect(people.filter((u) => listed.has(u.user.id)).length).toBeGreaterThan(3);
       expect(people.filter((u) => !listed.has(u.user.id)).length).toBeGreaterThan(3);
-    });
+      // 21 signups at ~0.7s of bcrypt each already take ~15s, half the default
+      // budget; a loaded machine or a small CI runner must not time it out.
+    }, 120_000);
 
     it('treats a typed _ and % literally, not as wildcards', async () => {
       const sender = await signup(app);
