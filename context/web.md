@@ -119,9 +119,11 @@ thread opened from Saved goes back to that tab. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
-**Sharing a post** (2026-10-03, share spec v2): a post's share opens `components/SendPostDialog.tsx` — `UniversalShareModal` delegates to it for `itemType === 'post'` (tools/replies keep the generic sheet), and the reel Share button in `pages/Videos.tsx` opens it too. It lists `GET /share-recipients`, sends one `sharedPostId` message per person (5 max, client-side), and Copy link / WhatsApp skip the list. On phones the preview hides while a text field (search or the note) has focus (spec §2); from `md` up it sits beside the list instead, since there is no keyboard. A video preview plays/pauses on tap (muted — the reel behind keeps its sound). Since 2026-10-04 it is built from the Radix primitives, not `ui/dialog`'s `DialogContent`: the overlay and a wrapper sit at `z-[1010]`, above XLayout's phone top bar (z-index 1000, see Gotchas), the wrapper is sized to the VISUAL viewport (`useVisibleViewport`) and the dialog (`.lk-vv`) fills it — before, with search focused the search box slid under the top bar, and the dialog's `<header>` was pinned `fixed`. The wrapper stops click propagation (React bubbles portal events up the component tree; taps used to pause/unmute the reel behind), and buttons in the list/send row don't take focus from the text fields (the preview coming back mid-tap used to swallow the pick). Inbox cards render via `components/SharedPostCard.tsx` from `Messages.tsx` (`sharedPost` on `ApiMessage`): a clip opens `/videos?post=<id>` (the Clips player), any other post `/post/<id>`; the card's media is `pointer-events-none` so the tap is always the link's (a bare `<video>` doesn't reliably hand taps to an enclosing link on phones — same as `ClipGrid`). The inbox list labels a body-less last message from `GET /conversations`' additive `lastMessage.mediaUrl` / `sharedPostId` / `sharedPostMediaType` — "Shared a clip", "Shared a post", "Photo" (`lastMessageLabel` in `Messages.tsx`, the rule Android's `messagePreviewLabel` uses). Android/iOS counterparts: `SendPostScreen.kt` / `SendPostView.swift`.
+**Sharing a post** (share spec v2, 2026-10-03; reworked for Blank 67, 2026-10-05): every post's Share opens `components/SendPostDialog.tsx` — feed / profile / search / saved / hashtag cards and the post page through `UniversalPostActions` (it used to open a Copy-link dropdown, so media could only be sent from `PostDetailModal`), `PostDetailModal` through `UniversalShareModal` (which delegates for `itemType === 'post'`; tools and replies keep the generic sheet), and the reel Share in `pages/Videos.tsx`. `sendTargetFor()` reads any of those post shapes (media may sit in `videos`/`images`). A text-only post gets the same screen with a text preview — no black box, no photo badge (the apps keep the platform share sheet for those). One column at every width. The header — back, "Send video"/"Send post", Copy link (check mark ~1.5 s + toast; a toast when the clipboard refuses) and WhatsApp (the real mark on #25D366, `https://wa.me/?text=<url>`) — stays in every state. The preview is the media alone in a box sized to its aspect (`mediaMeta[0]`, else measured on load, clamped 9:16…16:9 — `mediaMetaAspect` in `lib/sharedPost.ts`), capped at 320px and narrowed so its edges ARE the media's; the type badge and the author's avatar + @handle (`components/ShareMediaMarks.tsx`) sit inside it, ON the media. `.lk-fill` (index.css) lets the media fill that box despite the legacy `img { height: auto }`. A tap on a clip's preview plays it WITH sound, another pauses; unmounting releases the element. While open the dialog pauses every other playing `<video>` (feed, reel) and resumes them on close. Focusing Search people is search mode (§S6, P-i) at every width: the preview leaves the layout, the one search field (never remounted, so focus and the keyboard survive) sits under the header, the list fills the space above the keyboard, and the note + Send row hides unless someone is picked (then a compact "Send to …" bar). Back, Esc, browser back (one same-URL history entry is kept while open), the field's ×, Enter and a plain blur leave search mode first; buttons inside never take focus from the field (`onMouseDown` preventDefault — the blur used to end search mode before the tap landed). Rows: avatar, name + `VerifiedBadge`, @handle, a select circle. Sending is `findOrCreate` + one `sharedPostId` message per person (5 max, client-side), each result on its own (P-b): any 403 reads exactly "This account is not accepting messages." (`shareFailureText`; "@user: …" when several were picked), offline the app's offline text, anything else the server's message; delivered people leave the selection, failed ones stay ticked and named, and only when everyone got it does the dialog close with "Sent". Closing resets everything (the dialog stays mounted under every card, and a reopen used to re-send to the last picks); responses for an older query or a closed dialog are dropped, and paging has its own in-flight flag. Built from the Radix primitives, not `ui/dialog`'s `DialogContent`: overlay and wrapper at `z-[10050]`, above XLayout's phone top bar (z-index 1000, see Gotchas) AND `PostDetailModal` (`z-[10001]`, which it used to open invisibly behind); the wrapper is sized to the VISUAL viewport (`useVisibleViewport`) and the dialog (`.lk-vv`) fills it; the wrapper stops click propagation (React bubbles portal events up the component tree — taps used to pause the reel or open the post behind).
 
-**Photo viewer.** `components/ImageViewer.tsx` is the one full-screen photo viewer (Radix, `z-[1100]`; X, Esc or a tap beside the photo closes it; fitted, never cropped; `round` shows a large circle, for profile pictures). A chat photo opens it on tap — detected by the bubble's gesture handlers (`photoTap` in `Messages.tsx`), because the bubble captures the pointer for swipe-to-reply, so a click handler on the `<img>` never fires. A message with a `document` doesn't render its `mediaUrl` as a photo. The profile page's big avatar opens it `round` when the user has an avatar.
+**Inbox share card** (`components/SharedPostCard.tsx`, rendered by `Messages.tsx`): the media alone, 240px wide and as tall as its aspect (the preview's rule), a play button only on video, the type badge upper-right and the avatar + @handle lower-right ON the media; a text-only post is a compact text card, and `sharedPost: null` reads "This post is no longer available". The sender's note is an ordinary bubble ABOVE the card (blue on the sender's side), time and ticks under it. The bubble gestures cover the whole group, so a tap on the card is decided there (`tapOn` — the bubble captures the pointer for swipe-to-reply, so the link's own click never fires): a clip opens `/videos?post=<id>`, anything else `/post/<id>`, on both sides; a long press opens the message menu (a share with no note offers "Copy link"). The Clips page plays that clip first, then the stream; a post that is gone or isn't a clip shows "This post is no longer available" (offline: "Try again") instead of silently playing other clips. The open chat lives in the URL (`/messages?c=<id>`), so back from a clip lands in the same chat. Inbox rows and reply quotes are labelled by `messagePreviewLabel` (`lib/sharedPost.ts`, the same rule on every client, P-f): the note wins; else "📹 Shared a clip", "Shared a post", "📎 <file>", "📷 Photo" or "This message was deleted", after "You: " on your own. A post is a video when `mediaType === 'video'` or, with no type, its first file ends in .mp4/.mov/.m4v/.webm/.avi, query ignored (`isVideoPost` — legacy rows). Read when present (additive, 2026-10-05): `sharedPost.mediaMeta`, `lastMessage.deletedForEveryone` / `documentName`. Android/iOS counterparts: `SendPostScreen.kt` / `SendPostView.swift`.
+
+**Photo viewer.** `components/ImageViewer.tsx` is the one full-screen photo viewer (Radix, `z-[1100]`; X, Esc or a tap beside the photo closes it; fitted, never cropped; `round` shows a large circle on a dim backdrop, for profile pictures, the way instagram.com does). A photo can be looked at closely (2026-10-05): double-tap / double-click zooms in on that spot and back out, two fingers (or a trackpad's ctrl + wheel) pinch, a zoomed photo pans, and a swipe down on the un-zoomed photo dismisses it, the backdrop fading as it goes. A chat photo opens it on tap — detected by the bubble's gesture handlers (`tapOn` in `Messages.tsx`, which also routes share-card taps), because the bubble captures the pointer for swipe-to-reply, so a click handler on the `<img>` never fires; a long press still opens the message menu. A message with a `document` doesn't render its `mediaUrl` as a photo. The profile page's big avatar opens it `round` when the user has an avatar.
 
 **Signup** (`pages/Auth.tsx`) is a 4-step modal (name/email/DOB → username →
 password → email code) whose steps are state, not URLs. Past step 1 it keeps
@@ -129,7 +131,34 @@ one extra same-URL history entry, so browser/phone back goes ONE step back
 instead of leaving `/auth` with everything typed (2026-10-04); the in-modal
 arrow does the same. If the code step's confirm 409s because someone verified
 the username first, `EmailVerificationStep`'s `onUsernameTaken` sends the user
-to step 2 with the server's message, every other field kept.
+to step 2 with the server's message, every other field kept. The username step
+asks `checkUsernameAvailable` (`lib/api/auth.ts`) → `GET /auth/username-available`,
+an exact, case-insensitive match against REGISTERED accounts (a pending signup
+holds no name); a server without that route (404) falls back to an exact match
+over `/users/search`. Any other failure says the name couldn't be checked, with
+"Try again" — never "available" — and doesn't block Next (the server decides).
+
+**Company sign-up** (`pages/CreateCompany.tsx`, a 5-step page: step 1 holds the
+Company User ID, step 5 the email code) follows the same rules (2026-10-05): the
+ID is checked live with the same call; past step 1 one extra same-URL history
+entry makes browser/phone back go one step back with every field kept, and the
+page's "Back" link and the step arrow do the same (only step 1 leaves for
+`/auth`); a refusal mentioning the username — at signup, or a 409 at the code's
+confirm because someone verified the ID first — goes back to step 1 with the
+server's words under the field, everything else kept.
+
+**Follow state** (2026-10-05). A profile's Follow button takes `isFollowing` /
+`isFollowRequested` from `GET /users/:username` (additive viewer-relative fields;
+absent on older servers and for anonymous viewers, when the signed-in user's
+`followingList` decides) — `hooks/useProfileData.ts`. Every successful follow or
+unfollow through `lib/api/follows.ts` fires `lokips-follow-changed`, and
+`useAuth` patches the cached user's `followingList` / `following` and broadcasts
+it; the list used to stay stale until the next (debounced) `/auth/me`, so a
+refreshed profile read "Follow" for someone just followed and a tap counted the
+follower twice. A private account's pending request shows "Requested" (no +1; a
+tap withdraws it). The follower count is the server's `followers` from the
+follow/unfollow response — a local ±1 only on a server without it. The Clips
+page's Follow now calls the API too (it used to edit the localStorage user only).
 
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
@@ -199,14 +228,17 @@ likes and impressions — and only slots near the one on screen mount a `<video>
 
 ## Tests
 
-All Vitest (`npx vitest run`, 23 files as of 2026-10-03): helpers (`apiClient`,
+All Vitest (`npx vitest run`, 32 files as of 2026-10-05): helpers (`apiClient`,
 `api/{auth,analytics,mediaAnalysis}`, `useAuth`, `payments`, `timezone`,
 `storageUtils`, `feedShuffle`, `feedOrder`, `reelList`, `mediaAspect`,
 `mediaMeasure`, `multiAccountStore`, `composer/attachments`,
 `usePullToRefresh`), the feed (`contexts/PostDistributionContext`,
 `hooks/useFeedFreshness`, `feed/NewPostsPill`), Opinions (`opinions/store`,
-`opinions/OpinionsUI`) and pages (`EnhancedDashboard`, `SearchPage` — which
-also covers the search results' tabs). `vitest.config.ts` compiles JSX with the
+`opinions/OpinionsUI`), sharing (`lib/sharedPost`, `SendPostDialog`,
+`SharedPostCard`, `pages/Messages`, `pages/Videos`), follow state
+(`hooks/useProfileData`, `hooks/useAuth.follow`), `ImageViewer` and pages
+(`EnhancedDashboard`, `SearchPage` — which also covers the search results'
+tabs — and `CreateCompany`). `vitest.config.ts` compiles JSX with the
 automatic runtime, like the app; without it every component render failed with
 "React is not defined".
 
