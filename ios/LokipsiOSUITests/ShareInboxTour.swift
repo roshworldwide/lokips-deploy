@@ -156,9 +156,13 @@ final class ShareInboxTour: XCTestCase {
                      token: String? = nil) async throws -> [String: Any] {
         var req = URLRequest(url: URL(string: "\(apiOrigin)/api/v1\(path)")!)
         req.httpMethod = method
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body { req.httpBody = try JSONSerialization.data(withJSONObject: body) }
+        // Content-Type only with a body: Fastify answers 400 to a JSON
+        // content type with an empty body (a DELETE).
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
         let (data, _) = try await URLSession.shared.data(for: req)
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
@@ -644,6 +648,7 @@ final class ShareInboxTour: XCTestCase {
         copy.tap()
         shot("02b-link-copied")
         let checked = poll(3) { el("send-copy-link").label == "Link copied" }
+        if checked { shot("02b2-link-copied-check") }
         let toasted = poll(3) { app.staticTexts["Link copied"].firstMatch.exists }
         note("copy feedback seen by XCUITest: check=\(checked) toast=\(toasted)")
         XCTAssertTrue(checked || toasted, "no feedback on Copy link")
@@ -846,6 +851,101 @@ final class ShareInboxTour: XCTestCase {
         closeSend()
     }
 
+    /// S17 / P-b in an EXISTING thread — the case test_6 can't reach: navtester
+    /// and Rohan already talk, so find-or-create hands back their thread
+    /// (grandfathered, a plain DM there still goes through) and only the
+    /// server's re-check of the SHARE can refuse it (403 NotAcceptingMessages,
+    /// Blank 67). Rohan stops taking messages from non-followers after the list
+    /// loaded; the screen stays open naming him, Priya is delivered and
+    /// unpicked, nothing lands in Rohan's thread, and a retry for him alone
+    /// reads the bare sentence.
+    func test_6b_refusedInAnExistingThread() async throws {
+        let fresh = try await postFreshMedia()
+        let rohan = try await token("rohandas")
+        let me = try await token("navtester")
+        try await api("PATCH", "/users/me", ["whoCanMessage": "everyone"], token: rohan)
+        let rohanUser = try await api("GET", "/auth/me", token: rohan)["user"] as? [String: Any]
+        let rohanId = try XCTUnwrap(rohanUser?["id"] as? String, "couldn't read Rohan's id")
+        let thread = try await api("POST", "/conversations", ["targetUserId": rohanId], token: me)
+        let conversationId = try XCTUnwrap(thread["conversationId"] as? String, "no thread with Rohan: \(thread)")
+        try await api("POST", "/conversations/\(conversationId)/messages",
+                      ["body": "Hi Rohan, this thread exists before the share"], token: me)
+        note("navtester ↔ Rohan thread \(conversationId) exists before the share")
+
+        launch()
+        openSend(from: fresh.clip)
+        selectRow("priyasharma")
+        if !el("send-preview").exists { el("send-back").tap(); sleep(1) }
+        selectRow("rohandas")
+        if !el("send-preview").exists { el("send-back").tap(); sleep(1) }
+
+        // After the list loaded: Rohan takes messages from his followers only.
+        try await api("PATCH", "/users/me", ["whoCanMessage": "followers"], token: rohan)
+        el("send-submit").tap()
+        let error = el("send-error")
+        XCTAssertTrue(error.waitForExistence(timeout: 10), "no error after a share refused in an existing thread")
+        sleep(1)
+        shot("06e-refused-existing-thread")
+        note("existing-thread refusal text: '\(error.label)'")
+        XCTAssertEqual(error.label, "Rohan Das: This account is not accepting messages.")
+        XCTAssertTrue(sendOpen, "the Send screen closed on a partial failure")
+        XCTAssertEqual(row("priyasharma").value as? String, "Not selected", "Priya (delivered) is still selected")
+
+        let rohanRow = row("rohandas")
+        for _ in 0..<8 where !(onScreen(rohanRow) && rohanRow.frame.maxY < footerTop) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+            usleep(400_000)
+        }
+        XCTAssertEqual(rohanRow.value as? String, "Selected", "Rohan isn't still selected")
+        XCTAssertTrue(rohanRow.label.contains("This account is not accepting messages."),
+                      "no reason under Rohan's name: \(rohanRow.label)")
+        shot("06f-refused-existing-thread-row")
+
+        // The server refused the share itself: nothing landed in the thread.
+        let thread2 = try await api("GET", "/conversations/\(conversationId)/messages", token: me)
+        let shares = (thread2["messages"] as? [[String: Any]] ?? []).filter { $0["sharedPostId"] is String }
+        XCTAssertTrue(shares.isEmpty, "a refused share landed in Rohan's thread: \(shares)")
+
+        // Again, for Rohan alone: just the sentence, nobody to name.
+        el("send-submit").tap()
+        XCTAssertTrue(poll(10) { el("send-error").label == "This account is not accepting messages." },
+                      "a retry for one person reads '\(el("send-error").label)'")
+        XCTAssertTrue(sendOpen, "the Send screen closed on a refused retry")
+        shot("06g-refused-retry-alone")
+        try await api("PATCH", "/users/me", ["whoCanMessage": "everyone"], token: rohan)
+        closeSend()
+    }
+
+    /// 404 PostUnavailable for real: the post is deleted while the Send screen
+    /// is open. The server's sentence shows as sent (not "… not found."), the
+    /// screen stays open, and the person stays picked.
+    func test_6c_postDeletedWhileSending() async throws {
+        let stamp = String(Int(Date().timeIntervalSince1970) % 1_000_000)
+        let caption = "Share \(stamp) photo Priya deletes mid-send"
+        let priya = try await token("priyasharma")
+        let created = try await api("POST", "/posts", [
+            "content": caption,
+            "media": ["\(mediaBase)/photo-landscape.jpg"],
+            "mediaType": "image",
+        ], token: priya)
+        let postId = try XCTUnwrap((created["post"] as? [String: Any])?["id"] as? String, "post failed: \(created)")
+        launch()
+        openSend(from: caption)
+        selectRow("arjunmehta")
+        if !el("send-preview").exists { el("send-back").tap(); sleep(1) }
+        try await api("DELETE", "/posts/\(postId)", token: priya)
+        el("send-submit").tap()
+        XCTAssertTrue(poll(10) { el("send-error").exists }, "no error after sharing a deleted post")
+        sleep(1)
+        shot("06h-post-deleted-mid-send")
+        note("deleted-post refusal text: '\(el("send-error").label)'")
+        XCTAssertEqual(el("send-error").label, "This post is no longer available.")
+        XCTAssertTrue(sendOpen, "the Send screen closed on a failed send")
+        XCTAssertEqual(row("arjunmehta").value as? String, "Selected", "Arjun isn't still selected")
+        closeSend()
+    }
+
     /// The Send screen survives leaving the app — Home, or WhatsApp — and
     /// coming back (the feed rebuilds on return; the sheet used to go with it).
     func test_7_survivesBackground() async throws {
@@ -870,7 +970,11 @@ final class ShareInboxTour: XCTestCase {
         // WhatsApp) and comes back.
         el("send-whatsapp").tap()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        let away = poll(8) { safari.state == .runningForeground || app.state != .runningForeground }
+        // A cold Safari on a loaded simulator can take well over 8 s to come
+        // up (the screen goes black under a "◀ Lokips" breadcrumb meanwhile),
+        // and a polled `state` lags: wait on the states themselves.
+        let away = safari.wait(for: .runningForeground, timeout: 25)
+            || app.wait(for: .runningBackground, timeout: 2)
         note("after WhatsApp: Safari state \(safari.state.rawValue), app state \(app.state.rawValue)")
         XCTAssertTrue(away, "WhatsApp didn't leave the app for wa.me")
         sleep(1)

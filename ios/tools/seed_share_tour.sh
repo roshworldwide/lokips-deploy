@@ -7,7 +7,8 @@
 # MEDIA_BASE must serve clip1.mp4 … clip40.mp4 plus the media named below
 # (photo-portrait.jpg 900×1200, photo-landscape.jpg 1600×900, photo-square.png
 # 800×800, chat-photo.jpg 1080×1350, wide-clip.mp4 640×360, avatar-priya.png)
-# with Range support:
+# with Range support — tools/make_share_media.sh builds that directory:
+#   tools/make_share_media.sh <clips-dir> <dir>
 #   python3 tools/serve_clips.py <dir> 8766
 # Adds:
 # - photo, clip, legacy (type-less) clip, landscape photo, wide clip and
