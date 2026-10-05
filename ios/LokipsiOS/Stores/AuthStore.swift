@@ -35,6 +35,10 @@ final class AuthStore {
 
     private var pendingPreviousUser: User?
 
+    /// What `heldPhase` was when a held signup parked its pending phase there —
+    /// almost always nil — so `abandonPendingSignup` can put it back.
+    private var heldPhaseBeforeSignup: Phase?
+
     /// Follow requests (to private accounts) this session sent and hasn't
     /// withdrawn, keyed by the signed-in account that sent them. Only a backend
     /// older than Blank 67 needs it — the profile then says nothing about a
@@ -188,7 +192,13 @@ final class AuthStore {
                 type: type,
                 interests: interests
             ))
-            pendingPreviousUser = user
+            // Signing up again while a pending signup is in force (a screen
+            // that went back without abandoning it) must not overwrite what the
+            // first one replaced: `user` reads nil under the pending phase.
+            if case .pendingEmailVerification = effectivePhase {} else {
+                pendingPreviousUser = user
+                heldPhaseBeforeSignup = heldPhase
+            }
             let target = response.email.isEmpty ? email : response.email
             transition(to: .pendingEmailVerification(email: target))
             await Analytics.shared.track(.otpSent, ["channel": .string("email")])
@@ -199,10 +209,32 @@ final class AuthStore {
         }
     }
 
+    /// Back from the email-code step of a signup screen that holds the auth
+    /// flow (`SignupView`, `CreateCompanyView`): forget the pending signup and
+    /// nothing else. The screen under the hold never stopped showing what it
+    /// showed before — signed out, or the account being added to — so dropping
+    /// the parked pending phase is the whole job. Unlike `cancelPendingSignup`
+    /// it never signs out or switches accounts, so the form keeps every field
+    /// and can be sent again; re-posting `/auth/signup` for the same email
+    /// replaces the server's pending row.
+    func abandonPendingSignup() {
+        guard case .pendingEmailVerification = effectivePhase else { return }
+        let previous = pendingPreviousUser
+        pendingPreviousUser = nil
+        lastError = nil
+        if isAuthFlowHeld {
+            heldPhase = heldPhaseBeforeSignup
+        } else {
+            transition(to: previous.map { .signedIn($0) } ?? .signedOut)
+        }
+        heldPhaseBeforeSignup = nil
+    }
+
     func cancelPendingSignup() async {
         if case .pendingEmailVerification = effectivePhase {
             let previous = pendingPreviousUser
             pendingPreviousUser = nil
+            heldPhaseBeforeSignup = nil
             lastError = nil
             if let previous, await tokenStore.read() != nil {
                 transition(to: .signedIn(previous))
@@ -336,6 +368,7 @@ final class AuthStore {
         await Analytics.shared.track(.otpVerified, ["channel": .string("email")])
         if let session = response.session {
             pendingPreviousUser = nil
+            heldPhaseBeforeSignup = nil
             sessionEpoch += 1
             await tokenStore.write(session.token)
             if session.user.id != user?.id {

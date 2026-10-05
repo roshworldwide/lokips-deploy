@@ -97,6 +97,23 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   circle on a dim backdrop, × or a tap outside closes; only when there is a
   photo) — a full-screen cover presented without its slide
   (`AvatarViewer.present`), so it fades in over the page.
+- **Sign-up keeps its email-code step.** `SignupView` holds the auth flow on
+  appear (as `CreateCompanyView` always did) and shows the code as its own step
+  4; Back there (and on the company wizard's step 5) calls
+  `AuthStore.abandonPendingSignup()`, which drops only the parked pending phase —
+  never a sign-out or account switch — so every field is kept. Swipe-down is
+  disabled on that step. Closing the form unverified abandons, then releases.
+  `NavDrawer`'s `AddAccountCover` ignores the nil `user` a held pending signup
+  reads as. The root `EmailVerificationView` is now only reached by a signed-in
+  account whose email isn't verified.
+- **A pending signup holds no username** (backend migration 051). Username
+  fields ask `GET /auth/username-available` (`UsernameAvailability.check`):
+  exact; a failed check says "Couldn't check right now" and never "available";
+  a 404 (older backend) falls back to the screen's old check (search for
+  sign-up, `/auth/exists` for the company User ID). A 409 naming the username
+  (`SignupConflict`) — at signup, or "username @x was just taken" at verify —
+  goes back to the username step (company: step 1) with the server's words
+  under the field; one naming the email goes to the email's step.
 
 ## CI & release
 

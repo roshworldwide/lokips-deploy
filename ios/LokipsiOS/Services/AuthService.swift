@@ -31,6 +31,21 @@ struct AuthService {
         )
     }
 
+    /// Is `username` free to sign up with? Exact and case-insensitive, against
+    /// registered accounts only. Servers before Blank 67 don't have it (404) —
+    /// see `UsernameAvailability.check`.
+    func usernameAvailable(_ username: String) async throws -> UsernameAvailableResponse {
+        try await client.request(
+            Endpoint(
+                path: "/auth/username-available",
+                method: .GET,
+                query: [.init(name: "username", value: username)],
+                requiresAuth: false
+            ),
+            as: UsernameAvailableResponse.self
+        )
+    }
+
     func signIn(_ payload: SignInPayload) async throws -> AuthResponse {
         try await client.request(
             Endpoint(
@@ -165,6 +180,70 @@ struct SignUpPayload: Encodable {
     let password: String
     var type: UserType = .individual
     var interests: [String] = []
+}
+
+/// `GET /auth/username-available`: `reason` is "taken", "invalid" (the format
+/// is wrong) or null when available.
+struct UsernameAvailableResponse: Decodable, Sendable {
+    let available: Bool
+    var reason: String?
+}
+
+/// The live check under a username field — sign-up step 2 and the company
+/// wizard's "Company User ID".
+///
+/// A pending signup never holds its username (backend migration 051): the
+/// name stays free until someone verifies an email with it, so this asks
+/// about registered accounts only, and the server checks again when the
+/// account is created (a 409 sends the person back to the username step).
+enum UsernameAvailability: Equatable, Sendable {
+    case available, taken, invalid
+    /// The check itself failed — offline, rate-limited, a 5xx. The field says
+    /// it couldn't check rather than claiming "available".
+    case unknown
+
+    /// `isTakenFallback` answers instead when the server has no
+    /// `/auth/username-available` (a 404 from a backend older than Blank 67):
+    /// each screen's previous check.
+    static func check(
+        _ username: String,
+        service: AuthService = AuthService(),
+        isTakenFallback: @Sendable (String) async throws -> Bool
+    ) async -> UsernameAvailability {
+        do {
+            let answer = try await service.usernameAvailable(username)
+            if answer.available { return .available }
+            return answer.reason == "invalid" ? .invalid : .taken
+        } catch {
+            guard let apiError = error as? APIError, case .notFound = apiError else { return .unknown }
+            do {
+                return try await isTakenFallback(username) ? .taken : .available
+            } catch {
+                return .unknown
+            }
+        }
+    }
+}
+
+/// The sign-up field a server refusal is about: a 409 naming the username —
+/// taken when the account was sent, or by someone who verified an email with
+/// it first ("username @x was just taken — go back and choose another") — or
+/// the email. Sign-up screens take the person back to that field's step with
+/// the server's own words; anything else stays where it happened.
+enum SignupConflict: Equatable {
+    case username(message: String)
+    case email(message: String)
+
+    init?(_ error: Error?) {
+        guard case .conflict(let message)? = error as? APIError else { return nil }
+        if message.localizedCaseInsensitiveContains("username") {
+            self = .username(message: message)
+        } else if message.localizedCaseInsensitiveContains("email") {
+            self = .email(message: message)
+        } else {
+            return nil
+        }
+    }
 }
 
 struct SignInPayload: Encodable {

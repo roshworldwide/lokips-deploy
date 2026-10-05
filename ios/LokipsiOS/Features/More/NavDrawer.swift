@@ -250,6 +250,10 @@ private struct AddAccountCover: View {
         .overlay(alignment: .top) { ToastHost() }
         .onAppear { startUserId = authStore.user?.id }
         .onChange(of: authStore.user?.id) { _, newId in
+            // Only another account closes the cover. While a signup waits for
+            // its email code `user` reads nil (SignupView holds the auth flow
+            // and parks the pending phase), and the code step is in here.
+            guard let newId else { return }
             if newId != startUserId { dismiss() }
         }
     }
