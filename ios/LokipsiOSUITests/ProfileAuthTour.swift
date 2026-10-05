@@ -253,8 +253,7 @@ final class ProfileAuthTour: XCTestCase {
         let priyaToken = try await token("priyasharma")
         let bio1 = "Refreshed \(stamp) a"
         try await api("PATCH", "/users/me", ["bio": bio1], token: priyaToken)
-        pullToRefresh()
-        XCTAssertTrue(app.staticTexts[bio1].waitForExistence(timeout: 20), "the pull didn't refetch the profile")
+        XCTAssertTrue(pullToRefresh(expecting: app.staticTexts[bio1], "b7-x-not-refreshed-1"), "the pull didn't refetch the profile")
         XCTAssertTrue(followButton("Following").exists, "a refresh turned Following back into Follow")
         XCTAssertFalse(followButton("Follow").exists)
         XCTAssertEqual(shownFollowers(), start + 1, "the refresh counted the follower again")
@@ -275,8 +274,7 @@ final class ProfileAuthTour: XCTestCase {
         XCTAssertEqual(shownFollowers(), start)
         let bio2 = "Refreshed \(stamp) b"
         try await api("PATCH", "/users/me", ["bio": bio2], token: priyaToken)
-        pullToRefresh()
-        XCTAssertTrue(app.staticTexts[bio2].waitForExistence(timeout: 20), "the pull didn't refetch the profile")
+        XCTAssertTrue(pullToRefresh(expecting: app.staticTexts[bio2], "b7-x-not-refreshed-2"), "the pull didn't refetch the profile")
         XCTAssertTrue(followButton("Follow").exists)
         XCTAssertEqual(shownFollowers(), start)
         shot("b7-4-unfollowed-refreshed")
@@ -477,6 +475,15 @@ final class ProfileAuthTour: XCTestCase {
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
         from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.6)
         sleep(2)
+    }
+
+    /// Pulls the profile down and waits for `proof` — something only the
+    /// refetched profile has — screenshotting the page when it never comes.
+    private func pullToRefresh(expecting proof: XCUIElement, _ shotName: String) -> Bool {
+        pullToRefresh()
+        if proof.waitForExistence(timeout: 20) { return true }
+        shot(shotName)
+        return false
     }
 
     // MARK: - Session
