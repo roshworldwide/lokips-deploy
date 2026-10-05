@@ -184,6 +184,19 @@ export default function CreateCompany() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  // Those entries share one URL, so the browser's scroll restoration on them
+  // only ever restores ANOTHER step's offset: the guard's own back() — on the
+  // way to step 1 after a username refusal — put the page back where it was
+  // when step 2 was pushed, burying the field just scrolled into view. The
+  // wizard leaves the page where it is instead.
+  useEffect(() => {
+    if (!('scrollRestoration' in window.history)) return;
+    const was = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    return () => {
+      window.history.scrollRestoration = was;
+    };
+  }, []);
 
   /** Back to the Company User ID with the server's reason under it; every other field kept. */
   const usernameInputRef = useRef<HTMLInputElement>(null);
