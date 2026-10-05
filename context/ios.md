@@ -110,6 +110,18 @@ and takes focus when the sheet opens, so it's plain where you're typing.
   enforced here in the client because there is no batch share endpoint: the
   screen loops `findOrCreate` + `send` per recipient. Android must match it —
   keep the two in step.
+- **Messages:** inbox rows and reply chips share one label rule,
+  `Utilities/MessagePreviewLabel.swift` (the same strings as web and Android);
+  `Conversation.Preview` decodes the optional `mediaUrl`, `sharedPostId`,
+  `sharedPostMediaType`, `deletedForEveryone`, `documentName`. New share fields
+  are decoded leniently so the app works against servers with or without them.
+- **`HTTPClient.request(_:)` (no result type) never checks the HTTP status** —
+  only `request(_:as:)` turns a 4xx/5xx into an `APIError`. Use
+  `request(_:as: EmptyResponse.self)` when a failure must be seen. A 403's
+  `APIError.forbidden(code:)` comes from the body's `code` (`Blocked`,
+  `NotAcceptingMessages`, …); on `/api/v1` `error` is only the status text.
+  `APIError.serverMessage` is the server's sentence as sent (`errorDescription`
+  decorates a 404 as "… not found.").
 - **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
   rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
   video gravity in `Features/Videos/VideosView.swift` and

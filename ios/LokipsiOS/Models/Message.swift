@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 struct Message: Codable, Identifiable, Hashable, Sendable {
@@ -12,12 +13,13 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
     var readAt: Int64?
     var deletedForEveryone: Bool = false
     var sendFailed: Bool = false
-    /// Migration 047. Both are additive — a client built before the share
+    /// Migration 049. Both are additive — a client built before the share
     /// feature simply ignores them.
     ///
     /// The pair is deliberately independent: `sharedPostId` stays set while
-    /// `sharedPost` comes back nil once the post is deleted, which is how the
-    /// card tells "never shared" from "no longer available".
+    /// `sharedPost` comes back nil once the viewer can no longer open the post
+    /// (deleted, unpublished, its author gone, a block either way), which is how
+    /// the card tells "never shared" from "no longer available".
     var sharedPostId: String?
     var sharedPost: SharedPost?
 
@@ -26,23 +28,75 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
         let size: Int
     }
 
-    /// The hydrated post behind an inbox share card (§3).
+    /// The hydrated post behind an inbox share card.
     struct SharedPost: Codable, Hashable, Sendable {
         let id: String
         var media: [String] = []
         var mediaType: String?
         var content: String = ""
         var author: Author?
+        /// Parallel to `media` (migration 050): each item's `{width, height,
+        /// duration?}`, nil where unknown. `[]` from a server that doesn't send
+        /// it yet — the card then measures the media as it loads.
+        var mediaMeta: [MediaDimensions?] = []
+
+        enum CodingKeys: String, CodingKey { case id, media, mediaType, content, author, mediaMeta }
 
         struct Author: Codable, Hashable, Sendable {
             let id: String
             var username: String = ""
             var name: String = ""
             var avatar: String?
+
+            enum CodingKeys: String, CodingKey { case id, username, name, avatar }
+
+            init(id: String, username: String = "", name: String = "", avatar: String? = nil) {
+                self.id = id
+                self.username = username
+                self.name = name
+                self.avatar = avatar
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try c.decode(String.self, forKey: .id)
+                username = (try? c.decodeIfPresent(String.self, forKey: .username)) ?? ""
+                name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+                avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+            }
         }
 
-        var isVideo: Bool { mediaType == "video" }
+        init(id: String, media: [String] = [], mediaType: String? = nil, content: String = "",
+             author: Author? = nil, mediaMeta: [MediaDimensions?] = []) {
+            self.id = id
+            self.media = media
+            self.mediaType = mediaType
+            self.content = content
+            self.author = author
+            self.mediaMeta = mediaMeta
+        }
+
+        /// Lenient on purpose: a field this card can do without must never fail
+        /// the whole thread's decode.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            media = (try? c.decodeIfPresent([String].self, forKey: .media)) ?? []
+            mediaType = try? c.decodeIfPresent(String.self, forKey: .mediaType)
+            content = (try? c.decodeIfPresent(String.self, forKey: .content)) ?? ""
+            author = try? c.decodeIfPresent(Author.self, forKey: .author)
+            mediaMeta = LenientMediaDimensions.decodeArray(from: c, forKey: .mediaMeta)
+        }
+
+        /// `mediaType`, or for a post from before it existed, the media URL's
+        /// extension (`MediaTypeRule`). Only video gets the play button and the
+        /// Clips player.
+        var isVideo: Bool { MediaTypeRule.isVideo(mediaType: mediaType, firstMediaURL: media.first) }
         var firstMediaURL: URL? { media.first.flatMap(URL.init(string:)) }
+        /// A text-only post is drawn as a compact text card, not a media box.
+        var hasMedia: Bool { firstMediaURL != nil }
+        /// The first item's shape when the server sent it, clamped for the card.
+        var knownAspect: CGFloat? { mediaMeta.first.flatMap { $0 }?.aspect }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -66,7 +120,9 @@ extension Message {
         readAt = try c.decodeIfPresent(Int64.self, forKey: .readAt)
         deletedForEveryone = try c.decodeIfPresent(Bool.self, forKey: .deletedForEveryone) ?? false
         sharedPostId = try c.decodeIfPresent(String.self, forKey: .sharedPostId)
-        sharedPost = try c.decodeIfPresent(SharedPost.self, forKey: .sharedPost)
+        // A card the app can't read degrades to "no longer available" rather
+        // than failing the whole thread.
+        sharedPost = try? c.decodeIfPresent(SharedPost.self, forKey: .sharedPost)
         sendFailed = false
     }
 }
@@ -76,13 +132,23 @@ extension Message {
         senderId == currentUserId
     }
 
+    /// One line for the reply chips — the same rule as the inbox row.
     var preview: String {
-        if !body.isEmpty { return body }
-        if mediaUrl != nil { return "📷 Photo" }
-        if let doc = document { return "📎 \(doc.name)" }
-        // A share with no note still needs an inbox preview line.
-        if sharedPostId != nil { return sharedPost?.isVideo == true ? "📹 Video" : "📷 Post" }
-        return ""
+        MessagePreviewLabel.text(
+            body: body,
+            mediaUrl: mediaUrl,
+            sharedPostId: sharedPostId,
+            sharedPostIsVideo: sharedPost?.isVideo == true,
+            documentName: document?.name,
+            deletedForEveryone: deletedForEveryone
+        )
+    }
+
+    /// A photo sent in the chat — never a document, whose file also rides in
+    /// `mediaUrl` (drawing it as an image showed a grey box).
+    var photoURL: URL? {
+        guard !deletedForEveryone, document == nil else { return nil }
+        return mediaUrl.flatMap(URL.init(string:))
     }
 }
 
@@ -116,8 +182,8 @@ struct SendMessagePayload: Encodable {
     var mediaUrl: String?
     var document: Message.DocumentAttachment?
     var replyTo: String?
-    /// Share a post into the thread (migration 047). The optional `body` rides
-    /// along as the sender's note, which the spec renders as a normal bubble
+    /// Share a post into the thread (migration 049). The optional `body` rides
+    /// along as the sender's note, which the chat renders as a normal bubble
     /// ABOVE the card rather than as a caption inside it.
     var sharedPostId: String?
 }

@@ -119,8 +119,8 @@ iOS/Android builds ignore both and are unaffected.
 carries `mediaUrl`, `sharedPostId` and `sharedPostMediaType` (the shared
 post's `mediaType`, null if it was deleted) — additive, 2026-10-04. A client
 must not read an empty `body` as "photo": that is how a shared clip showed as
-"📷 Photo" in the inbox. (iOS `InboxView` still does; web and Android use the
-fields.)
+"📷 Photo" in the inbox. (All three clients use the fields; iOS since Blank 67,
+through `MessagePreviewLabel`.)
 
 `GET /share-recipients?q=&limit=&cursor=` (keyset-paged; `nextCursor` is null on the last page) is the "Search people" list — eligibility
 filtered and ordered followers-first. It is **not** `/search?type=users`, which

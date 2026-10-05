@@ -204,9 +204,12 @@ actor HTTPClient {
             }
             throw APIError.unauthorized
         case 403:
+            // `code` carries the reason (`Blocked`, `NotAcceptingMessages`); on
+            // /api/v1 `error` is only the status text "Forbidden", which is all
+            // this used to read, so no 403 could ever be told apart.
             throw APIError.forbidden(
                 message: envelope?.message ?? "Forbidden",
-                code: envelope?.error
+                code: envelope?.code ?? envelope?.error
             )
         case 404:
             throw APIError.notFound(resource: envelope?.message)
