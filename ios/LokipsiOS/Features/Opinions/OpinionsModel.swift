@@ -1,16 +1,18 @@
 import Foundation
 import Observation
+import UIKit
 
-public enum VoteDir: String, Codable {
+public enum VoteDir: String, Codable, Sendable {
     case up, down
 }
 
-// Lokips app copy of the LokipsOpinions package ("ios_opinions file/"), kept
-// line for line. The only changes: Topic and Opinion are Sendable, and
-// OpinionsStore.init isn't public (see there); both are needed to build here.
+// Lokips app copy of the LokipsOpinions package ("ios_opinions file/"). The
+// screens keep the package's look; since Blank 67 (2026-10-05) the data is the
+// Opinions API (`OpinionsService`, backend `routes/opinions.routes.ts`) — the
+// same one web and Android use — instead of the package's sample data. The
+// types below decode the API's JSON; OpinionsStore is rewritten around it.
 
-// Sendable because SampleOpinions keeps them in static lets, which the app's
-// strict concurrency checking otherwise warns about.
+/// An L.Topic: public and attributed — its creator's handle is shown.
 public struct Topic: Identifiable, Equatable, Sendable {
     public var id: String
     public var slug: String
@@ -18,25 +20,129 @@ public struct Topic: Identifiable, Equatable, Sendable {
     public var description: String
     public var opinionCount: Int
     public var views: Int
-    public var featured: Bool
     public var createdAt: Date
+    /// The logo's bytes, from the API's small `data:` URL; nil = the gradient letter mark.
     public var logoData: Data?
     public var creatorHandle: String
+    /// The viewer's own state: they saved it; they created it (so may delete it).
+    public var isSaved: Bool
+    public var isMine: Bool
 }
 
+/// The topic an opinion sits in, as `GET /opinions/me` and `/opinions/saved` send it.
+public struct TopicRef: Equatable, Sendable, Decodable {
+    public var id: String
+    public var slug: String
+    public var name: String
+    public var description: String
+
+    init(id: String, slug: String, name: String, description: String) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.description = description
+    }
+
+    init(_ topic: Topic) {
+        self.init(id: topic.id, slug: topic.slug, name: topic.name, description: topic.description)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, slug, name, description }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        slug = try c.decode(String.self, forKey: .slug)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "L.\(slug)"
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+    }
+}
+
+/// An anonymous opinion. Its author is only ever `authorOpinionId`, their
+/// pseudonym; `myVote` / `isSaved` / `isMine` are the viewer's own state, and
+/// the counts already include the viewer's vote.
 public struct Opinion: Identifiable, Equatable, Sendable {
     public var id: String
     public var topicId: String
-    public var authorId: String
+    public var authorOpinionId: String
     public var text: String
     public var upvotes: Int
     public var downvotes: Int
     public var views: Int
     public var createdAt: Date
     public var avatarSeed: String
+    public var myVote: VoteDir?
+    public var isSaved: Bool
+    public var isMine: Bool
+    /// Only on My Opinions and Saved rows.
+    public var topic: TopicRef?
+
+    /// The thread's sort key (the API's `score`).
+    public var score: Int { upvotes - downvotes }
+
+    /// The viewer's one vote moved to `next`: the counts change by the
+    /// difference — the server's counts already hold the old vote.
+    func voting(_ next: VoteDir?) -> Opinion {
+        var o = self
+        o.upvotes += (next == .up ? 1 : 0) - (myVote == .up ? 1 : 0)
+        o.downvotes += (next == .down ? 1 : 0) - (myVote == .down ? 1 : 0)
+        o.myVote = next
+        return o
+    }
 }
 
-public struct Viewer {
+// Lenient on purpose: this binary can't be patched alongside the server, so a
+// missing optional field (`isMine` on an older server) reads as its default
+// rather than failing the whole list.
+extension Topic: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case id, slug, name, description, logo, createdAt, opinionCount, views, creatorHandle, isSaved, isMine
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        slug = try c.decode(String.self, forKey: .slug)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "L.\(slug)"
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        opinionCount = try c.decodeIfPresent(Int.self, forKey: .opinionCount) ?? 0
+        views = try c.decodeIfPresent(Int.self, forKey: .views) ?? 0
+        createdAt = OpinionsFormat.date(ms: try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0)
+        logoData = try c.decodeIfPresent(String.self, forKey: .logo).flatMap(OpinionsLogo.data(fromDataURL:))
+        creatorHandle = try c.decodeIfPresent(String.self, forKey: .creatorHandle) ?? ""
+        isSaved = try c.decodeIfPresent(Bool.self, forKey: .isSaved) ?? false
+        isMine = try c.decodeIfPresent(Bool.self, forKey: .isMine) ?? false
+    }
+}
+
+extension Opinion: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case id, topicId, authorOpinionId, text, upvotes, downvotes, views, createdAt, avatarSeed
+        case myVote, isSaved, isMine, topic
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        topicId = try c.decode(String.self, forKey: .topicId)
+        authorOpinionId = try c.decodeIfPresent(String.self, forKey: .authorOpinionId) ?? ""
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        upvotes = try c.decodeIfPresent(Int.self, forKey: .upvotes) ?? 0
+        downvotes = try c.decodeIfPresent(Int.self, forKey: .downvotes) ?? 0
+        views = try c.decodeIfPresent(Int.self, forKey: .views) ?? 0
+        createdAt = OpinionsFormat.date(ms: try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0)
+        avatarSeed = try c.decodeIfPresent(String.self, forKey: .avatarSeed) ?? id
+        // An unknown direction reads as no vote rather than failing the row.
+        myVote = (try? c.decodeIfPresent(VoteDir.self, forKey: .myVote)) ?? nil
+        isSaved = try c.decodeIfPresent(Bool.self, forKey: .isSaved) ?? false
+        isMine = try c.decodeIfPresent(Bool.self, forKey: .isMine) ?? false
+        topic = try c.decodeIfPresent(TopicRef.self, forKey: .topic)
+    }
+}
+
+/// The signed-in account's own opinion ID (from `GET /opinions/me`) — shown
+/// only to that account: "You'll appear as …", "My ID: …".
+public struct Viewer: Equatable, Sendable {
     public var opinionId: String
     public var handle: String
 }
@@ -65,194 +171,641 @@ public enum OpinionsFormat {
     }
 
     public static func score(up: Int, down: Int) -> Int { up - down }
+
+    /// The API's epoch milliseconds.
+    static func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 }
 
+/// A topic logo the way the API takes it (`CreateTopicBody.logo`): a
+/// `data:image/(png|jpeg);base64,…` URL of at most 200,000 characters. The
+/// clients crop to a 160 px square, which comes to a few tens of kilobytes.
+enum OpinionsLogo {
+    static let side: CGFloat = 160
+    static let maxDataURLLength = 200_000
+
+    struct Encoded: Equatable, Sendable {
+        /// The JPEG itself, for the form's preview.
+        let jpeg: Data
+        let dataURL: String
+    }
+
+    /// A picked image (any format UIKit reads — HEIC included) as a logo:
+    /// centre-cropped to a `side`-pixel square, flattened onto white so a
+    /// transparent PNG doesn't turn black, JPEG, stepping the quality down
+    /// until the `data:` URL fits `maxLength`. Nil when the bytes aren't an
+    /// image or nothing fits.
+    static func encode(_ data: Data, side: CGFloat = side, maxLength: Int = maxDataURLLength) -> Encoded? {
+        guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let size = CGSize(width: side, height: side)
+        let square = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let scale = max(side / image.size.width, side / image.size.height)
+            let width = image.size.width * scale
+            let height = image.size.height * scale
+            image.draw(in: CGRect(x: (side - width) / 2, y: (side - height) / 2, width: width, height: height))
+        }
+        for quality in [0.86, 0.7, 0.5, 0.3, 0.1] {
+            guard let jpeg = square.jpegData(compressionQuality: quality) else { return nil }
+            let url = "data:image/jpeg;base64," + jpeg.base64EncodedString()
+            if url.utf8.count <= maxLength { return Encoded(jpeg: jpeg, dataURL: url) }
+        }
+        return nil
+    }
+
+    /// The bytes of a base64 `data:` URL (what the API sends as `logo`).
+    static func data(fromDataURL url: String) -> Data? {
+        guard url.hasPrefix("data:"), let comma = url.firstIndex(of: ",") else { return nil }
+        guard url[..<comma].hasSuffix(";base64") else { return nil }
+        return Data(base64Encoded: String(url[url.index(after: comma)...]))
+    }
+}
+
+/// The Opinions screens' state for one signed-in account (MainTabView makes a
+/// new one per account), on the Opinions API.
+///
+/// Topics and opinions live once each, by id, so a vote, save, view or delete
+/// shows on every screen holding that item — home, a thread, My Opinions,
+/// Saved → Opinions — at once; the lists keep only ids (web's store works the
+/// same way). Writes are optimistic where the package's were instant (votes,
+/// saves) and roll back with a toast when the server says no.
 @Observable
+@MainActor
 public final class OpinionsStore {
-    public static let myID = "opnion7X9K2M"
-    public static let myHandle = "bapu"
     public static let site = "https://www.lokips.com"
 
-    public var topics: [Topic]
-    public var opinions: [Opinion]
-    public var viewer = Viewer(opinionId: myID, handle: myHandle)
-    public var votes: [String: VoteDir] = [:]
-    public var savedOpinions: Set<String> = []
-    public var savedTopics: Set<String> = []
-    public var toast: String?
-    /// Lokips: a thread the Saved page asked to open (OpinionsRootView takes it).
-    var openRequest: OpenRequest?
+    /// Where a list stands. `missing` is a thread whose topic is gone (404).
+    enum Phase: Equatable {
+        case idle, loading, loaded, missing
+        case failed(String)
+    }
+
+    struct ThreadState: Equatable {
+        var ids: [String] = []
+        /// The next page's offset, nil on the last page.
+        var cursor: String?
+        var phase: Phase = .idle
+        var loadingMore = false
+    }
 
     struct OpenRequest: Equatable {
         let topicId: String
         let opinionId: String?
     }
 
-    private let cooldown: TimeInterval = 60 * 60
-    private let defaults = UserDefaults.standard
-    private let seenKey = "lokips.opinion.viewCooldown"
+    // MARK: - State
 
-    // Not public: its defaults are the internal SampleOpinions, which a public
-    // initializer can't use as default arguments (the package didn't compile).
-    init(topics: [Topic] = SampleOpinions.topics, opinions: [Opinion] = SampleOpinions.opinions) {
-        self.topics = topics
-        self.opinions = opinions
+    private(set) var topicsById: [String: Topic] = [:]
+    private(set) var opinionsById: [String: Opinion] = [:]
+
+    private(set) var homeIds: [String] = []
+    private(set) var homeCursor: String?
+    private(set) var homePhase: Phase = .idle
+    private(set) var homeLoadingMore = false
+
+    private(set) var threads: [String: ThreadState] = [:]
+
+    private(set) var mineIds: [String] = []
+    private(set) var mineCursor: String?
+    private(set) var minePhase: Phase = .idle
+    private(set) var mineLoadingMore = false
+
+    private(set) var savedTopicIds: [String] = []
+    private(set) var savedOpinionIds: [String] = []
+    private(set) var savedPhase: Phase = .idle
+
+    /// The account's own opinion ID, from `GET /opinions/me`; nil until it loads.
+    private(set) var viewer: Viewer?
+
+    public var toast: String?
+    /// Lokips: a thread the Saved page asked to open (OpinionsRootView takes it).
+    var openRequest: OpenRequest?
+    /// The Opinions navigation stack (OpinionsRootView binds to it). Here, not
+    /// in the view, so deleting a topic can take every screen of it away.
+    var path: [OpinionsRoute] = []
+
+    @ObservationIgnored private let service: OpinionsService
+    @ObservationIgnored private var viewerLoading = false
+    /// Bumped per tap, so only the latest vote / save on an item settles it —
+    /// an earlier request finishing late can't undo a later tap.
+    @ObservationIgnored private var generations: [String: Int] = [:]
+
+    /// Views: when each id last went out, and what's waiting for the next batch.
+    @ObservationIgnored private var lastSeen: [String: Date] = [:]
+    @ObservationIgnored private var pendingTopicViews: [String] = []
+    @ObservationIgnored private var pendingOpinionViews: [String] = []
+    @ObservationIgnored private var viewFlush: Task<Void, Never>?
+    @ObservationIgnored private let viewDelay: Duration
+
+    init(service: OpinionsService = OpinionsService(), viewDelay: Duration = .milliseconds(1500)) {
+        self.service = service
+        self.viewDelay = viewDelay
     }
 
-    public var featuredTopics: [Topic] {
-        topics.filter(\.featured).sorted { $0.createdAt > $1.createdAt }
+    // MARK: - Reading
+
+    /// Opinions home: every topic, newest first. The server has no "featured"
+    /// flag (the package's sample data had one), so all of them show.
+    var homeTopics: [Topic] { homeIds.compactMap { topicsById[$0] } }
+
+    public func topic(id: String) -> Topic? { topicsById[id] }
+
+    func thread(_ topicId: String) -> ThreadState? { threads[topicId] }
+
+    /// A thread's opinions in the server's order — best score, then more
+    /// upvotes, then newest — with one you just posted on top.
+    func threadOpinions(_ topicId: String) -> [Opinion] {
+        threads[topicId]?.ids.compactMap { opinionsById[$0] } ?? []
     }
 
-    public func topic(id: String) -> Topic? { topics.first { $0.id == id } }
+    /// My Opinions, newest first.
+    var mine: [Opinion] { mineIds.compactMap { opinionsById[$0] } }
 
-    public func rankedOpinions(topicId: String) -> [Opinion] {
-        opinions
-            .filter { $0.topicId == topicId }
-            .sorted { a, b in
-                let av = votes[a.id]
-                let bv = votes[b.id]
-                let ascore = a.upvotes + (av == .up ? 1 : 0) - (a.downvotes + (av == .down ? 1 : 0))
-                let bscore = b.upvotes + (bv == .up ? 1 : 0) - (b.downvotes + (bv == .down ? 1 : 0))
-                if ascore != bscore { return ascore > bscore }
-                return a.createdAt > b.createdAt
+    /// Saved → Opinions. Unsaving one drops it from here at once.
+    var savedTopics: [Topic] { savedTopicIds.compactMap { topicsById[$0] }.filter(\.isSaved) }
+    var savedOpinions: [Opinion] { savedOpinionIds.compactMap { opinionsById[$0] }.filter(\.isSaved) }
+
+    /// The slug an opinion's share link uses, from its own topic reference or
+    /// the topic it was loaded with.
+    func slug(for opinion: Opinion) -> String? {
+        opinion.topic?.slug ?? topicsById[opinion.topicId]?.slug
+    }
+
+    // MARK: - Loading
+
+    /// The home list. The first call loads; later ones (the home showing
+    /// again, pull to refresh) re-read the first page and merge it in, so a
+    /// refresh brings new topics without cutting off what was paged in below.
+    func loadHome() async {
+        if homePhase != .loaded { homePhase = .loading }
+        do {
+            let page = try await service.topics()
+            put(page.topics)
+            let ids = page.topics.map(\.id)
+            if let last = page.topics.last, page.nextCursor != nil {
+                // The page now *is* everything down to its last topic; what
+                // was paged in below that stays, with the cursor that got it.
+                let below = homeIds.filter { id in
+                    guard !ids.contains(id), let t = topicsById[id] else { return false }
+                    return (t.createdAt, t.id) < (last.createdAt, last.id)
+                }
+                homeIds = ids + below
+                if below.isEmpty { homeCursor = page.nextCursor }
+            } else {
+                homeIds = ids
+                homeCursor = page.nextCursor
             }
-    }
-
-    public var mine: [Opinion] {
-        opinions.filter { $0.authorId == viewer.opinionId }.sorted { $0.createdAt > $1.createdAt }
-    }
-
-    public func toggleVote(_ id: String, _ dir: VoteDir) {
-        if votes[id] == dir { votes[id] = nil } else { votes[id] = dir }
-    }
-
-    public func toggleSaveOpinion(_ id: String) {
-        if savedOpinions.contains(id) { savedOpinions.remove(id) } else { savedOpinions.insert(id) }
-    }
-
-    public func toggleSaveTopic(_ id: String) {
-        if savedTopics.contains(id) { savedTopics.remove(id) } else { savedTopics.insert(id) }
-    }
-
-    public func recordTopicView(_ id: String) { bump(key: "t:\(id)") { topic in
-        guard topic.id == id else { return topic }
-        var next = topic
-        next.views += 1
-        return next
-    }}
-
-    public func recordOpinionView(_ id: String) {
-        let stamp = "o:\(id)"
-        guard !cooling(stamp) else { return }
-        mark(stamp)
-        opinions = opinions.map { item in
-            guard item.id == id else { return item }
-            var next = item
-            next.views += 1
-            return next
+            homePhase = .loaded
+        } catch {
+            if Self.isCancellation(error) {
+                if homePhase == .loading { homePhase = .idle }
+            } else if homePhase != .loaded {
+                homePhase = .failed(Self.message(error, fallback: "Couldn't load opinions."))
+            }
         }
     }
 
-    public func createTopic(slug raw: String, description: String, logo: Data?) -> String? {
-        let slug = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let desc = description.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) != nil else { return nil }
-        guard !desc.isEmpty, description.count <= 200 else { return nil }
-        guard !topics.contains(where: { $0.slug.lowercased() == slug.lowercased() }) else { return nil }
-        let topic = Topic(
-            id: "topic-\(slug.lowercased())",
-            slug: slug,
-            name: "L.\(slug)",
-            description: desc,
-            opinionCount: 0,
-            views: 0,
-            featured: true,
-            createdAt: .now,
-            logoData: logo,
-            creatorHandle: viewer.handle
-        )
-        topics.insert(topic, at: 0)
-        toast = "Topic created"
-        return topic.id
+    func loadMoreHome() async {
+        guard let cursor = homeCursor, !homeLoadingMore else { return }
+        homeLoadingMore = true
+        defer { homeLoadingMore = false }
+        guard let page = try? await service.topics(cursor: cursor) else { return }
+        put(page.topics)
+        homeIds = Self.unique(homeIds + page.topics.map(\.id))
+        homeCursor = page.nextCursor
     }
 
-    public func postOpinion(topicId: String, text: String) -> String? {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, text.count <= 5000 else { return nil }
-        guard let index = topics.firstIndex(where: { $0.id == topicId }) else { return nil }
-        let id = "op-\(Int(Date().timeIntervalSince1970))"
-        opinions.insert(
-            Opinion(
-                id: id,
-                topicId: topicId,
-                authorId: viewer.opinionId,
-                text: body,
-                upvotes: 0,
-                downvotes: 0,
-                views: 0,
-                createdAt: .now,
-                avatarSeed: id
-            ),
-            at: 0
+    /// Loads the viewer's opinion ID unless it's here already. Never throws:
+    /// without it the compose sheet says it without the ID.
+    func ensureViewer() async {
+        guard viewer == nil, !viewerLoading else { return }
+        viewerLoading = true
+        defer { viewerLoading = false }
+        if let page = try? await service.mine(), let viewer = Self.viewer(from: page) {
+            self.viewer = viewer
+        }
+    }
+
+    /// A topic's thread from the top, with `focus` — an opinion to land on —
+    /// included even when it isn't on the first page.
+    func loadThread(_ topicId: String, focus: String? = nil) async {
+        if threads[topicId]?.phase != .loaded {
+            var state = threads[topicId] ?? ThreadState()
+            state.phase = .loading
+            threads[topicId] = state
+        }
+        do {
+            let page = try await service.thread(topicId, focus: focus)
+            put([page.topic])
+            let list = page.opinions + (page.focus.map { [$0] } ?? [])
+            put(list)
+            threads[page.topic.id] = ThreadState(
+                ids: ranked(Self.unique(list.map(\.id))), cursor: page.nextCursor, phase: .loaded
+            )
+            // Asked for by slug: the thread lives under the topic's id.
+            if page.topic.id != topicId { threads[topicId] = nil }
+        } catch {
+            if Self.isCancellation(error) {
+                if threads[topicId]?.phase == .loading { threads[topicId]?.phase = .idle }
+            } else if Self.isNotFound(error) {
+                // Deleted (or its creator's account is gone): nothing can open it now.
+                removeTopicLocally(topicId)
+                threads[topicId] = ThreadState(phase: .missing)
+            } else if threads[topicId]?.phase != .loaded {
+                threads[topicId]?.phase = .failed(Self.message(error, fallback: "Couldn't load this topic."))
+            }
+        }
+    }
+
+    func loadMoreThread(_ topicId: String) async {
+        guard let state = threads[topicId], let cursor = state.cursor, !state.loadingMore else { return }
+        threads[topicId]?.loadingMore = true
+        defer { threads[topicId]?.loadingMore = false }
+        guard let page = try? await service.thread(topicId, cursor: cursor) else { return }
+        put(page.opinions)
+        // The thread may have gone meanwhile (deleted): don't bring it back.
+        guard let current = threads[topicId] else { return }
+        threads[topicId]?.ids = ranked(Self.unique(current.ids + page.opinions.map(\.id)))
+        threads[topicId]?.cursor = page.nextCursor
+    }
+
+    /// My Opinions from the top (it also brings the viewer's opinion ID).
+    func loadMine() async {
+        if minePhase != .loaded { minePhase = .loading }
+        do {
+            let page = try await service.mine()
+            if let viewer = Self.viewer(from: page) { self.viewer = viewer }
+            put(page.opinions)
+            mineIds = page.opinions.map(\.id)
+            mineCursor = page.nextCursor
+            minePhase = .loaded
+        } catch {
+            if Self.isCancellation(error) {
+                if minePhase == .loading { minePhase = .idle }
+            } else if minePhase != .loaded {
+                minePhase = .failed(Self.message(error, fallback: "Couldn't load your opinions."))
+            }
+        }
+    }
+
+    func loadMoreMine() async {
+        guard let cursor = mineCursor, !mineLoadingMore else { return }
+        mineLoadingMore = true
+        defer { mineLoadingMore = false }
+        guard let page = try? await service.mine(cursor: cursor) else { return }
+        put(page.opinions)
+        mineIds = Self.unique(mineIds + page.opinions.map(\.id))
+        mineCursor = page.nextCursor
+    }
+
+    /// Saved → Opinions: the saved L.Topics and opinions, newest save first.
+    func loadSaved() async {
+        if savedPhase != .loaded { savedPhase = .loading }
+        do {
+            let page = try await service.saved()
+            put(page.topics)
+            put(page.opinions)
+            savedTopicIds = page.topics.map(\.id)
+            savedOpinionIds = page.opinions.map(\.id)
+            savedPhase = .loaded
+        } catch {
+            if Self.isCancellation(error) {
+                if savedPhase == .loading { savedPhase = .idle }
+            } else if savedPhase != .loaded {
+                savedPhase = .failed(Self.message(error, fallback: "Couldn't load your saved opinions."))
+            }
+        }
+    }
+
+    // MARK: - Votes and saves
+
+    /// The viewer's one vote on an opinion: the same arrow again takes it
+    /// back, the other one replaces it. The counts move at once by the
+    /// difference (the server's counts already include the viewer's vote —
+    /// the package added +1 on top of its sample counts) and settle on the
+    /// server's answer; a failure puts them back and says so. The thread
+    /// re-ranks on that answer only, so the row doesn't jump from under the
+    /// finger. The returned task is the request (tests await it).
+    @discardableResult
+    func vote(_ id: String, _ dir: VoteDir) -> Task<Void, Never> {
+        guard let before = opinionsById[id] else { return Task {} }
+        let next: VoteDir? = before.myVote == dir ? nil : dir
+        opinionsById[id] = before.voting(next)
+        let generation = bump("vote:\(id)")
+        return Task {
+            do {
+                let fresh = try await service.vote(id, dir: next)
+                guard generations["vote:\(id)"] == generation, opinionsById[id] != nil else { return }
+                // Only the vote: a save still on its way keeps its bookmark.
+                opinionsById[id]?.myVote = fresh.myVote
+                opinionsById[id]?.upvotes = fresh.upvotes
+                opinionsById[id]?.downvotes = fresh.downvotes
+                rerank(fresh.topicId)
+            } catch {
+                guard generations["vote:\(id)"] == generation, opinionsById[id] != nil else { return }
+                opinionsById[id]?.myVote = before.myVote
+                opinionsById[id]?.upvotes = before.upvotes
+                opinionsById[id]?.downvotes = before.downvotes
+                toast = Self.message(error, fallback: "Couldn't save your vote.")
+            }
+        }
+    }
+
+    @discardableResult
+    func toggleSaveOpinion(_ id: String) -> Task<Void, Never> {
+        guard let before = opinionsById[id] else { return Task {} }
+        let saved = !before.isSaved
+        opinionsById[id]?.isSaved = saved
+        if saved, !savedOpinionIds.contains(id) { savedOpinionIds.insert(id, at: 0) }
+        let generation = bump("save:o:\(id)")
+        return Task {
+            do {
+                try await service.saveOpinion(id, saved: saved)
+            } catch {
+                guard generations["save:o:\(id)"] == generation, opinionsById[id] != nil else { return }
+                opinionsById[id]?.isSaved = before.isSaved
+                toast = Self.message(error, fallback: "Couldn't save the opinion.")
+            }
+        }
+    }
+
+    @discardableResult
+    func toggleSaveTopic(_ id: String) -> Task<Void, Never> {
+        guard let before = topicsById[id] else { return Task {} }
+        let saved = !before.isSaved
+        topicsById[id]?.isSaved = saved
+        if saved, !savedTopicIds.contains(id) { savedTopicIds.insert(id, at: 0) }
+        let generation = bump("save:t:\(id)")
+        return Task {
+            do {
+                try await service.saveTopic(id, saved: saved)
+            } catch {
+                guard generations["save:t:\(id)"] == generation, topicsById[id] != nil else { return }
+                topicsById[id]?.isSaved = before.isSaved
+                toast = Self.message(error, fallback: "Couldn't save the topic.")
+            }
+        }
+    }
+
+    // MARK: - Views
+
+    /// A topic card or thread came into view. Batched, see `flushViews`.
+    func noteTopicSeen(_ id: String, at now: Date = .now) {
+        guard fresh("t:\(id)", now) else { return }
+        pendingTopicViews.append(id)
+        scheduleViewFlush()
+    }
+
+    func noteOpinionSeen(_ id: String, at now: Date = .now) {
+        guard fresh("o:\(id)", now) else { return }
+        pendingOpinionViews.append(id)
+        scheduleViewFlush()
+    }
+
+    /// Sends the views noted since the last batch — one request per 50
+    /// topics / 100 opinions, the API's caps — and shows the fresh totals it
+    /// answers with. The server counts one view per viewer per hour; the
+    /// client only keeps the same id from going out twice within that hour.
+    /// A lost view isn't worth an error.
+    func flushViews() async {
+        // Called directly (tests): the scheduled batch would find nothing left.
+        viewFlush?.cancel()
+        viewFlush = nil
+        await sendPendingViews()
+    }
+
+    private func sendPendingViews() async {
+        while !pendingTopicViews.isEmpty || !pendingOpinionViews.isEmpty {
+            let topics = Array(pendingTopicViews.prefix(OpinionsService.maxTopicViews))
+            let opinions = Array(pendingOpinionViews.prefix(OpinionsService.maxOpinionViews))
+            pendingTopicViews.removeFirst(topics.count)
+            pendingOpinionViews.removeFirst(opinions.count)
+            guard let counts = try? await service.recordViews(topicIds: topics, opinionIds: opinions) else { continue }
+            for (id, views) in counts.topics where topicsById[id] != nil { topicsById[id]?.views = views }
+            for (id, views) in counts.opinions where opinionsById[id] != nil { opinionsById[id]?.views = views }
+        }
+    }
+
+    private func fresh(_ key: String, _ now: Date) -> Bool {
+        if let at = lastSeen[key], now.timeIntervalSince(at) < 60 * 60 { return false }
+        lastSeen[key] = now
+        return true
+    }
+
+    private func scheduleViewFlush() {
+        guard viewFlush == nil else { return }
+        // Weak: a store dropped meanwhile (another account signed in — MainTabView
+        // makes a new one) mustn't report its views under the next account's token.
+        viewFlush = Task { [weak self, viewDelay] in
+            try? await Task.sleep(for: viewDelay)
+            guard let self, !Task.isCancelled else { return }
+            viewFlush = nil
+            await sendPendingViews()
+        }
+    }
+
+    // MARK: - Writing
+
+    /// Starts an L.Topic and puts it first on home. Throws for the form to
+    /// show — `APIError.conflict` when the name is taken.
+    func createTopic(slug: String, description: String, logo: String?) async throws -> Topic {
+        let topic = try await service.createTopic(
+            slug: slug.trimmingCharacters(in: .whitespacesAndNewlines),
+            description: description.trimmingCharacters(in: .whitespacesAndNewlines),
+            logo: logo
         )
-        topics[index].opinionCount += 1
+        put([topic])
+        homeIds = [topic.id] + homeIds.filter { $0 != topic.id }
+        toast = "Topic created"
+        return topic
+    }
+
+    /// Posts an opinion as the viewer's opinion ID, on top of its thread and My
+    /// Opinions. Throws for the compose sheet, which keeps the draft — the
+    /// server rolls a failed post back, so trying again can't double it.
+    func postOpinion(topicId: String, text: String, avatarSeed: String) async throws -> Opinion {
+        var opinion = try await service.postOpinion(
+            topicId: topicId, text: text.trimmingCharacters(in: .whitespacesAndNewlines), avatarSeed: avatarSeed
+        )
+        if let topic = topicsById[topicId] {
+            opinion.topic = TopicRef(topic)
+            topicsById[topicId]?.opinionCount += 1
+        }
+        put([opinion])
+        if let ids = threads[topicId]?.ids { threads[topicId]?.ids = [opinion.id] + ids.filter { $0 != opinion.id } }
+        if minePhase == .loaded { mineIds = [opinion.id] + mineIds.filter { $0 != opinion.id } }
         toast = "Opinion posted"
-        return id
+        return opinion
+    }
+
+    /// Deletes one of the viewer's own opinions (the server refuses anyone
+    /// else's): it leaves the thread, My Opinions and Saved, and its topic's
+    /// count drops. False after a failure, which toasts.
+    @discardableResult
+    func deleteOpinion(_ id: String) async -> Bool {
+        do {
+            try await service.deleteOpinion(id)
+        } catch let error where Self.isNotFound(error) {
+            // Already gone: drop it here too.
+        } catch {
+            toast = Self.message(error, fallback: "Couldn't delete the opinion.")
+            return false
+        }
+        if let topicId = opinionsById[id]?.topicId, let count = topicsById[topicId]?.opinionCount {
+            topicsById[topicId]?.opinionCount = max(0, count - 1)
+        }
+        removeOpinionsLocally([id])
+        toast = "Opinion deleted"
+        return true
+    }
+
+    /// The creator deleting their topic and every opinion in it (the server
+    /// checks it's theirs). It leaves every list, and the Opinions screens go
+    /// back to home — no screen is left showing it.
+    @discardableResult
+    func deleteTopic(_ id: String) async -> Bool {
+        do {
+            try await service.deleteTopic(id)
+        } catch let error where Self.isNotFound(error) {
+            // Already gone.
+        } catch {
+            toast = Self.message(error, fallback: "Couldn't delete the topic.")
+            return false
+        }
+        removeTopicLocally(id)
+        path = []
+        toast = "Topic deleted"
+        return true
+    }
+
+    /// Reports someone else's opinion (anonymous content needs a report path).
+    @discardableResult
+    func report(_ id: String) -> Task<Void, Never> {
+        Task {
+            do {
+                try await service.report(id, reason: "inappropriate")
+                toast = "Reported. Thanks for letting us know."
+            } catch {
+                toast = Self.message(error, fallback: "Couldn't report the opinion.")
+            }
+        }
+    }
+
+    /// The Create a Topic form's live check: false when the name is taken, nil
+    /// when it couldn't be checked (the create call's 409 still catches it).
+    func slugAvailable(_ slug: String) async -> Bool? {
+        try? await service.slugAvailable(slug)
     }
 
     public func shareURL(topic: Topic, opinionId: String? = nil) -> URL {
-        var path = "/opinions/\(topic.slug)"
+        shareURL(slug: topic.slug, opinionId: opinionId)
+    }
+
+    public func shareURL(slug: String, opinionId: String? = nil) -> URL {
+        var path = "/opinions/\(slug)"
         if let opinionId { path += "/\(opinionId)" }
         return URL(string: Self.site + path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!)!
     }
 
-    private func bump(key: String, change: (Topic) -> Topic) {
-        guard !cooling(key) else { return }
-        mark(key)
-        let id = String(key.dropFirst(2))
-        topics = topics.map { $0.id == id ? change($0) : $0 }
+    // MARK: - Helpers
+
+    /// What to tell the user about a failed call: the server's own message for
+    /// a 4xx it explained, the offline text when offline, else `fallback`.
+    static func message(_ error: Error, fallback: String) -> String {
+        guard let api = error as? APIError else { return fallback }
+        switch api {
+        case .server(let status, _, _) where status >= 500: return fallback
+        case .decoding, .invalidResponse: return fallback
+        default: return api.errorDescription ?? fallback
+        }
     }
 
-    private func cooling(_ key: String) -> Bool {
-        let map = defaults.dictionary(forKey: seenKey) as? [String: Double] ?? [:]
-        guard let at = map[key] else { return false }
-        return Date().timeIntervalSince1970 - at < cooldown
+    static func isNotFound(_ error: Error) -> Bool {
+        if case .notFound = error as? APIError { return true }
+        return false
     }
 
-    private func mark(_ key: String) {
-        var map = defaults.dictionary(forKey: seenKey) as? [String: Double] ?? [:]
-        map[key] = Date().timeIntervalSince1970
-        defaults.set(map, forKey: seenKey)
+    /// A screen's load cancelled because the screen went away — not a failure.
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if case .network(let urlError) = error as? APIError, urlError.code == .cancelled { return true }
+        return false
     }
-}
 
-enum SampleOpinions {
-    private static let ago = Date(timeIntervalSince1970: 1_759_228_020)
-    private static func hours(_ n: Int) -> Date { ago.addingTimeInterval(TimeInterval(-n * 3600)) }
-    private static func days(_ n: Int) -> Date { ago.addingTimeInterval(TimeInterval(-n * 86400)) }
+    private static func viewer(from page: OpinionsService.MinePage) -> Viewer? {
+        guard let id = page.opinionId?.trimmingCharacters(in: .whitespaces), !id.isEmpty else { return nil }
+        return Viewer(opinionId: id, handle: page.handle ?? "")
+    }
 
-    static let topics: [Topic] = [
-        Topic(id: "delhi", slug: "delhiprotest2026", name: "L.Delhiprotest2026", description: "Farmer protests near Jantar Mantar this week. What do you think about how the government is handling it? Share your take.", opinionCount: 247, views: 18420, featured: true, createdAt: days(3), creatorHandle: "meera"),
-        Topic(id: "genz", slug: "genzvoice", name: "L.GenZvoice", description: "What do people over 30 not understand about our generation? Speak freely, no judgment.", opinionCount: 1203, views: 90210, featured: true, createdAt: days(14), creatorHandle: "arjun"),
-        Topic(id: "diwali", slug: "diwali2026", name: "L.Diwali2026", description: "Diwali plans, family drama, sweet recipes, or fireworks debate — whatever's on your mind this festival season.", opinionCount: 89, views: 6400, featured: true, createdAt: days(5), creatorHandle: "diya"),
-        Topic(id: "wfh", slug: "workfromhome", name: "L.WorkFromHome", description: "Is WFH still a thing in your company? Are they forcing you back? How's the fight going?", opinionCount: 512, views: 22150, featured: true, createdAt: days(7), creatorHandle: "kabir"),
-        Topic(id: "cricket", slug: "cricketvsfootball", name: "L.CricketvsFootball", description: "Cricket or football — which one actually owns the weekend, and why is this argument never finished?", opinionCount: 156, views: 11880, featured: false, createdAt: days(4), creatorHandle: "rohan"),
-    ]
+    private static func unique(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
+    }
 
-    static let opinions: [Opinion] = [
-        op("d-media", "delhi", "opnion4K2X9P", "The way this is being covered makes the protest look like a traffic problem. It is about prices and broken promises.", 210, 8, 4820, hours(2)),
-        op("d-middle", "delhi", "opnionM3Q8L1", "I walked past yesterday. Most people were sitting quietly. The loud part is only what reaches the cameras.", 140, 6, 3104, hours(5)),
-        op("d-mine", "delhi", OpinionsStore.myID, "If the government wants this to end, it has to answer the price question in public, not in a closed meeting.", 70, 5, 980, hours(11)),
-        op("g-rent", "genz", "opnionG4M8Q1", "You tell us to move out and be independent, then act shocked that rent is the whole salary.", 640, 20, 24080, hours(3)),
-        op("g-mine", "genz", OpinionsStore.myID, "We are not lazy. We are refusing to call unpaid overtime a personality.", 300, 12, 12110, hours(9)),
-        op("w-katli", "diwali", "opnionK9J2V6", "Mom's kaju katli recipe just hits different. No shop can match it.", 145, 3, 5102, hours(1)),
-        op("w-mine", "diwali", OpinionsStore.myID, "The best part of Diwali is the four days before when nobody expects productivity.", 89, 4, 2210, hours(7)),
-        op("f-pass", "wfh", OpinionsStore.myID, "My company just quietly stopped renewing coworking passes. Nobody said 'come back' but the pressure is real.", 234, 11, 7340, hours(2)),
-        op("c-mine", "cricket", OpinionsStore.myID, "Football has the better ninety minutes. Cricket has the better whole day. I am not choosing.", 88, 7, 3220, hours(6)),
-        op("c-sunday", "cricket", "opnionB8V3Q7", "A Sunday without a cricket broadcast still feels like the wifi is down.", 19, 2, 540, days(2)),
-    ]
+    /// Thread order, as the server sorts it: best score, then more upvotes,
+    /// then newest.
+    static func ranksBefore(_ a: Opinion, _ b: Opinion) -> Bool {
+        if a.score != b.score { return a.score > b.score }
+        if a.upvotes != b.upvotes { return a.upvotes > b.upvotes }
+        if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
+        return a.id > b.id
+    }
 
-    private static func op(_ id: String, _ topic: String, _ author: String, _ text: String, _ up: Int, _ down: Int, _ views: Int, _ at: Date) -> Opinion {
-        Opinion(id: id, topicId: topic, authorId: author, text: text, upvotes: up, downvotes: down, views: views, createdAt: at, avatarSeed: id)
+    private func ranked(_ ids: [String]) -> [String] {
+        ids.compactMap { opinionsById[$0] }.sorted(by: Self.ranksBefore).map(\.id)
+    }
+
+    private func rerank(_ topicId: String) {
+        guard let ids = threads[topicId]?.ids else { return }
+        threads[topicId]?.ids = ranked(ids)
+    }
+
+    private func bump(_ key: String) -> Int {
+        let next = (generations[key] ?? 0) + 1
+        generations[key] = next
+        return next
+    }
+
+    private func put(_ list: [Topic]) {
+        guard !list.isEmpty else { return }
+        var next = topicsById
+        for topic in list { next[topic.id] = topic }
+        topicsById = next
+    }
+
+    /// Only My Opinions and Saved rows carry `topic`; a thread page or a vote
+    /// answer has the same opinion without it, so the one we have is kept.
+    private func put(_ list: [Opinion]) {
+        guard !list.isEmpty else { return }
+        var next = opinionsById
+        for var opinion in list {
+            if opinion.topic == nil { opinion.topic = next[opinion.id]?.topic }
+            next[opinion.id] = opinion
+        }
+        opinionsById = next
+    }
+
+    private func removeOpinionsLocally(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        opinionsById = opinionsById.filter { !ids.contains($0.key) }
+        for (topicId, state) in threads where state.ids.contains(where: ids.contains) {
+            threads[topicId]?.ids = state.ids.filter { !ids.contains($0) }
+        }
+        mineIds.removeAll(where: ids.contains)
+        savedOpinionIds.removeAll(where: ids.contains)
+        pendingOpinionViews.removeAll(where: ids.contains)
+    }
+
+    private func removeTopicLocally(_ id: String) {
+        topicsById[id] = nil
+        threads[id] = nil
+        homeIds.removeAll { $0 == id }
+        savedTopicIds.removeAll { $0 == id }
+        pendingTopicViews.removeAll { $0 == id }
+        removeOpinionsLocally(Set(opinionsById.values.filter { $0.topicId == id }.map(\.id)))
+        if openRequest?.topicId == id { openRequest = nil }
     }
 }

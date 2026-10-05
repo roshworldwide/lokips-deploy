@@ -56,6 +56,13 @@ the app satisfies complete strict concurrency. Every `*Service` type
 (`AuthService`, `PostService`, `MessageService`, …) wraps it; 26 of them, roughly
 mirroring the backend's route modules.
 
+> **`client.request(_:)` — the no-return variant — never looks at the status
+> code.** It only `perform`s; the 401/403/404/409 mapping lives in `decode`,
+> which only `request(_:as:)` reaches. A DELETE sent through `request(_:)` that
+> the server refuses "succeeds" silently. When a failure must surface, use
+> `_ = try await client.request(endpoint, as: EmptyResponse.self)` (as
+> `OpinionsService` does) — `EmptyResponse` decodes any JSON body.
+
 The JWT lives in the **Keychain** (via KeychainAccess), not `UserDefaults`, and
 is sent as `Authorization: Bearer`. `MultiAccountStore` supports multiple signed-in
 accounts, so token handling is per-account — check it before touching auth.
@@ -76,20 +83,58 @@ lanes do that manually.
 
 ## Opinions
 
-`Features/Opinions/` (since 1.0.15) is an app copy of the "LokipsOpinions"
-package — the reference design the other clients' vote triangles and layout
-follow — running on **sample data on the device** (`SampleOpinions` in
-`OpinionsModel.swift`); there is no Opinions API client yet, unlike web and
-Android. `MainTabView` owns the one `OpinionsStore`, shows `OpinionsRootView`
-over the tabs (not a sixth tab), forces the window light while it's up
-(`LightOnlyScreenKey`), and exposes the store as `\.opinionsStore`.
-`OpinionsSaved.swift` is the app-side glue: Saved → Opinions lists saved
-L.Topics and opinions, and a tap posts `.lokipsOpenOpinion` → MainTabView sets
-`store.openRequest` → the root view pushes that thread. Blank 65 C here: the
-votes stay SF `arrowtriangle.*`, an opinion's views sit apart from its votes,
-the compose sheet shows "You'll appear as <opinion ID>" above the editor, and
-the editor is outlined (blue while focused) with a placeholder and a blue caret
-and takes focus when the sheet opens, so it's plain where you're typing.
+`Features/Opinions/` (since 1.0.15) keeps the "LokipsOpinions" package's
+screens and look — the reference design the other clients' vote triangles and
+layout follow — and since Blank 67 (2026-10-05) runs on the **Opinions API**
+(`backend/src/routes/opinions.routes.ts`, the one web and Android use) through
+`Services/OpinionsService.swift`. The package's `SampleOpinions` and its fixed
+viewer (@bapu / `opnion7X9K2M`) are gone.
+
+- `OpinionsStore` (`OpinionsModel.swift`) is `@MainActor @Observable`: topics
+  and opinions live once each, by id (`topicsById` / `opinionsById`), and the
+  lists — home, each thread, My Opinions, Saved — keep ids, so a vote, save,
+  view or delete shows on every screen at once (web's `store.ts` works the
+  same way). Home is every topic newest first (the server has no "featured"
+  flag), keyset-paged; re-shown, it merges a fresh first page in. Threads are
+  offset-paged in the server's order (score, upvotes, newest) with `?focus=`.
+- The viewer's opinion ID comes from `GET /opinions/me` (compose sheet, "My
+  ID"). Ownership is the server's `isMine` (topics and opinions).
+- **The server's vote counts already include your vote** — a vote moves the
+  counts by the difference at once, settles on the answer (re-ranking only
+  then) and rolls back with a toast on failure; a per-item generation keeps a
+  late answer from undoing a later tap. Saves work the same way; `isSaved`
+  comes from the server.
+- Views are batched: `noteTopicSeen` / `noteOpinionSeen` → one `POST
+  /opinions/views` 1.5 s later (≤50 topics / 100 opinions per request), each
+  id at most once an hour from the client; the server counts once an hour too.
+- A topic logo is sent as a `data:image/jpeg;base64,…` URL of a 160 px square
+  (`OpinionsLogo.encode`: centre crop, flattened onto white, quality stepped
+  down to fit the API's 200,000-character cap) — any image UIKit reads, HEIC
+  included. Create a Topic checks the name live (`/opinions/slug-available`)
+  and shows a 409 under the name; posting an opinion shows a spinner and keeps
+  the draft with an inline error on failure.
+- The ⋯ (the feed post card's menu): on every opinion — your own → "Delete
+  opinion" (confirmed), anyone else's → "Report opinion" (toast); in a thread's
+  bar for the topic's creator → "Delete L.x?" (confirmed). The navigation
+  stack lives in the store (`path`), so a deleted topic's thread pops to the
+  Opinions home; topic cards in lists have no ⋯ (as on Android).
+
+`MainTabView` owns the one store — RootView's `.id(user.id)` makes a new one
+per account — shows `OpinionsRootView` over the tabs (not a sixth tab), forces
+the window light while it's up (`LightOnlyScreenKey`), and exposes the store as
+`\.opinionsStore`. `OpinionsSaved.swift` is the app-side glue: Saved →
+Opinions loads `GET /opinions/saved` each time it shows, and a tap posts
+`.lokipsOpenOpinion` → MainTabView sets `store.openRequest` → the root view
+pushes that thread (which loads the topic itself if it isn't cached). Blank 65 C
+here: the votes stay SF `arrowtriangle.*`, an opinion's views sit apart from
+its votes, the compose sheet shows "You'll appear as <opinion ID>" above the
+editor, and the editor is outlined (blue while focused) with a placeholder and
+a blue caret and takes focus when the sheet opens.
+
+Tests: `OpinionsStoreTests` drive the store through a stubbed `URLSession`;
+`LokipsiOSUITests/OpinionsServerTour` runs the screens against a local backend
+seeded by `tools/seed_navbar_tour.sh` then `tools/seed_opinions_tour.sh`
+(re-run the latter before each tour — it wipes the Opinions tables).
 
 ## Gotchas
 

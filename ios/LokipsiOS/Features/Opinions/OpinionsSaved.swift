@@ -23,37 +23,59 @@ extension Notification.Name {
 
 /// Saved → Opinions (client 2026-10-03; the package README: "Saved items
 /// belong in the existing Lokips save section"): the L.Topics and opinions
-/// saved in Opinions. A tap opens the topic's thread, at the opinion.
+/// saved in Opinions, from `GET /opinions/saved` (newest save first) — so
+/// they're the account's, on any device, and survive a relaunch. A tap opens
+/// the topic's thread, at the opinion.
 struct SavedOpinionsList: View {
     @Environment(\.opinionsStore) private var store
 
     var body: some View {
-        let topics = store.topics.filter { store.savedTopics.contains($0.id) }
-        let opinions = store.opinions
-            .filter { store.savedOpinions.contains($0.id) }
-            .sorted { $0.createdAt > $1.createdAt }
-        if topics.isEmpty && opinions.isEmpty {
-            EmptyStateView(
-                systemImage: "bookmark",
-                title: "No saved opinions yet",
-                message: "Save an L.Topic or an opinion with its bookmark in Opinions to keep it here."
-            )
-            .padding(.top, 40)
-            Spacer()
-        } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if !topics.isEmpty {
-                        header("L.Topics")
-                        ForEach(topics) { topic in topicRow(topic) }
-                    }
-                    if !opinions.isEmpty {
-                        header("Opinions")
-                        ForEach(opinions) { opinion in opinionRow(opinion) }
+        let topics = store.savedTopics
+        let opinions = store.savedOpinions
+        VStack(spacing: 0) {
+            if topics.isEmpty && opinions.isEmpty {
+                switch store.savedPhase {
+                case .idle, .loading:
+                    ProgressView().padding(40).frame(maxWidth: .infinity)
+                case .failed(let message):
+                    EmptyStateView(
+                        systemImage: "exclamationmark.triangle",
+                        title: message,
+                        message: nil,
+                        action: ("Try again", { Task { await store.loadSaved() } })
+                    )
+                    .padding(.top, 40)
+                case .loaded, .missing:
+                    EmptyStateView(
+                        systemImage: "bookmark",
+                        title: "No saved opinions yet",
+                        message: "Save an L.Topic or an opinion with its bookmark in Opinions to keep it here."
+                    )
+                    .padding(.top, 40)
+                }
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if !topics.isEmpty {
+                            header("L.Topics")
+                            ForEach(topics) { topic in topicRow(topic) }
+                        }
+                        if !opinions.isEmpty {
+                            header("Opinions")
+                            ForEach(opinions) { opinion in opinionRow(opinion) }
+                        }
                     }
                 }
+                // Its own refresh: SavedView's reloads the other tabs. A Task,
+                // as SwiftUI cancels the action's own when the list redraws.
+                .refreshable { await Task { await store.loadSaved() }.value }
             }
         }
+        // Each time the tab shows: saves made in Opinions since then are in.
+        .task { await store.loadSaved() }
+        // Votes, deletes and reports from these rows say how they went here.
+        .opinionsToast(store)
     }
 
     private func header(_ title: String) -> some View {
@@ -99,7 +121,8 @@ struct SavedOpinionsList: View {
 
     private func opinionRow(_ opinion: Opinion) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let topic = store.topic(id: opinion.topicId) {
+            // The row carries its topic (GET /opinions/saved).
+            if let topic = opinion.topic ?? store.topic(id: opinion.topicId).map(TopicRef.init) {
                 Button { open(topic.id, opinion.id) } label: {
                     Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue)
                 }
@@ -119,6 +142,7 @@ struct SavedOpinionsList: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { LokipsColor.line.frame(height: 1) }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved-opinion-\(opinion.id)")
     }
 }

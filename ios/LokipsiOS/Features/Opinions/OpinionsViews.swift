@@ -2,20 +2,23 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-// Lokips app copy of the LokipsOpinions package ("ios_opinions file/"), kept
-// line for line. Changes, each marked where it is: OpinionsRootView can take
-// the app's store, HomeView gets the drawer avatar every root screen has,
-// HomeView's `open` is wrapped in a closure, and the logo picker's label
+// Lokips app copy of the LokipsOpinions package ("ios_opinions file/"): the
+// package's screens and look. Changes, each marked where it is: OpinionsRootView
+// can take the app's store, HomeView gets the drawer avatar every root screen
+// has, HomeView's `open` is wrapped in a closure, and the logo picker's label
 // captures its values — the first two to fit the app (state that survives
 // leaving Opinions, a way back), the other two so this builds (the package as
 // shipped didn't) with no strict-concurrency warnings. Since 2026-10-03, at the
 // client's request: more room between an opinion's votes and its views, the
 // writer's anonymous identity at the top of the compose sheet (it was under
 // the editor, behind the keyboard), and OpinionsRootView opening a thread the
-// Saved page asks for (`OpinionsStore.openRequest`).
+// Saved page asks for (`OpinionsStore.openRequest`). Since Blank 67
+// (2026-10-05): the screens run on the Opinions API — loading, empty and error
+// states, paging, a spinner and an inline error while creating or posting —
+// and every opinion has the feed post card's ⋯ (delete your own, report
+// anyone else's), as does a thread's bar for the topic's creator.
 public struct OpinionsRootView: View {
     @State private var store = OpinionsStore()
-    @State private var path: [OpinionsRoute] = []
     @State private var composeTopic: Topic?
     @State private var focusOpinion: String?
 
@@ -26,27 +29,29 @@ public struct OpinionsRootView: View {
     init(store: OpinionsStore) { _store = State(initialValue: store) }
 
     public var body: some View {
-        NavigationStack(path: $path) {
+        // Lokips: the stack lives in the store, so deleting a topic can leave
+        // its thread (OpinionsStore.deleteTopic).
+        NavigationStack(path: $store.path) {
             // A closure: HomeView's `open` takes only the topic, and a function
             // reference keeps openThread's defaulted second parameter.
-            HomeView(store: store, open: { openThread($0) }, compose: { composeTopic = $0 })
+            HomeView(store: store, open: { openThread($0.id) }, compose: { composeTopic = $0 })
                 // Lokips: the Saved page opens a saved topic or opinion here.
                 .onChange(of: store.openRequest, initial: true) { _, request in
                     guard let request else { return }
                     store.openRequest = nil
                     focusOpinion = request.opinionId
-                    path = [.thread(request.topicId)]
+                    store.path = [.thread(request.topicId)]
                 }
                 .navigationDestination(for: OpinionsRoute.self) { route in
                     switch route {
                     case .thread(let id):
-                        if let topic = store.topic(id: id) {
-                            ThreadView(store: store, topic: topic, focusId: focusOpinion, compose: { composeTopic = topic }, create: { path.append(.create) })
-                        }
+                        // Lokips: by id — the thread loads its topic when it
+                        // isn't here yet (a Saved item, My Opinions).
+                        ThreadView(store: store, topicId: id, focusId: focusOpinion, compose: { composeTopic = $0 }, create: { store.path.append(.create) })
                     case .mine:
                         MineView(store: store, open: openThread)
                     case .create:
-                        CreateTopicView(store: store) { path.removeLast() }
+                        CreateTopicView(store: store) { store.path.removeLast() }
                     }
                 }
         }
@@ -54,31 +59,20 @@ public struct OpinionsRootView: View {
             ComposeView(store: store, topic: topic) { id in
                 composeTopic = nil
                 focusOpinion = id
-                if path.last != .thread(topic.id) {
-                    path.append(.thread(topic.id))
+                if store.path.last != .thread(topic.id) {
+                    store.path.append(.thread(topic.id))
                 }
             }
         }
-        .overlay(alignment: .bottom) {
-            if let toast = store.toast {
-                Text(toast)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(LokipsColor.blue, in: Capsule())
-                    .padding(.bottom, 28)
-                    .onAppear {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { store.toast = nil }
-                    }
-            }
-        }
+        .opinionsToast(store)
         .tint(LokipsColor.blue)
+        // Lokips: the viewer's opinion ID, for the compose sheet.
+        .task { await store.ensureViewer() }
     }
 
-    private func openThread(_ topic: Topic, opinion: String? = nil) {
+    private func openThread(_ topicId: String, opinion: String? = nil) {
         focusOpinion = opinion
-        path.append(.thread(topic.id))
+        store.path.append(.thread(topicId))
     }
 }
 
@@ -105,19 +99,41 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if store.featuredTopics.isEmpty {
-                    Text("No L.Topics yet.")
-                        .foregroundStyle(LokipsColor.muted)
-                        .padding(.top, 64)
+                let topics = store.homeTopics
+                if topics.isEmpty {
+                    // Lokips: the list comes from the server.
+                    switch store.homePhase {
+                    case .idle, .loading:
+                        ProgressView()
+                            .padding(.top, 64)
+                    case .failed(let message):
+                        OpinionsRetry(message: message) { await store.loadHome() }
+                            .padding(.top, 64)
+                    case .loaded, .missing:
+                        Text("No L.Topics yet.")
+                            .foregroundStyle(LokipsColor.muted)
+                            .padding(.top, 64)
+                    }
                 } else {
-                    ForEach(store.featuredTopics) { topic in
+                    ForEach(topics) { topic in
                         TopicCard(store: store, topic: topic, open: { open(topic) }, compose: { compose(topic) })
-                            .onAppear { store.recordTopicView(topic.id) }
+                            .onAppear { store.noteTopicSeen(topic.id) }
+                    }
+                    // Lokips: the next page, when the end comes into view.
+                    if store.homeCursor != nil {
+                        ProgressView()
+                            .padding(24)
+                            .task { await store.loadMoreHome() }
                     }
                 }
             }
         }
         .background(Color.white)
+        // Lokips: pull to refresh, and a refresh each time the home shows
+        // (counts, new topics). A Task: SwiftUI cancels the refresh action's own
+        // task when the list redraws mid-load.
+        .refreshable { await Task { await store.loadHome() }.value }
+        .task { await store.loadHome() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // Lokips: the drawer avatar every root screen has (Search,
@@ -153,6 +169,9 @@ struct HomeView: View {
                     .background(LokipsColor.blue, in: Circle())
                     .shadow(radius: 6, y: 3)
             }
+            // Lokips: named for VoiceOver (it read "Add"), and for the UI tours.
+            .accessibilityLabel("Create a topic")
+            .accessibilityIdentifier("opinions-create-topic")
             .padding(20)
         }
     }
@@ -198,9 +217,10 @@ struct TopicCard: View {
                     Image(systemName: "square.and.arrow.up").foregroundStyle(LokipsColor.ink)
                 }
                 Button { store.toggleSaveTopic(topic.id) } label: {
-                    Image(systemName: store.savedTopics.contains(topic.id) ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(store.savedTopics.contains(topic.id) ? LokipsColor.blue : LokipsColor.ink)
+                    Image(systemName: topic.isSaved ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(topic.isSaved ? LokipsColor.blue : LokipsColor.ink)
                 }
+                .opinionsSaveButton(saved: topic.isSaved, id: "topic-save")
                 Label(OpinionsFormat.count(topic.views), systemImage: "eye")
                     .font(.subheadline)
                     .foregroundStyle(LokipsColor.muted)
@@ -210,77 +230,131 @@ struct TopicCard: View {
         .padding(16)
         .background(Color.white)
         .overlay(alignment: .bottom) { LokipsColor.line.frame(height: 1) }
+        // Lokips: one container per card, for VoiceOver and the UI tours.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("topic-card-\(topic.slug)")
     }
 }
 
 struct ThreadView: View {
     @Bindable var store: OpinionsStore
-    let topic: Topic
+    // Lokips: the id, not a copy of the topic, so its counts stay live and a
+    // topic that isn't loaded yet (Saved, My Opinions) can load here.
+    let topicId: String
     var focusId: String?
-    var compose: () -> Void
+    var compose: (Topic) -> Void
     var create: () -> Void
+    @State private var loaded = false
+    @State private var confirmingDelete = false
 
     var body: some View {
+        let topic = store.topic(id: topicId)
+        let state = store.thread(topicId)
+        let list = store.threadOpinions(topicId)
+        // The focused opinion once it's in the list (it arrives with the page).
+        let focusReady = focusId.flatMap { id in list.contains { $0.id == id } ? id : nil }
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(topic.description).font(.body.weight(.semibold)).foregroundStyle(LokipsColor.ink)
-                    HStack(spacing: 12) {
-                        Text("\(OpinionsFormat.count(topic.opinionCount)) opinions")
-                        Label(OpinionsFormat.count(topic.views), systemImage: "eye")
-                        ShareLink(item: store.shareURL(topic: topic)) {
-                            Image(systemName: "square.and.arrow.up")
+                if let topic {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(topic.description).font(.body.weight(.semibold)).foregroundStyle(LokipsColor.ink)
+                        HStack(spacing: 12) {
+                            Text("\(OpinionsFormat.count(topic.opinionCount)) opinions")
+                            Label(OpinionsFormat.count(topic.views), systemImage: "eye")
+                            ShareLink(item: store.shareURL(topic: topic)) {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            Button { store.toggleSaveTopic(topic.id) } label: {
+                                Image(systemName: topic.isSaved ? "bookmark.fill" : "bookmark")
+                            }
+                            .foregroundStyle(topic.isSaved ? LokipsColor.blue : LokipsColor.ink)
+                            .opinionsSaveButton(saved: topic.isSaved, id: "thread-topic-save")
                         }
-                        Button { store.toggleSaveTopic(topic.id) } label: {
-                            Image(systemName: store.savedTopics.contains(topic.id) ? "bookmark.fill" : "bookmark")
+                        .font(.subheadline)
+                        .foregroundStyle(LokipsColor.muted)
+                        Button { compose(topic) } label: {
+                            Text("Write opinion")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                                .background(LokipsColor.ink, in: Capsule())
                         }
-                        .foregroundStyle(store.savedTopics.contains(topic.id) ? LokipsColor.blue : LokipsColor.ink)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(LokipsColor.muted)
-                    Button(action: compose) {
-                        Text("Write opinion")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(LokipsColor.ink, in: Capsule())
-                    }
-                    let list = store.rankedOpinions(topicId: topic.id)
-                    if list.isEmpty {
-                        Text("No opinions yet. Be the first.")
-                            .frame(maxWidth: .infinity)
-                            .foregroundStyle(LokipsColor.muted)
-                            .padding(.vertical, 40)
-                    } else {
-                        ForEach(list) { opinion in
-                            OpinionCard(store: store, opinion: opinion, highlight: opinion.id == focusId)
-                                .id(opinion.id)
-                                .onAppear { store.recordOpinionView(opinion.id) }
+                        if list.isEmpty {
+                            // Lokips: the opinions come from the server.
+                            switch state?.phase ?? .idle {
+                            case .idle, .loading:
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 40)
+                            case .failed(let message):
+                                OpinionsRetry(message: message) { await store.loadThread(topicId, focus: focusId) }
+                                    .padding(.vertical, 40)
+                            case .loaded, .missing:
+                                Text("No opinions yet. Be the first.")
+                                    .frame(maxWidth: .infinity)
+                                    .foregroundStyle(LokipsColor.muted)
+                                    .padding(.vertical, 40)
+                            }
+                        } else {
+                            ForEach(list) { opinion in
+                                OpinionCard(store: store, opinion: opinion, highlight: opinion.id == focusId)
+                                    .id(opinion.id)
+                                    .onAppear { store.noteOpinionSeen(opinion.id) }
+                            }
+                            // Lokips: the next page, when the end comes into view.
+                            if state?.cursor != nil {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 16)
+                                    .task { await store.loadMoreThread(topicId) }
+                            }
                         }
                     }
+                    .padding(16)
+                } else if case .failed(let message) = state?.phase {
+                    OpinionsRetry(message: message) { await store.loadThread(topicId, focus: focusId) }
+                        .padding(.top, 64)
+                } else if state?.phase == .missing {
+                    // Lokips: deleted, or its creator's account is gone.
+                    Text("This topic is gone.")
+                        .frame(maxWidth: .infinity)
+                        .foregroundStyle(LokipsColor.muted)
+                        .padding(.top, 64)
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 64)
                 }
-                .padding(16)
             }
-            .onAppear {
-                store.recordTopicView(topic.id)
-                if let focusId {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                        proxy.scrollTo(focusId, anchor: .center)
-                    }
+            .refreshable { await Task { await store.loadThread(topicId, focus: focusId) }.value }
+            .onChange(of: focusReady, initial: true) { _, id in
+                guard let id else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    proxy.scrollTo(id, anchor: .center)
                 }
             }
+        }
+        .task {
+            // Once per visit: coming back from a screen pushed on top (Create a
+            // Topic) keeps the thread where it was.
+            guard !loaded else { return }
+            loaded = true
+            store.noteTopicSeen(topicId)
+            await store.loadThread(topicId, focus: focusId)
         }
         .background(Color.white)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue).lineLimit(1)
-                    if !topic.creatorHandle.isEmpty {
-                        Text("by (@\(topic.creatorHandle))")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(LokipsColor.blue)
+                if let topic {
+                    VStack(spacing: 0) {
+                        Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue).lineLimit(1)
+                        if !topic.creatorHandle.isEmpty {
+                            Text("by (@\(topic.creatorHandle))")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(LokipsColor.blue)
+                        }
                     }
                 }
             }
@@ -295,8 +369,32 @@ struct ThreadView: View {
                     Button(action: create) {
                         Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(LokipsColor.blue)
                     }
+                    .accessibilityLabel("Create a topic")
+                    // Lokips (Blank 67 B5): the creator's ⋯ — the feed post
+                    // card's menu, with just "Delete topic".
+                    if let topic, topic.isMine {
+                        Menu {
+                            Button("Delete topic", role: .destructive) { confirmingDelete = true }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(LokipsColor.blue)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Topic options")
+                        .accessibilityIdentifier("topic-menu")
+                    }
                 }
             }
+        }
+        // Confirmed first: it takes every opinion in the topic with it. On
+        // success the store empties the stack — back on the Opinions home.
+        .alert("Delete \(topic?.name ?? "this topic")?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) { Task { await store.deleteTopic(topicId) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The topic and every opinion in it are removed for everyone. This can't be undone.")
         }
     }
 }
@@ -306,51 +404,85 @@ struct OpinionCard: View {
     let opinion: Opinion
     var showIdentity = true
     var highlight = false
+    @State private var confirmingDelete = false
 
     var body: some View {
-        let vote = store.votes[opinion.id]
-        let up = opinion.upvotes + (vote == .up ? 1 : 0)
-        let down = opinion.downvotes + (vote == .down ? 1 : 0)
+        // Lokips: the server's counts, which already include your vote (the
+        // package added your vote on top of its sample counts).
+        let vote = opinion.myVote
         VStack(alignment: .leading, spacing: 8) {
-            if showIdentity {
-                HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                if showIdentity {
                     BtMark(seed: opinion.avatarSeed)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(opinion.authorId).font(.subheadline.weight(.bold)).foregroundStyle(LokipsColor.ink)
+                        Text(opinion.authorOpinionId).font(.subheadline.weight(.bold)).foregroundStyle(LokipsColor.ink)
                         Text(OpinionsFormat.ago(opinion.createdAt)).font(.subheadline).foregroundStyle(LokipsColor.muted)
                     }
+                } else {
+                    Text(OpinionsFormat.ago(opinion.createdAt)).font(.subheadline).foregroundStyle(LokipsColor.muted)
                 }
-            } else {
-                Text(OpinionsFormat.ago(opinion.createdAt)).font(.subheadline).foregroundStyle(LokipsColor.muted)
+                Spacer(minLength: 8)
+                menu
             }
             Text(opinion.text).font(.body).foregroundStyle(LokipsColor.ink)
             // Lokips (client 2026-10-03): the votes 12 pt apart, the views
             // 24 pt after them, so the counts don't read as one row of numbers.
             HStack(spacing: 12) {
-                voteButton(.up, up, vote == .up ? LokipsColor.blue : LokipsColor.muted)
-                voteButton(.down, down, vote == .down ? LokipsColor.danger : LokipsColor.muted)
+                voteButton(.up, opinion.upvotes, vote == .up ? LokipsColor.blue : LokipsColor.muted)
+                voteButton(.down, opinion.downvotes, vote == .down ? LokipsColor.danger : LokipsColor.muted)
                 Label(OpinionsFormat.count(opinion.views), systemImage: "eye").foregroundStyle(LokipsColor.muted)
                     .padding(.leading, 12)
                 Spacer()
-                if let topic = store.topic(id: opinion.topicId) {
-                    ShareLink(item: store.shareURL(topic: topic, opinionId: opinion.id)) {
+                if let slug = store.slug(for: opinion) {
+                    ShareLink(item: store.shareURL(slug: slug, opinionId: opinion.id)) {
                         Image(systemName: "square.and.arrow.up")
                     }
                 }
                 Button { store.toggleSaveOpinion(opinion.id) } label: {
-                    Image(systemName: store.savedOpinions.contains(opinion.id) ? "bookmark.fill" : "bookmark")
+                    Image(systemName: opinion.isSaved ? "bookmark.fill" : "bookmark")
                 }
-                .foregroundStyle(store.savedOpinions.contains(opinion.id) ? LokipsColor.blue : LokipsColor.muted)
+                .foregroundStyle(opinion.isSaved ? LokipsColor.blue : LokipsColor.muted)
+                .opinionsSaveButton(saved: opinion.isSaved, id: "opinion-save")
             }
             .font(.subheadline)
         }
         .padding(highlight ? 8 : 0)
         .background(highlight ? LokipsColor.wash : Color.clear, in: RoundedRectangle(cornerRadius: 16))
         .padding(.vertical, 8)
+        // Lokips: one container per opinion, for VoiceOver and the UI tours.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("opinion-\(opinion.id)")
+        .alert("Delete opinion?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) { Task { await store.deleteOpinion(opinion.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It's removed from the topic for everyone. This can't be undone.")
+        }
+    }
+
+    /// Lokips (Blank 67 B5): the feed post card's ⋯ (`PostCardView`), for an
+    /// opinion — delete your own (confirmed first), report anyone else's.
+    private var menu: some View {
+        Menu {
+            if opinion.isMine {
+                Button("Delete opinion", role: .destructive) { confirmingDelete = true }
+            } else {
+                Button("Report opinion", role: .destructive) { store.report(opinion.id) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(LokipsColor.muted)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Opinion options")
+        .accessibilityIdentifier("opinion-menu")
     }
 
     private func voteButton(_ dir: VoteDir, _ count: Int, _ color: Color) -> some View {
-        Button { store.toggleVote(opinion.id, dir) } label: {
+        Button { store.vote(opinion.id, dir) } label: {
             HStack(spacing: 4) {
                 Image(systemName: dir == .up ? "arrowtriangle.up" : "arrowtriangle.down")
                 Text(OpinionsFormat.count(count))
@@ -358,12 +490,18 @@ struct OpinionCard: View {
             .foregroundStyle(color)
         }
         .buttonStyle(.plain)
+        // Lokips: says what it is and what it counts (it read as a bare number).
+        .accessibilityLabel(dir == .up ? "Upvote" : "Downvote")
+        .accessibilityValue(OpinionsFormat.count(count))
+        .accessibilityAddTraits(opinion.myVote == dir ? .isSelected : [])
+        .accessibilityIdentifier(dir == .up ? "vote-up" : "vote-down")
     }
 }
 
 struct MineView: View {
     @Bindable var store: OpinionsStore
-    var open: (Topic, String?) -> Void
+    var open: (String, String?) -> Void
+    @State private var loaded = false
 
     var body: some View {
         ScrollView {
@@ -371,43 +509,72 @@ struct MineView: View {
                 Text("All your opinions across every topic.")
                     .font(.subheadline)
                     .foregroundStyle(LokipsColor.muted)
-                if store.mine.isEmpty {
-                    Text("You haven't posted an opinion yet.")
-                        .frame(maxWidth: .infinity)
-                        .foregroundStyle(LokipsColor.muted)
-                        .padding(.top, 40)
+                let mine = store.mine
+                if mine.isEmpty {
+                    // Lokips: the list comes from the server.
+                    switch store.minePhase {
+                    case .idle, .loading:
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    case .failed(let message):
+                        OpinionsRetry(message: message) { await store.loadMine() }
+                            .padding(.top, 40)
+                    case .loaded, .missing:
+                        Text("You haven't posted an opinion yet.")
+                            .frame(maxWidth: .infinity)
+                            .foregroundStyle(LokipsColor.muted)
+                            .padding(.top, 40)
+                    }
                 } else {
-                    ForEach(store.mine) { opinion in
-                        if let topic = store.topic(id: opinion.topicId) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Button { open(topic, opinion.id) } label: {
+                    ForEach(mine) { opinion in
+                        // Lokips: each row comes with its topic.
+                        let topic = opinion.topic ?? store.topic(id: opinion.topicId).map(TopicRef.init)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if let topic {
+                                Button { open(opinion.topicId, opinion.id) } label: {
                                     Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue)
                                 }
                                 Text(topic.description).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                OpinionCard(store: store, opinion: opinion, showIdentity: false)
-                                HStack {
-                                    Spacer()
-                                    Button("View all opinions") { open(topic, nil) }
-                                        .font(.subheadline.weight(.bold))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .overlay(Capsule().stroke(LokipsColor.line))
-                                }
                             }
-                            .padding(16)
-                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(LokipsColor.line))
+                            OpinionCard(store: store, opinion: opinion, showIdentity: false)
+                            HStack {
+                                Spacer()
+                                Button("View all opinions") { open(opinion.topicId, nil) }
+                                    .font(.subheadline.weight(.bold))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .overlay(Capsule().stroke(LokipsColor.line))
+                            }
                         }
+                        .padding(16)
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(LokipsColor.line))
+                    }
+                    if store.mineCursor != nil {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .task { await store.loadMoreMine() }
                     }
                 }
             }
             .padding(16)
+        }
+        .refreshable { await Task { await store.loadMine() }.value }
+        .task {
+            guard !loaded else { return }
+            loaded = true
+            await store.loadMine()
         }
         .background(Color.white)
         .navigationTitle("My Opinions")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Text("My ID: \(store.viewer.opinionId)").font(.caption2).foregroundStyle(LokipsColor.muted)
+                // Lokips: the account's real opinion ID (GET /opinions/me).
+                if let viewer = store.viewer {
+                    Text("My ID: \(viewer.opinionId)").font(.caption2).foregroundStyle(LokipsColor.muted)
+                }
             }
         }
     }
@@ -418,11 +585,22 @@ struct CreateTopicView: View {
     var done: () -> Void
     @State private var slug = ""
     @State private var description = ""
-    @State private var logo: Data?
+    // Lokips: the logo as the API takes it — a 160 px square JPEG `data:` URL.
+    @State private var logo: OpinionsLogo.Encoded?
     @State private var picker: PhotosPickerItem?
+    @State private var logoFailed = false
+    /// Lokips: the name (lower-cased) the server says is taken.
+    @State private var takenSlug: String?
+    @State private var creating = false
+    @State private var createError: String?
 
     private var invalid: Bool { !slug.isEmpty && slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) == nil }
-    private var exists: Bool { store.topics.contains { $0.slug.lowercased() == slug.lowercased() } && !slug.isEmpty }
+    // Lokips: taken per the server's live check (or its 409), or a topic already loaded here.
+    private var exists: Bool {
+        guard !slug.isEmpty else { return false }
+        let key = slug.lowercased()
+        return takenSlug == key || store.homeTopics.contains { $0.slug.lowercased() == key }
+    }
     private var nameOK: Bool { slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) != nil && !exists }
     private var descOK: Bool { !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && description.count <= 200 }
 
@@ -431,23 +609,28 @@ struct CreateTopicView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Topics start with L. and are permanent. Choose wisely.")
                     .font(.subheadline).foregroundStyle(LokipsColor.muted)
-                // [logo, slug]: the label closure isn't main-actor isolated, so
-                // it takes copies of the two values instead of reading the state.
-                PhotosPicker(selection: $picker, matching: .images) { [logo, slug] in
+                // [logo, slug, logoFailed]: the label closure isn't main-actor
+                // isolated, so it takes copies of the values instead of reading the state.
+                PhotosPicker(selection: $picker, matching: .images) { [logo, slug, logoFailed] in
                     HStack {
-                        if let logo, let image = UIImage(data: logo) {
+                        if let logo, let image = UIImage(data: logo.jpeg) {
                             Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 12))
                         } else {
                             TopicMark(name: slug.isEmpty ? "L" : "L.\(slug)", data: nil).frame(width: 64, height: 64)
                         }
-                        Text("PNG or JPG only.").font(.caption).foregroundStyle(LokipsColor.muted)
+                        Text(logoFailed ? "That image couldn't be used. PNG or JPG only." : "PNG or JPG only.")
+                            .font(.caption)
+                            .foregroundStyle(logoFailed ? LokipsColor.danger : LokipsColor.muted)
                     }
                 }
+                .accessibilityIdentifier("topic-logo-picker")
                 .onChange(of: picker) { _, item in
                     Task {
-                        if let data = try? await item?.loadTransferable(type: Data.self), UIImage(data: data) != nil {
-                            logo = data
-                        }
+                        guard let data = try? await item?.loadTransferable(type: Data.self) else { return }
+                        // Off the main thread: a camera photo is several megapixels.
+                        let encoded = await Task.detached { OpinionsLogo.encode(data) }.value
+                        logoFailed = encoded == nil
+                        if let encoded { logo = encoded }
                     }
                 }
                 Text("Topic name").font(.subheadline.weight(.bold))
@@ -460,6 +643,14 @@ struct CreateTopicView: View {
                 }
                 .padding(12)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(invalid || exists ? LokipsColor.danger : LokipsColor.line))
+                // Lokips: the live "already exists" check, a beat after typing stops.
+                .task(id: slug) {
+                    let typed = slug
+                    guard typed.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) != nil else { return }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled else { return }
+                    if await store.slugAvailable(typed) == false { takenSlug = typed.lowercased() }
+                }
                 Text(invalid ? "Letters and numbers only. No spaces or special characters." : exists ? "This topic already exists. Try a different name." : "Letters and numbers only. No spaces or special characters.")
                     .font(.caption)
                     .foregroundStyle(invalid || exists ? LokipsColor.danger : LokipsColor.muted)
@@ -469,21 +660,52 @@ struct CreateTopicView: View {
                     .padding(12)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(LokipsColor.line))
                     .onChange(of: description) { _, value in description = String(value.prefix(200)) }
-                Button("Create Topic") {
-                    if store.createTopic(slug: slug, description: description, logo: logo) != nil { done() }
+                Button { create() } label: {
+                    // Lokips: a spinner while the server creates it.
+                    Group {
+                        if creating {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Create Topic")
+                        }
+                    }
                 }
                 .font(.headline)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
-                .background((nameOK && descOK) ? LokipsColor.blue : LokipsColor.blue.opacity(0.4), in: Capsule())
-                .disabled(!(nameOK && descOK))
+                .background((nameOK && descOK) || creating ? LokipsColor.blue : LokipsColor.blue.opacity(0.4), in: Capsule())
+                .disabled(!(nameOK && descOK) || creating)
+                // Lokips: why it couldn't be created; the form keeps everything.
+                if let createError {
+                    Text(createError)
+                        .font(.subheadline)
+                        .foregroundStyle(LokipsColor.danger)
+                        .accessibilityIdentifier("create-topic-error")
+                }
             }
             .padding(16)
         }
         .background(Color.white)
         .navigationTitle("Create a Topic")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func create() {
+        creating = true
+        createError = nil
+        Task {
+            defer { creating = false }
+            do {
+                _ = try await store.createTopic(slug: slug, description: description, logo: logo?.dataURL)
+                done()
+            } catch APIError.conflict {
+                // Taken since the live check (or it couldn't run): said under the name.
+                takenSlug = slug.lowercased()
+            } catch {
+                createError = OpinionsStore.message(error, fallback: "Couldn't create the topic. Please try again.")
+            }
+        }
     }
 }
 
@@ -494,6 +716,13 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var blocked = false
+    // Lokips: posting is a request now — a spinner meanwhile, and an inline
+    // error that keeps the draft.
+    @State private var posting = false
+    @State private var postError: String?
+    // Lokips: the mark the opinion is posted with, so the one shown here is
+    // the one it gets (as on web and Android).
+    @State private var avatarSeed = "draft-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased()
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -503,11 +732,13 @@ struct ComposeView: View {
                 Text(topic.description).font(.body.weight(.semibold))
                 Text("Writing in \(topic.name)").font(.subheadline).foregroundStyle(LokipsColor.blue)
                 // Lokips (client 2026-10-03): who you'll appear as, above the
-                // editor so it stays in view while the keyboard is up.
+                // editor so it stays in view while the keyboard is up — the
+                // account's real opinion ID (GET /opinions/me); until it loads,
+                // the same words without it.
                 HStack(spacing: 10) {
-                    BtMark(seed: store.viewer.opinionId)
+                    BtMark(seed: avatarSeed)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("You'll appear as \(store.viewer.opinionId)")
+                        Text(store.viewer.map { "You'll appear as \($0.opinionId)" } ?? "You'll appear under your anonymous opinion ID")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(LokipsColor.ink)
                         Text("Anonymous to others, always.")
@@ -558,6 +789,12 @@ struct ComposeView: View {
                 if blocked {
                     Text("Max 5000 characters.").font(.subheadline).foregroundStyle(LokipsColor.danger)
                 }
+                if let postError {
+                    Text("Couldn't post your opinion. \(postError)")
+                        .font(.subheadline)
+                        .foregroundStyle(LokipsColor.danger)
+                        .accessibilityIdentifier("compose-error")
+                }
                 Spacer()
             }
             .padding(16)
@@ -566,16 +803,34 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Post opinion") {
-                        if let id = store.postOpinion(topicId: topic.id, text: text) { posted(id) }
+                    if posting {
+                        ProgressView()
+                    } else {
+                        Button("Post opinion") { post() }
+                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
+            .interactiveDismissDisabled(posting)
             .task {
                 // A sheet can't take focus mid-presentation; give it a beat.
                 try? await Task.sleep(for: .milliseconds(350))
                 writing = true
+            }
+            .task { await store.ensureViewer() }
+        }
+    }
+
+    private func post() {
+        posting = true
+        postError = nil
+        Task {
+            defer { posting = false }
+            do {
+                let opinion = try await store.postOpinion(topicId: topic.id, text: text, avatarSeed: avatarSeed)
+                posted(opinion.id)
+            } catch {
+                postError = OpinionsStore.message(error, fallback: "Please try again.")
             }
         }
     }
@@ -632,6 +887,70 @@ struct BlackPill: View {
                 .background(LokipsColor.ink, in: Capsule())
         }
         .frame(maxWidth: 140)
+    }
+}
+
+/// Lokips: a list that couldn't load — why, and a way to try again.
+struct OpinionsRetry: View {
+    let message: String
+    let retry: () async -> Void
+    @State private var retrying = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(LokipsColor.muted)
+                .multilineTextAlignment(.center)
+            Button {
+                retrying = true
+                Task {
+                    await retry()
+                    retrying = false
+                }
+            } label: {
+                Text("Try again")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(LokipsColor.blue)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .overlay(Capsule().stroke(LokipsColor.blue, lineWidth: 1))
+            }
+            .disabled(retrying)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+    }
+}
+
+extension View {
+    /// Lokips: the store's toast as the package shows it — a blue capsule near
+    /// the bottom, for 2.2 s (a newer one gets its own 2.2 s).
+    func opinionsToast(_ store: OpinionsStore) -> some View {
+        overlay(alignment: .bottom) {
+            if let toast = store.toast {
+                Text(toast)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(LokipsColor.blue, in: Capsule())
+                    .padding(.bottom, 28)
+                    .accessibilityIdentifier("opinions-toast")
+                    .task(id: toast) {
+                        try? await Task.sleep(for: .seconds(2.2))
+                        guard !Task.isCancelled, store.toast == toast else { return }
+                        store.toast = nil
+                    }
+            }
+        }
+    }
+
+    /// Lokips: a bookmark that says what it does, and whether it's on.
+    func opinionsSaveButton(saved: Bool, id: String) -> some View {
+        accessibilityLabel(saved ? "Unsave" : "Save")
+            .accessibilityValue(saved ? "Saved" : "Not saved")
+            .accessibilityIdentifier(id)
     }
 }
 
