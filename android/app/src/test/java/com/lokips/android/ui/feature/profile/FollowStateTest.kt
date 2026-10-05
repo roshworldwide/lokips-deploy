@@ -264,4 +264,31 @@ class FollowStateTest {
         assertEquals(10, vm.ui.value.followersCount)
         assertTrue(vm.ui.value.followRequested)
     }
+
+    @Test
+    fun `an older server that doesn't say keeps Requested across a refresh - an accepted one doesn't`() = runTest(dispatcher) {
+        val s = session()
+        val cache = ProfileCache(s, CoroutineScope(Dispatchers.Unconfined))
+        // No viewer-relative fields at all: today's server.
+        coEvery { users.byUsername("bea") } returns target(isPrivate = true, followers = 10)
+        coEvery { follows.follow("b") } returns FollowResponse(isFollowing = false, pending = true)
+        val vm = profileVm(s, cache)
+        vm.load("bea")
+        advanceUntilIdle()
+        vm.toggleFollow()
+        advanceUntilIdle()
+
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.followRequested)
+        assertFalse(vm.ui.value.isFollowing)
+
+        // Accepted meanwhile, and the server says so: Following, not Requested.
+        coEvery { users.byUsername("bea") } returns target(isPrivate = true, followers = 11, isFollowing = true)
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.isFollowing)
+        assertFalse(vm.ui.value.followRequested)
+        assertEquals(11, vm.ui.value.followersCount)
+    }
 }

@@ -234,11 +234,15 @@ class ProfileViewModel @Inject constructor(
         if (it.followPending) {
             it.copy(user = user)
         } else {
+            val following = followsNow(user)
             it.copy(
                 user = user,
                 followersCount = user.followers,
-                isFollowing = followsNow(user),
-                followRequested = user.isFollowRequested == true,
+                isFollowing = following,
+                // A server that doesn't say (null) can't overrule the request
+                // this screen already knows about for the same account.
+                followRequested = !following &&
+                    (user.isFollowRequested ?: (it.followRequested && it.user?.id == user.id)),
             )
         }
     }
