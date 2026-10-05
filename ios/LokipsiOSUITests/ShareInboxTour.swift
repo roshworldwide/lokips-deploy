@@ -648,7 +648,8 @@ final class ShareInboxTour: XCTestCase {
         copy.tap()
         shot("02b-link-copied")
         let checked = poll(3) { el("send-copy-link").label == "Link copied" }
-        if checked { shot("02b2-link-copied-check") }
+        // Past the symbol's replace animation, inside the ~1.5 s it stays.
+        if checked { usleep(450_000); shot("02b2-link-copied-check") }
         let toasted = poll(3) { app.staticTexts["Link copied"].firstMatch.exists }
         note("copy feedback seen by XCUITest: check=\(checked) toast=\(toasted)")
         XCTAssertTrue(checked || toasted, "no feedback on Copy link")
@@ -679,6 +680,26 @@ final class ShareInboxTour: XCTestCase {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", fresh.photo)).firstMatch
                 .waitForExistence(timeout: 8), "the post page isn't the shared post")
             shot("02e-post-from-card")
+
+            // B6: Share on the post page opens Send too.
+            // Clear of the reply composer pinned at the bottom.
+            var pageShare: XCUIElement?
+            for _ in 0..<4 {
+                pageShare = app.buttons.matching(identifier: "post-share").allElementsBoundByIndex
+                    .first { onScreen($0) && $0.frame.maxY < screen.maxY - 160 }
+                if pageShare != nil { break }
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)))
+                sleep(1)
+            }
+            XCTAssertNotNil(pageShare, "no Share on the post page")
+            pageShare?.tap()
+            XCTAssertTrue(el("send-title").waitForExistence(timeout: 8), "B6: Share on the post page didn't open Send")
+            XCTAssertEqual(el("send-title").label, "Send post")
+            assertPreview(expected: CGSize(width: 240, height: 320))
+            shot("02f-send-from-post-page")
+            closeSend()
+            XCTAssertTrue(app.navigationBars["Post"].firstMatch.exists, "closing Send left the post page")
         }
     }
 
