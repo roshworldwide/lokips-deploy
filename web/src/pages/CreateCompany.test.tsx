@@ -114,6 +114,17 @@ describe('company sign-up wizard (A1, A2, P-l)', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'About Your Company' })).toBeInTheDocument());
   });
 
+  it('the page’s Back on the code step goes back ONE step too — it never leaves sign-up', async () => {
+    await toCodeStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Account Credentials' })).toBeInTheDocument();
+    expect(field('admin@yourcompany.com').value).toBe('admin@acme.co');
+    expect(field('Confirm password').value).toBe('Sup3rsecret!');
+    // The step arrow does the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Previous step' }));
+    expect(await screen.findByRole('heading', { name: 'About Your Company' })).toBeInTheDocument();
+  });
+
   it('a signup-time username refusal also lands on the ID field', async () => {
     render(<MemoryRouter><CreateCompany /></MemoryRouter>);
     signUp.mockRejectedValueOnce(new ApiError(409, 'Conflict', 'username already taken'));

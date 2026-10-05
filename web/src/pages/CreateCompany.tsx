@@ -533,9 +533,11 @@ export default function CreateCompany() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         {/* Top Navigation Bar */}
         <div className="flex justify-between items-center mb-4">
-          {/* Back to Auth button */}
+          {/* Back: one step back inside the wizard, everything kept (A2) —
+              on the code step it used to leave sign-up and drop every field.
+              Only step 1 goes back to /auth. */}
           <button
-            onClick={() => navigate('/auth')}
+            onClick={() => (step > 1 ? handleBack() : navigate('/auth'))}
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -560,6 +562,7 @@ export default function CreateCompany() {
             {step > 1 && (
               <button
                 onClick={handleBack}
+                aria-label="Previous step"
                 className="p-2 hover:bg-accent rounded-full transition-colors"
               >
                 <ArrowLeft className="w-5 h-5" />
