@@ -34,10 +34,14 @@ export function SharedPostCard({
   tapHandledByParent?: boolean;
 }) {
   const [measured, setMeasured] = useState<number | null>(null);
+  // The chat is drawn in fixed light colours (Messages.tsx: a white pane, the
+  // other side's bubbles #EFF3F4) in light AND dark theme, so the two cards
+  // without media use those colours too — theme tokens turned them into dark
+  // boxes on the white chat in dark mode.
   if (!post) {
     // id set but no post: deleted since, or not visible to this viewer.
     return (
-      <div data-testid="shared-post-unavailable" className="rounded-2xl bg-muted px-3 py-3 text-sm text-muted-foreground" style={{ width: SHARE_CARD_WIDTH }}>
+      <div data-testid="shared-post-unavailable" className="rounded-2xl bg-[#EFF3F4] px-3 py-3 text-sm text-[#536471]" style={{ width: SHARE_CARD_WIDTH }}>
         {POST_UNAVAILABLE}
       </div>
     );
@@ -61,7 +65,7 @@ export function SharedPostCard({
       <Link
         {...common}
         aria-label="Open shared post"
-        className="relative block rounded-2xl border bg-background px-3 pb-9 pt-2.5 text-left text-[#0F1419]"
+        className="relative block rounded-2xl border border-[#CFD9DE] bg-white px-3 pb-9 pt-2.5 text-left text-[#0F1419]"
         style={{ width: SHARE_CARD_WIDTH }}
       >
         <p className="line-clamp-4 whitespace-pre-wrap break-words text-sm leading-snug">{post.content}</p>

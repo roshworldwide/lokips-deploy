@@ -140,8 +140,15 @@ export function SendPostDialog({
   // Closing forgets everything. This component stays mounted (closed) under
   // every reel and post card, so a reopen used to show the last search, the
   // last note and — worst — the last people still ticked: one tap re-sent.
+  // Only on the open → closed edge: on mount the state is already fresh, and
+  // the new [] each setter gets would re-render every card's closed dialog.
+  const wasOpen = useRef(open);
   useEffect(() => {
-    if (open) return;
+    if (open || !wasOpen.current) {
+      wasOpen.current = open;
+      return;
+    }
+    wasOpen.current = false;
     gen.current++;
     loadingMoreRef.current = false;
     setQ('');
