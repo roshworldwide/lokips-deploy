@@ -138,8 +138,14 @@ and takes focus when the sheet opens, so it's plain where you're typing.
 - **Messages:** inbox rows and reply chips share one label rule,
   `Utilities/MessagePreviewLabel.swift` (the same strings as web and Android);
   `Conversation.Preview` decodes the optional `mediaUrl`, `sharedPostId`,
-  `sharedPostMediaType`, `deletedForEveryone`, `documentName`. New share fields
-  are decoded leniently so the app works against servers with or without them.
+  `sharedPostMediaType`, `deletedForEveryone`, `documentName`. A share renders
+  the note as a normal bubble ABOVE its card, time and ticks under the card; a
+  card's tap opens the Clips player at that clip (`.lokipsOpenVideos` +
+  `MoreRoute.videos`) or the post page, on both sides, and a post the viewer
+  can no longer open says so instead of opening something else. A chat photo
+  opens `Components/ImageViewer.swift` (full screen, pinch/double-tap zoom,
+  swipe down to close). New share fields are decoded leniently so the app works
+  against servers with or without them.
 - **`HTTPClient.request(_:)` (no result type) never checks the HTTP status** —
   only `request(_:as:)` turns a 4xx/5xx into an `APIError`. Use
   `request(_:as: EmptyResponse.self)` when a failure must be seen. A 403's
