@@ -85,8 +85,8 @@ struct SignupView: View {
         // it. The sheet stays, and the swipe goes one step back like the arrow.
         .interactiveDismissDisabled(step == 4)
         .onSheetDismissAttempt { if step == 4 { back() } }
-        // The steps aren't pushed screens, so iOS gives this one no swipe from
-        // the left edge; this one goes one step back, as a pushed screen's would.
+        // The steps aren't pushed screens, so iOS gives them no swipe from the
+        // left edge; this gesture goes one step back, as a pushed screen's would.
         .simultaneousGesture(edgeSwipeBack)
         .onAppear { authStore.holdAuthFlow() }
         .onDisappear {
