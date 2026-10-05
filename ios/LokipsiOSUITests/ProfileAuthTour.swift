@@ -14,6 +14,14 @@ import XCTest
 /// Every test leaves the seed as it found it — navtester follows priyasharma,
 /// nobody has a request out to meeraprivate — and each sign-up makes accounts
 /// of its own, so the tests run in any order and again.
+///
+/// On a re-created database, clear the app's saved sessions first (with the
+/// app not running): `xcrun simctl spawn <udid> defaults delete <data
+/// container>/Library/Preferences/com.lokips.ios lokips_accounts`. Sessions
+/// saved against a dropped database outlive it, a log out falls back to the
+/// oldest saved one (`AuthStore.signOut`), that one 401s, and
+/// test_addAccountSignupKeepsTheCoverAndTheSession lands signed out instead
+/// of back on navtester.
 @MainActor
 final class ProfileAuthTour: XCTestCase {
     private let password = "NavTest#2026x"

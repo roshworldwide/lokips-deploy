@@ -140,7 +140,10 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   it covers follow/refresh/revisit, a request to a private account, a follow
   from a post's ⋯ menu (`post-menu`), the avatar viewer, the sign-up Back and
   swipe paths, the username races (individual and company) and the add-account
-  cover. Unit tests: `LokipsiOSTests/ProfileAuthTests`.
+  cover. Unit tests: `LokipsiOSTests/ProfileAuthTests`. After re-creating the
+  tour database, clear the app's saved sessions (`lokips_accounts`, see the
+  tour's header) — a log out falls back to the oldest saved session, and one
+  from a dropped database 401s and leaves the app signed out.
 
 ## CI & release
 

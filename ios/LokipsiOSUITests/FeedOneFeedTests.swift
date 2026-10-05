@@ -63,11 +63,17 @@ final class FeedOneFeedTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(seeded).firstMatch.waitForExistence(timeout: 20), "seeded feed didn't load")
         app.swipeUp()
         sleep(2)
+        // On a fresh seed the feed opens with the followed accounts' videos
+        // (the newest posts): scroll on until a text post is on screen.
+        let textPosts = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B64 post'"))
+        for _ in 0..<10 where !textPosts.allElementsBoundByIndex.contains(where: { isOnScreen($0) }) {
+            app.swipeUp()
+            sleep(2)
+        }
         let before = try onScreenPosts()
         XCTAssertFalse(before.isEmpty, "no seeded post on screen")
 
-        let textPost = try XCTUnwrap(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B64 post'"))
-            .allElementsBoundByIndex.first { isOnScreen($0) }, "no text post on screen")
+        let textPost = try XCTUnwrap(textPosts.allElementsBoundByIndex.first { isOnScreen($0) }, "no text post on screen")
         textPost.tap()
         let detail = app.navigationBars["Post"].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 10), "the post didn't open")
