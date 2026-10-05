@@ -114,6 +114,10 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   (`SignupConflict`) — at signup, or "username @x was just taken" at verify —
   goes back to the username step (company: step 1) with the server's words
   under the field; one naming the email goes to the email's step.
+- UI tour: `LokipsiOSUITests/ProfileAuthTour` (seed `tools/seed_navbar_tour.sh`
+  then `tools/seed_profile_auth_tour.sh`: a private @meeraprivate and
+  @kavyaphoto with a photo uploaded to the backend's own `/uploads`).
+  Unit tests: `LokipsiOSTests/ProfileAuthTests`.
 
 ## CI & release
 
