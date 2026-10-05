@@ -1,10 +1,12 @@
 import XCTest
+import UIKit
 
 /// Opinions on the real Opinions API (Blank 67 O2): home, a thread, votes,
-/// saves, Saved → Opinions across a relaunch, writing an opinion as the
-/// account's real opinion ID, the ⋯ menus (delete your own opinion, report
-/// someone else's, delete a topic you created) — each checked on screen and
-/// against the server.
+/// saves, Saved → Opinions across a relaunch (readable in the dark theme too),
+/// writing an opinion as the account's real opinion ID, the ⋯ menus (delete
+/// your own opinion, report someone else's, delete a topic you created) — each
+/// checked on screen and against the server. And a long thread (95 opinions)
+/// that pages as it's scrolled, counting views only for rows that were shown.
 ///
 /// Needs a local backend (NODE_ENV=development, a throwaway database) at
 /// `TEST_RUNNER_API_ORIGIN` (default http://localhost:4000; build the app with
@@ -118,6 +120,26 @@ final class OpinionsServerTour: XCTestCase {
         return XCTWaiter().wait(for: [match], timeout: timeout) == .completed
     }
 
+    /// How light an element looks on screen, 0 (black) … 1 (white): the mean
+    /// relative luminance of its screenshot, scaled down to 24 × 24.
+    private func luminance(_ element: XCUIElement) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return -1 }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        var sum = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            sum += 0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
+        }
+        return sum / Double(side * side) / 255
+    }
+
     /// Scrolls (small drags) until the element is on screen and tappable.
     private func reveal(_ element: XCUIElement, up: Bool = true) {
         for _ in 0..<10 where !(element.exists && element.isHittable) {
@@ -193,9 +215,10 @@ final class OpinionsServerTour: XCTestCase {
         }
     }
 
-    private func launch() {
-        // Stable "bt" mark colours: they come from String.hashValue.
-        app.launchEnvironment["SWIFT_DETERMINISTIC_HASHING"] = "1"
+    /// `dark`: the app's own dark theme (Settings' "lokips_theme", passed as a
+    /// launch argument so nothing is left behind).
+    private func launch(dark: Bool = false) {
+        app.launchArguments = dark ? ["-lokips_theme", "dark"] : []
         app.launch()
         signInIfNeeded()
         dismissSystemAlerts()
@@ -228,10 +251,8 @@ final class OpinionsServerTour: XCTestCase {
         sleep(2)
     }
 
-    // MARK: - The tour
-
-    func test_opinionsServerTour() async throws {
-        continueAfterFailure = true
+    /// The backend is up and navtester signs in to it (`token`); skips otherwise.
+    private func connect() async throws {
         var health = URLRequest(url: URL(string: "\(apiOrigin)/health")!)
         health.timeoutInterval = 3
         guard let (_, resp) = try? await URLSession.shared.data(for: health), (resp as? HTTPURLResponse)?.statusCode == 200 else {
@@ -240,6 +261,114 @@ final class OpinionsServerTour: XCTestCase {
         let login = try await api("POST", "/auth/login", ["identifier": identifier, "password": password], auth: false)
         token = login.object["token"] as? String ?? ""
         guard !token.isEmpty else { throw XCTSkip("no \(identifier) account: run tools/seed_navbar_tour.sh") }
+    }
+
+    /// Every opinion in a thread, in the server's order (all its pages).
+    private func wholeThread(_ topicId: String) async throws -> [[String: Any]] {
+        var all: [[String: Any]] = []
+        var cursor: String? = ""
+        while let at = cursor {
+            let page = try await api("GET", "/opinions/topics/\(topicId)" + (at.isEmpty ? "" : "?cursor=\(at)")).object
+            all += page["opinions"] as? [[String: Any]] ?? []
+            cursor = page["nextCursor"] as? String
+        }
+        return all
+    }
+
+    // MARK: - Paging
+
+    /// The numbers of the L.Longthread cards on screen ("Long thread #N: …"),
+    /// from one snapshot of the screen — a card whose frame meets it.
+    private func longThreadRowsOnScreen() throws -> Set<Int> {
+        let screen = app.frame
+        var found = Set<Int>()
+        func walk(_ node: XCUIElementSnapshot, inCard: Bool) {
+            let card = node.elementType == .other && node.identifier.hasPrefix("opinion-") && node.frame.intersects(screen)
+            if inCard || card, node.elementType == .staticText, node.label.hasPrefix("Long thread #"),
+               let n = Int(node.label.dropFirst("Long thread #".count).prefix { $0.isNumber }) {
+                found.insert(n)
+            }
+            for child in node.children { walk(child, inCard: inCard || card) }
+        }
+        walk(try app.snapshot(), inCard: false)
+        return found
+    }
+
+    /// L.Longthread's 95 opinions (four pages of 30): the thread loads a page
+    /// only when its end is scrolled to, and counts a view only for a row that
+    /// was shown. Before the thread was a lazy list, opening it counted the
+    /// first 60 at once and paging stopped there.
+    func test_longThreadPagesAsYouScroll() async throws {
+        continueAfterFailure = true
+        try await connect()
+        let fresh = XCTSkip("L.Longthread isn't freshly seeded: run tools/seed_opinions_tour.sh before the tour")
+        guard let long = try await topics().first(where: { $0["slug"] as? String == "Longthread" })?["id"] as? String else {
+            throw fresh
+        }
+        let seeded = try await wholeThread(long)
+        guard seeded.count == 95, seeded.allSatisfy({ ($0["views"] as? Int) == 0 }) else { throw fresh }
+        /// The number in "Long thread #N: …", 95 (newest) at the top.
+        func number(_ row: [String: Any]) -> Int {
+            Int(((row["text"] as? String ?? "").split(separator: ":").first ?? "").split(separator: "#").last ?? "") ?? -1
+        }
+        XCTAssertEqual(seeded.map(number), Array((1...95).reversed()), "seeded newest first")
+
+        launch()
+        openOpinions()
+        let card = topicCard("Longthread")
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "L.Longthread isn't on home")
+        reveal(card.buttons["View opinion thread"])
+        card.buttons["View opinion thread"].tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["L.Longthread"].waitForExistence(timeout: 8), "thread didn't open")
+        let firstRow = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Long thread #95:'")).firstMatch
+        XCTAssertTrue(firstRow.waitForExistence(timeout: 10), "the first page didn't load")
+        // Views go out in a batch 1.5 s after the rows show.
+        sleep(4)
+        shot("p01-long-thread-top")
+        let opened = try await wholeThread(long)
+        let seenOnOpen = opened.filter { ($0["views"] as? Int ?? 0) > 0 }.map(number)
+        // The rows on screen now (the list hasn't moved since it opened): a
+        // card whose frame meets the screen. The lazy list also builds a row
+        // or two past the bottom edge — those aren't on screen.
+        let onScreen = try longThreadRowsOnScreen()
+        note("opened L.Longthread: on screen #\(onScreen.sorted(by: >).map(String.init).joined(separator: ", #")); "
+             + "views counted for #\(seenOnOpen.map(String.init).joined(separator: ", #"))")
+        XCTAssertTrue(seenOnOpen.contains(95), "the row on screen wasn't counted")
+        XCTAssertFalse(onScreen.isEmpty)
+        XCTAssertTrue(Set(seenOnOpen).isSubset(of: onScreen),
+                      "views were counted for rows that weren't on screen: counted \(seenOnOpen), on screen \(onScreen.sorted(by: >))")
+        XCTAssertTrue(seenOnOpen.allSatisfy { $0 > 80 }, "views were counted for rows far down the thread: \(seenOnOpen)")
+
+        // Scroll to the end: pages two, three and four load on the way. Until
+        // #1 is on screen — it exists a little sooner, built below the edge.
+        var swipes = 0
+        while try !longThreadRowsOnScreen().contains(1) && swipes < 80 {
+            app.swipeUp()
+            swipes += 1
+            if swipes == 10 || swipes == 20 { shot("p02-long-thread-scrolling-\(swipes)") }
+        }
+        // To the very end (the swipe that showed #1 may still be moving).
+        app.swipeUp()
+        sleep(1)
+        let atEnd = try longThreadRowsOnScreen()
+        XCTAssertTrue(atEnd.contains(1), "never reached #1, the 95th opinion (paging stopped)")
+        note("reached #1 (the 95th) after \(swipes) swipes; on screen at the end #\(atEnd.sorted(by: >).map(String.init).joined(separator: ", #"))")
+        XCTAssertFalse(button("Try again").exists, "a page failed to load")
+        shot("p03-long-thread-end")
+        sleep(4)
+        let scrolled = try await wholeThread(long)
+        let seen = scrolled.filter { ($0["views"] as? Int ?? 0) > 0 }.map(number)
+        note("after scrolling to the end: \(seen.count) of 95 counted, the lowest #\(seen.min() ?? -1)")
+        XCTAssertTrue(seen.contains(1), "the last row, shown at the end, wasn't counted")
+        XCTAssertGreaterThan(seen.count, 60, "rows past the first 60 that were scrolled through weren't counted")
+        XCTAssertTrue(scrolled.allSatisfy { ($0["views"] as? Int ?? 0) <= 1 }, "a row was counted twice")
+    }
+
+    // MARK: - The tour
+
+    func test_opinionsServerTour() async throws {
+        continueAfterFailure = true
+        try await connect()
         let seeded = try await topics()
         guard let delhi = seeded.first(where: { $0["slug"] as? String == "Delhiprotest2026" })?["id"] as? String,
               let ranked = try? await threadOpinions(delhi), ranked.count == 4,
@@ -408,13 +537,25 @@ final class OpinionsServerTour: XCTestCase {
         XCTAssertTrue(savedOpinionRow.exists, "the saved opinion isn't in Saved → Opinions")
         shot("o15-saved")
 
-        // … and still after the app is terminated and relaunched.
+        // … and still after the app is terminated and relaunched — in the dark
+        // theme this time: Opinions is light-only, and so is this list (its
+        // rows are Opinions' own light-coloured ones), on the dark Saved page.
         app.terminate()
-        launch()
+        launch(dark: true)
         openSavedOpinions()
         XCTAssertTrue(element("saved-topic-\(delhi)").waitForExistence(timeout: 10), "saved topic gone after a relaunch")
         XCTAssertTrue(element("saved-opinion-\(ids[0])").exists, "saved opinion gone after a relaunch")
-        shot("o16-saved-after-relaunch")
+        sleep(1)
+        let postsTab = app.buttons.matching(NSPredicate(format: "label == 'Posts'")).allElementsBoundByIndex
+            .first(where: \.isHittable) ?? app.buttons["Posts"].firstMatch
+        let page = luminance(postsTab)
+        let topicRow = luminance(element("saved-topic-\(delhi)"))
+        let opinionRow = luminance(element("saved-opinion-\(ids[0])"))
+        note(String(format: "dark theme: Saved's Posts tab %.2f, saved topic row %.2f, saved opinion row %.2f", page, topicRow, opinionRow))
+        XCTAssertLessThan(page, 0.35, "the Saved page isn't in the dark theme (the check below would prove nothing)")
+        XCTAssertGreaterThan(topicRow, 0.75, "the saved topic row isn't on a light background in the dark theme")
+        XCTAssertGreaterThan(opinionRow, 0.75, "the saved opinion row isn't on a light background in the dark theme")
+        shot("o16-saved-after-relaunch-dark")
         // Its "View in thread" opens the thread at that opinion; the deleted one stays gone.
         element("saved-opinion-\(ids[0])").buttons["View in thread"].tap()
         XCTAssertTrue(app.navigationBars.staticTexts["L.Delhiprotest2026"].waitForExistence(timeout: 8), "View in thread didn't open it")
@@ -446,13 +587,15 @@ final class OpinionsServerTour: XCTestCase {
         let picker = element("topic-logo-picker")
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
-        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
-        let anyCell = app.scrollViews.images.firstMatch
-        for _ in 0..<20 where !photo.exists && !anyCell.exists { sleep(1) }
+        // The picker's own photo cells ("Photo, <date>"): the app's images
+        // under the sheet (the home's icons) are no sign it has loaded.
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch
+        let pickerShown = photo.waitForExistence(timeout: 20)
         sleep(1)
         shot("o19-photo-picker")
         dump("o19-photo-picker")
-        if photo.exists { photo.tap() } else if anyCell.exists { anyCell.tap() } else { XCTFail("the photo picker showed no photo") }
+        XCTAssertTrue(pickerShown, "the photo picker showed no photo")
+        if pickerShown { photo.tap() }
         XCTAssertTrue(app.navigationBars["Create a Topic"].waitForExistence(timeout: 10), "didn't come back from the picker")
         sleep(2)
         let name = app.textFields["diwali2026"].firstMatch

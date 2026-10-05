@@ -124,7 +124,8 @@ struct HomeView: View {
                 } else {
                     ForEach(topics) { topic in
                         TopicCard(store: store, topic: topic, open: { open(topic) }, compose: { compose(topic) })
-                            .onAppear { store.noteTopicSeen(topic.id) }
+                            // Lokips: a third of the card showing, as web counts it.
+                            .onShown(threshold: 0.35) { store.noteTopicSeen(topic.id) }
                     }
                     // Lokips: the next page, when the end comes into view.
                     if let cursor = store.homeCursor {
@@ -262,8 +263,8 @@ struct ThreadView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let topic {
-                    // Lokips: lazy, so a row is built — and its view counted
-                    // (`noteOpinionSeen`) — when it scrolls into view, and the
+                    // Lokips: lazy, so a row is built when it scrolls into view
+                    // (its view counted once it shows, `onShown`) and the
                     // spinner at the end asks for the next page only when the
                     // reader gets there. A plain VStack built every row and the
                     // spinner up front: views went out for rows nobody saw, and
@@ -313,7 +314,7 @@ struct ThreadView: View {
                             ForEach(list) { opinion in
                                 OpinionCard(store: store, opinion: opinion, highlight: opinion.id == focusId)
                                     .id(opinion.id)
-                                    .onAppear { store.noteOpinionSeen(opinion.id) }
+                                    .onShown(threshold: 0.1) { store.noteOpinionSeen(opinion.id) }
                             }
                             // Lokips: the next page, when the end comes into view.
                             if let cursor = state?.cursor {
@@ -1021,11 +1022,35 @@ extension View {
         }
     }
 
+    /// Lokips: `action` when the view comes into sight in its scroll view —
+    /// at least `threshold` of it showing (iOS 18's scroll visibility, what
+    /// web's IntersectionObserver does). `onAppear` alone runs early in a lazy
+    /// stack, for the rows it builds just past the bottom edge, and counted
+    /// views for them; iOS 17 has no visibility hook, so there it's that.
+    func onShown(threshold: Double, perform action: @escaping () -> Void) -> some View {
+        modifier(OnShown(threshold: threshold, action: action))
+    }
+
     /// Lokips: a bookmark that says what it does, and whether it's on.
     func opinionsSaveButton(saved: Bool, id: String) -> some View {
         accessibilityLabel(saved ? "Unsave" : "Save")
             .accessibilityValue(saved ? "Saved" : "Not saved")
             .accessibilityIdentifier(id)
+    }
+}
+
+private struct OnShown: ViewModifier {
+    let threshold: Double
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollVisibilityChange(threshold: threshold) { visible in
+                if visible { action() }
+            }
+        } else {
+            content.onAppear(perform: action)
+        }
     }
 }
 
