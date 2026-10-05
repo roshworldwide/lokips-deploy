@@ -106,7 +106,11 @@ viewer (@bapu / `opnion7X9K2M`) are gone.
   scrolling away doesn't cancel it and two can't fetch it twice. Don't turn a
   thread or My Opinions back into a plain `VStack`: it builds every row and the
   spinner up front — views counted for rows nobody saw, and paging stopped at
-  60 (Blank 67 review P0).
+  60 (Blank 67 review P0). A thread opened at an opinion (`focusId`: Saved, My
+  Opinions) centres it only when it isn't already wholly on screen: centring
+  one of the first rows asks for an offset above the top, which the lazy list
+  didn't always clamp (opened from Saved on the dark theme, as the window turns
+  light, it left a ~100 pt blank band over the topic).
 - The viewer's opinion ID comes from `GET /opinions/me` (compose sheet, "My
   ID"). Ownership is the server's `isMine` (topics and opinions).
 - **The server's vote counts already include your vote** — a vote moves the

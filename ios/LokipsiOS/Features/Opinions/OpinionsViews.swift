@@ -253,6 +253,8 @@ struct ThreadView: View {
     var create: () -> Void
     @State private var loaded = false
     @State private var confirmingDelete = false
+    /// Lokips: the focused opinion is wholly on screen (nil until it's laid out).
+    @State private var focusOnScreen: Bool?
 
     var body: some View {
         let topic = store.topic(id: topicId)
@@ -315,6 +317,13 @@ struct ThreadView: View {
                                 OpinionCard(store: store, opinion: opinion, highlight: opinion.id == focusId)
                                     .id(opinion.id)
                                     .onShown(threshold: 0.1) { store.noteOpinionSeen(opinion.id) }
+                                    .onGeometryChange(for: Bool?.self) { proxy in
+                                        // Only the focused row is watched.
+                                        guard opinion.id == focusId, let visible = proxy.bounds(of: .scrollView) else { return nil }
+                                        return visible.contains(CGRect(origin: .zero, size: proxy.size))
+                                    } action: { onScreen in
+                                        if let onScreen { focusOnScreen = onScreen }
+                                    }
                             }
                             // Lokips: the next page, when the end comes into view.
                             if let cursor = state?.cursor {
@@ -343,6 +352,14 @@ struct ThreadView: View {
             .onChange(of: focusReady, initial: true) { _, id in
                 guard let id else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    // Lokips: not when it's already wholly on screen (one of
+                    // the first few). Centring a row that high asks for an
+                    // offset above the top of the thread; a lazy list doesn't
+                    // always clamp it — opened from Saved on the dark theme,
+                    // while the window turns light, it left a blank band of
+                    // ~100 pt over the topic. A row below the fold centres
+                    // with a positive offset, and the bottom end clamps.
+                    guard focusOnScreen != true else { return }
                     proxy.scrollTo(id, anchor: .center)
                 }
             }

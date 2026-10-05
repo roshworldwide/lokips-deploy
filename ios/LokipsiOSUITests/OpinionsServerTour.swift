@@ -564,6 +564,14 @@ final class OpinionsServerTour: XCTestCase {
         XCTAssertFalse(app.staticTexts[text].exists, "the deleted opinion came back after a relaunch")
         XCTAssertEqual(opinionCard(ids[0]).buttons["vote-down"].value as? String, "1", "your vote after a relaunch")
         XCTAssertTrue(opinionCard(ids[0]).buttons["vote-down"].isSelected)
+        // The top opinion is on screen as the thread opens, so nothing scrolls:
+        // the topic sits right under the bar. (Centring it while the window
+        // turned light from the dark theme left a ~100 pt blank band there.)
+        let delhiAbout = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Farmer protests'")).firstMatch
+        XCTAssertTrue(delhiAbout.exists, "the thread's topic isn't showing")
+        let band = delhiAbout.frame.minY - app.navigationBars.firstMatch.frame.maxY
+        note(String(format: "thread from Saved (dark theme): %.0f pt between the bar and the topic", band))
+        XCTAssertLessThan(band, 40, "a blank band over the thread opened from Saved")
         shot("o17-thread-after-relaunch")
         back()
 
