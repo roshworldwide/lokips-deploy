@@ -63,6 +63,9 @@ class MessagePreviewLabelTest {
         assertTrue(MediaKind.looksLikeVideo("https://x/a.webm"))
         assertTrue(MediaKind.looksLikeVideo("https://x/a.m4v?x=1"))
         assertFalse(MediaKind.looksLikeVideo("https://x/a.mp4/poster.jpg"))
+        // A video name in the query isn't the file: the path decides.
+        assertFalse(MediaKind.looksLikeVideo("https://x/photo.jpg?src=clip.mp4"))
+        assertFalse(MediaKind.looksLikeVideo("https://x/photo.jpg#clip.mov"))
         assertFalse(MediaKind.looksLikeVideo(null))
         assertTrue(MediaKind.isVideo("video", "https://x/a.jpg"))
         assertTrue(MediaKind.isVideo(null, "https://x/a.avi"))

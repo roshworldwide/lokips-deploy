@@ -16,10 +16,15 @@ package com.lokips.android.core.common
  * badge, opening a post page instead of the player.
  */
 object MediaKind {
-    private val VIDEO_FILE = Regex("""\.(mp4|mov|m4v|webm|avi)(\?|#|$)""", RegexOption.IGNORE_CASE)
+    private val VIDEO_FILE = Regex("""\.(mp4|mov|m4v|webm|avi)$""", RegexOption.IGNORE_CASE)
 
-    /** True when [url]'s path ends in a video extension (query/fragment ignored). */
-    fun looksLikeVideo(url: String?): Boolean = url != null && VIDEO_FILE.containsMatchIn(url)
+    /**
+     * True when [url]'s PATH ends in a video extension. The query and fragment
+     * are cut off first, as the server's `effectiveMediaType` does — so
+     * `…/clip.mp4?sig=…` counts and `…/photo.jpg?src=clip.mp4` doesn't.
+     */
+    fun looksLikeVideo(url: String?): Boolean =
+        url != null && VIDEO_FILE.containsMatchIn(url.substringBefore('#').substringBefore('?'))
 
     /**
      * [mediaType] as the server sends it ("video", "image", or absent);

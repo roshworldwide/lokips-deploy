@@ -450,7 +450,9 @@ private fun MediaPreview(
     var measured by remember(mediaUrl) { mutableStateOf<Float?>(null) }
     val aspect = shareAspect(mediaWidth, mediaHeight) ?: measured
     var started by remember { mutableStateOf(false) }
-    val player = rememberFeedVideoPlayer(if (started) playable else null)
+    // A photo never gets a player. (`playable` is fixed for the screen, so
+    // this branch is stable across recompositions.)
+    val player = if (playable != null) rememberFeedVideoPlayer(if (started) playable else null) else null
     var paused by remember { mutableStateOf(false) }
     // The still stays on top until the first frame is drawn, so the tap
     // doesn't flash a black buffering box.
