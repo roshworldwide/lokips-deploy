@@ -69,7 +69,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
@@ -428,8 +431,9 @@ private fun SendHeader(
  *
  * A clip is tap-to-play / tap-to-pause, WITH sound — the tap is the user
  * gesture (B4, P-e). The player is the feed's own [rememberFeedVideoPlayer]:
- * looping, paused when the app backgrounds, released when this preview leaves
- * composition — which includes search taking focus and the screen closing.
+ * looping, paused when the app backgrounds (and still paused when it comes
+ * back), released when this preview leaves composition — which includes
+ * search taking focus and the screen closing.
  * The screen it was opened from is not composed meanwhile, so its own video
  * (feed inline, Clips reel) is stopped and starts again on return. Nothing is
  * fetched for playback until the first tap; the still is a frame of the clip
@@ -471,6 +475,18 @@ private fun MediaPreview(
         }
         player?.addListener(listener)
         onDispose { player?.removeListener(listener) }
+    }
+    // Back from WhatsApp (or anywhere else) the preview waits, paused with its
+    // play button, as on iOS — the shared feed player would otherwise resume
+    // a loaded clip with sound, even one the user had paused. Registered
+    // after that player's own observer, so this runs second.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) player?.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BoxWithConstraints(

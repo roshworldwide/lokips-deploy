@@ -284,7 +284,8 @@ artifacts.
   so any screen with a text field must pad for the IME (as `ConversationScreen`
   / `PostDetailScreen` do). A video preview is tap-to-play/pause WITH sound via
   the feed's `rememberFeedVideoPlayer`, released when the preview leaves
-  composition; `SendPostRoute.videoUrl` carries the clip because `mediaUrl`
+  composition and paused (not resumed) when the app comes back from WhatsApp,
+  as on iOS; `SendPostRoute.videoUrl` carries the clip because `mediaUrl`
   may be a poster. Search results are guarded by a generation counter, so a
   slow page for an old query never lands. The 5-recipient cap is client-side
   because there is no batch share endpoint: the ViewModel loops
