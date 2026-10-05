@@ -16,8 +16,10 @@ struct MainTabView: View {
     // rather than being a sixth TabView tab: on iPhone a sixth tab sends the
     // fifth and sixth into UIKit's "More" controller, which put a second
     // navigation bar with a "More" back button on Activity and Profile. The
-    // store lives here, so leaving Opinions keeps its topics, votes and saves
-    // (sample data until there's an Opinions API).
+    // store (on the Opinions API since Blank 67) lives here, so leaving
+    // Opinions keeps what it loaded; RootView's `.id(user.id)` makes a new one
+    // per account, so one account's opinion ID, votes and saves never show
+    // under another.
     @State private var opinionsShown = false
     @State private var opinionsStore = OpinionsStore()
 
@@ -112,7 +114,11 @@ struct MainTabView: View {
                 unreadNotifications: notificationStore.unreadCount,
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
-                openOpinions: { opinionsShown = true },
+                // The bar's Opinions item opens the Opinions home.
+                openOpinions: {
+                    opinionsStore.path = []
+                    opinionsShown = true
+                },
                 openMessages: { selection = .messages },
                 behindDrawer: drawerOpen,
                 covered: opinionsShown,

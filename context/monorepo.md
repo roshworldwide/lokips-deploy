@@ -198,8 +198,8 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 - **Two parallel deploy configs** (`deploy/` and `deploy/ec2/`) each with their
   own Caddyfile, compose file, and smoke script. `deploy/ec2/` is the one CI
   uses. See [deploy.md](deploy.md).
-- **Version numbers are independent and diverged:** Android `2.0.28`, iOS
-  `1.0.14`, downloads page advertises `1.0.19`. Don't assume they track.
+- **Version numbers are independent and diverged:** Android `2.0.29`, iOS
+  `1.0.16`, downloads page advertises `1.0.19`. Don't assume they track.
 - **The 5.7 MB PDF at the root is real input, not clutter.** `Tools Data Base 90
   CATEGRY , 1020..pdf` is the source catalogue (~1020 tools, 90 categories) for
   the marketplace, consumed by `backend/scripts/parse-tools.ts` →
