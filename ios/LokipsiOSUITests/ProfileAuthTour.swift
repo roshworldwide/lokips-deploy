@@ -183,20 +183,28 @@ final class ProfileAuthTour: XCTestCase {
         let admin = app.textFields["admin@yourcompany.com"].firstMatch
         XCTAssertTrue(admin.waitForExistence(timeout: 10))
         admin.tap(); admin.typeText(adminEmail + "\n")
-        let pass = app.secureTextFields["Enter password"].firstMatch
-        pass.tap(); pass.typeText(password)
-        let confirmPass = app.secureTextFields["Confirm password"].firstMatch
-        confirmPass.tap(); confirmPass.typeText(password + "\n")
+        // In the clear: an email then two secure fields reads to iOS as a
+        // sign-up form, and AutoFill drops a generated strong password into
+        // both the moment one is focused — typing never reaches them.
+        for placeholder in ["Enter password", "Confirm password"] {
+            reveal(app.secureTextFields[placeholder].firstMatch)
+            let field = app.textFields[placeholder].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "\(placeholder) didn't show in the clear")
+            field.tap(); field.typeText(password + "\n")
+            XCTAssertEqual(field.value as? String, password)
+        }
         tapHittable("Continue to Verification")
-        XCTAssertTrue(app.staticTexts["Verify Your Email"].waitForExistence(timeout: 20), "no code step")
+        let codeStep = app.staticTexts["Verify Your Email"]
+        if !codeStep.waitForExistence(timeout: 20) { shot("a1c-0-no-code-step") }
+        XCTAssertTrue(codeStep.exists, "no code step")
         shot("a1c-1-code-step")
 
         // Back from the code: step 4, everything kept.
         tapBack()
         XCTAssertTrue(app.staticTexts["Account Credentials"].waitForExistence(timeout: 10), "Back didn't land on step 4")
         XCTAssertTrue(textField(withValue: adminEmail).exists, "the admin email was cleared")
-        let kept = app.secureTextFields.allElementsBoundByIndex.map { ($0.value as? String)?.count ?? 0 }
-        XCTAssertEqual(kept, [password.count, password.count], "the passwords were cleared")
+        XCTAssertEqual(app.textFields.matching(NSPredicate(format: "value == %@", password)).count, 2,
+                       "the passwords were cleared")
         shot("a1c-2-back-to-credentials")
         tapHittable("Continue to Verification")
         XCTAssertTrue(app.staticTexts["Verify Your Email"].waitForExistence(timeout: 20))
@@ -375,7 +383,23 @@ final class ProfileAuthTour: XCTestCase {
     private func enterPassword() {
         let field = app.secureTextFields["Password"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10), "no password step")
-        field.tap(); field.typeText(password)
+        typeSecurely(field, password)
+    }
+
+    /// Types into a secure field until its dots say all of `text` arrived —
+    /// characters typed while the keyboard is still coming up are dropped.
+    private func typeSecurely(_ field: XCUIElement, _ text: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        field.tap()
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+        for _ in 0..<3 {
+            let typed = ((field.value as? String) ?? "").count
+            if typed == text.count { return }
+            if typed > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed)) }
+            field.typeText(text)
+        }
+        XCTAssertEqual(((field.value as? String) ?? "").count, text.count,
+                       "couldn't type into \(field.placeholderValue ?? "the secure field")", file: file, line: line)
     }
 
     private func waitForCodeStep(_ shotName: String) {
@@ -575,6 +599,19 @@ final class ProfileAuthTour: XCTestCase {
         XCTAssertNotNil(item, "\(menu) has no \(option)")
         item?.tap()
         sleep(1)
+    }
+
+    /// Taps the eye beside a secure field (the company wizard's have no
+    /// identifier): the button level with it, just past its right edge.
+    private func reveal(_ secureField: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(secureField.waitForExistence(timeout: 10), "no \(secureField.placeholderValue ?? "secure field")",
+                      file: file, line: line)
+        let field = secureField.frame
+        let eye = app.buttons.allElementsBoundByIndex.first {
+            $0.exists && abs($0.frame.midY - field.midY) < 16 && $0.frame.minX >= field.maxX - 4
+        }
+        XCTAssertNotNil(eye, "no eye beside \(secureField.placeholderValue ?? "the secure field")", file: file, line: line)
+        eye?.tap()
     }
 
     private func textField(withValue value: String) -> XCUIElement {
