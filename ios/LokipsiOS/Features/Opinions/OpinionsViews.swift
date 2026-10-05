@@ -649,7 +649,12 @@ struct CreateTopicView: View {
                     guard typed.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) != nil else { return }
                     try? await Task.sleep(for: .milliseconds(300))
                     guard !Task.isCancelled else { return }
-                    if await store.slugAvailable(typed) == false { takenSlug = typed.lowercased() }
+                    switch await store.slugAvailable(typed) {
+                    case false?: takenSlug = typed.lowercased()
+                    // Free (again — deleted since a 409): no longer called taken.
+                    case true? where takenSlug == typed.lowercased(): takenSlug = nil
+                    default: break
+                    }
                 }
                 Text(invalid ? "Letters and numbers only. No spaces or special characters." : exists ? "This topic already exists. Try a different name." : "Letters and numbers only. No spaces or special characters.")
                     .font(.caption)
