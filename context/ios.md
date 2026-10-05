@@ -93,6 +93,10 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   landed (`followEpoch`), so a pull-to-refresh never downgrades a confirmed
   state; its `.refreshable` runs in its own `Task` (SwiftUI cancelled the pull's
   task, and the requests with it).
+- Tapping a profile photo opens `Components/AvatarViewer.swift` (B9: a large
+  circle on a dim backdrop, × or a tap outside closes; only when there is a
+  photo) — a full-screen cover presented without its slide
+  (`AvatarViewer.present`), so it fades in over the page.
 
 ## CI & release
 

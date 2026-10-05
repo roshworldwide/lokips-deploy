@@ -40,6 +40,7 @@ struct ProfileView: View {
     /// what the tap confirmed: its follow fields and count are dropped, so a
     /// pull-to-refresh never turns "Following" back into "Follow".
     @State private var followEpoch = 0
+    @State private var showAvatarViewer = false
 
     @State private var showEdit = false
     @State private var showCompose = false
@@ -181,6 +182,16 @@ struct ProfileView: View {
         .sheet(isPresented: $showCompose) {
             NavigationStack { ComposePostView() }
         }
+        .fullScreenCover(isPresented: $showAvatarViewer) {
+            if let user = profileUser, let url = avatarURL(of: user) {
+                AvatarViewer(url: url, name: user.name, isPresented: $showAvatarViewer)
+            } else {
+                // The photo went away under it (a refresh): nothing to show.
+                Color.clear
+                    .presentationBackground(.clear)
+                    .onAppear { showAvatarViewer = false }
+            }
+        }
     }
 
     @ViewBuilder
@@ -228,8 +239,7 @@ struct ProfileView: View {
     private func header(for user: User) -> some View {
         ZStack(alignment: .bottomLeading) {
             bannerView(user).frame(height: 140).clipped()
-            UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
-                .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
+            avatar(for: user)
                 .offset(x: 16, y: 40)
         }
 
@@ -307,6 +317,27 @@ struct ProfileView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    /// Tap to see the photo large (Blank 67 B9) — only when there IS a photo;
+    /// the initial-letter fallback stays a plain picture.
+    @ViewBuilder
+    private func avatar(for user: User) -> some View {
+        let circle = UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
+            .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
+        if avatarURL(of: user) != nil {
+            Button { AvatarViewer.present($showAvatarViewer) } label: { circle }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View profile photo")
+                .accessibilityIdentifier("profile-avatar")
+        } else {
+            circle
+        }
+    }
+
+    private func avatarURL(of user: User) -> URL? {
+        guard let avatar = user.avatar?.trimmingCharacters(in: .whitespaces), !avatar.isEmpty else { return nil }
+        return URL(string: avatar)
     }
 
     /// The server says so on a signed-in fetch; an older backend's profile
