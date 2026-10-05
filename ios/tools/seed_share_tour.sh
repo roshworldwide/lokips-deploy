@@ -4,9 +4,10 @@
 # screen, the inbox share labels and cards, and the chat photo viewer
 # (Blank 67). Run after seed_navbar_tour.sh, against the same database.
 #
-# MEDIA_BASE must serve clip1.mp4 … clip40.mp4 plus the photos named below
-# (photo-portrait.jpg 900×1200, photo-landscape.jpg 1600×900, chat-photo.jpg
-# 1080×1350, wide-clip.mp4 640×360, avatar-priya.png) with Range support:
+# MEDIA_BASE must serve clip1.mp4 … clip40.mp4 plus the media named below
+# (photo-portrait.jpg 900×1200, photo-landscape.jpg 1600×900, photo-square.png
+# 800×800, chat-photo.jpg 1080×1350, wide-clip.mp4 640×360, avatar-priya.png)
+# with Range support:
 #   python3 tools/serve_clips.py <dir> 8766
 # Adds:
 # - photo, clip, legacy (type-less) clip, landscape photo, wide clip and
@@ -22,10 +23,14 @@
 #     ananyagupta  public, followers, navtester follows her        listed
 #     devpatel     public, followers, navtester doesn't follow     hidden
 #     ishakapoor   private, mutual follow with navtester           listed
-#     nehajoshi    private, navtester follows her, not back        hidden (P-a)
+#     nehajoshi    private, navtester follows her, not back        hidden by a
+#                  backend with Blank 67's mutual-follow rule (P-a); listed by
+#                  one without it
 #     sanjaynair   blocked navtester                               hidden
 #     taramenon    messages off                                    hidden
-# - a photo from Priya in her chat with navtester (B8).
+# - in Priya's chat with navtester, the share cards the app can't make itself
+#   (a legacy type-less clip, a 16:9 clip and photo without sizes, a text-only
+#   post, a post deleted after sharing), then a photo (B8).
 # Usage: API=http://localhost:4101/api/v1 MEDIA_BASE=http://localhost:8766 DB=lokips_b67_share ios/tools/seed_share_tour.sh
 set -e
 API=${API:-http://localhost:4000/api/v1}
@@ -47,8 +52,12 @@ signup() { # name username email → token
 }
 patch_me() { curl -sf -X PATCH $API/users/me -H "$J" -H "Authorization: Bearer $1" -d "$2" >/dev/null; }
 follow() { curl -sf -X POST $API/follows/$2 -H "Authorization: Bearer $1" >/dev/null; }
-post() { # token body-json
-  curl -sf -X POST $API/posts -H "$J" -H "Authorization: Bearer $1" -d "$2" >/dev/null
+post() { # token body-json → post id
+  curl -sf -X POST $API/posts -H "$J" -H "Authorization: Bearer $1" -d "$2" | json '["post"]["id"]'
+}
+share() { # token conversation post-id [note]
+  curl -sf -X POST $API/conversations/$2/messages -H "$J" -H "Authorization: Bearer $1" \
+    -d "{\"body\":\"${4:-}\",\"sharedPostId\":\"$3\"}" >/dev/null
 }
 
 TN=$(login navtester); TP=$(login priyasharma); TA=$(login arjunmehta)
@@ -79,14 +88,24 @@ curl -sf -X POST $API/blocks/$UN -H "Authorization: Bearer $TS" >/dev/null
 patch_me $TT '{"allowMessages":false}'
 
 # Oldest first: the feed puts followed accounts' newest posts first.
-post $TA '{"content":"Share tour: a text-only post from Arjun #startups"}'
-post $TP "{\"content\":\"Share tour: legacy clip with no media type #cricket\",\"media\":[\"$MEDIA_BASE/clip5.mp4\"]}"
-post $TA "{\"content\":\"Share tour: wide clip, measured on load #cricket\",\"media\":[\"$MEDIA_BASE/wide-clip.mp4\"],\"mediaType\":\"video\"}"
-post $TP "{\"content\":\"Share tour: landscape photo, measured on load #travel\",\"media\":[\"$MEDIA_BASE/photo-landscape.jpg\"],\"mediaType\":\"image\"}"
-post $TA "{\"content\":\"Share tour: clip from Arjun #cricket\",\"media\":[\"$MEDIA_BASE/clip3.mp4\"],\"mediaType\":\"video\",\"mediaMeta\":[{\"width\":270,\"height\":480,\"duration\":3}]}"
-post $TP "{\"content\":\"Share tour: portrait photo from Priya #travel\",\"media\":[\"$MEDIA_BASE/photo-portrait.jpg\"],\"mediaType\":\"image\",\"mediaMeta\":[{\"width\":900,\"height\":1200}]}"
+P_TEXT=$(post $TA '{"content":"Share tour: a text-only post from Arjun #startups"}')
+P_LEGACY=$(post $TP "{\"content\":\"Share tour: legacy clip with no media type #cricket\",\"media\":[\"$MEDIA_BASE/clip5.mp4\"]}")
+P_WIDE=$(post $TA "{\"content\":\"Share tour: wide clip, measured on load #cricket\",\"media\":[\"$MEDIA_BASE/wide-clip.mp4\"],\"mediaType\":\"video\"}")
+P_LAND=$(post $TP "{\"content\":\"Share tour: landscape photo, measured on load #travel\",\"media\":[\"$MEDIA_BASE/photo-landscape.jpg\"],\"mediaType\":\"image\"}")
+post $TA "{\"content\":\"Share tour: clip from Arjun #cricket\",\"media\":[\"$MEDIA_BASE/clip3.mp4\"],\"mediaType\":\"video\",\"mediaMeta\":[{\"width\":270,\"height\":480,\"duration\":3}]}" >/dev/null
+post $TP "{\"content\":\"Share tour: portrait photo from Priya #travel\",\"media\":[\"$MEDIA_BASE/photo-portrait.jpg\"],\"mediaType\":\"image\",\"mediaMeta\":[{\"width\":900,\"height\":1200}]}" >/dev/null
+P_GONE=$(post $TP "{\"content\":\"Share tour: a photo Priya deletes after sharing\",\"media\":[\"$MEDIA_BASE/photo-square.png\"],\"mediaType\":\"image\"}")
 
+# Priya's chat with navtester: one card of each kind the tour can't make from
+# the app (Share on a text-only post is the system sheet), oldest first, then
+# a photo (B8). ShareInboxTour.test_8 reads them in this order.
 C=$(curl -sf -X POST $API/conversations -H "$J" -H "Authorization: Bearer $TP" -d "{\"targetUserId\":\"$UN\"}" | json '["conversationId"]')
+share $TP $C $P_LEGACY                        # a clip from before mediaType: 9:16, measured
+share $TP $C $P_WIDE                          # 16:9 clip, measured on load
+share $TP $C $P_LAND "This view though"       # 16:9 photo, measured, with a note
+share $TP $C $P_TEXT                          # text-only: the compact text card
+share $TP $C $P_GONE                          # deleted below: "no longer available"
+curl -sf -X DELETE $API/posts/$P_GONE -H "Authorization: Bearer $TP" >/dev/null
 curl -sf -X POST $API/conversations/$C/messages -H "$J" -H "Authorization: Bearer $TP" \
   -d "{\"body\":\"\",\"mediaUrl\":\"$MEDIA_BASE/chat-photo.jpg\"}" >/dev/null
 echo "seeded the share tour"

@@ -367,9 +367,10 @@ final class ShareInboxTour: XCTestCase {
         return Int(value.components(separatedBy: " ").first ?? "")
     }
 
-    /// The Clips player is up, on `caption`, and actually playing.
+    /// The Clips player is up, on the reel whose caption starts `caption`, and
+    /// actually playing.
     private func assertClipsPlaying(_ caption: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(poll(10) { playingCaption() == caption },
+        XCTAssertTrue(poll(10) { playingCaption()?.hasPrefix(caption) == true },
                       "the Clips player isn't on '\(caption)' (showing '\(playingCaption() ?? "nothing")')",
                       file: file, line: line)
         let first = reelProgress()
@@ -380,6 +381,36 @@ final class ShareInboxTour: XCTestCase {
         }
         XCTAssertTrue(moved, "the clip isn't playing (progress stuck at \(first.map(String.init) ?? "?")%)",
                       file: file, line: line)
+    }
+
+    // MARK: - Chat cards
+
+    private func shareCards() -> [XCUIElement] {
+        app.descendants(matching: .any).matching(identifier: "share-card").allElementsBoundByIndex.filter(\.exists)
+    }
+
+    private func badge(of card: XCUIElement) -> String {
+        card.descendants(matching: .any)["share-type-badge"].firstMatch.label
+    }
+
+    private func pill(of card: XCUIElement) -> String {
+        card.descendants(matching: .any)["share-handle-pill"].firstMatch.label
+    }
+
+    /// Between the chat's top bar and its composer, so a tap lands on it.
+    private func inChat(_ e: XCUIElement) -> Bool {
+        guard e.exists else { return false }
+        let f = e.frame
+        return !f.isEmpty && f.midY > 140 && f.midY < screen.maxY - 140
+    }
+
+    /// Toward older messages, a little at a time, until `found`.
+    private func scrollChatUp(steps: Int = 16, until found: () -> Bool) {
+        for _ in 0..<steps where !found() {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)))
+            usleep(300_000)
+        }
     }
 
     // MARK: - Tours
@@ -774,23 +805,33 @@ final class ShareInboxTour: XCTestCase {
         XCTAssertEqual(error.label, "Kavya Rao: This account is not accepting messages.")
         XCTAssertTrue(sendOpen, "the Send screen closed on a partial failure")
 
-        // Kavya is still picked, with the reason under her name; Priya, who
-        // got it, no longer is. (Searched for: rows far down a lazy list
-        // aren't built until they scroll in.)
-        for (username, expected) in [("kavyarao", "Selected"), ("priyasharma", "Not selected")] {
-            el("send-search").tap()
-            el("send-search").typeText(username)
-            XCTAssertTrue(poll(6) { onScreen(row(username)) && app.buttons.matching(
-                NSPredicate(format: "identifier BEGINSWITH 'send-row-'")).count == 1 }, "searching @\(username)")
-            XCTAssertEqual(row(username).value as? String, expected, "@\(username) after the partial failure")
-            if username == "kavyarao" {
-                XCTAssertTrue(row(username).label.contains("This account is not accepting messages."),
-                              "no reason under Kavya's name: \(row(username).label)")
-                shot("06c-refused-row")
-            }
-            el("send-search-clear").tap()
-            _ = poll(3) { el("send-preview").exists }
+        // Priya, who got it, is no longer picked.
+        XCTAssertEqual(row("priyasharma").value as? String, "Not selected", "Priya (delivered) is still selected")
+
+        // Kavya is still picked, with the reason under her name. She's far
+        // down the list — a lazy list builds rows as they scroll in — so
+        // scroll to her.
+        let kavyaRow = row("kavyarao")
+        for _ in 0..<8 where !(onScreen(kavyaRow) && kavyaRow.frame.maxY < footerTop) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)))
+            usleep(400_000)
         }
+        XCTAssertTrue(onScreen(kavyaRow), "Kavya's row isn't in the list any more")
+        XCTAssertEqual(kavyaRow.value as? String, "Selected", "Kavya isn't still selected")
+        XCTAssertTrue(kavyaRow.label.contains("This account is not accepting messages."),
+                      "no reason under Kavya's name: \(kavyaRow.label)")
+        shot("06c-refused-row")
+
+        // And Search people no longer offers her (S15/S16: she now takes
+        // messages from her followers only, and navtester isn't one).
+        el("send-search").tap()
+        el("send-search").typeText("kavyarao")
+        XCTAssertTrue(app.staticTexts["No people found"].firstMatch.waitForExistence(timeout: 8),
+                      "Search people still lists Kavya")
+        shot("06d-refused-not-searchable")
+        el("send-search-clear").tap()
+        _ = poll(3) { el("send-preview").exists }
         try await api("PATCH", "/users/me", ["whoCanMessage": "everyone"], token: kavya)
         closeSend()
     }
@@ -815,11 +856,14 @@ final class ShareInboxTour: XCTestCase {
         XCTAssertEqual(el("send-note").value as? String, "draft note", "the note was lost")
         shot("07b-after-home")
 
-        // WhatsApp: the app leaves for wa.me (Safari here) and comes back.
+        // WhatsApp: the app leaves for wa.me (Safari on a simulator without
+        // WhatsApp) and comes back.
         el("send-whatsapp").tap()
-        sleep(4)
-        let away = app.state != .runningForeground
-        note("after WhatsApp the app state is \(app.state.rawValue) (away=\(away))")
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        let away = poll(8) { safari.state == .runningForeground || app.state != .runningForeground }
+        note("after WhatsApp: Safari state \(safari.state.rawValue), app state \(app.state.rawValue)")
+        XCTAssertTrue(away, "WhatsApp didn't leave the app for wa.me")
+        sleep(1)
         shot("07c-whatsapp-opened")
         app.activate()
         sleep(3)
@@ -827,5 +871,93 @@ final class ShareInboxTour: XCTestCase {
         XCTAssertEqual(row("arjunmehta").value as? String, "Selected", "the selection was lost after WhatsApp")
         shot("07d-after-whatsapp")
         closeSend()
+    }
+
+    /// The cards the app can't make itself, which seed_share_tour.sh puts in
+    /// Priya's chat (oldest first: a legacy type-less clip, a 16:9 clip, a
+    /// 16:9 photo with a note, a text-only post, a deleted post): shapes
+    /// measured on load, the legacy clip still a clip that plays, the compact
+    /// text card opening its post, and the unavailable card explaining itself
+    /// rather than opening anything (P-j).
+    func test_8_chatCardKinds() async throws {
+        launch()
+        openMessages()
+        openChat(with: "Priya Sharma")
+
+        // The deleted post: says so, and a tap explains instead of opening.
+        let gone = "This post is no longer available"
+        let unavailable = el("share-card-unavailable")
+        scrollChatUp { inChat(unavailable) }
+        XCTAssertTrue(inChat(unavailable), "no 'no longer available' card")
+        XCTAssertEqual(unavailable.frame.width, 240, accuracy: 1, "the unavailable card isn't card width")
+        let toasts = { self.app.staticTexts.matching(NSPredicate(format: "label == %@", gone)).count }
+        let before = toasts()
+        unavailable.tap()
+        XCTAssertTrue(poll(3) { toasts() > before }, "no '\(gone)' toast on tapping the card")
+        shot("08a-unavailable-card")
+        XCTAssertFalse(app.navigationBars["Post"].firstMatch.exists, "the unavailable card opened a post")
+        XCTAssertFalse(app.buttons["reel-share"].firstMatch.exists, "the unavailable card opened Clips")
+        sleep(2)
+
+        // The text-only post: a compact card of its words, which opens it.
+        let words = app.staticTexts["Share tour: a text-only post from Arjun #startups"].firstMatch
+        scrollChatUp { inChat(words) }
+        XCTAssertTrue(inChat(words), "no text card")
+        if let textCard = shareCards().first(where: { $0.frame.contains(words.frame) }) {
+            XCTAssertEqual(textCard.frame.width, 240, accuracy: 1, "the text card isn't card width")
+            XCTAssertLessThan(textCard.frame.height, 200, "the text card isn't compact: \(textCard.frame)")
+            XCTAssertEqual(pill(of: textCard), "@arjunmehta")
+            XCTAssertFalse(textCard.descendants(matching: .any)["share-type-badge"].firstMatch.exists,
+                           "a text card with a media badge")
+        } else {
+            XCTFail("the words aren't in a share card")
+        }
+        shot("08b-text-card")
+        words.tap()
+        XCTAssertTrue(app.navigationBars["Post"].firstMatch.waitForExistence(timeout: 10), "the text card didn't open the post")
+        goBack()
+        XCTAssertTrue(words.waitForExistence(timeout: 8), "back from the post didn't return to the chat")
+
+        // The landscape photo with a note: the note above, the card 16:9
+        // (240×135), measured as the photo loaded — the server sent no size.
+        let noteText = app.staticTexts["This view though"].firstMatch
+        scrollChatUp { inChat(noteText) }
+        XCTAssertTrue(inChat(noteText), "no note 'This view though'")
+        let photoCard = shareCards().filter { $0.frame.minY >= noteText.frame.maxY - 1 }.min { $0.frame.minY < $1.frame.minY }
+        if let photoCard {
+            XCTAssertTrue(poll(6) { abs(photoCard.frame.height - 135) < 2 }, "the landscape card \(photoCard.frame) isn't 16:9")
+            XCTAssertLessThan(photoCard.frame.minY - noteText.frame.maxY, 40, "the note isn't right above its card")
+            XCTAssertEqual(badge(of: photoCard), "Photo")
+            note("landscape photo card \(photoCard.frame) under note \(noteText.frame)")
+        } else {
+            XCTFail("no card under the note")
+        }
+
+        // Above it, the 16:9 clip: measured from its poster frame.
+        let wideCard = shareCards().filter { $0.frame.maxY <= noteText.frame.minY + 1 }.max { $0.frame.minY < $1.frame.minY }
+        if let wideCard {
+            XCTAssertTrue(poll(6) { abs(wideCard.frame.height - 135) < 2 }, "the wide clip card \(wideCard.frame) isn't 16:9")
+            XCTAssertEqual(badge(of: wideCard), "Video")
+            XCTAssertEqual(pill(of: wideCard), "@arjunmehta")
+            note("wide clip card \(wideCard.frame)")
+        } else {
+            XCTFail("no wide clip card above the note")
+        }
+        shot("08c-measured-16x9-cards")
+
+        // Oldest: a clip from before mediaType — still a clip (badge, 9:16 from
+        // its frame) that plays in Clips.
+        let legacy: () -> XCUIElement? = {
+            self.shareCards().first { self.pill(of: $0) == "@priyasharma" && self.badge(of: $0) == "Video" }
+        }
+        scrollChatUp { legacy().map(inChat) ?? false }
+        guard let legacyCard = legacy(), inChat(legacyCard) else { return XCTFail("no legacy clip card") }
+        XCTAssertTrue(poll(6) { abs(legacyCard.frame.height - 427) < 2 }, "the legacy clip card \(legacyCard.frame) isn't 9:16")
+        XCTAssertEqual(legacyCard.frame.width, 240, accuracy: 1)
+        shot("08d-legacy-clip-card")
+        legacyCard.tap()
+        assertClipsPlaying("Share tour: legacy clip with no media type")
+        shot("08e-legacy-clip-playing")
+        goBack()
     }
 }

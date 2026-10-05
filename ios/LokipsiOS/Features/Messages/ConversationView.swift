@@ -744,7 +744,7 @@ private struct MessageBubbleView: View {
                 metaRow(isMine: isMine, onBubble: false)
             } else {
                 if let url = message.photoURL {
-                    photo(url)
+                    photo(url, isMine: isMine)
                 }
 
                 if let doc = message.document {
@@ -787,17 +787,21 @@ private struct MessageBubbleView: View {
 
     /// A photo sent in the chat: a tap opens it full screen (B8). A long press
     /// still reaches the bubble's menu.
-    private func photo(_ url: URL) -> some View {
+    ///
+    /// Rounded on the photo itself, at the bubble's side: the box below is
+    /// 240 wide whatever the photo's shape, so rounding the box left a tall
+    /// photo square-cornered and floating in its middle.
+    private func photo(_ url: URL, isMine: Bool) -> some View {
         CachedImage(url: url) { phase in
             switch phase {
-            case .empty: Color.lokipsHover
-            case .success(let img): img.resizable().scaledToFit()
-            case .failure: Color.lokipsHover
-            @unknown default: Color.lokipsHover
+            case .success(let img):
+                img.resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+            default:
+                RoundedRectangle(cornerRadius: 16).fill(Color.lokipsHover)
             }
         }
-        .frame(maxWidth: 240, maxHeight: 260)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: 240, maxHeight: 260, alignment: isMine ? .trailing : .leading)
         .contentShape(Rectangle())
         .onTapGesture { onOpenImage?(url) }
         .accessibilityElement()
