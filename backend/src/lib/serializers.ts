@@ -183,6 +183,37 @@ export type PollShape = {
   myVote: number | null;
 };
 
+const VIDEO_EXT = /\.(mp4|mov|m4v|webm|avi)$/i;
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|heic)$/i;
+
+/**
+ * A post's media type as every client should read it: the stored
+ * `media_type` when the composer recorded one, otherwise inferred from the
+ * FIRST media URL's extension (query string and fragment ignored).
+ *
+ * Older posts — and anything a client posted without the field — carry a NULL
+ * `media_type`, and each client used to guess differently from there. That is
+ * how a shared clip reached the inbox labelled "📷 Photo" and opened nothing:
+ * the guess said image. One server-side rule means the feed card, the share
+ * card and the inbox row all agree. Read-time only; no rows are rewritten.
+ */
+export function effectiveMediaType(stored: string | null | undefined, media: unknown): string | null {
+  if (stored) return stored;
+  const first = Array.isArray(media) ? media[0] : undefined;
+  const url =
+    typeof first === 'string'
+      ? first
+      : first && typeof (first as { url?: unknown }).url === 'string'
+        ? (first as { url: string }).url
+        : null;
+  if (url) {
+    const path = url.split(/[?#]/, 1)[0];
+    if (VIDEO_EXT.test(path)) return 'video';
+    if (IMAGE_EXT.test(path)) return 'image';
+  }
+  return stored ?? null;
+}
+
 export function publicPost(
   row: PostRow,
   author: { name: string; username: string; avatar: string | null; subscriptionTier?: string; isBot?: number } | null,
@@ -194,6 +225,7 @@ export function publicPost(
   },
   poll?: PollShape | null,
 ): Record<string, unknown> {
+  const media = safeParse<unknown[]>(row.media_json) ?? [];
   return {
     id: row.id,
     userId: row.user_id,
@@ -203,14 +235,16 @@ export function publicPost(
     authorSubscriptionTier: author?.subscriptionTier ?? 'free',
     ...authorBotBadge(author?.isBot),
     content: row.content,
-    media: safeParse<unknown[]>(row.media_json) ?? [],
+    media,
     // Media spec §2 (migration 050). Parallel to `media`; entries may be null
     // and the array may be shorter, so a client must index defensively and
     // treat anything missing as "measure it on load" — which is exactly what
     // every client does today, so this is additive in practice as well as in
     // shape. Absent entirely on a row written before the migration.
     mediaMeta: safeParse<unknown[]>(row.media_meta_json ?? null) ?? [],
-    mediaType: row.media_type,
+    // Normalised (see effectiveMediaType): a NULL stored type is inferred from
+    // the first URL, so clients never have to guess.
+    mediaType: effectiveMediaType(row.media_type, media),
     hashtags: safeParse<string[]>(row.hashtags_json) ?? [],
     clubId: row.club_id,
     threadId: row.thread_id,

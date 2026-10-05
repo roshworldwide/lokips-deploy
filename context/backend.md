@@ -132,8 +132,17 @@ Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
 duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
 probes image dimensions from the file's own bytes (`lib/imageSize.ts`) and takes
 video dimensions/duration from client-sent multipart fields; `POST /posts`
-accepts an optional `mediaMeta` array. See [monorepo.md](monorepo.md) "Media
-shape" — no client sends `mediaMeta` yet.
+accepts an optional `mediaMeta` array, which all three clients now send (see
+[monorepo.md](monorepo.md) "Media shape").
+
+**A post's `mediaType` is normalised on read** (`effectiveMediaType` in
+`lib/serializers.ts`, 2026-10-05): a stored `media_type` always wins; a NULL one
+is read off the **first** media URL's extension, case-insensitive, query and
+fragment ignored — `.mp4/.mov/.m4v/.webm/.avi` → `video`,
+`.jpg/.jpeg/.png/.gif/.webp/.heic` → `image`, otherwise null. `publicPost`
+(every post surface), the DM share card and the inbox's `sharedPostMediaType`
+all use it, so no client guesses. No rows are rewritten. (The feed's `VIDEO_SQL`
+filter is a separate, looser rule — any URL anywhere in `media_json`.)
 
 Migration 049 adds `messages.shared_post_id` (nullable FK → `posts`,
 **`ON DELETE SET NULL`** so deleting a post never deletes someone's message) for
