@@ -63,13 +63,19 @@ final class SendPostPresenter {
     /// the sheet it rode away with it, half read, and the app's own toast host
     /// lies under the sheet until then.
     @ObservationIgnored private var confirmation: String?
+    /// The request whose sheet is (or was last) on screen.
+    @ObservationIgnored private var shownId: UUID?
 
     func present(_ request: SendPostRequest) {
         // A second Share while one is open (a double tap) keeps the first.
         guard self.request == nil else { return }
         VideoOverlay.begin()
-        confirmation = nil
         self.request = request
+    }
+
+    /// The sheet for `request` is on screen (its content appeared).
+    func didShow(_ request: SendPostRequest) {
+        shownId = request.id
     }
 
     /// The Send screen is about to close after a send that reached everyone.
@@ -78,9 +84,20 @@ final class SendPostPresenter {
     }
 
     /// The sheet is gone (`onDismiss`).
+    ///
+    /// SwiftUI sets `request` back to nil as the sheet starts to close, but
+    /// `onDismiss` only comes once it has slid away. A Share tapped in between
+    /// is already in `request` — a different one from the sheet that closed —
+    /// and SwiftUI presents it next, so it must be left alone: clearing it
+    /// closed the new screen as it opened, and ending the overlay let every
+    /// video play under it.
     func didDismiss() {
-        request = nil
-        VideoOverlay.end()
+        if let queued = request, queued.id != shownId {
+            // The next Send screen is on its way; it keeps the overlay.
+        } else {
+            request = nil
+            VideoOverlay.end()
+        }
         if let message = confirmation {
             confirmation = nil
             ToastCenter.shared.show(message, systemImage: "paperplane.fill")

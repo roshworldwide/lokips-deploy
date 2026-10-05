@@ -84,6 +84,7 @@ struct MainTabView: View {
         .preference(key: LightOnlyScreenKey.self, value: opinionsShown)
         .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
             SendPostView(request: request)
+                .onAppear { sendPresenter.didShow(request) }
         }
     }
 

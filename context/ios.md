@@ -127,12 +127,18 @@ and takes focus when the sheet opens, so it's plain where you're typing.
   picked and named (`ShareSendFailure`: any 403 → "This account is not
   accepting messages."); when everyone got it, it closes and the presenter
   shows "Sent" once the sheet is gone (`confirmOnClose` — a toast shown from
-  the sheet slid away with it). `postShared` is tracked on an actual send /
+  the sheet slid away with it). The sheet's `onDismiss` lands after its slide
+  away: a Share tapped in that window is already queued in `request`, so
+  `didDismiss` leaves it (and the overlay) alone — `didShow` records which
+  request is on screen. The server re-checks every share, even in an existing
+  thread (403 `NotAcceptingMessages`; 404 `PostUnavailable` shows the server's
+  "This post is no longer available."). `postShared` is tracked on an actual send /
   Copy link / WhatsApp, never on opening. Android and web must match it — keep
   them in step. UI tour: `LokipsiOSUITests/ShareInboxTour` on a local backend
   seeded by `tools/seed_navbar_tour.sh` then `tools/seed_share_tour.sh`, with
-  `tools/serve_clips.py` serving the media (export `TEST_RUNNER_API_ORIGIN`,
-  `TEST_RUNNER_CLIP_BASE`, `TEST_RUNNER_SHOT_DIR`).
+  `tools/serve_clips.py` serving the directory `tools/make_share_media.sh`
+  builds (the clips plus the tour's photos and 16:9 clip; export
+  `TEST_RUNNER_API_ORIGIN`, `TEST_RUNNER_CLIP_BASE`, `TEST_RUNNER_SHOT_DIR`).
 - **Shared-post media is sized to the media** (`Utilities/ShareMedia.swift`,
   `Features/Messages/SharedPostMedia.swift`): the chat card is 240 wide, the
   Send preview full width but at most 320 tall, each with the media's aspect
