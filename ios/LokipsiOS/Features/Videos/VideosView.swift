@@ -180,6 +180,12 @@ struct VideosView: View {
             // swipe may end after the bar's drag.
             if !fingerDown { Task { @MainActor in VideoScrub.isActive = false } }
         }
+        // A follow or unfollow made anywhere else — the author's profile
+        // opened from a clip, say — reaches the session's list through
+        // `AuthStore.setFollowing`; the pill follows it, both ways.
+        .onChange(of: authStore.user?.followingList ?? []) { _, list in
+            followed = Set(list)
+        }
         .task {
             if let latched = VideosLaunch.shared.consume() { pendingStartPostId = latched }
             // Load once: coming back from a pushed screen (View Post, a profile)
@@ -515,9 +521,24 @@ struct VideosView: View {
     }
 
     private func toggleFollow(_ reel: VideoReel) {
-        let wasFollowing = followed.contains(reel.authorId)
-        if wasFollowing { followed.remove(reel.authorId) } else { followed.insert(reel.authorId) }
-        Task { _ = wasFollowing ? try? await followService.unfollow(reel.authorId) : try? await followService.follow(reel.authorId) }
+        let authorId = reel.authorId
+        let wasFollowing = followed.contains(authorId)
+        if wasFollowing { followed.remove(authorId) } else { followed.insert(authorId) }
+        Task {
+            do {
+                let result = wasFollowing
+                    ? try await followService.unfollow(authorId)
+                    : try await followService.follow(authorId)
+                if result.isFollowing { followed.insert(authorId) } else { followed.remove(authorId) }
+                authStore.setFollowing(userId: authorId, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
+                if result.pending {
+                    ToastCenter.shared.show("Requested to follow @\(reel.authorHandle)", systemImage: "person.badge.clock")
+                }
+            } catch {
+                if wasFollowing { followed.insert(authorId) } else { followed.remove(authorId) }
+            }
+        }
     }
 
     private func openComments(_ reel: VideoReel) {
@@ -533,7 +554,7 @@ struct VideosView: View {
         defer { isLoading = false }
         let result = try? await postService.feed(.forYou, limit: 20, contentType: "video")
         var page = result?.posts.compactMap(makeReel) ?? []
-        if let following = authStore.user?.followingList { followed.formUnion(following) }
+        if let following = authStore.user?.followingList { followed = Set(following) }
         // Opened on a given clip: it goes first, settled before the pager
         // first draws. Put in front of reels already on screen, it lost to
         // the scroll view, which keeps its place on the reel showing — that

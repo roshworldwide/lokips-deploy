@@ -47,10 +47,15 @@ struct CreateCompanyView: View {
     @State private var error: String?
     @State private var isSubmitting = false
 
-    enum Availability: Equatable { case idle, checking, available, taken, invalid }
+    /// `unknown`: the check itself failed — say so, never "available". The
+    /// server checks again when the account is created.
+    enum Availability: Equatable { case idle, checking, available, taken, invalid, unknown }
 
     @State private var userIdStatus: Availability = .idle
     @State private var companyEmailStatus: Availability = .idle
+    /// The server's word on the Company User ID (a 409 when creating or
+    /// verifying the account), shown under the field until it's edited.
+    @State private var userIdError: String?
 
     @State private var startedSignedIn = false
     @State private var didCaptureAuthState = false
@@ -136,6 +141,7 @@ struct CreateCompanyView: View {
                 Button { back() } label: {
                     Image(systemName: step > 1 ? "arrow.left" : "xmark").foregroundStyle(.lokipsInk)
                 }
+                .accessibilityLabel(step > 1 ? "Back" : "Close")
             }
         }
         .onChange(of: avatarPicker) { _, item in
@@ -153,12 +159,11 @@ struct CreateCompanyView: View {
         }
         .onDisappear {
             if !accountVerified { CompanyWizardDraftStore.clear() }
-            Task {
-                if authStore.pendingEmail != nil, !sessionReady {
-                    await authStore.cancelPendingSignup()
-                }
-                authStore.releaseAuthFlow()
-            }
+            // Closed before the code was verified: only the pending signup goes
+            // (never a sign-out or an account switch — the flow was held, so
+            // the screen behind still shows what it showed before).
+            if !sessionReady { authStore.abandonPendingSignup() }
+            authStore.releaseAuthFlow()
         }
     }
 
@@ -249,10 +254,14 @@ struct CreateCompanyView: View {
         VStack(alignment: .leading, spacing: 16) {
             field("Company Name *", text: $companyName, placeholder: "Enter your company name")
             field("Company User ID *", text: $companyUserId, placeholder: "companyuserid") {
-                availabilityView(userIdStatus,
-                                 subject: "@\(companyUserId)",
-                                 takenCopy: "is already taken. Try another.",
-                                 invalidCopy: "Company User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.")
+                if let userIdError {
+                    Text(userIdError).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+                } else {
+                    availabilityView(userIdStatus,
+                                     subject: "@\(companyUserId)",
+                                     takenCopy: "is already taken. Try another.",
+                                     invalidCopy: "Company User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.")
+                }
                 Text("Unique user ID for your company. 3-20 characters: lowercase letters, numbers and underscores, starting with a letter. Cannot be changed later.")
                     .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             }
@@ -260,6 +269,7 @@ struct CreateCompanyView: View {
                 let cleaned = String(v.lowercased().filter { $0.isLowercase || $0.isNumber || $0 == "_" }.prefix(20))
                 if cleaned != companyUserId { companyUserId = cleaned }
                 error = nil
+                userIdError = nil
                 Task { await checkCompanyUserId(cleaned) }
             }
             menuField("Industry *", selection: $industry, options: industries, placeholder: "Select industry")
@@ -279,6 +289,8 @@ struct CreateCompanyView: View {
             Text("✗ \(subject) \(takenCopy)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
         case .invalid:
             Text(invalidCopy).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+        case .unknown:
+            Text("Couldn't check right now").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
         case .idle:
             EmptyView()
         }
@@ -555,6 +567,13 @@ struct CreateCompanyView: View {
 
     private func back() {
         error = nil
+        if step == 5, !sessionReady {
+            // From the code: step 4 with every field kept. The pending signup
+            // goes; "Continue to Verification" sends a fresh one.
+            authStore.abandonPendingSignup()
+            verificationCode = ""
+            verificationError = nil
+        }
         if step > 1 {
             step -= 1
         } else if let onExit {
@@ -573,12 +592,12 @@ struct CreateCompanyView: View {
             guard companyUserId.count >= 3 else { error = "Company User ID must be at least 3 characters long"; return }
             switch userIdStatus {
             case .taken:
-                error = "✗ @\(companyUserId) is already taken. Try another."; return
+                error = userIdError ?? "✗ @\(companyUserId) is already taken. Try another."; return
             case .invalid:
                 error = "Company User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter."; return
             case .checking:
                 error = "Checking whether @\(companyUserId) is available…"; return
-            case .idle, .available:
+            case .idle, .available, .unknown:
                 break
             }
             advance(to: 2)
@@ -593,7 +612,7 @@ struct CreateCompanyView: View {
                 error = "Please enter a valid company email address"; return
             case .checking:
                 error = "Checking whether that email is available…"; return
-            case .idle, .available:
+            case .idle, .available, .unknown:
                 break
             }
             advance(to: 3)
@@ -682,12 +701,20 @@ struct CreateCompanyView: View {
         userIdStatus = .checking
         try? await Task.sleep(nanoseconds: 400_000_000)
         guard companyUserId == id else { return }
-        do {
-            let result = try await authService.exists(identifier: id)
-            guard companyUserId == id else { return }
-            userIdStatus = isConflict(result) ? .taken : .available
-        } catch {
-            userIdStatus = .available
+        let auth = authService
+        let ownId = authStore.user?.id
+        let answer = await UsernameAvailability.check(id, service: auth) { name in
+            // A server without the exact check: the old lookup.
+            let result = try await auth.exists(identifier: name)
+            return result.exists && result.userId != ownId
+        }
+        guard companyUserId == id else { return }
+        switch answer {
+        // The signed-in account's own handle isn't someone else's.
+        case .taken: userIdStatus = id == authStore.user?.username ? .available : .taken
+        case .available: userIdStatus = .available
+        case .invalid: userIdStatus = .invalid
+        case .unknown: userIdStatus = .unknown
         }
     }
 
@@ -703,7 +730,8 @@ struct CreateCompanyView: View {
             guard normalizedCompanyEmail == email else { return }
             companyEmailStatus = isConflict(result) ? .taken : .available
         } catch {
-            companyEmailStatus = .available
+            guard normalizedCompanyEmail == email else { return }
+            companyEmailStatus = .unknown
         }
     }
 
@@ -737,7 +765,13 @@ struct CreateCompanyView: View {
             await authStore.signUp(name: companyName, username: companyUserId.lowercased(),
                                    email: target, password: password, type: .company)
             if let err = authStore.lastError {
-                error = err.errorDescription ?? "Couldn't start signup"
+                // The Company User ID is the account's username, on step 1;
+                // the admin email is on this step.
+                if case .username(let message)? = SignupConflict(err) {
+                    showUserIdTaken(message)
+                } else {
+                    error = err.errorDescription ?? "Couldn't start signup"
+                }
                 return
             }
         }
@@ -745,6 +779,14 @@ struct CreateCompanyView: View {
         verificationCode = ""
         verificationError = nil
         ToastCenter.shared.show("Verification code sent to \(target)")
+    }
+
+    private func showUserIdTaken(_ message: String) {
+        error = nil
+        verificationError = nil
+        userIdStatus = .taken
+        userIdError = message
+        advance(to: 1)
     }
 
     private func resendCode() async {
@@ -775,6 +817,15 @@ struct CreateCompanyView: View {
                     try await authStore.confirmEmailOTP(code: code)
                 }
             } catch let e as APIError {
+                // A pending signup doesn't hold its username: someone verified
+                // with this Company User ID first. Back to step 1 to pick
+                // another, every other field kept.
+                if !startedSignedIn, case .username(let message)? = SignupConflict(e) {
+                    authStore.abandonPendingSignup()
+                    verificationCode = ""
+                    showUserIdTaken(message)
+                    return
+                }
                 verificationError = e.errorDescription ?? "Incorrect verification code. Please try again."
                 return
             } catch {

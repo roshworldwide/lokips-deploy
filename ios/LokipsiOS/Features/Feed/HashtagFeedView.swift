@@ -405,10 +405,14 @@ struct HashtagFeedView: View {
         if wasFollowing { followed.remove(user.id) } else { followed.insert(user.id) }
         Task {
             do {
-                if wasFollowing {
-                    _ = try await followService.unfollow(user.id)
-                } else {
-                    _ = try await followService.follow(user.id)
+                let result = wasFollowing
+                    ? try await followService.unfollow(user.id)
+                    : try await followService.follow(user.id)
+                if result.isFollowing { followed.insert(user.id) } else { followed.remove(user.id) }
+                authStore.setFollowing(userId: user.id, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
+                if result.pending {
+                    ToastCenter.shared.show("Requested to follow @\(user.username)", systemImage: "person.badge.clock")
                 }
             } catch {
                 if wasFollowing { followed.insert(user.id) } else { followed.remove(user.id) }

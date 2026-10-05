@@ -54,6 +54,15 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var blockedByMe: Bool = false
     var isLocked: Bool = false
 
+    /// Viewer-relative, on a signed-in `GET /users/:username` (full profile and
+    /// the locked private stub): the viewer follows this account, has a pending
+    /// request to it, and is followed by it. `nil` means the server didn't say —
+    /// an anonymous request, or a backend older than these fields — so the
+    /// session's own `followingList` decides instead (`FollowState.resolve`).
+    var isFollowing: Bool?
+    var isFollowRequested: Bool?
+    var followsYou: Bool?
+
     var subscriptionTier: SubscriptionTier = .free
     var subscriptionStartedAt: Int64?
 
@@ -84,6 +93,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case currentRole, professionalCompany, companyLink, website, location
         case pinnedPostId, birthday, skills, isPrivate, whoCanMessage
         case hasBlockedYou, blockedByMe, isLocked
+        case isFollowing, isFollowRequested, followsYou
         case status, deactivatedAt, deletionScheduledAt, isUnavailable
         case subscriptionTier, subscriptionStartedAt
         case followers, following, interests, followingList, postsCount
@@ -132,6 +142,9 @@ extension User {
         hasBlockedYou = try c.decodeIfPresent(Bool.self, forKey: .hasBlockedYou) ?? false
         blockedByMe = try c.decodeIfPresent(Bool.self, forKey: .blockedByMe) ?? false
         isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
+        isFollowing = try c.decodeIfPresent(Bool.self, forKey: .isFollowing)
+        isFollowRequested = try c.decodeIfPresent(Bool.self, forKey: .isFollowRequested)
+        followsYou = try c.decodeIfPresent(Bool.self, forKey: .followsYou)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? "active"
         deactivatedAt = try c.decodeIfPresent(Int64.self, forKey: .deactivatedAt)
         deletionScheduledAt = try c.decodeIfPresent(Int64.self, forKey: .deletionScheduledAt)

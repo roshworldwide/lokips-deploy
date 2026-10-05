@@ -35,6 +35,18 @@ final class AuthStore {
 
     private var pendingPreviousUser: User?
 
+    /// What `heldPhase` was when a held signup parked its pending phase there —
+    /// almost always nil — so `abandonPendingSignup` can put it back.
+    private var heldPhaseBeforeSignup: Phase?
+
+    /// Follow requests (to private accounts) this session sent and hasn't
+    /// withdrawn, keyed by the signed-in account that sent them. Only a backend
+    /// older than Blank 67 needs it — the profile then says nothing about a
+    /// pending request, and without this "Requested" turned back into "Follow"
+    /// on a refresh. In memory only; the server's `isFollowRequested` is the
+    /// real record.
+    private var followRequestIds: [String: Set<String>] = [:]
+
     private let service: AuthService
     private let tokenStore: TokenStore
     private let cache: UserDefaults
@@ -180,7 +192,13 @@ final class AuthStore {
                 type: type,
                 interests: interests
             ))
-            pendingPreviousUser = user
+            // Signing up again while a pending signup is in force (a screen
+            // that went back without abandoning it) must not overwrite what the
+            // first one replaced: `user` reads nil under the pending phase.
+            if case .pendingEmailVerification = effectivePhase {} else {
+                pendingPreviousUser = user
+                heldPhaseBeforeSignup = heldPhase
+            }
             let target = response.email.isEmpty ? email : response.email
             transition(to: .pendingEmailVerification(email: target))
             await Analytics.shared.track(.otpSent, ["channel": .string("email")])
@@ -191,10 +209,32 @@ final class AuthStore {
         }
     }
 
+    /// Back from the email-code step of a signup screen that holds the auth
+    /// flow (`SignupView`, `CreateCompanyView`): forget the pending signup and
+    /// nothing else. The screen under the hold never stopped showing what it
+    /// showed before — signed out, or the account being added to — so dropping
+    /// the parked pending phase is the whole job. Unlike `cancelPendingSignup`
+    /// it never signs out or switches accounts, so the form keeps every field
+    /// and can be sent again; re-posting `/auth/signup` for the same email
+    /// replaces the server's pending row.
+    func abandonPendingSignup() {
+        guard case .pendingEmailVerification = effectivePhase else { return }
+        let previous = pendingPreviousUser
+        pendingPreviousUser = nil
+        lastError = nil
+        if isAuthFlowHeld {
+            heldPhase = heldPhaseBeforeSignup
+        } else {
+            transition(to: previous.map { .signedIn($0) } ?? .signedOut)
+        }
+        heldPhaseBeforeSignup = nil
+    }
+
     func cancelPendingSignup() async {
         if case .pendingEmailVerification = effectivePhase {
             let previous = pendingPreviousUser
             pendingPreviousUser = nil
+            heldPhaseBeforeSignup = nil
             lastError = nil
             if let previous, await tokenStore.read() != nil {
                 transition(to: .signedIn(previous))
@@ -328,6 +368,7 @@ final class AuthStore {
         await Analytics.shared.track(.otpVerified, ["channel": .string("email")])
         if let session = response.session {
             pendingPreviousUser = nil
+            heldPhaseBeforeSignup = nil
             sessionEpoch += 1
             await tokenStore.write(session.token)
             if session.user.id != user?.id {
@@ -360,6 +401,58 @@ final class AuthStore {
         } catch {
             lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
         }
+    }
+
+    /// A follow, unfollow or follow request the server just confirmed — call it
+    /// after every successful `FollowService.follow` / `unfollow`, wherever the
+    /// button lives. Without it the signed-in user's `followingList` (fetched at
+    /// sign-in) went stale, and every screen deriving "Following" from it —
+    /// a profile after a refresh, a post's menu, the Clips pill — read
+    /// "Follow" again (Blank 67 B7).
+    ///
+    /// Updates the cached signed-in user (persisted, so a relaunch agrees) and
+    /// its `following` count, remembers a pending request for servers that
+    /// don't report one, and moves the target's cached profile
+    /// (`ProfileCache`) to match: `followers` from the server's count when it
+    /// sent one, otherwise ±1 only when the follow really changed.
+    func setFollowing(userId: String, following: Bool, requested: Bool = false, followers: Int? = nil) {
+        guard var me = user, me.id != userId else { return }
+        let wasFollowing = me.followingList.contains(userId)
+
+        var requests = followRequestIds[me.id] ?? []
+        if requested && !following { requests.insert(userId) } else { requests.remove(userId) }
+        followRequestIds[me.id] = requests
+
+        ProfileCache.noteFollow(
+            of: userId,
+            following: following,
+            requested: requested && !following,
+            followers: followers,
+            delta: following == wasFollowing ? 0 : (following ? 1 : -1)
+        )
+
+        guard following != wasFollowing else { return }
+        if following {
+            me.followingList.append(userId)
+            me.following += 1
+        } else {
+            me.followingList.removeAll { $0 == userId }
+            me.following = max(0, me.following - 1)
+        }
+        // In place, not through `transition`: the same account with one more
+        // (or fewer) follow is not a phase change, and must not be parked
+        // behind a held auth flow.
+        if case .signedIn(let held)? = heldPhase, held.id == me.id { heldPhase = .signedIn(me) }
+        if case .signedIn(let shown) = phase, shown.id == me.id { phase = .signedIn(me) }
+        saveCachedUser(me)
+        if ProfileCache.cached(me.username) != nil { ProfileCache.store(me) }
+    }
+
+    /// The signed-in account has a follow request out to `userId` (see
+    /// `followRequestIds`).
+    func hasRequestedToFollow(_ userId: String) -> Bool {
+        guard let me = user?.id else { return false }
+        return followRequestIds[me]?.contains(userId) ?? false
     }
 
     private func refreshSavedAccount(_ user: User, createIfMissing: Bool = false) async {

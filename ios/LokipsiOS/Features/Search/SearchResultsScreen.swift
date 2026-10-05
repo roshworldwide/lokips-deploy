@@ -5,12 +5,15 @@ struct SearchResultsPane: View {
     @Binding var path: NavigationPath
 
     @Environment(\.feedStore) private var feedStore
+    @Environment(\.authStore) private var authStore
 
     @State private var results: SearchResults?
     @State private var clipResults: [Post] = []
     @State private var resultsLoading = false
     @State private var resultTab: SearchView.ResultTab = .posts
     @State private var postSort: SearchView.PostSortOption = .top
+    /// Taps made here; anyone else reads from the session's list, so a person
+    /// already followed shows "Following" from the start.
     @State private var followState: [String: Bool] = [:]
 
     private let searchService = SearchService()
@@ -251,8 +254,8 @@ struct SearchResultsPane: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                FollowPillButton(isFollowing: followState[user.id] ?? false) {
-                    toggleFollow(user.id)
+                FollowPillButton(isFollowing: isFollowing(user.id)) {
+                    toggleFollow(user.id, handle: user.username)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -260,14 +263,23 @@ struct SearchResultsPane: View {
         }
     }
 
-    private func toggleFollow(_ userId: String) {
-        let currentlyFollowing = followState[userId] ?? false
+    private func isFollowing(_ userId: String) -> Bool {
+        followState[userId] ?? (authStore.user?.followingList.contains(userId) ?? false)
+    }
+
+    private func toggleFollow(_ userId: String, handle: String) {
+        let currentlyFollowing = isFollowing(userId)
         Task {
             do {
-                let now = currentlyFollowing
+                let result = currentlyFollowing
                     ? try await followService.unfollow(userId)
                     : try await followService.follow(userId)
-                followState[userId] = now
+                followState[userId] = result.isFollowing
+                authStore.setFollowing(userId: userId, following: result.isFollowing,
+                                       requested: result.pending, followers: result.followers)
+                if result.pending {
+                    ToastCenter.shared.show("Requested to follow @\(handle)", systemImage: "person.badge.clock")
+                }
             } catch {
             }
         }

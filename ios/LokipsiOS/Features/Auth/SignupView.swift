@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Sign-up: name, email and date of birth → username → password → the emailed
+/// code, all on this one screen.
+///
+/// The code step used to be the root's `EmailVerificationView`: creating the
+/// account swapped this form out, so "Go back" from the code threw away
+/// everything typed. Now the screen holds the auth flow (as
+/// `CreateCompanyView` does) — the pending phase stays parked in `AuthStore`
+/// and this form stays up — and Back on the code goes one step back with every
+/// field kept (`AuthStore.abandonPendingSignup`). Only a verified code lets the
+/// new session out.
 struct SignupView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
@@ -19,8 +29,20 @@ struct SignupView: View {
     @State private var stepError: String?
     @State private var dobError = false
     @State private var usernameStatus: UsernameStatus = .idle
+    /// The server's word on the username — a 409 when creating the account or
+    /// verifying it — shown under the field until the username is edited.
+    @State private var usernameError: String?
 
-    enum UsernameStatus { case idle, checking, available, taken, invalid }
+    // Step 4: the emailed code.
+    @State private var code = ""
+    @State private var codeError: String?
+    @State private var isVerifying = false
+    @State private var resendCooldown = 0
+    @State private var cooldownTask: Task<Void, Never>?
+    @State private var verified = false
+    @State private var didTrackStart = false
+
+    enum UsernameStatus { case idle, checking, available, taken, invalid, unknown }
 
     private let months = ["January", "February", "March", "April", "May", "June",
                           "July", "August", "September", "October", "November", "December"]
@@ -40,7 +62,8 @@ struct SignupView: View {
                 switch step {
                 case 1: step1
                 case 2: step2
-                default: step3
+                case 3: step3
+                default: codeStep
                 }
             }
             .padding(24)
@@ -52,19 +75,40 @@ struct SignupView: View {
                 Button { back() } label: {
                     Image(systemName: step > 1 ? "arrow.left" : "xmark").foregroundStyle(.lokipsInk)
                 }
+                .accessibilityLabel(step > 1 ? "Back" : "Close")
             }
             ToolbarItem(placement: .principal) {
                 Image("LokipsLogo").resizable().scaledToFill().frame(width: 32, height: 32).clipShape(Circle())
             }
         }
-        .task { await Analytics.shared.track(.signupStarted, ["method": .string("email")]) }
+        // A swipe down on the code step would close the whole sign-up and lose
+        // it. The sheet stays, and the swipe goes one step back like the arrow.
+        .interactiveDismissDisabled(step == 4)
+        .onSheetDismissAttempt { if step == 4 { back() } }
+        // The steps aren't pushed screens, so iOS gives them no swipe from the
+        // left edge; this gesture goes one step back, as a pushed screen's would.
+        .simultaneousGesture(edgeSwipeBack)
+        .onAppear { authStore.holdAuthFlow() }
+        .onDisappear {
+            cooldownTask?.cancel()
+            // Closed before the code was verified: drop the pending signup, so
+            // nothing behind the sheet ever lands on an orphaned code screen.
+            if !verified { authStore.abandonPendingSignup() }
+            authStore.releaseAuthFlow()
+        }
+        .task {
+            guard !didTrackStart else { return }
+            didTrackStart = true
+            await Analytics.shared.track(.signupStarted, ["method": .string("email")])
+        }
     }
 
     private var heading: String {
         switch step {
         case 1: return "Create your account"
         case 2: return "Choose your username"
-        default: return "You'll need a password"
+        case 3: return "You'll need a password"
+        default: return "Verify your email"
         }
     }
 
@@ -119,20 +163,27 @@ struct SignupView: View {
 
     private var step2: some View {
         VStack(alignment: .leading, spacing: 16) {
-            LokipsFloatingField(label: "@ username", text: $username)
+            LokipsFloatingField(label: "@ username", text: $username, error: usernameError)
                 .onChange(of: username) { _, v in
                     let s = v.lowercased().filter { $0.isLowercase || $0.isNumber || $0 == "_" }
                     if s != username { username = s }
+                    usernameError = nil
                     Task { await checkUsername(s) }
                 }
 
             usernameStatusView
 
-            Button { if usernameStatus == .available { step = 3 } } label: { Text("Next") }
-                .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: usernameStatus == .available))
-                .disabled(usernameStatus != .available)
+            Button { if canLeaveUsernameStep { step = 3 } } label: { Text("Next") }
+                .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: canLeaveUsernameStep))
+                .disabled(!canLeaveUsernameStep)
                 .padding(.top, 8)
         }
+    }
+
+    /// "Couldn't check" doesn't hold anyone up: creating the account checks
+    /// again, and a 409 there lands back here.
+    private var canLeaveUsernameStep: Bool {
+        usernameError == nil && (usernameStatus == .available || usernameStatus == .unknown)
     }
 
     @ViewBuilder private var usernameStatusView: some View {
@@ -142,10 +193,15 @@ struct SignupView: View {
         case .available:
             Text("✓ @\(username) is available").font(LokipsFont.sans(13)).foregroundStyle(.lokipsSuccess)
         case .taken:
-            Text("✗ @\(username) is already taken. Try another.").font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+            // The server's own words, when it said so, are already under the field.
+            if usernameError == nil {
+                Text("✗ @\(username) is already taken. Try another.").font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+            }
         case .invalid:
             Text("Username must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.")
                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+        case .unknown:
+            Text("Couldn't check right now").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
         case .idle:
             EmptyView()
         }
@@ -175,9 +231,80 @@ struct SignupView: View {
         }
     }
 
+    private var codeStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("We sent a 6-digit code to \(Text(maskedEmail).foregroundStyle(Color.lokipsInk).bold())")
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(Color.lokipsMuted)
+
+            OTPBoxesField(code: $code, hasError: codeError != nil) {
+                Task { await verify() }
+            }
+            .onChange(of: code) { _, v in if !v.isEmpty { codeError = nil } }
+
+            if let codeError {
+                Text(codeError).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+            }
+            if isVerifying {
+                Text("Verifying...").font(LokipsFont.sans(14)).foregroundStyle(.lokipsBlue)
+            }
+
+            HStack(spacing: 4) {
+                Text("Didn't receive the code?").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                if resendCooldown > 0 {
+                    Text("Resend in \(resendCooldown)s").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                } else {
+                    Button { Task { await resend() } } label: {
+                        Text("Resend code").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                    }
+                }
+            }
+
+            Button { back() } label: {
+                Text("← Go back").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    /// Where the code went: the address the server accepted, masked.
+    private var maskedEmail: String {
+        let address = authStore.pendingEmail ?? email.lowercased()
+        guard let at = address.firstIndex(of: "@") else { return address }
+        let local = String(address[address.startIndex..<at])
+        guard local.count > 2 else { return address }
+        let domain = String(address[at...])
+        let stars = String(repeating: "*", count: min(local.count - 2, 5))
+        return String(local.prefix(2)) + stars + domain
+    }
+
+    /// A drag in from the left edge, mostly sideways: `back()` from step 2 on.
+    /// (On step 1 Back closes the form — a swipe there does nothing.)
+    private var edgeSwipeBack: some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onEnded { drag in
+                guard step > 1, drag.startLocation.x < 32, drag.translation.width > 80,
+                      abs(drag.translation.height) < drag.translation.width else { return }
+                back()
+            }
+    }
+
+    /// One step back. From the code that means the password step with every
+    /// field as it was — the pending signup is dropped, never the form.
     private func back() {
         stepError = nil
-        if step > 1 { step -= 1 } else { dismiss() }
+        switch step {
+        case 4:
+            authStore.abandonPendingSignup()
+            cooldownTask?.cancel()
+            code = ""
+            codeError = nil
+            step = 3
+        case 2, 3:
+            step -= 1
+        default:
+            dismiss()
+        }
     }
 
     private func next1() {
@@ -198,12 +325,17 @@ struct SignupView: View {
         usernameStatus = .checking
         try? await Task.sleep(nanoseconds: 300_000_000)
         guard username == u else { return }
-        do {
-            let results = try await userService.search(u, limit: 10)
-            guard username == u else { return }
-            usernameStatus = results.contains { $0.username.lowercased() == u } ? .taken : .available
-        } catch {
-            usernameStatus = .available
+        let users = userService
+        let answer = await UsernameAvailability.check(u) { name in
+            // A server without the exact check: the old search, matched exactly.
+            try await users.search(name, limit: 10).contains { $0.username.lowercased() == name }
+        }
+        guard username == u else { return }
+        switch answer {
+        case .available: usernameStatus = .available
+        case .taken: usernameStatus = .taken
+        case .invalid: usernameStatus = .invalid
+        case .unknown: usernameStatus = .unknown
         }
     }
 
@@ -215,12 +347,85 @@ struct SignupView: View {
         await authStore.signUp(name: name, username: username.lowercased(), email: submitted,
                                password: password, type: .individual)
         isLoading = false
-        let success = authStore.lastError == nil &&
-            authStore.pendingEmail?.caseInsensitiveCompare(submitted) == .orderedSame
-        if success {
-            dismiss()
-        } else {
+        if authStore.lastError == nil,
+           authStore.pendingEmail?.caseInsensitiveCompare(submitted) == .orderedSame {
+            code = ""
+            codeError = nil
+            step = 4
+            startCooldown()
+            return
+        }
+        // A 409 lands on the step of the field it's about.
+        switch SignupConflict(authStore.lastError) {
+        case .username(let message)?:
+            showUsernameTaken(message)
+        case .email(let message)?:
+            step = 1
+            stepError = message
+        case nil:
             stepError = authStore.lastError?.errorDescription ?? "Couldn't create account. Please try again."
+        }
+    }
+
+    private func verify() async {
+        guard !isVerifying, code.count == 6 else { return }
+        isVerifying = true
+        defer { isVerifying = false }
+        codeError = nil
+        do {
+            try await authStore.confirmEmailOTP(code: code)
+        } catch {
+            // The username isn't held while the code is out: someone else
+            // verified with it first. Back to choosing one, everything else kept.
+            if case .username(let message)? = SignupConflict(error) {
+                authStore.abandonPendingSignup()
+                cooldownTask?.cancel()
+                code = ""
+                showUsernameTaken(message)
+                return
+            }
+            codeError = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            code = ""
+            return
+        }
+        // A pending signup comes back with its new session. Anything else means
+        // there was no pending signup left for this address (24 hours passed).
+        guard let me = authStore.user, me.email.caseInsensitiveCompare(email) == .orderedSame else {
+            codeError = "This sign-up has expired. Go back and create your account again."
+            code = ""
+            return
+        }
+        verified = true
+        cooldownTask?.cancel()
+        dismiss()
+        authStore.releaseAuthFlow()
+    }
+
+    private func showUsernameTaken(_ message: String) {
+        step = 2
+        stepError = nil
+        usernameStatus = .taken
+        usernameError = message
+    }
+
+    private func resend() async {
+        do {
+            try await authStore.requestEmailOTP()
+            startCooldown()
+        } catch {
+            codeError = (error as? APIError)?.errorDescription ?? "Could not resend the code."
+        }
+    }
+
+    private func startCooldown() {
+        cooldownTask?.cancel()
+        resendCooldown = 30
+        cooldownTask = Task {
+            while resendCooldown > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                resendCooldown -= 1
+            }
         }
     }
 

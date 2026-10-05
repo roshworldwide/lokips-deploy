@@ -564,14 +564,16 @@ struct ConversationView: View {
         let next = !isFollowing
         isFollowing = next
         do {
-            let confirmed: Bool
-            if next {
-                confirmed = try await followService.follow(otherId)
-            } else {
-                confirmed = try await followService.unfollow(otherId)
+            let result = next
+                ? try await followService.follow(otherId)
+                : try await followService.unfollow(otherId)
+            isFollowing = result.isFollowing
+            authStore.setFollowing(userId: otherId, following: result.isFollowing,
+                                   requested: result.pending, followers: result.followers)
+            if result.pending {
+                ToastCenter.shared.show("Requested to follow \(otherHandle.map { "@\($0)" } ?? "them")",
+                                        systemImage: "person.badge.clock")
             }
-            isFollowing = confirmed
-            await authStore.refreshMe(silently: true)
         } catch let err as APIError {
             isFollowing = !next
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't update follow",

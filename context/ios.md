@@ -2,7 +2,7 @@
 
 **Last verified:** 2026-09-27 · Native SwiftUI, iOS 17+, 197 Swift files / ~40k lines
 
-A shipped native app — not a wrapper around the web SPA. Version `1.0.14`
+A shipped native app — not a wrapper around the web SPA. Version `1.0.16`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
@@ -67,6 +67,74 @@ accounts, so token handling is per-account — check it before touching auth.
 Push is APNs, registered through `DeviceTokenService` → `POST /devices/register`.
 The backend no-ops push when APNs env vars are unset, so local dev is safe.
 
+## Follows, profiles and sign-up (Blank 67)
+
+- **Profiles are fetched signed in.** `UserService.byUsername` and
+  `FollowService.followers/following(of:)` send the token (the routes only
+  soft-authenticate, so a stale token reads as anonymous, never a 401). Until
+  2026-10-05 they were anonymous, so the server couldn't say whether the viewer
+  follows, served a followed private account as its locked stub, and its lists
+  403'd. `User` decodes the viewer-relative `isFollowing` / `isFollowRequested`
+  / `followsYou` as optionals (nil = an older backend or an anonymous fetch).
+- **One rule for the follow button:** `Features/Profile/FollowState.swift`.
+  The server's fields win; without them the session's record — the signed-in
+  user's `followingList` and the follow requests sent this session — decides.
+  Follower counts come from the follow response's `followers` when present,
+  else move ±1 only when the follow really changed (a request is no follower).
+- **Every successful follow/unfollow calls `AuthStore.setFollowing`** (profile,
+  post menu, Clips pill, Who to follow, hashtag people, search people, chat menu,
+  own Following list). It updates and persists the cached user's
+  `followingList`/`following`, remembers pending requests, and moves the target's
+  `ProfileCache` entry (`noteFollow`). A stale `followingList` is what made a
+  refreshed profile say "Follow" again (B7). It changes `phase` in place, so
+  `LokipsApp` skips its sign-in work when the account is the same
+  (`isSameSession`) — otherwise every follow re-identified and re-registered push.
+- `ProfileView` ignores the follow fields of a fetch that started before a tap
+  landed or while it was in flight (`followEpoch`, bumped as the call starts
+  and again as it ends), so a pull-to-refresh never downgrades a confirmed
+  state; its `.refreshable` runs in its own `Task` (SwiftUI cancelled the pull's
+  task, and the requests with it). A private account's locked stub has no
+  counts on the wire, so a request leaves the shown follower count alone.
+- `ProfileCache.warm` (search rows) only fills gaps — a search row's
+  `followers` is always 0 and it has no viewer fields, and search re-runs on
+  every return to it, so overwriting made a revisit open on "0 Followers".
+- The Clips Follow pill (`VideosView`) mirrors the session's `followingList`
+  both ways (`onChange`), so an unfollow on a profile opened from a clip shows.
+- Tapping a profile photo opens `Components/AvatarViewer.swift` (B9: a large
+  circle on a dim backdrop, × or a tap outside closes; only when there is a
+  photo) — a full-screen cover presented without its slide
+  (`AvatarViewer.present`), so it fades in over the page.
+- **Sign-up keeps its email-code step.** `SignupView` holds the auth flow on
+  appear (as `CreateCompanyView` always did) and shows the code as its own step
+  4; Back there (and on the company wizard's step 5) calls
+  `AuthStore.abandonPendingSignup()`, which drops only the parked pending phase —
+  never a sign-out or account switch — so every field is kept. On that step
+  the sheet can't be swiped away: a swipe down goes one step back instead
+  (`Components/SheetDismissAttempt.swift` — `onSheetDismissAttempt` proxies the
+  sheet's presentation-controller delegate, which SwiftUI owns, for
+  `presentationControllerDidAttemptToDismiss`), and a swipe in from the left
+  edge goes one step back on steps 2–4 (the steps aren't pushed, so iOS gives
+  none). Closing the form unverified abandons, then releases.
+  `NavDrawer`'s `AddAccountCover` ignores the nil `user` a held pending signup
+  reads as. The root `EmailVerificationView` is now only reached by a signed-in
+  account whose email isn't verified.
+- **A pending signup holds no username** (backend migration 051). Username
+  fields ask `GET /auth/username-available` (`UsernameAvailability.check`):
+  exact; a failed check says "Couldn't check right now" and never "available";
+  a 404 (older backend) falls back to the screen's old check (search for
+  sign-up, `/auth/exists` for the company User ID). A 409 naming the username
+  (`SignupConflict`) — at signup, or "username @x was just taken" at verify —
+  goes back to the username step (company: step 1) with the server's words
+  under the field; one naming the email goes to the email's step.
+- UI tour: `LokipsiOSUITests/ProfileAuthTour` (seed `tools/seed_navbar_tour.sh`
+  then `tools/seed_profile_auth_tour.sh`: a private @meeraprivate and
+  @kavyaphoto with a photo uploaded to the backend's own `/uploads`). Run it
+  against a Blank 67 backend (NODE_ENV=development, so the code 000000 works):
+  it covers follow/refresh/revisit, a request to a private account, a follow
+  from a post's ⋯ menu (`post-menu`), the avatar viewer, the sign-up Back and
+  swipe paths, the username races (individual and company) and the add-account
+  cover. Unit tests: `LokipsiOSTests/ProfileAuthTests`.
+
 ## CI & release
 
 `.github/workflows/ios.yml` builds and unit-tests on **Xcode 27 (public
@@ -98,7 +166,7 @@ and takes focus when the sheet opens, so it's plain where you're typing.
 - **Response-shape changes in the backend break this app in the field.** It's a
   binary on user devices; you cannot redeploy it alongside the web app. Add
   fields, don't rename or remove them. See [monorepo.md](monorepo.md).
-- Version `1.0.14` here vs Android `2.0.28` — the two clients version
+- Version `1.0.16` here vs Android `2.0.28` — the two clients version
   independently and have diverged. Don't infer one from the other.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review

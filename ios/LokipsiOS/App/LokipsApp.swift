@@ -36,7 +36,12 @@ struct LokipsApp: App {
                     await Analytics.shared.restore()
                     await authStore.bootstrap()
                 }
-                .onChange(of: authStore.phase) { _, newPhase in
+                .onChange(of: authStore.phase) { oldPhase, newPhase in
+                    // The same account with fresher data — a follow
+                    // (`AuthStore.setFollowing`), a profile edit — is not a new
+                    // session: identifying it and re-registering push again
+                    // would be one more round of requests per follow tap.
+                    guard !Self.isSameSession(oldPhase, newPhase) else { return }
                     Task { await handleAuthChange(newPhase) }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
@@ -56,6 +61,14 @@ struct LokipsApp: App {
     @AppStorage("lokips_theme") private var theme = "light"
     private var themeScheme: ColorScheme? {
         switch theme { case "dark": return .dark; case "system": return nil; default: return .light }
+    }
+
+    /// Signed in as the same account before and after, with nothing
+    /// `handleAuthChange` reads about it changed.
+    static func isSameSession(_ old: AuthStore.Phase, _ new: AuthStore.Phase) -> Bool {
+        guard case .signedIn(let a) = old, case .signedIn(let b) = new else { return false }
+        return a.id == b.id && a.type == b.type && a.subscriptionTier == b.subscriptionTier
+            && a.email == b.email && a.username == b.username
     }
 
     @MainActor
