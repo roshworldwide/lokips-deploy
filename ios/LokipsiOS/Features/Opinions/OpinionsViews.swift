@@ -16,7 +16,9 @@ import UIKit
 // (2026-10-05): the screens run on the Opinions API — loading, empty and error
 // states, paging, a spinner and an inline error while creating or posting —
 // and every opinion has the feed post card's ⋯ (delete your own, report
-// anyone else's), as does a thread's bar for the topic's creator.
+// anyone else's), as does a thread's bar for the topic's creator. A thread and
+// My Opinions are lazy lists (rows counted as seen, and pages loaded, as they
+// scroll in), and the "bt" mark's colour comes from a stable hash.
 public struct OpinionsRootView: View {
     @State private var store = OpinionsStore()
     @State private var composeTopic: Topic?
@@ -51,12 +53,17 @@ public struct OpinionsRootView: View {
                     case .mine:
                         MineView(store: store, open: openThread)
                     case .create:
-                        CreateTopicView(store: store) { store.path.removeLast() }
+                        // Lokips: only while Create a Topic is still on top —
+                        // the request can finish after Back (OpinionsStore.closeCreate).
+                        CreateTopicView(store: store) { store.closeCreate() }
                     }
                 }
         }
         .sheet(item: $composeTopic) { topic in
             ComposeView(store: store, topic: topic) { id in
+                // Lokips: only from the sheet that posted it — one that's
+                // already gone doesn't take the stack somewhere afterwards.
+                guard composeTopic?.id == topic.id else { return }
                 composeTopic = nil
                 focusOpinion = id
                 if store.path.last != .thread(topic.id) {
@@ -120,10 +127,9 @@ struct HomeView: View {
                             .onAppear { store.noteTopicSeen(topic.id) }
                     }
                     // Lokips: the next page, when the end comes into view.
-                    if store.homeCursor != nil {
-                        ProgressView()
+                    if let cursor = store.homeCursor {
+                        OpinionsMore(cursor: cursor, error: store.homeMoreError) { await store.loadMoreHome() }
                             .padding(24)
-                            .task { await store.loadMoreHome() }
                     }
                 }
             }
@@ -256,7 +262,14 @@ struct ThreadView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let topic {
-                    VStack(alignment: .leading, spacing: 12) {
+                    // Lokips: lazy, so a row is built — and its view counted
+                    // (`noteOpinionSeen`) — when it scrolls into view, and the
+                    // spinner at the end asks for the next page only when the
+                    // reader gets there. A plain VStack built every row and the
+                    // spinner up front: views went out for rows nobody saw, and
+                    // the spinner's one `.task` ran once, so paging stopped at
+                    // the second page (60 opinions).
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         Text(topic.description).font(.body.weight(.semibold)).foregroundStyle(LokipsColor.ink)
                         HStack(spacing: 12) {
                             Text("\(OpinionsFormat.count(topic.opinionCount)) opinions")
@@ -303,11 +316,9 @@ struct ThreadView: View {
                                     .onAppear { store.noteOpinionSeen(opinion.id) }
                             }
                             // Lokips: the next page, when the end comes into view.
-                            if state?.cursor != nil {
-                                ProgressView()
-                                    .frame(maxWidth: .infinity)
+                            if let cursor = state?.cursor {
+                                OpinionsMore(cursor: cursor, error: state?.moreError) { await store.loadMoreThread(topicId) }
                                     .padding(.vertical, 16)
-                                    .task { await store.loadMoreThread(topicId) }
                             }
                         }
                     }
@@ -505,7 +516,9 @@ struct MineView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            // Lokips: lazy, as in a thread — rows counted as seen, and the next
+            // page asked for, only when they scroll into view.
+            LazyVStack(alignment: .leading, spacing: 12) {
                 Text("All your opinions across every topic.")
                     .font(.subheadline)
                     .foregroundStyle(LokipsColor.muted)
@@ -550,11 +563,9 @@ struct MineView: View {
                         .padding(16)
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(LokipsColor.line))
                     }
-                    if store.mineCursor != nil {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
+                    if let cursor = store.mineCursor {
+                        OpinionsMore(cursor: cursor, error: store.mineMoreError) { await store.loadMoreMine() }
                             .padding(.vertical, 16)
-                            .task { await store.loadMoreMine() }
                     }
                 }
             }
@@ -593,6 +604,8 @@ struct CreateTopicView: View {
     @State private var takenSlug: String?
     @State private var creating = false
     @State private var createError: String?
+    /// Lokips: whether the form is still up when its request comes back.
+    @State private var presence = ScreenPresence()
 
     private var invalid: Bool { !slug.isEmpty && slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) == nil }
     // Lokips: taken per the server's live check (or its 409), or a topic already loaded here.
@@ -694,16 +707,24 @@ struct CreateTopicView: View {
         .background(Color.white)
         .navigationTitle("Create a Topic")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { presence.shown = true }
+        .onDisappear { presence.shown = false }
     }
 
     private func create() {
         creating = true
         createError = nil
+        // The request isn't the view's to cancel: a topic the server made
+        // goes on home (OpinionsStore.createTopic) even if the form has gone.
+        let presence = presence
         Task {
             defer { creating = false }
             do {
                 _ = try await store.createTopic(slug: slug, description: description, logo: logo?.dataURL)
-                done()
+                // Lokips: Back was tapped mid-request — the stack is where the
+                // user took it; closing "this" form now would take the wrong
+                // screen off (or trap on an empty stack).
+                if presence.shown { done() }
             } catch APIError.conflict {
                 // Taken since the live check (or it couldn't run): said under the name.
                 takenSlug = slug.lowercased()
@@ -806,7 +827,9 @@ struct ComposeView: View {
             .navigationTitle("Write your opinion")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                // Lokips: not while posting — the opinion would land anyway and
+                // open its thread after the sheet had been cancelled.
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(posting) }
                 ToolbarItem(placement: .confirmationAction) {
                     if posting {
                         ProgressView()
@@ -868,13 +891,34 @@ struct BtMark: View {
             .font(.caption.weight(.bold))
             .foregroundStyle(.white)
             .frame(width: 36, height: 36)
-            .background(color, in: RoundedRectangle(cornerRadius: 8))
+            .background(Self.palette[Self.paletteIndex(seed)], in: RoundedRectangle(cornerRadius: 8))
     }
-    private var color: Color {
-        let palette: [Color] = [LokipsColor.blue, Color(red: 249 / 255, green: 24 / 255, blue: 128 / 255), Color(red: 0, green: 186 / 255, blue: 124 / 255), Color(red: 1, green: 212 / 255, blue: 0), Color(red: 120 / 255, green: 86 / 255, blue: 1)]
-        let index = abs(seed.hashValue) % palette.count
-        return palette[index]
+
+    /// The package's five colours: #1D9BF0, #F91880, #00BA7C, #FFD400, #7856FF.
+    static let palette: [Color] = [LokipsColor.blue, Color(red: 249 / 255, green: 24 / 255, blue: 128 / 255), Color(red: 0, green: 186 / 255, blue: 124 / 255), Color(red: 1, green: 212 / 255, blue: 0), Color(red: 120 / 255, green: 86 / 255, blue: 1)]
+
+    /// Lokips: the seed's colour, picked exactly as Android's `btColor`
+    /// (`LTopicCard.kt`) picks it — 32-bit FNV-1a over the seed's UTF-16
+    /// units, unsigned, modulo 5 — so an opinion's mark is the same colour on
+    /// every launch and on both apps. It was `seed.hashValue`, which Swift
+    /// seeds afresh in every process. (Web's `avatarBackground` differs: seven
+    /// colours and gradients.)
+    static func paletteIndex(_ seed: String) -> Int {
+        var hash: UInt32 = 2_166_136_261
+        for unit in seed.utf16 {
+            hash ^= UInt32(unit)
+            hash = hash &* 16_777_619
+        }
+        return Int(hash % UInt32(palette.count))
     }
+}
+
+/// Lokips: whether a screen is still showing, for work that outlives it. A
+/// class, so a task started on the screen reads the current answer, not the
+/// view's state as it was when the task began.
+@MainActor
+final class ScreenPresence {
+    var shown = false
 }
 
 struct BlackPill: View {
@@ -892,6 +936,32 @@ struct BlackPill: View {
                 .background(LokipsColor.ink, in: Capsule())
         }
         .frame(maxWidth: 140)
+    }
+}
+
+/// Lokips: the end of a paged list (home, a thread, My Opinions) — a spinner
+/// that asks for the next page when it comes into view, or, when that page
+/// didn't load, why and Try again.
+struct OpinionsMore: View {
+    /// The page it asks for.
+    let cursor: String
+    let error: String?
+    let load: () async -> Void
+
+    var body: some View {
+        if let error {
+            OpinionsRetry(message: error, retry: load)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                // One spinner per page: the next page's is a new view, so its
+                // `.task` runs again when it comes into view — even when the
+                // page just loaded left it on screen. (The store runs the load
+                // in a task of its own, so the spinner scrolling away doesn't
+                // cancel it — `OpinionsStore.loadMore`.)
+                .id("more-\(cursor)")
+                .task { await load() }
+        }
     }
 }
 

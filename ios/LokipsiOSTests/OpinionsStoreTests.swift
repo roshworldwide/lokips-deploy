@@ -236,6 +236,72 @@ final class OpinionsStoreTests: XCTestCase {
         XCTAssertNil(store.thread("t1")?.cursor)
     }
 
+    /// A long thread pages all the way down — past the 60 opinions (two
+    /// pages) a non-lazy list stopped at — one request per page, however many
+    /// spinners ask for it at once.
+    func test_thread_pagesPastSixty_oneRequestPerPage() async {
+        let store = stub.makeStore()
+        // 95 opinions, newest first, 30 a page: offsets 0, 30, 60, 90.
+        let all = (1...95).reversed().map { opinion("n\($0)", at: Self.t0 + $0) }
+        func page(_ offset: Int) -> OpinionsStub.Reply {
+            let rows = Array(all[offset..<min(offset + 30, all.count)])
+            return thread(topic("t1", opinions: 95), rows, next: offset + 30 < all.count ? String(offset + 30) : nil)
+        }
+        stub.on("GET", "/opinions/topics/t1", page(0), page(30), page(60), page(90))
+        await store.loadThread("t1")
+        XCTAssertEqual(store.threadOpinions("t1").count, 30)
+
+        for expected in [60, 90, 95] {
+            // Two spinners (or one shown twice) asking for the same page.
+            async let first: Void = store.loadMoreThread("t1")
+            async let second: Void = store.loadMoreThread("t1")
+            _ = await (first, second)
+            XCTAssertEqual(store.threadOpinions("t1").count, expected)
+        }
+        XCTAssertEqual(stub.requests("GET", "/opinions/topics/t1").map { $0.query["cursor"] }, [nil, "30", "60", "90"],
+                       "each page asked for once, in order")
+        XCTAssertEqual(store.threadOpinions("t1").map(\.id), all.map { $0["id"] as! String }, "newest first, all 95")
+        XCTAssertNil(store.thread("t1")?.cursor, "the last page")
+
+        await store.loadMoreThread("t1")
+        XCTAssertEqual(stub.requests("GET", "/opinions/topics/t1").count, 4, "nothing more to ask for")
+    }
+
+    /// A next page that doesn't load leaves its cursor, and says why for the
+    /// end of the list to show with Try again — which loads it.
+    func test_morePage_failureIsShown_andTryAgainLoadsIt() async {
+        let store = stub.makeStore()
+        stub.on("GET", "/opinions/topics/t1", thread(topic("t1"), [opinion("o1")], next: "30"), .offline,
+                thread(topic("t1"), [opinion("o2", at: Self.t0 - 1)]))
+        await store.loadThread("t1")
+        await store.loadMoreThread("t1")
+        XCTAssertEqual(store.thread("t1")?.moreError, APIError.offlineMessage)
+        XCTAssertEqual(store.thread("t1")?.cursor, "30", "the page is still there to load")
+        XCTAssertEqual(store.threadOpinions("t1").map(\.id), ["o1"])
+        await store.loadMoreThread("t1")
+        XCTAssertNil(store.thread("t1")?.moreError)
+        XCTAssertEqual(store.threadOpinions("t1").map(\.id), ["o1", "o2"])
+        XCTAssertNil(store.thread("t1")?.cursor)
+
+        stub.on("GET", "/opinions/topics", page([topic("h2", at: Self.t0 + 2)], next: "hc"), error(500, "boom"),
+                page([topic("h1", at: Self.t0 + 1)]))
+        await store.loadHome()
+        await store.loadMoreHome()
+        XCTAssertEqual(store.homeMoreError, "Couldn't load more topics.", "a 5xx says the generic thing")
+        XCTAssertEqual(store.homeCursor, "hc")
+        await store.loadMoreHome()
+        XCTAssertNil(store.homeMoreError)
+        XCTAssertEqual(store.homeTopics.map(\.id), ["h2", "h1"])
+
+        stub.on("GET", "/opinions/me", me([opinion("m2", mine: true)], next: "mc"), .offline, me([opinion("m1", mine: true)]))
+        await store.loadMine()
+        await store.loadMoreMine()
+        XCTAssertEqual(store.mineMoreError, APIError.offlineMessage)
+        await store.loadMoreMine()
+        XCTAssertNil(store.mineMoreError)
+        XCTAssertEqual(store.mine.map(\.id), ["m2", "m1"])
+    }
+
     func test_thread_ofADeletedTopicIsGone() async {
         let store = stub.makeStore()
         stub.on("GET", "/opinions/topics", page([topic("t1"), topic("t2")]))
@@ -579,6 +645,33 @@ final class OpinionsStoreTests: XCTestCase {
         XCTAssertNil(store.toast)
     }
 
+    /// Create a Topic's request can finish after the form has gone (Back
+    /// mid-request): closing it then takes nothing else off the stack, and
+    /// never traps on an empty one.
+    func test_closeCreate_onlyTakesCreateTopicOffTheTop() async throws {
+        let store = stub.makeStore()
+        store.path = [.thread("t1"), .create]
+        store.closeCreate()
+        XCTAssertEqual(store.path, [.thread("t1")], "back to where it was opened from")
+
+        store.closeCreate()
+        XCTAssertEqual(store.path, [.thread("t1")], "Create a Topic had already gone: the thread stays")
+        store.path = []
+        store.closeCreate()
+        XCTAssertEqual(store.path, [], "an empty stack (removeLast would trap)")
+        store.path = [.create, .mine]
+        store.closeCreate()
+        XCTAssertEqual(store.path, [.create, .mine])
+
+        // The topic made meanwhile is kept, on home, whatever the stack did.
+        stub.on("POST", "/opinions/topics", .json(201, ["topic": topic("t9", slug: "Late", mine: true)]))
+        store.path = []
+        _ = try await store.createTopic(slug: "Late", description: "Left before it came back.", logo: nil)
+        store.closeCreate()
+        XCTAssertEqual(store.homeTopics.map(\.id), ["t9"])
+        XCTAssertEqual(store.path, [])
+    }
+
     func test_slugCheck() async {
         let store = stub.makeStore()
         stub.on("GET", "/opinions/slug-available", .json(200, ["available": false, "valid": true]), .offline)
@@ -667,6 +760,21 @@ final class OpinionsStoreTests: XCTestCase {
                        "https://www.lokips.com/opinions/Delhiprotest2026")
         XCTAssertEqual(store.shareURL(slug: "Delhiprotest2026", opinionId: "opn_x1").absoluteString,
                        "https://www.lokips.com/opinions/Delhiprotest2026/opn_x1")
+    }
+
+    /// The "bt" mark's colour is Android's `btColor` (`LTopicCard.kt`): 32-bit
+    /// FNV-1a over the seed's UTF-16 units, modulo the five colours — the same
+    /// on every launch (it was `String.hashValue`, seeded per process) and on
+    /// both apps. Expected indices worked out from the Kotlin.
+    func test_btMarkColour_isStable_andAndroids() {
+        XCTAssertEqual(BtMark.palette.count, 5)
+        let expected: [String: Int] = [
+            "": 1, "a": 0, "seed-744b2994": 0, "seed-6f0d113e": 4, "seed-b9499d01": 2,
+            "draft-ab12cd34": 4, "seed-o1": 1, "opn_x1": 3, "é": 0,
+        ]
+        for (seed, index) in expected {
+            XCTAssertEqual(BtMark.paletteIndex(seed), index, "seed \(seed)")
+        }
     }
 
     func test_errorMessages() {

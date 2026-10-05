@@ -26,6 +26,12 @@ extension Notification.Name {
 /// saved in Opinions, from `GET /opinions/saved` (newest save first) — so
 /// they're the account's, on any device, and survive a relaunch. A tap opens
 /// the topic's thread, at the opinion.
+///
+/// Light in either theme: its rows are the Opinions screens' own (`TopicMark`,
+/// `OpinionCard`, `LokipsColor`'s fixed light colours), and Opinions is
+/// light-only by design — MainTabView turns the whole window light while
+/// Opinions is up. Here, inside Saved, only this list is: on the dark theme's
+/// black page its ink-on-nothing text was unreadable.
 struct SavedOpinionsList: View {
     @Environment(\.opinionsStore) private var store
 
@@ -72,6 +78,12 @@ struct SavedOpinionsList: View {
                 .refreshable { await Task { await store.loadSaved() }.value }
             }
         }
+        // The Opinions page look in either theme (see above): a white page,
+        // and the light scheme for what isn't LokipsColor — the headers, the
+        // empty state, the spinner, the ⋯ menu's label.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
         // Each time the tab shows: saves made in Opinions since then are in.
         .task { await store.loadSaved() }
         // Votes, deletes and reports from these rows say how they went here.

@@ -248,9 +248,8 @@ public final class OpinionsStore {
         /// The next page's offset, nil on the last page.
         var cursor: String?
         var phase: Phase = .idle
-        /// The next page is on its way ("Show more" turns into a spinner).
-        var loadingMore = false
-        /// Why the next page didn't load, shown with Try again; nil otherwise.
+        /// Why the next page didn't load — the end of the thread shows it with
+        /// Try again instead of its spinner; nil otherwise.
         var moreError: String?
     }
 
@@ -425,8 +424,8 @@ public final class OpinionsStore {
         }
     }
 
-    /// A thread's next page ("Show more"). A failure is kept in the thread's
-    /// `moreError` for it to show with Try again.
+    /// A thread's next page (the end of the thread came into view). A failure
+    /// is kept in the thread's `moreError` for it to show with Try again.
     func loadMoreThread(_ topicId: String) async {
         await loadMore(.thread(topicId), cursor: threads[topicId]?.cursor)
     }
@@ -475,19 +474,18 @@ public final class OpinionsStore {
             await running.task.value
             return
         }
-        let task = Task { [weak self] in await self?.fetchMore(list, cursor: cursor) }
-        moreLoads[list] = (cursor, task)
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await fetchMore(list, cursor: cursor)
+        }
+        moreLoads[list] = (cursor: cursor, task: task)
         await task.value
         if moreLoads[list]?.cursor == cursor { moreLoads[list] = nil }
     }
 
     private func fetchMore(_ list: MoreList, cursor: String) async {
+        // Try again: the spinner is back while it loads.
         setMoreError(list, nil)
-        setLoadingMore(list, true)
-        defer {
-            // Unless a later load (a refresh's new cursor) has taken over.
-            if moreLoads[list].map({ $0.cursor == cursor }) ?? true { setLoadingMore(list, false) }
-        }
         do {
             switch list {
             case .home:
@@ -531,9 +529,7 @@ public final class OpinionsStore {
         }
     }
 
-    // The next-page state, written only when it changes: every write redraws
-    // the screens that read it.
-
+    /// Written only when it changes: every write redraws the screens that read it.
     private func setMoreError(_ list: MoreList, _ error: String?) {
         switch list {
         case .home:
@@ -543,13 +539,6 @@ public final class OpinionsStore {
         case .thread(let topicId):
             if let state = threads[topicId], state.moreError != error { threads[topicId]?.moreError = error }
         }
-    }
-
-    /// Only a thread shows it ("Show more" turns into a spinner); home and My
-    /// Opinions show their spinner whenever there's more.
-    private func setLoadingMore(_ list: MoreList, _ loading: Bool) {
-        guard case .thread(let topicId) = list, let state = threads[topicId], state.loadingMore != loading else { return }
-        threads[topicId]?.loadingMore = loading
     }
 
     /// Saved → Opinions: the saved L.Topics and opinions, newest save first.
@@ -712,6 +701,17 @@ public final class OpinionsStore {
         homeIds = [topic.id] + homeIds.filter { $0 != topic.id }
         toast = "Topic created"
         return topic
+    }
+
+    /// Create a Topic is done: back to the screen it was opened from — only
+    /// if it's still the top of the stack. The request can outlive the form
+    /// (Back mid-request, the stack emptied by a topic delete or by opening
+    /// Opinions afresh), and taking another screen off then — or calling
+    /// `removeLast` on an empty stack, which traps — is worse than staying.
+    /// The topic is on home either way (`createTopic`).
+    func closeCreate() {
+        guard path.last == .create else { return }
+        path.removeLast()
     }
 
     /// Posts an opinion as the viewer's opinion ID, on top of its thread and My
