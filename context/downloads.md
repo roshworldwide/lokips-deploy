@@ -42,7 +42,7 @@ the actual file, not from the previous release.
 ## Gotchas
 
 - **Three independent version lines.** This page says `1.0.19`, but
-  `android/app/build.gradle.kts` says `versionName 2.0.28` and iOS says `1.0.14`.
+  `android/app/build.gradle.kts` says `versionName 2.0.29` and iOS says `1.0.16`.
   They are not synchronised and nothing checks them. Confirm what you actually
   built before editing `config.js`.
 - **`minAndroid` here says "Android 8.0+" while the app's `minSdk` is 24
