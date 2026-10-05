@@ -95,6 +95,8 @@ describe('company sign-up wizard (A1, A2, P-l)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('username @acme was just taken — go back and choose another');
     expect(screen.getByRole('heading', { name: 'Basic Information' })).toBeInTheDocument();
     expect((screen.getByLabelText('Company User ID') as HTMLInputElement).value).toBe('acme');
+    // The field is brought into view and focused (the press came from the bottom of step 5).
+    expect(document.activeElement).toBe(screen.getByLabelText('Company User ID'));
     expect(field('Enter your company name').value).toBe('Acme Corp');
     // Choosing another ID and going forward keeps every later field too.
     fireEvent.change(screen.getByLabelText('Company User ID'), { target: { value: 'acmeworks' } });

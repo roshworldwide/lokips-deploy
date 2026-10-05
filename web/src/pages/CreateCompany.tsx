@@ -186,13 +186,25 @@ export default function CreateCompany() {
   }, []);
 
   /** Back to the Company User ID with the server's reason under it; every other field kept. */
+  const usernameInputRef = useRef<HTMLInputElement>(null);
+  const [showUsernameField, setShowUsernameField] = useState(0);
   const backToUsername = (message: string) => {
     setStep(1);
     setVerificationCode('');
     setVerificationError('');
     setUsernameStatus('taken');
     setUsernameError(message);
+    setShowUsernameField((n) => n + 1);
   };
+  // …and put that field in front of the user: the press that got the refusal
+  // was at the bottom of a later step, so step 1 used to open scrolled to its
+  // own bottom on a phone, the field and the reason out of sight.
+  useEffect(() => {
+    if (!showUsernameField) return;
+    const el = usernameInputRef.current;
+    el?.scrollIntoView?.({ block: 'center' });
+    el?.focus({ preventScroll: true });
+  }, [showUsernameField]);
 
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -612,6 +624,7 @@ export default function CreateCompany() {
                     Company User ID <span className="text-red-500">*</span>
                   </label>
                   <Input
+                    ref={usernameInputRef}
                     value={formData.username}
                     onChange={(e) => {
                       // Only allow lowercase letters, numbers, and underscores
