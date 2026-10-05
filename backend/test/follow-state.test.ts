@@ -116,6 +116,20 @@ describe('follow state', () => {
       expect(after.user).toMatchObject({ isFollowing: true, isFollowRequested: false, followers: 1 });
     });
 
+    it('a request left over when the account goes public no longer shows as Requested', async () => {
+      const owner = await signup(app);
+      const fan = await signup(app);
+      await goPrivate(owner);
+      await follow(fan, owner);
+      expect((await profile(owner, fan)).user.isFollowRequested).toBe(true);
+
+      await app.inject({ method: 'PATCH', url: `${BASE}/users/me`, headers: owner.auth, payload: { isPrivate: false } });
+      expect((await profile(owner, fan)).user).toMatchObject({ isFollowing: false, isFollowRequested: false });
+      // …and Follow then simply follows.
+      expect((await follow(fan, owner)).json()).toEqual({ ok: true, isFollowing: true, pending: false, followers: 1 });
+      expect((await profile(owner, fan)).user).toMatchObject({ isFollowing: true, isFollowRequested: false });
+    });
+
     it('a viewer looking at their own profile gets the fields, all false', async () => {
       const a = await signup(app);
       expect((await profile(a, a)).user).toMatchObject({ isFollowing: false, isFollowRequested: false, followsYou: false });

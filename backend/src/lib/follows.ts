@@ -30,10 +30,16 @@ export async function followState(
   viewerId: string,
   targetId: string,
 ): Promise<{ isFollowing: boolean; isFollowRequested: boolean; followsYou: boolean }> {
+  // A request only means something while the target is private: one left
+  // over from before the account went public (nothing approves it then), or
+  // one a follow already superseded, must not draw "Requested".
   const row = (await getDb()
     .prepare(
       `SELECT EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?) AS is_following,
-              EXISTS (SELECT 1 FROM follow_requests WHERE requester_id = ? AND target_id = ?) AS is_requested,
+              EXISTS (
+                SELECT 1 FROM follow_requests fr JOIN users t ON t.id = fr.target_id
+                 WHERE fr.requester_id = ? AND fr.target_id = ? AND t.is_private = 1
+              ) AS is_requested,
               EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?) AS follows_you`,
     )
     .get(viewerId, targetId, viewerId, targetId, targetId, viewerId)) as {
@@ -43,8 +49,6 @@ export async function followState(
   };
   return {
     isFollowing: row.is_following,
-    // A request left over from before the account went public is moot once
-    // the follow exists, so it never shows alongside "Following".
     isFollowRequested: row.is_requested && !row.is_following,
     followsYou: row.follows_you,
   };
