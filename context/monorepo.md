@@ -108,22 +108,39 @@ A message can carry a post (migration 049). Two **additive** fields on each
 message in `GET /conversations/:id/messages`:
 
 - `sharedPostId` — the id, or `null`
-- `sharedPost` — `{ id, media, mediaType, content, author }`, or `null`
+- `sharedPost` — `{ id, media, mediaMeta, mediaType, content, author }`, or
+  `null` (`mediaMeta` and the normalised `mediaType` added 2026-10-05)
 
 They are independent on purpose. Both `null` means nothing was shared; an id
-with a `null` object means the post was deleted after sending, which the client
-renders as an unavailable card rather than dropping the message. Older shipped
-iOS/Android builds ignore both and are unaffected.
+with a `null` object means the viewer can no longer open the post (deleted,
+unpublished, author inactive, or a block either way), which the client renders
+as an unavailable card rather than dropping the message. Older shipped
+iOS/Android builds ignore both and are unaffected. The send response
+(`POST /conversations/:id/messages`) carries the same two fields plus
+`deletedForEveryone: false`, so the sender's card needs no refetch.
+
+A share is refused with **403 `NotAcceptingMessages`** ("This account is not
+accepting messages.") when the recipient's current settings no longer allow
+the sender — re-checked on every share, even in an existing thread — and with
+**404 `PostUnavailable`** ("This post is no longer available.") when the
+sender or a recipient can't open the post. Plain DMs keep the old rules.
+
+Every post's `mediaType` is normalised server-side (a NULL type is read off the
+first media URL), so clients no longer guess "video or photo" themselves.
 
 `GET /conversations` labels the inbox row the same way: `lastMessage` also
 carries `mediaUrl`, `sharedPostId` and `sharedPostMediaType` (the shared
-post's `mediaType`, null if it was deleted) — additive, 2026-10-04. A client
+post's normalised `mediaType`, null if it is gone) — additive, 2026-10-04 —
+and, since 2026-10-05, `documentName` and `deletedForEveryone` (a tombstone
+has `body: ''` and every media/share/document field null). The preview skips
+messages the viewer deleted "for me". A client
 must not read an empty `body` as "photo": that is how a shared clip showed as
 "📷 Photo" in the inbox. (iOS `InboxView` still does; web and Android use the
 fields.)
 
 `GET /share-recipients?q=&limit=&cursor=` (keyset-paged; `nextCursor` is null on the last page) is the "Search people" list — eligibility
-filtered and ordered followers-first. It is **not** `/search?type=users`, which
+filtered and ordered followers-first. A private account appears only when it
+and the sender follow each other. It is **not** `/search?type=users`, which
 applies no messaging rules. See [backend.md](backend.md).
 
 ## Feature flags

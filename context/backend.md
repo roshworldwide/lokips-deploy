@@ -85,7 +85,7 @@ job.** Scaling horizontally needs this addressed first.
 | Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post), `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
@@ -148,17 +148,64 @@ Migration 049 adds `messages.shared_post_id` (nullable FK → `posts`,
 **`ON DELETE SET NULL`** so deleting a post never deletes someone's message) for
 the inbox share card. Its `ALTER` lives in the POSTS section of
 `schema.pg.sql`, not beside the other `messages` columns, because `messages` is
-created *before* `posts` and the FK needs its target to exist.
+created *before* `posts` and the FK needs its target to exist. "Delete for
+everyone" clears it along with the body, media and document (2026-10-05).
 
-> **`/share-recipients` and `POST /conversations` must agree.** The list applies
-> the same block / `allow_messages` / `is_private` / `who_can_message` predicate
-> that the send path enforces. If they diverge, the app offers a row and then
-> rejects the send — the exact failure the share spec was written to prevent.
-> Change one, change both; `test/share-inbox.test.ts` asserts both halves.
+> **One messaging rule — `lib/messaging.ts`.** `canMessageSql` is the SQL
+> predicate `/share-recipients` filters with; `messagingCheck` evaluates the
+> *same fragment* for one recipient (`POST /conversations`, a share send) and
+> only reads other columns to explain a refusal. The recipient must be live
+> (not deactivated / pending deletion / deleted), `allow_messages = 1`, no
+> block either way, and pass `who_can_message`: `following` → the recipient
+> follows the sender; `followers` → the sender follows the recipient; a
+> private account is `followers` whatever it stored. The list adds one
+> list-only condition (product decision P-a, 2026-10-05): **a private account
+> is listed only when it and the sender follow each other**, so the list is a
+> subset of what the send accepts, never wider. Don't reintroduce a second
+> copy of the rule — `test/share-send.test.ts` starts a chat with every listed
+> row across all privacy × follow combinations.
+
+**Sending a share** (`POST /conversations/:id/messages` with `sharedPostId`,
+decision P-b, 2026-10-05). Plain DMs in an existing thread stay grandfathered;
+a share does not:
+
+- `messagingCheck` runs against every other participant even in an existing
+  thread → **403 `{ code: 'NotAcceptingMessages', message: 'This account is
+  not accepting messages.' }`** (a block included — a plain DM across a block
+  keeps `Blocked`). Clients show that message verbatim.
+- The post must open for the sender **and** every recipient — exists, not
+  deleted, published (no future `scheduled_at`), author active, no block either
+  way with either → else **404 `{ code: 'PostUnavailable', message: 'This post
+  is no longer available.' }`**. The check is `loadSharedPosts`, the same
+  function that hydrates cards, so an accepted share always renders.
+- A whitespace-only note is stored as `''`. Each share inserts a `post_shares`
+  row on channel `'dm'` (so the post's `shares` counts it — clients must not
+  also call `POST /posts/:id/share` for a DM send).
+- A share with no note notifies `<name> shared a clip with you` / `… a post
+  with you` (clip = normalised `mediaType` `video`) as the notification's
+  `messagePreview` and the push title; every share's notification payload
+  carries `sharedPostId`.
+- The 201 `message` carries `sharedPostId`, `sharedPost` (hydrated for the
+  sender, the GET shape) and `deletedForEveryone: false` (additive).
+
+`POST /conversations` (find-or-create) refuses a NEW thread with a deactivated
+/ pending-deletion / deleted target with 403 `NotAcceptingMessages`; its other
+refusals keep their codes (`Blocked`, `Forbidden`, `MessagesFollowingOnly`,
+`MessagesFollowersOnly`). An existing thread is still returned regardless.
+
+`sharedPost` in `GET /conversations/:id/messages` is `{ id, media, mediaMeta,
+mediaType, content, author }` (`mediaMeta` parallel to `media`, `[]` when
+unknown; `mediaType` normalised) and is **null whenever the viewer can't open
+the post** (deleted, unpublished, author inactive, block either way between the
+viewer and the author) — `sharedPostId` stays. `GET /conversations`'
+`lastMessage` adds `deletedForEveryone` and `documentName` (a tombstone has
+`body: ''` and null media/share/document fields) and is the newest message the
+viewer has **not** deleted "for me" (null if they deleted them all).
 
 `/share-recipients` is **keyset-paginated**: `?limit&cursor`, returning
 `nextCursor` (null on the last page, so the client stops without a final empty
-request). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
+request). `q` matches username or name case-insensitively, with `%`, `_` and
+`\` taken literally (escaped, not wildcards). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
 normalised in SQL to three *ascending* ranks (`1 - flag`) so one row-value
 comparison expresses "everything after this row" instead of nested ORs. The
 eligibility set is an inner query because `follows_me` is computed per row and
