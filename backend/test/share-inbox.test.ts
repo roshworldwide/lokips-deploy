@@ -101,9 +101,11 @@ describe('share recipients + inbox share card', () => {
   });
 
   /**
-   * Private accounts are forced to followers-only regardless of the stored
-   * preference, so the sender must follow them. See the spec-conflict note on
-   * the route — the written spec's §4 bullet reads the other way round.
+   * Decision P-a (2026-10-05): a private account is listed only when it and
+   * the sender follow each other, and sending to it needs the sender to follow
+   * it (private = followers-only whatever it stored). The rule is
+   * `lib/messaging.ts`; the list-only half is in the `/share-recipients` route
+   * comment. Here neither follows, so it is hidden and refused.
    */
   it('hides a private account the sender does not follow', async () => {
     const target = await signup(app);
