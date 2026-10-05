@@ -663,9 +663,11 @@ export default function CreateCompany() {
                   ) : usernameStatus === 'invalid' ? (
                     <p className="text-xs text-red-500 mt-1">{USERNAME_RULE}</p>
                   ) : usernameStatus === 'error' ? (
-                    <p className="text-xs text-muted-foreground mt-1">
+                    // `lk-reset`: the legacy phone CSS makes every button 44px
+                    // tall, which pushed this inline link onto its own line.
+                    <p className="lk-reset text-xs text-muted-foreground mt-1">
                       Couldn't check if @{formData.username} is available — check your connection.{' '}
-                      <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} className="text-primary font-medium hover:underline">
+                      <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} className="bg-transparent p-0 align-baseline text-xs text-primary font-medium hover:underline">
                         Try again
                       </button>
                     </p>

@@ -1089,14 +1089,17 @@ export default function Auth() {
           }}>
                     Username must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.
                   </div>}
-                {usernameStatus === 'error' && <div style={{
+                {/* `lk-reset` + utility classes: the legacy CSS makes every
+                    phone button 44px tall with 10px 16px padding (!important),
+                    which pushed this inline link onto a line of its own. */}
+                {usernameStatus === 'error' && <div className="lk-reset" style={{
             color: '#536471',
             fontSize: 13,
             marginTop: -16,
             marginBottom: 16
           }}>
                     Couldn't check if @{username} is available — check your connection.{' '}
-                    <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} style={{ background: 'none', border: 'none', padding: 0, color: '#1D9BF0', fontWeight: 600, cursor: 'pointer', fontSize: 13 }}>
+                    <button type="button" onClick={() => setUsernameCheck((n) => n + 1)} className="cursor-pointer border-0 bg-transparent p-0 align-baseline text-[13px] font-semibold text-[#1D9BF0]">
                       Try again
                     </button>
                   </div>}
