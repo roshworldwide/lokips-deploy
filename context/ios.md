@@ -147,7 +147,13 @@ and takes focus when the sheet opens, so it's plain where you're typing.
   the note as a normal bubble ABOVE its card, time and ticks under the card; a
   card's tap opens the Clips player at that clip (`.lokipsOpenVideos` +
   `MoreRoute.videos`) or the post page, on both sides, and a post the viewer
-  can no longer open says so instead of opening something else. A chat photo
+  can no longer open says so instead of opening something else. **`VideosView`
+  never inserts the start clip in front of reels already on screen**: the
+  paging scroll view keeps its place, so the reel that was showing played
+  instead (a clip outside the first page — a legacy type-less one, an older
+  one — opened on the wrong reel). `load()` settles the start clip before the
+  pager first draws; a player already showing reels puts it after the current
+  one and scrolls to it. A chat photo
   opens `Components/ImageViewer.swift` (full screen, pinch/double-tap zoom,
   swipe down to close). New share fields are decoded leniently so the app works
   against servers with or without them.

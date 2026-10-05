@@ -531,13 +531,25 @@ struct VideosView: View {
 
     private func load() async {
         defer { isLoading = false }
-        if let result = try? await postService.feed(.forYou, limit: 20, contentType: "video") {
-            reels.appendPage(result.posts.compactMap(makeReel))
-            reels.separateSameAuthor(from: 1)
-            nextCursor = result.nextCursor
-        }
+        let result = try? await postService.feed(.forYou, limit: 20, contentType: "video")
+        var page = result?.posts.compactMap(makeReel) ?? []
         if let following = authStore.user?.followingList { followed.formUnion(following) }
-        guard await applyPendingStart() else { return }
+        // Opened on a given clip: it goes first, settled before the pager
+        // first draws. Put in front of reels already on screen, it lost to
+        // the scroll view, which keeps its place on the reel showing — that
+        // one stayed on screen and the clip asked for never played.
+        if let startId = pendingStartPostId {
+            pendingStartPostId = nil
+            if let i = page.firstIndex(where: { $0.postId == startId }) {
+                page.insert(page.remove(at: i), at: 0)
+            } else {
+                guard let start = await startReel(startId) else { return }
+                page.insert(start, at: 0)
+            }
+        }
+        reels.appendPage(page)
+        reels.separateSameAuthor(from: 1)
+        nextCursor = result?.nextCursor
         if currentId == nil { currentId = reels.first?.id }
     }
 
@@ -574,42 +586,46 @@ struct VideosView: View {
         }
     }
 
-    /// Opened on a given clip (a feed or profile video, a Search tile, a clip
-    /// shared in a chat): it plays first, then the stream carries on. False when
-    /// that clip can't be opened — it was deleted, or the viewer can't see it —
-    /// and the player has closed with "This post is no longer available": it
-    /// never silently plays something else instead (Blank 67 P-j).
-    @discardableResult
-    private func applyPendingStart() async -> Bool {
-        guard let startId = pendingStartPostId else { return true }
+    /// Opened on a given clip while reels are already loaded (this player came
+    /// back into view with one to show): it plays now, then the stream carries
+    /// on. It goes right after the reel on screen and is scrolled to — in
+    /// front of the reel showing, the scroll view would keep its place on that
+    /// reel instead (see `load`).
+    private func applyPendingStart() async {
+        guard let startId = pendingStartPostId else { return }
+        pendingStartPostId = nil
         if let reel = reels.first(where: { $0.postId == startId }) {
-            pendingStartPostId = nil
             currentId = reel.id
-            return true
+            return
         }
+        guard let start = await startReel(startId) else { return }
+        let next = currentId.flatMap { id in reels.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        reels.insert(start, at: min(next, reels.count))
+        currentId = start.id
+    }
+
+    /// The clip the player was opened on (a feed or profile video, a Search
+    /// tile, a clip shared in a chat), fetched when the loaded reels don't
+    /// have it. Nil when it can't be opened — deleted, not a video, or the
+    /// viewer can't see it — and the player has closed with "This post is no
+    /// longer available": it never silently plays something else instead
+    /// (Blank 67 P-j).
+    private func startReel(_ postId: String) async -> VideoReel? {
         do {
-            let p = try await postService.fetch(startId)
-            pendingStartPostId = nil
+            let p = try await postService.fetch(postId)
             // `isVideoPost`, not `mediaType == .video`: a clip from before
             // mediaType existed is still a clip.
-            if p.isVideoPost, let reel = makeReel(p) {
-                reels.insert(reel, at: 0)
-                reels.separateSameAuthor(from: 1)
-                currentId = reel.id
-                return true
-            }
+            if p.isVideoPost, let reel = makeReel(p) { return reel }
             closeUnavailable(SharedPostCard.unavailableText)
         } catch {
-            pendingStartPostId = nil
-            if case .notFound = error as? APIError {
+            switch error as? APIError {
+            case .notFound?, .forbidden?:
                 closeUnavailable(SharedPostCard.unavailableText)
-            } else if case .forbidden = error as? APIError {
-                closeUnavailable(SharedPostCard.unavailableText)
-            } else {
+            default:
                 closeUnavailable((error as? APIError)?.errorDescription ?? "Couldn't open this clip.")
             }
         }
-        return false
+        return nil
     }
 
     private func closeUnavailable(_ message: String) {
