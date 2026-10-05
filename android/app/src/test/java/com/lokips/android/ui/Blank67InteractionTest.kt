@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -306,7 +308,7 @@ class Blank67InteractionTest {
     // ── Profile photo (B9) ───────────────────────────────────────────────
 
     @Test
-    fun `tapping a profile photo shows it large, and the backdrop closes it`() {
+    fun `tapping a profile photo shows it large - the backdrop and the close button each close it`() {
         val user = User(id = "u", name = "Bea", username = "bea", avatar = Blank67Fixtures.PHOTO_URL, createdAt = 1L)
         compose.setContent {
             LokipsTheme(darkTheme = false) {
@@ -326,6 +328,13 @@ class Blank67InteractionTest {
         compose.waitForIdle()
         compose.onNodeWithTag("avatar-viewer").assertIsDisplayed()
         captureScreenRoboImage("screenshots/blank67/profile_photo_viewer.png")
+        // A tap outside the photo — the dim backdrop's bottom-left corner.
+        compose.onNodeWithTag("avatar-viewer").performTouchInput { click(Offset(24f, height - 24f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("avatar-viewer").assertDoesNotExist()
+
+        compose.onNode(photo).performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("avatar-viewer").assertDoesNotExist()
