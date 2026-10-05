@@ -174,6 +174,10 @@ final class ProfileAuthTour: XCTestCase {
             .firstMatch
         XCTAssertTrue(about.waitForExistence(timeout: 10))
         about.tap(); about.typeText("We make test companies.")
+        // The description is multi-line, so its keyboard stays up over Next;
+        // the tagline's Return puts it away.
+        let tagline = app.textFields["A short, catchy tagline (e.g., 'Innovating the future')"].firstMatch
+        tagline.tap(); tagline.typeText("Tested on a simulator\n")
         tapHittable("Next")
 
         let admin = app.textFields["admin@yourcompany.com"].firstMatch
