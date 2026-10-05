@@ -69,6 +69,20 @@ extension APIError {
         if case .network(let urlErr) = self { return APIError.isOfflineCause(urlErr) }
         return false
     }
+
+    /// The server's own `message`, as sent — `errorDescription` decorates some
+    /// cases (a 404 reads "<message> not found."), which is wrong for a server
+    /// that already wrote a sentence ("This post is no longer available.").
+    var serverMessage: String? {
+        switch self {
+        case .forbidden(let message, _): return message
+        case .conflict(let message): return message
+        case .notFound(let message): return message
+        case .server(_, let message, _): return message
+        case .validation(let fields): return fields.first?.message
+        default: return nil
+        }
+    }
 }
 
 struct FieldError: Decodable, Hashable {
@@ -77,9 +91,30 @@ struct FieldError: Decodable, Hashable {
 }
 
 struct APIErrorEnvelope: Decodable {
+    /// The HTTP status text on `/api/v1` (Fastify's default body
+    /// `{ statusCode, code, error, message }`); the app's own code on the few
+    /// routes outside it.
     let error: String?
+    /// The app's error code (`Blocked`, `NotAcceptingMessages`, …) on `/api/v1`.
+    let code: String?
     let message: String?
     let statusCode: Int?
     let details: [FieldError]?
     let requestId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, code, message, statusCode, details, requestId
+    }
+
+    /// Field by field, so one oddly typed field (a numeric `code` from some
+    /// proxy) can't throw away the message the user needs to see.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        error = try? c.decodeIfPresent(String.self, forKey: .error)
+        code = try? c.decodeIfPresent(String.self, forKey: .code)
+        message = try? c.decodeIfPresent(String.self, forKey: .message)
+        statusCode = try? c.decodeIfPresent(Int.self, forKey: .statusCode)
+        details = try? c.decodeIfPresent([FieldError].self, forKey: .details)
+        requestId = try? c.decodeIfPresent(String.self, forKey: .requestId)
+    }
 }

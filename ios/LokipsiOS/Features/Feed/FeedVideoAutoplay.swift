@@ -6,7 +6,34 @@ extension Notification.Name {
 
     static let lokipsPauseVideos = Notification.Name("LokipsPauseVideos")
 
+    /// The overlay that paused every video is gone (`VideoOverlay.end`): what
+    /// was playing then plays on.
+    static let lokipsResumeVideos = Notification.Name("LokipsResumeVideos")
+
     static let lokipsStopVideos = Notification.Name("LokipsStopVideos")
+}
+
+/// A screen that owns playback is up over the app — the Send sheet, which
+/// plays its own preview with sound (Blank 67 P-e). Meanwhile every other video
+/// holds still: the feed's inline video, a post's hero video and the Clips reel
+/// pause, and anything that would start under the sheet (the feed refreshing
+/// after a trip to WhatsApp, a scene-phase resume) waits instead. When it ends,
+/// what was playing plays on.
+@MainActor
+enum VideoOverlay {
+    private(set) static var isActive = false
+
+    static func begin() {
+        guard !isActive else { return }
+        isActive = true
+        NotificationCenter.default.post(name: .lokipsPauseVideos, object: nil)
+    }
+
+    static func end() {
+        guard isActive else { return }
+        isActive = false
+        NotificationCenter.default.post(name: .lokipsResumeVideos, object: nil)
+    }
 }
 
 let feedVideoMinVisibleFraction: CGFloat = 0.6
@@ -42,30 +69,56 @@ final class FeedVideoPlayerController {
         didSet { player.isMuted = isMuted }
     }
 
+    /// This player belongs to the overlay itself (the Send preview): the
+    /// overlay's pause and resume don't apply to it.
+    private let ownsOverlay: Bool
+    /// Playing (or due to start) when an overlay paused it: plays on when the
+    /// overlay ends.
+    @ObservationIgnored private var resumeAfterOverlay = false
+
     private var loopObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var resumeObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
 
-    init() {
+    init(ownsOverlay: Bool = false) {
+        self.ownsOverlay = ownsOverlay
         player.volume = 1
         player.actionAtItemEnd = .none
-        pauseObserver = NotificationCenter.default.addObserver(
-            forName: .lokipsPauseVideos, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pause() }
-        }
         stopObserver = NotificationCenter.default.addObserver(
             forName: .lokipsStopVideos, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.release() }
         }
+        guard !ownsOverlay else { return }
+        pauseObserver = NotificationCenter.default.addObserver(
+            forName: .lokipsPauseVideos, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.player.rate != 0 { self.resumeAfterOverlay = true }
+                self.pause()
+            }
+        }
+        resumeObserver = NotificationCenter.default.addObserver(
+            forName: .lokipsResumeVideos, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.resumeAfterOverlay else { return }
+                self.resumeAfterOverlay = false
+                self.resume()
+            }
+        }
     }
 
     deinit {
-        for observer in [pauseObserver, stopObserver].compactMap({ $0 }) {
+        for observer in [pauseObserver, resumeObserver, stopObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
     }
+
+    /// Whether this player may start now, or must wait for an overlay to end.
+    private var mayPlay: Bool { ownsOverlay || !VideoOverlay.isActive }
 
     func setActive(url: URL?) {
         guard url != activeURL else { return }
@@ -88,25 +141,40 @@ final class FeedVideoPlayerController {
             player?.play()
         }
         player.isMuted = isMuted
-        player.play()
+        if mayPlay {
+            player.play()
+        } else {
+            resumeAfterOverlay = true
+        }
     }
 
     func pause() { player.pause() }
 
     func resume() {
-        if player.currentItem != nil { player.play() }
+        guard player.currentItem != nil else { return }
+        if mayPlay {
+            player.play()
+        } else {
+            resumeAfterOverlay = true
+        }
     }
 
-    func release() { setActive(url: nil) }
+    func release() {
+        resumeAfterOverlay = false
+        setActive(url: nil)
+    }
 }
 
 struct FeedPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    /// Clear lets a poster drawn underneath show until the first frame does
+    /// (the Send preview), instead of a black flash.
+    var background: UIColor = .black
 
     func makeUIView(context: Context) -> PlayerLayerHostView {
         let view = PlayerLayerHostView()
         view.isUserInteractionEnabled = false
-        view.backgroundColor = .black
+        view.backgroundColor = background
         // Always fit. The feed card is sized to the clip's own ratio by
         // `PostMediaGallery`, so fitting paints edge to edge with no bars —
         // and when the ratio was clamped, bars beat cropping the subject.

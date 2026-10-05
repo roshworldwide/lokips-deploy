@@ -99,6 +99,7 @@ struct LokipsApp: App {
         inboxStore.reset()
         ProfileCache.removeAll()
         SearchSessionCache.removeAll()
+        SendPostPresenter.shared.reset()
         ToolSearchSessionCache.shared.removeAll()
     }
 

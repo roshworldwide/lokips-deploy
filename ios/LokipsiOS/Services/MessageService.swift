@@ -76,6 +76,24 @@ struct MessageService {
         return env.message
     }
 
+    /// Shares a post into a thread, with the sender's optional note. Any 2xx
+    /// means it was delivered — the reply is read as `EmptyResponse`, so a
+    /// message shape this build can't decode can never turn a delivered share
+    /// into a "couldn't send" (the status is still checked, which the no-result
+    /// `request(_:)` doesn't do). The server re-checks that the recipient still
+    /// accepts messages (403 `NotAcceptingMessages`) and that both people can
+    /// open the post (404 `PostUnavailable`), even inside an existing thread.
+    func share(postId: String, note: String, in conversationId: String) async throws {
+        _ = try await client.request(
+            Endpoint(
+                path: "/conversations/\(conversationId)/messages",
+                method: .POST,
+                body: SendMessagePayload(body: note, sharedPostId: postId)
+            ),
+            as: EmptyResponse.self
+        )
+    }
+
     func thread(in conversationId: String, cursor: String? = nil, limit: Int = 50)
         async throws -> (messages: [Message], nextCursor: String?, participants: [UserStub])
     {

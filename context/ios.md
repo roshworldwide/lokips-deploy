@@ -103,13 +103,73 @@ and takes focus when the sheet opens, so it's plain where you're typing.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
   friction. Read `IOS_REVIEW_LOG.md` before a resubmission.
-- **Share on a feed post with media opens `Features/Messages/SendPostView.swift`**
-  (share spec §1–§2) as a sheet from `Features/Feed/PostActionsBar.swift`;
-  text-only posts and the Clips player (`VideosView.swift`) still use the system
-  `ShareLink`. Focusing search drops the media preview. The 5-recipient cap is
-  enforced here in the client because there is no batch share endpoint: the
-  screen loops `findOrCreate` + `send` per recipient. Android must match it —
-  keep the two in step.
+- **Share on any post with media opens `Features/Messages/SendPostView.swift`**
+  (share spec v2 + Blank 67) — from every `PostActionsBar` (feed, profile,
+  search, saved and hashtag cards, the post page) and from the Clips player's
+  Share (`VideosView.swift`). Text-only posts keep the system `ShareLink`.
+  **Present it only through `SendPostPresenter.shared.present(...)`**:
+  `MainTabView` owns the one `.sheet(item:)`. A sheet on a card died with it —
+  coming back from WhatsApp brings a new Social feed (`FeedStore.newFeedDue` →
+  `.id(feedRound)` rebuilds every row), which closed the screen with everything
+  picked. While it's up `VideoOverlay` (`FeedVideoAutoplay.swift`) pauses every
+  other video — `FeedVideoPlayerController`s (feed, post hero, profile) and the
+  Clips reel — and plays them on after; the preview's own player is created
+  with `ownsOverlay: true` so the overlay doesn't hold it.
+  The screen has ONE "Search people" field (a pinned section header with a
+  stable identity — two fields, one per state, tore the keyboard down on the
+  focusing tap): focusing it removes the preview (search mode); back, ×, the
+  keyboard's Search key or any unfocus leave it, and a swipe down on the sheet
+  leaves it instead of closing (`interactiveDismissDisabled` +
+  `SheetDismissAttemptReader`, which wraps — never replaces — SwiftUI's
+  presentation-controller delegate). The 5-recipient cap is client-side (no
+  batch endpoint): the screen loops `findOrCreate` + `MessageService.share` per
+  person; on a partial failure it stays open with the failed people still
+  picked and named (`ShareSendFailure`: any 403 → "This account is not
+  accepting messages."); when everyone got it, it closes and the presenter
+  shows "Sent" once the sheet is gone (`confirmOnClose` — a toast shown from
+  the sheet slid away with it). The sheet's `onDismiss` lands after its slide
+  away, and would clear a request made meanwhile, so `present` ignores a
+  Share tapped while the last sheet is still closing (`didShow` sets
+  `shownId`, only `didDismiss`/`reset` clear it). The server re-checks every share, even in an existing
+  thread (403 `NotAcceptingMessages`; 404 `PostUnavailable` shows the server's
+  "This post is no longer available."). `postShared` is tracked on an actual send /
+  Copy link / WhatsApp, never on opening. Android and web must match it — keep
+  them in step. UI tour: `LokipsiOSUITests/ShareInboxTour` on a local backend
+  seeded by `tools/seed_navbar_tour.sh` then `tools/seed_share_tour.sh`, with
+  `tools/serve_clips.py` serving the directory `tools/make_share_media.sh`
+  builds (the clips plus the tour's photos and 16:9 clip; export
+  `TEST_RUNNER_API_ORIGIN`, `TEST_RUNNER_CLIP_BASE`, `TEST_RUNNER_SHOT_DIR`).
+- **Shared-post media is sized to the media** (`Utilities/ShareMedia.swift`,
+  `Features/Messages/SharedPostMedia.swift`): the chat card is 240 wide, the
+  Send preview full width but at most 320 tall, each with the media's aspect
+  (`mediaMeta` when the server sends it, else measured on load) clamped to
+  9:16…16:9, so the type badge and @handle pill are ON the media. A clip's still
+  is a frame of the video (`PosterFrameCache`) — never `CachedImage` on an .mp4,
+  which Nuke can't decode (NukeVideo isn't linked) and drew a grey box.
+- **Messages:** inbox rows and reply chips share one label rule,
+  `Utilities/MessagePreviewLabel.swift` (the same strings as web and Android);
+  `Conversation.Preview` decodes the optional `mediaUrl`, `sharedPostId`,
+  `sharedPostMediaType`, `deletedForEveryone`, `documentName`. A share renders
+  the note as a normal bubble ABOVE its card, time and ticks under the card; a
+  card's tap opens the Clips player at that clip (`.lokipsOpenVideos` +
+  `MoreRoute.videos`) or the post page, on both sides, and a post the viewer
+  can no longer open says so instead of opening something else. **`VideosView`
+  never inserts the start clip in front of reels already on screen**: the
+  paging scroll view keeps its place, so the reel that was showing played
+  instead (a clip outside the first page — a legacy type-less one, an older
+  one — opened on the wrong reel). `load()` settles the start clip before the
+  pager first draws; a player already showing reels puts it after the current
+  one and scrolls to it. A chat photo
+  opens `Components/ImageViewer.swift` (full screen, pinch/double-tap zoom,
+  swipe down to close). New share fields are decoded leniently so the app works
+  against servers with or without them.
+- **`HTTPClient.request(_:)` (no result type) never checks the HTTP status** —
+  only `request(_:as:)` turns a 4xx/5xx into an `APIError`. Use
+  `request(_:as: EmptyResponse.self)` when a failure must be seen. A 403's
+  `APIError.forbidden(code:)` comes from the body's `code` (`Blocked`,
+  `NotAcceptingMessages`, …); on `/api/v1` `error` is only the status text.
+  `APIError.serverMessage` is the server's sentence as sent (`errorDescription`
+  decorates a 404 as "… not found.").
 - **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
   rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
   video gravity in `Features/Videos/VideosView.swift` and

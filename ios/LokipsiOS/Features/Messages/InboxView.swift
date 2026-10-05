@@ -148,11 +148,12 @@ struct InboxView: View {
         }
     }
 
+    /// "You: 📹 Shared a clip", "📷 Photo", the note's words… — the one rule
+    /// in `MessagePreviewLabel`, shared with the reply chips and the other
+    /// clients. Every empty body used to read "📷 Photo", a shared clip included.
     private func previewText(for conv: Conversation, viewerId: String) -> String {
         guard let preview = conv.lastMessage else { return "Start chatting..." }
-        let prefix = preview.senderId == viewerId ? "You: " : ""
-        let body = preview.body.isEmpty ? "📷 Photo" : preview.body
-        return prefix + body
+        return preview.inboxLine(viewerId: viewerId)
     }
 
     private func openConversation(_ conv: Conversation) {

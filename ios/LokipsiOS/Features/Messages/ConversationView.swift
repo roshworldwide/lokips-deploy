@@ -40,6 +40,8 @@ struct ConversationView: View {
     @State private var attachedImage: UIImage?
     @State private var uploadedMediaURL: String?
     @State private var uploadingAttachment = false
+    /// A chat photo opened full screen (Blank 67 B8).
+    @State private var viewerItem: ImageViewerItem?
 
     @State private var pollTask: Task<Void, Never>?
 
@@ -67,9 +69,17 @@ struct ConversationView: View {
         .onChange(of: pickerItem) { _, newValue in
             Task { await loadAttachment(newValue) }
         }
+        .fullScreenCover(item: $viewerItem) { item in
+            ImageViewer(url: item.url)
+        }
         .confirmationDialog("", isPresented: actionSheetShown, presenting: actionTarget) { target in
             Button("Copy") {
-                UIPasteboard.general.string = target.body
+                // A share without a note has no words to copy: its post's link.
+                if target.body.isEmpty, let postId = target.sharedPostId {
+                    UIPasteboard.general.string = ShareLinks.post(postId).absoluteString
+                } else {
+                    UIPasteboard.general.string = target.body
+                }
             }
             Button("Reply") {
                 replyingTo = target
@@ -151,6 +161,20 @@ struct ConversationView: View {
         path.append(InboxView.Route.profile(handle))
     }
 
+    /// A share card's tap, the same on the sender's and the receiver's side
+    /// (Blank 67 B1 / S13): a clip opens the Clips player at THAT clip, playing,
+    /// with the usual stream after it (the latch `NavigationPath.openClip`
+    /// uses); anything else opens the post's page. This stack registers both
+    /// destinations (InboxView).
+    private func openSharedPost(_ post: Message.SharedPost) {
+        if post.isVideo {
+            NotificationCenter.default.post(name: .lokipsOpenVideos, object: nil, userInfo: ["postId": post.id])
+            path.append(MoreRoute.videos)
+        } else {
+            path.append(FeedTabView.Route.post(post.id))
+        }
+    }
+
     private func shouldShowDate(message: Message, previous: Message?) -> Bool {
         guard let previous else { return true }
         let a = Date(timeIntervalSince1970: TimeInterval(message.createdAt) / 1000)
@@ -228,7 +252,9 @@ struct ConversationView: View {
                                 otherDeliveredAt: otherDeliveredAt,
                                 quotedFor: { id in messages.first { $0.id == id } },
                                 onReply: { replyingTo = $0 },
-                                onLongPress: { actionTarget = $0 }
+                                onLongPress: { actionTarget = $0 },
+                                onOpenPost: { openSharedPost($0) },
+                                onOpenImage: { viewerItem = ImageViewerItem(url: $0) }
                             )
                             .id(message.id)
                         }
@@ -449,6 +475,8 @@ struct ConversationView: View {
                     messages[idx].body = ""
                     messages[idx].mediaUrl = nil
                     messages[idx].document = nil
+                    messages[idx].sharedPostId = nil
+                    messages[idx].sharedPost = nil
                     messages[idx].deletedForEveryone = true
                 }
             } else {
@@ -635,9 +663,10 @@ private struct MessageBubbleView: View {
     let quotedFor: (String) -> Message?
     let onReply: (Message) -> Void
     let onLongPress: (Message) -> Void
-    /// §3: tapping a share card opens the original post. Optional so existing
-    /// call sites that don't route anywhere stay valid.
-    var onOpenPost: ((String) -> Void)? = nil
+    /// A share card's tap: the clip in the Clips player, or the post's page.
+    var onOpenPost: ((Message.SharedPost) -> Void)? = nil
+    /// A chat photo's tap: full screen.
+    var onOpenImage: ((URL) -> Void)? = nil
 
     @State private var dragX: CGFloat = 0
     private let swipeTrigger: CGFloat = 40
@@ -680,117 +709,17 @@ private struct MessageBubbleView: View {
             }
     }
 
-    /// §3: "Card height = media height. No extra caption block." The card is
-    /// only the photo or video — the post's own text is deliberately not shown,
-    /// and the sender's note is a separate bubble above. Overlays match the Send
-    /// screen: handle pill lower-right, type badge upper-right.
-    @ViewBuilder
-    private var sharedPostCard: some View {
-        if let post = message.sharedPost {
-            ZStack {
-                Color.black
-                CachedImage(url: post.firstMediaURL) { phase in
-                    switch phase {
-                    // Fit, never fill — the media rule applies here too.
-                    case .success(let img): img.resizable().scaledToFit()
-                    default: Color.lokipsHover
-                    }
-                }
-                // Play button only on video, per the spec.
-                if post.isVideo {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(.white)
-                        .shadow(radius: 4)
-                }
-            }
-            .frame(width: 240, height: 260)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: post.isVideo ? "video.fill" : "photo.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(.black.opacity(0.6))
-                    .clipShape(Circle())
-                    .padding(6)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if let author = post.author {
-                    HStack(spacing: 4) {
-                        CachedImage(url: author.avatar.flatMap(URL.init(string:))) { phase in
-                            switch phase {
-                            case .success(let img): img.resizable().scaledToFill()
-                            default: Color.lokipsHover
-                            }
-                        }
-                        .frame(width: 16, height: 16)
-                        .clipShape(Circle())
-                        Text("@\(author.username)")
-                            .font(LokipsFont.sans(11, .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.black.opacity(0.55))
-                    .clipShape(Capsule())
-                    .padding(6)
-                }
-            }
-            .contentShape(Rectangle())
-            // §3: "Tap card opens the original post."
-            .onTapGesture { onOpenPost?(post.id) }
-        } else {
-            // `sharedPostId` set but no post: it was deleted after sharing.
-            // Distinguishable from "never shared", which is why the id stays.
-            Text("This post is no longer available")
-                .font(LokipsFont.sans(13))
-                .foregroundStyle(.lokipsMuted)
-                .padding(12)
-                .frame(width: 240)
-                .background(Color.lokipsHover)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
+    /// What one message draws, top to bottom.
+    ///
+    /// A share (Blank 67 S9–S12, P-j): the sender's note first, as a normal
+    /// bubble in the sender's colour, then the card — only the media, sized to
+    /// it — then the time and ticks under the card. The card used to come first,
+    /// which put the note under it, reading as a caption.
     @ViewBuilder
     private func bubbleContent(isMine: Bool) -> some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
             if let replyId = message.replyTo, let quoted = quotedFor(replyId) {
                 quotedReplyChip(quoted)
-            }
-
-            // §3 inbox share card. Sits ABOVE any note, because the spec renders
-            // the sender's note as a normal bubble above the card rather than as
-            // a caption attached to it — `bubbleContent` emits the body last.
-            if !message.deletedForEveryone, message.sharedPostId != nil {
-                sharedPostCard
-            }
-
-            if !message.deletedForEveryone, let mediaUrl = message.mediaUrl, let url = URL(string: mediaUrl) {
-                CachedImage(url: url) { phase in
-                    switch phase {
-                    case .empty: Color.lokipsHover
-                    case .success(let img): img.resizable().scaledToFit()
-                    case .failure: Color.lokipsHover
-                    @unknown default: Color.lokipsHover
-                    }
-                }
-                .frame(maxWidth: 240, maxHeight: 260)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            }
-
-            if let doc = message.document {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.fill").foregroundStyle(.lokipsBlue)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(doc.name).font(LokipsFont.sans(13, .semibold)).lineLimit(1)
-                        Text(formatBytes(doc.size)).font(.system(size: 11)).foregroundStyle(.lokipsMuted)
-                    }
-                }
-                .padding(10)
-                .background(isMine ? Color.lokipsBlue.opacity(0.12) : Color.lokipsHover)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
             if message.deletedForEveryone {
@@ -807,31 +736,90 @@ private struct MessageBubbleView: View {
                 .padding(.vertical, 8)
                 .background(Color.lokipsHover)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            } else if !message.body.isEmpty {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(message.body)
-                        .font(LokipsFont.sans(15))
-                        .foregroundStyle(isMine ? Color.white : Color.lokipsInk)
-                        .multilineTextAlignment(.leading)
-                    metaRow(isMine: isMine)
+            } else if message.sharedPostId != nil {
+                if !message.body.isEmpty {
+                    textBubble(isMine: isMine, withMeta: false)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(isMine ? Color.lokipsBlue : Color.lokipsHover)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                SharedPostCard(post: message.sharedPost) { onOpenPost?($0) }
+                metaRow(isMine: isMine, onBubble: false)
             } else {
-                metaRow(isMine: isMine)
+                if let url = message.photoURL {
+                    photo(url, isMine: isMine)
+                }
+
+                if let doc = message.document {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.fill").foregroundStyle(.lokipsBlue)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(doc.name).font(LokipsFont.sans(13, .semibold)).lineLimit(1)
+                            Text(formatBytes(doc.size)).font(.system(size: 11)).foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                    .padding(10)
+                    .background(isMine ? Color.lokipsBlue.opacity(0.12) : Color.lokipsHover)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                if !message.body.isEmpty {
+                    textBubble(isMine: isMine, withMeta: true)
+                } else {
+                    metaRow(isMine: isMine, onBubble: false)
+                }
             }
         }
     }
 
+    private func textBubble(isMine: Bool, withMeta: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(message.body)
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(isMine ? Color.white : Color.lokipsInk)
+                .multilineTextAlignment(.leading)
+            if withMeta {
+                metaRow(isMine: isMine)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(isMine ? Color.lokipsBlue : Color.lokipsHover)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// A photo sent in the chat: a tap opens it full screen (B8). A long press
+    /// still reaches the bubble's menu.
+    ///
+    /// Rounded on the photo itself, at the bubble's side: the box below is
+    /// 240 wide whatever the photo's shape, so rounding the box left a tall
+    /// photo square-cornered and floating in its middle.
+    private func photo(_ url: URL, isMine: Bool) -> some View {
+        CachedImage(url: url) { phase in
+            switch phase {
+            case .success(let img):
+                img.resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+            default:
+                RoundedRectangle(cornerRadius: 16).fill(Color.lokipsHover)
+            }
+        }
+        .frame(maxWidth: 240, maxHeight: 260, alignment: isMine ? .trailing : .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onOpenImage?(url) }
+        .accessibilityElement()
+        .accessibilityLabel("Photo")
+        .accessibilityHint("Opens it full screen")
+        .accessibilityAddTraits([.isImage, .isButton])
+        .accessibilityIdentifier("chat-photo")
+    }
+
+    /// Time and ticks. `onBubble`: inside the sender's blue bubble; false under
+    /// a photo or a share card, on the page itself.
     @ViewBuilder
-    private func metaRow(isMine: Bool) -> some View {
-        let onBubble = isMine ? Color.white.opacity(0.85) : Color.lokipsMuted
+    private func metaRow(isMine: Bool, onBubble: Bool = true) -> some View {
+        let tint = isMine && onBubble ? Color.white.opacity(0.85) : Color.lokipsMuted
         HStack(spacing: 3) {
             Text(Self.bubbleTime(message.createdAt))
                 .font(.system(size: 11))
-                .foregroundStyle(onBubble)
+                .foregroundStyle(tint)
             if isMine {
                 if message.sendFailed {
                     Text("!")
@@ -843,13 +831,13 @@ private struct MessageBubbleView: View {
                 } else {
                     let isPending = message.id.hasPrefix("tmp-")
                     if message.readAt != nil {
-                        doubleCheck.foregroundStyle(Color(hex: 0x7FFFEF))
+                        doubleCheck.foregroundStyle(onBubble ? Color(hex: 0x7FFFEF) : Color.lokipsBlue)
                     } else if !isPending && message.createdAt <= otherDeliveredAt {
-                        doubleCheck.foregroundStyle(onBubble)
+                        doubleCheck.foregroundStyle(tint)
                     } else {
                         Image(systemName: "checkmark")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(onBubble)
+                            .foregroundStyle(tint)
                     }
                 }
             }

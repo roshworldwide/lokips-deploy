@@ -18,6 +18,8 @@ struct VideoReel: Identifiable {
     var liked: Bool
     var reposted: Bool
     let postId: String
+    /// The clip's shape from `mediaMeta`, for the Send preview.
+    var mediaAspect: CGFloat? = nil
 }
 
 extension Array where Element == VideoReel {
@@ -118,6 +120,9 @@ struct VideosView: View {
     @State private var pendingStartPostId: String?
     @State private var togglingIds: Set<String> = []
     @State private var resumeOnAppear = false
+    /// Playing when the Send sheet came up over the player (`VideoOverlay`):
+    /// plays on once it's gone.
+    @State private var resumeAfterOverlay = false
     /// A finger is on the current reel's progress bar (resets on cancel too).
     @GestureState private var scrubbing = false
     @State private var seek: ReelSeek?
@@ -198,6 +203,18 @@ struct VideosView: View {
                 paused = false
                 resumeOnAppear = false
             }
+        }
+        // The Send sheet (Share on a reel) covers the player without making it
+        // disappear: hold the reel while it's up, play on after.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsPauseVideos)) { _ in
+            guard !paused else { return }
+            paused = true
+            resumeAfterOverlay = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsResumeVideos)) { _ in
+            guard resumeAfterOverlay else { return }
+            resumeAfterOverlay = false
+            paused = false
         }
     }
 
@@ -309,12 +326,11 @@ struct VideosView: View {
                 railButton("arrow.2.squarepath", count: reel.reposts,
                            tint: reel.reposted ? .lokipsSuccess : .white) { toggleRepost(reel) }
                 railButton("bubble.left", count: reel.comments, tint: .white) { openComments(reel) }
-                ShareLink(item: shareURL(reel), subject: Text(shareSubject(reel))) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
-                        .frame(width: 48)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                // Blank 67 B6: the Send screen, as for any media post — its
+                // header has Copy link and WhatsApp for sharing outside Lokips.
+                railButton("square.and.arrow.up", count: nil, tint: .white) { share(reel) }
+                    .accessibilityLabel("Share")
+                    .accessibilityIdentifier("reel-share")
                 railButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", count: nil, tint: .white) { muted.toggle() }
             }
             .padding(.trailing, 12).padding(.bottom, 120)
@@ -430,11 +446,18 @@ struct VideosView: View {
         .buttonStyle(.plain)
     }
 
-    private func shareURL(_ reel: VideoReel) -> URL {
-        ShareLinks.post(reel.postId)
-    }
-    private func shareSubject(_ reel: VideoReel) -> String {
-        reel.caption.isEmpty ? "Check this video" : reel.caption
+    /// The reel holds still while the sheet is up (`.lokipsPauseVideos` above)
+    /// and plays on when it closes.
+    private func share(_ reel: VideoReel) {
+        SendPostPresenter.shared.present(SendPostRequest(
+            postId: reel.postId,
+            mediaURL: URL(string: reel.video),
+            isVideo: true,
+            authorName: reel.authorName,
+            authorHandle: reel.authorHandle,
+            authorAvatar: reel.authorAvatar,
+            mediaAspect: reel.mediaAspect
+        ))
     }
 
     private func toggleLike(_ reel: VideoReel) {
@@ -508,13 +531,25 @@ struct VideosView: View {
 
     private func load() async {
         defer { isLoading = false }
-        if let result = try? await postService.feed(.forYou, limit: 20, contentType: "video") {
-            reels.appendPage(result.posts.compactMap(makeReel))
-            reels.separateSameAuthor(from: 1)
-            nextCursor = result.nextCursor
-        }
+        let result = try? await postService.feed(.forYou, limit: 20, contentType: "video")
+        var page = result?.posts.compactMap(makeReel) ?? []
         if let following = authStore.user?.followingList { followed.formUnion(following) }
-        await applyPendingStart()
+        // Opened on a given clip: it goes first, settled before the pager
+        // first draws. Put in front of reels already on screen, it lost to
+        // the scroll view, which keeps its place on the reel showing — that
+        // one stayed on screen and the clip asked for never played.
+        if let startId = pendingStartPostId {
+            pendingStartPostId = nil
+            if let i = page.firstIndex(where: { $0.postId == startId }) {
+                page.insert(page.remove(at: i), at: 0)
+            } else {
+                guard let start = await startReel(startId) else { return }
+                page.insert(start, at: 0)
+            }
+        }
+        reels.appendPage(page)
+        reels.separateSameAuthor(from: 1)
+        nextCursor = result?.nextCursor
         if currentId == nil { currentId = reels.first?.id }
     }
 
@@ -551,21 +586,51 @@ struct VideosView: View {
         }
     }
 
+    /// Opened on a given clip while reels are already loaded (this player came
+    /// back into view with one to show): it plays now, then the stream carries
+    /// on. It goes right after the reel on screen and is scrolled to — in
+    /// front of the reel showing, the scroll view would keep its place on that
+    /// reel instead (see `load`).
     private func applyPendingStart() async {
         guard let startId = pendingStartPostId else { return }
+        pendingStartPostId = nil
         if let reel = reels.first(where: { $0.postId == startId }) {
-            pendingStartPostId = nil
             currentId = reel.id
             return
         }
-        if let p = try? await postService.fetch(startId),
-           p.mediaType == .video,
-           let reel = makeReel(p) {
-            reels.insert(reel, at: 0)
-            reels.separateSameAuthor(from: 1)
-            currentId = reel.id
+        guard let start = await startReel(startId) else { return }
+        let next = currentId.flatMap { id in reels.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        reels.insert(start, at: min(next, reels.count))
+        currentId = start.id
+    }
+
+    /// The clip the player was opened on (a feed or profile video, a Search
+    /// tile, a clip shared in a chat), fetched when the loaded reels don't
+    /// have it. Nil when it can't be opened — deleted, not a video, or the
+    /// viewer can't see it — and the player has closed with "This post is no
+    /// longer available": it never silently plays something else instead
+    /// (Blank 67 P-j).
+    private func startReel(_ postId: String) async -> VideoReel? {
+        do {
+            let p = try await postService.fetch(postId)
+            // `isVideoPost`, not `mediaType == .video`: a clip from before
+            // mediaType existed is still a clip.
+            if p.isVideoPost, let reel = makeReel(p) { return reel }
+            closeUnavailable(SharedPostCard.unavailableText)
+        } catch {
+            switch error as? APIError {
+            case .notFound?, .forbidden?:
+                closeUnavailable(SharedPostCard.unavailableText)
+            default:
+                closeUnavailable((error as? APIError)?.errorDescription ?? "Couldn't open this clip.")
+            }
         }
-        pendingStartPostId = nil
+        return nil
+    }
+
+    private func closeUnavailable(_ message: String) {
+        ToastCenter.shared.show(message, systemImage: "eye.slash")
+        dismiss()
     }
 
     private func makeReel(_ p: Post) -> VideoReel? {
@@ -575,7 +640,8 @@ struct VideosView: View {
         return VideoReel(
             id: "\(p.id)#\(reelSerial)", authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
             video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
-            liked: p.isLiked, reposted: p.isReposted, postId: p.id
+            liked: p.isLiked, reposted: p.isReposted, postId: p.id,
+            mediaAspect: p.mediaMeta.first.flatMap { $0 }?.aspect
         )
     }
 }

@@ -1,226 +1,288 @@
 import SwiftUI
+import UIKit
 
-/// Send video / Send post — §1 of "Lokips — Send video & inbox share (v2)".
+/// Send video / Send post — "Lokips — Send video & inbox share (v2)" (S1–S8,
+/// S17, S18) as Blank 67 settled it (B2, B4, P-b, P-e, P-g, P-h, P-i). Android
+/// (`SendPostScreen.kt`) and web (`SendPostDialog.tsx`) match it.
 ///
-/// The default state: header, a media-ONLY preview, then search + people list +
-/// optional message. Deliberately absent, because the spec calls them out:
-/// there is no "Shared from @handle" line and no caption under the preview. The
-/// handle and the media type live ON the media as overlays instead.
+/// Opened from every Share control on a media post through
+/// `SendPostPresenter`, which `MainTabView` presents as a sheet.
 ///
-/// §2 (hiding the preview when search takes focus) is not implemented here yet.
-/// Android must match this screen exactly — see `SendPostScreen.kt`.
+/// The default state: header, a media-ONLY preview, then "Search people", the
+/// people list, and the optional note with the send button. Deliberately
+/// absent, because the spec calls them out: no "Shared from @handle" line and
+/// no caption under the preview — the author's @handle and the media type sit
+/// ON the media instead.
+///
+/// Search mode (S6/S7, Instagram's): focusing "Search people" removes the
+/// preview from the layout entirely, so the field sits right under the header
+/// and the list fills what's left above the keyboard. There is ONE search
+/// field, a pinned section header that keeps its identity in both states — two
+/// fields, one per state, meant the tap that focused the first also removed it,
+/// tearing the keyboard down mid-tap (the defect Android fixed in 46db6ee).
+/// Back, ×, the keyboard's Search key, or any other unfocus leave search mode,
+/// bring the preview back and scroll to the top; a swipe down on the sheet
+/// leaves search mode rather than closing the screen.
 struct SendPostView: View {
-    let postId: String
-    let mediaURL: URL?
-    let isVideo: Bool
-    let authorHandle: String
-    let authorAvatarURL: URL?
+    let request: SendPostRequest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.inboxStore) private var inboxStore
+    @Environment(\.scenePhase) private var scenePhase
 
-    /// The product cap: a share goes to at most five people at once.
-    private static let maxRecipients = 5
+    /// The product cap: a share goes to at most five people at once. There is no
+    /// batch endpoint, so this lives in the clients (Android and web match it).
+    static let maxRecipients = 5
+    private static let topAnchor = "send-top"
+
+    private enum Field: Hashable { case search, note }
 
     @State private var query = ""
+    /// The term the list on screen was loaded for — the one `loadMore` pages.
+    @State private var listQuery = ""
     @State private var recipients: [ShareRecipient] = []
-    @State private var selected: [String] = []
+    /// Who is picked, in the order picked. Kept whole (not just ids) so a
+    /// person filtered out of the list by a search can still be named.
+    @State private var selected: [ShareRecipient] = []
     @State private var nextCursor: String?
     @State private var loading = false
     @State private var loadedOnce = false
+    /// Bumped by every new search: a page that lands for an older one is dropped.
+    @State private var listGeneration = 0
     @State private var note = ""
     @State private var sending = false
-    @State private var errorText: String?
+    /// After a send: why it failed, by person id, for those it failed for.
+    @State private var failures: [String: String] = [:]
+    @State private var lastAttemptCount = 0
     @State private var copied = false
-    /// §2: focusing search takes the preview off the page entirely so the list
-    /// has room. Driving it from `@FocusState` rather than a tap handler means
-    /// dismissing the keyboard any way at all restores the preview.
-    @FocusState private var searchFocused: Bool
+    @State private var copyReset: Task<Void, Never>?
+    @FocusState private var focus: Field?
+    /// The preview's own player (B4), made on the first tap.
+    @State private var previewPlayer: FeedVideoPlayerController?
+    @State private var previewPlaying = false
+    @State private var previewWidth: CGFloat = 343
 
-    private var shareURL: URL { ShareLinks.post(postId) }
+    private var searching: Bool { focus == .search }
+    private var shareURL: URL { ShareLinks.post(request.postId) }
     private var atCap: Bool { selected.count >= Self.maxRecipients }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if searchFocused {
-                // §2: search pinned under the header, list fills the rest and
-                // scrolls above the keyboard. No preview, no overlaid row.
-                searchField.padding(.top, 8)
-                ScrollView { peopleList.padding(.top, 8) }
-            } else {
+            ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 16) {
-                        mediaPreview
-                        searchField
-                        peopleList
+                    LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        Color.clear.frame(height: 1).id(Self.topAnchor)
+                        if !searching {
+                            mediaPreview
+                        }
+                        Section {
+                            peopleList
+                        } header: {
+                            searchField
+                        }
                     }
-                    .padding(.top, 12)
+                }
+                // Scrolling the results must not drop the keyboard — that would
+                // leave search mode under the finger.
+                .scrollDismissesKeyboard(searching ? .never : .interactively)
+                .onChange(of: searching) { _, isSearching in
+                    // The preview leaves the layout: its player goes with it.
+                    if isSearching { releasePreview() }
+                    proxy.scrollTo(Self.topAnchor, anchor: .top)
                 }
             }
-            composer
+            footer
         }
-        .animation(.easeInOut(duration: 0.18), value: searchFocused)
+        .animation(.easeInOut(duration: 0.2), value: searching)
         .background(Color.lokipsBackground)
-        .navigationBarBackButtonHidden(true)
+        // The app's toast host sits under this sheet; "Link copied" must show.
+        .overlay(alignment: .top) { ToastHost() }
+        .interactiveDismissDisabled(searching)
+        .background {
+            SheetDismissAttemptReader {
+                if searching { leaveSearch() }
+            }
+        }
         // Re-runs whenever the term changes. The debounce lives here rather than
         // in a timer so a cancelled task cancels the pending request too.
         .task(id: query) {
             if loadedOnce {
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(for: .milliseconds(300))
                 if Task.isCancelled { return }
             }
             await reload()
         }
-        .alert("Couldn't send", isPresented: .constant(errorText != nil)) {
-            Button("OK") { errorText = nil }
-        } message: {
-            Text(errorText ?? "")
+        .onDisappear { releasePreview() }
+        .onChange(of: scenePhase) { _, phase in
+            // Leaving the app (WhatsApp, Home) stops the preview — iOS pauses
+            // it anyway — so it shows its play button again on the way back
+            // instead of claiming to play.
+            if phase != .active, previewPlaying {
+                previewPlayer?.pause()
+                previewPlaying = false
+            }
         }
     }
 
     // MARK: - Header
     //
-    // Back, title, then Copy link + WhatsApp top-right. §1: "These stay on every
-    // state" — they do not depend on the list, so they must survive the §2
-    // search-focused state too when that lands.
+    // Back, title, then Copy link + WhatsApp top-right — in both states, outside
+    // the list, so neither depends on who is in it (S1, S8). Both leave Lokips,
+    // which is why they skip the recipient list and its privacy rules (S18).
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button {
-                // §2: "Back on this screen … restores the preview." Only the
-                // second back actually leaves.
-                if searchFocused { searchFocused = false } else { dismiss() }
-            } label: {
-                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+        HStack(spacing: 10) {
+            Button { back() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.lokipsInk)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("send-back")
 
-            Text(isVideo ? "Send video" : "Send post")
+            Text(request.isVideo ? "Send video" : "Send post")
                 .font(LokipsFont.sans(17, .semibold))
+                .foregroundStyle(.lokipsInk)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("send-title")
 
             Spacer()
 
-            Button {
-                UIPasteboard.general.string = shareURL.absoluteString
-                copied = true
-                Haptics.lightTap()
-            } label: {
+            Button { copyLink() } label: {
                 Image(systemName: copied ? "checkmark" : "link")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(copied ? Color.lokipsSuccess : Color.lokipsInk)
+                    .contentTransition(.symbolEffect(.replace))
                     .frame(width: 34, height: 34)
-                    .background(Color.lokipsHover)
-                    .clipShape(Circle())
+                    .background(Circle().fill(Color.lokipsHover))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Copy link")
+            .accessibilityLabel(copied ? "Link copied" : "Copy link")
+            .accessibilityIdentifier("send-copy-link")
 
-            Button {
-                // Leaves Lokips entirely, so it skips the recipient list and its
-                // privacy rules — the spec is explicit that these two buttons do.
-                let encoded = shareURL.absoluteString
-                    .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                if let wa = URL(string: "https://wa.me/?text=\(encoded)") {
-                    UIApplication.shared.open(wa)
-                }
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 34, height: 34)
-                    .background(Color.green)
+            Button { openWhatsApp() } label: {
+                Image("WhatsAppMark")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 19, height: 19)
                     .foregroundStyle(.white)
-                    .clipShape(Circle())
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Self.whatsAppGreen))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share to WhatsApp")
+            .accessibilityIdentifier("send-whatsapp")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .padding(.vertical, 8)
+        .background(Color.lokipsBackground)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    static let whatsAppGreen = Color(hex: 0x25D366)
+
+    /// wa.me with the post's link as the message, encoded the way web's
+    /// `encodeURIComponent` does it.
+    nonisolated static func whatsAppURL(for link: URL) -> URL? {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        guard let text = link.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            return nil
+        }
+        return URL(string: "https://wa.me/?text=\(text)")
     }
 
     // MARK: - Media preview
     //
-    // The media and nothing else. Both overlays sit ON it: handle pill
-    // lower-right, media-type badge upper-right in a small dark circle.
+    // The media and nothing else, in a box of its own shape: as wide as the
+    // screen allows, at most 320 tall, narrower for a tall clip — so the handle
+    // pill (lower right) and type badge (upper right) are ON the media (P-g). A
+    // clip shows a frame of itself and plays WITH sound on a tap, a second tap
+    // pauses (B4 / P-e).
 
+    @ViewBuilder
     private var mediaPreview: some View {
-        ZStack {
-            Color.black
-            CachedImage(url: mediaURL) { phase in
-                switch phase {
-                // Fit, never fill — same rule as the feed (see MediaAspect).
-                case .success(let img): img.resizable().scaledToFit()
-                default: Color.lokipsHover
-                }
+        if let url = request.mediaURL {
+            SharedMediaBox(
+                url: url,
+                isVideo: request.isVideo,
+                knownAspect: request.mediaAspect,
+                layout: .preview(availableWidth: previewWidth),
+                authorName: request.authorName,
+                authorHandle: request.authorHandle,
+                authorAvatar: request.authorAvatar,
+                player: previewPlayer?.player,
+                isPlaying: previewPlaying
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { togglePreviewPlayback() }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(request.isVideo ? (previewPlaying ? "Pause video" : "Play video") : "Photo")
+            .accessibilityValue(request.isVideo ? (previewPlaying ? "Playing" : "Paused") : "")
+            .accessibilityAddTraits(request.isVideo ? .isButton : .isImage)
+            .accessibilityIdentifier("send-preview")
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if width > 0 { previewWidth = width }
             }
-            if isVideo {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(.white)
-                    .shadow(radius: 4)
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .transition(.opacity)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 260)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(alignment: .topTrailing) { typeBadge }
-        .overlay(alignment: .bottomTrailing) { handlePill }
-        .padding(.horizontal, 16)
     }
 
-    private var typeBadge: some View {
-        Image(systemName: isVideo ? "video.fill" : "photo.fill")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 26, height: 26)
-            .background(.black.opacity(0.6))
-            .clipShape(Circle())
-            .padding(8)
-            .accessibilityLabel(isVideo ? "Video" : "Photo")
+    private func togglePreviewPlayback() {
+        guard request.isVideo, let url = request.mediaURL else { return }
+        if let player = previewPlayer {
+            if previewPlaying { player.pause() } else { player.resume() }
+            previewPlaying.toggle()
+        } else {
+            // Exempt from the overlay pause that holds every other video while
+            // this screen is up — it IS the overlay.
+            let player = FeedVideoPlayerController(ownsOverlay: true)
+            player.isMuted = false
+            player.setActive(url: url)
+            previewPlayer = player
+            previewPlaying = true
+        }
     }
 
-    private var handlePill: some View {
-        HStack(spacing: 5) {
-            CachedImage(url: authorAvatarURL) { phase in
-                switch phase {
-                case .success(let img): img.resizable().scaledToFill()
-                default: Color.lokipsHover
-                }
-            }
-            .frame(width: 18, height: 18)
-            .clipShape(Circle())
-            Text("@\(authorHandle)")
-                .font(LokipsFont.sans(12, .semibold))
-                .foregroundStyle(.white)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.black.opacity(0.55))
-        .clipShape(Capsule())
-        .padding(8)
+    private func releasePreview() {
+        previewPlayer?.release()
+        previewPlayer = nil
+        previewPlaying = false
     }
 
     // MARK: - Search + people
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
             TextField("Search people", text: $query)
+                .font(LokipsFont.sans(15))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .focused($searchFocused)
+                .focused($focus, equals: .search)
                 .submitLabel(.search)
-            if searchFocused || !query.isEmpty {
-                // Clearing is one of the three ways §2 says the preview comes
-                // back, so it also drops focus rather than only emptying text.
+                .onSubmit { leaveSearch() }
+                .accessibilityIdentifier("send-search")
+            if searching || !query.isEmpty {
                 Button {
                     query = ""
-                    searchFocused = false
+                    leaveSearch()
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("send-search-clear")
             }
         }
         .padding(.horizontal, 12)
@@ -228,150 +290,269 @@ struct SendPostView: View {
         .background(Color.lokipsHover)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        // Opaque while pinned, so rows scrolling up never show through it.
+        .background(Color.lokipsBackground)
     }
 
     @ViewBuilder
     private var peopleList: some View {
-        LazyVStack(spacing: 0) {
-            ForEach(recipients) { r in
-                row(r)
-                    .onAppear {
-                        // Lazy load: the last row coming into view is the
-                        // trigger. `loadMore` is a no-op once nextCursor is nil.
-                        if r.id == recipients.last?.id { Task { await loadMore() } }
-                    }
-            }
-            if loading {
-                ProgressView().padding(.vertical, 16)
-            } else if recipients.isEmpty && loadedOnce {
-                Text(query.isEmpty ? "No one to send to yet" : "No people found")
-                    .font(LokipsFont.sans(14))
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 24)
-            }
+        ForEach(recipients) { r in
+            row(r)
+                .onAppear {
+                    // Lazy load: the last row coming into view is the trigger.
+                    // `loadMore` is a no-op once nextCursor is nil.
+                    if r.id == recipients.last?.id { Task { await loadMore() } }
+                }
         }
-        .padding(.horizontal, 16)
+        if loading {
+            ProgressView().padding(.vertical, 16)
+        } else if recipients.isEmpty && loadedOnce {
+            Text(query.isEmpty ? "No one to send to yet" : "No people found")
+                .font(LokipsFont.sans(14))
+                .foregroundStyle(.lokipsMuted)
+                .padding(.vertical, 24)
+        }
     }
 
     private func row(_ r: ShareRecipient) -> some View {
-        let isOn = selected.contains(r.id)
+        let isOn = selected.contains { $0.id == r.id }
         // Rows beyond the cap are dimmed and inert rather than hidden, so it is
         // obvious *why* nothing happens when you tap a sixth person.
-        let blocked = !isOn && atCap
+        let capped = !isOn && atCap
+        let failure = isOn ? failures[r.id] : nil
         return Button {
             toggle(r)
         } label: {
             HStack(spacing: 12) {
-                CachedImage(url: r.avatarURL) { phase in
-                    switch phase {
-                    case .success(let img): img.resizable().scaledToFill()
-                    default: Color.lokipsHover
-                    }
-                }
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
+                UserAvatar(name: r.name, imageURL: r.avatar, size: 40)
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(r.name).font(LokipsFont.sans(15, .semibold)).lineLimit(1)
+                        Text(r.name)
+                            .font(LokipsFont.sans(15, .semibold))
+                            .foregroundStyle(.lokipsInk)
+                            .lineLimit(1)
                         if r.isVerified {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 12))
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(Color.lokipsBlue)
+                                .accessibilityLabel("Verified")
                         }
                     }
                     Text("@\(r.username)")
                         .font(LokipsFont.sans(13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
+                    if let failure {
+                        Text(failure)
+                            .font(LokipsFont.sans(12))
+                            .foregroundStyle(.lokipsError)
+                            .lineLimit(2)
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
-                    .foregroundStyle(isOn ? Color.lokipsBlue : Color.secondary.opacity(0.5))
+                    .foregroundStyle(isOn ? Color.lokipsBlue : Color.lokipsMuted.opacity(0.5))
             }
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
-            .opacity(blocked ? 0.4 : 1)
+            .opacity(capped ? 0.4 : 1)
         }
         .buttonStyle(.plain)
-        .disabled(blocked)
+        .disabled(capped)
+        .accessibilityValue(isOn ? "Selected" : "Not selected")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("send-row-\(r.username)")
     }
 
     // MARK: - Composer
+    //
+    // The note and the send button. While searching it gives the keyboard its
+    // room: hidden, or — once someone is picked — a compact send bar.
+
+    @ViewBuilder
+    private var footer: some View {
+        if !searching {
+            composer
+        } else if !selected.isEmpty {
+            compactSendBar
+        }
+    }
 
     private var composer: some View {
         VStack(spacing: 8) {
+            failureNotice
             if atCap {
                 Text("You can send to \(Self.maxRecipients) people at a time")
                     .font(LokipsFont.sans(12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
             HStack(spacing: 10) {
                 TextField("Add a message", text: $note, axis: .vertical)
+                    .font(LokipsFont.sans(15))
                     .lineLimit(1...3)
+                    .focused($focus, equals: .note)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
-
-                Button {
-                    Task { await send() }
-                } label: {
-                    Group {
-                        if sending {
-                            ProgressView().tint(.white)
-                        } else {
-                            Image(systemName: "paperplane.fill").font(.system(size: 16, weight: .semibold))
-                        }
-                    }
-                    .frame(width: 40, height: 40)
-                    .background(selected.isEmpty ? Color.secondary.opacity(0.4) : Color.lokipsBlue)
-                    .foregroundStyle(.white)
-                    .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(selected.isEmpty || sending)
-                .accessibilityLabel("Send")
+                    .accessibilityIdentifier("send-note")
+                sendButton
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(Color.lokipsBackground)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    private var compactSendBar: some View {
+        VStack(spacing: 6) {
+            failureNotice
+            HStack(spacing: 10) {
+                Text(sendToLabel)
+                    .font(LokipsFont.sans(14, .semibold))
+                    .foregroundStyle(.lokipsInk)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                sendButton
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.lokipsBackground)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private var sendToLabel: String {
+        let names = selected.map(\.name)
+        switch names.count {
+        case 1: return "Send to \(names[0])"
+        case 2: return "Send to \(names[0]) and \(names[1])"
+        default: return "Send to \(names.count) people"
+        }
+    }
+
+    private var sendButton: some View {
+        Button {
+            Task { await send() }
+        } label: {
+            Group {
+                if sending {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "paperplane.fill").font(.system(size: 16, weight: .semibold))
+                }
+            }
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(selected.isEmpty ? Color.lokipsMuted.opacity(0.4) : Color.lokipsBlue))
+            .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+        .disabled(selected.isEmpty || sending)
+        .accessibilityLabel("Send")
+        .accessibilityIdentifier("send-submit")
+    }
+
+    /// Who it couldn't be sent to and why, after a send that failed for someone.
+    @ViewBuilder
+    private var failureNotice: some View {
+        let failed = selected.compactMap { person in failures[person.id].map { (name: person.name, message: $0) } }
+        if !failed.isEmpty {
+            Text(ShareSendFailure.summary(failures: failed, attempted: lastAttemptCount))
+                .font(LokipsFont.sans(13, .medium))
+                .foregroundStyle(.lokipsError)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("send-error")
+        }
     }
 
     // MARK: - Behaviour
 
+    private func back() {
+        // S7: back leaves search mode first; only then the screen.
+        if searching { leaveSearch() } else { dismiss() }
+    }
+
+    private func leaveSearch() {
+        focus = nil
+    }
+
     private func toggle(_ r: ShareRecipient) {
-        if let i = selected.firstIndex(of: r.id) {
+        if let i = selected.firstIndex(where: { $0.id == r.id }) {
             selected.remove(at: i)
+            failures[r.id] = nil
         } else if selected.count < Self.maxRecipients {
-            selected.append(r.id)
+            selected.append(r)
             Haptics.lightTap()
         }
     }
 
+    private func copyLink() {
+        UIPasteboard.general.string = shareURL.absoluteString
+        Haptics.lightTap()
+        copied = true
+        ToastCenter.shared.show("Link copied", systemImage: "link", duration: 1.5)
+        trackExternal("copy_link")
+        copyReset?.cancel()
+        copyReset = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copied = false }
+        }
+    }
+
+    private func openWhatsApp() {
+        guard let url = Self.whatsAppURL(for: shareURL) else { return }
+        trackExternal("whatsapp")
+        UIApplication.shared.open(url)
+    }
+
+    /// Counted when the link actually leaves — never for merely opening this screen.
+    private func trackExternal(_ dest: String) {
+        let postId = request.postId
+        Task {
+            await Analytics.shared.track(.postShared, ["post_id": .string(postId), "dest": .string(dest)])
+            await Analytics.shared.track(.shareExternal, ["dest": .string(dest)])
+        }
+    }
+
     private func reload() async {
+        listGeneration += 1
+        let generation = listGeneration
+        let term = query
         loading = true
-        defer { loading = false; loadedOnce = true }
         do {
-            let (rows, cursor) = try await MessageService().shareRecipients(q: query)
+            let (rows, cursor) = try await MessageService().shareRecipients(q: term)
+            guard generation == listGeneration else { return }
             recipients = rows
             nextCursor = cursor
+            listQuery = term
             // Someone already picked may not be in the new filtered page; the
             // selection is intentionally kept, so the count stays truthful.
         } catch {
+            // Typing on cancelled this search; the newer one fills the list.
+            // Only a real failure empties it.
+            guard generation == listGeneration, !Self.isCancellation(error) else { return }
             recipients = []
             nextCursor = nil
         }
+        loading = false
+        loadedOnce = true
     }
 
     private func loadMore() async {
         guard let cursor = nextCursor, !loading else { return }
+        let generation = listGeneration
         loading = true
-        defer { loading = false }
+        defer { if generation == listGeneration { loading = false } }
         do {
-            let (rows, next) = try await MessageService().shareRecipients(q: query, cursor: cursor)
+            let (rows, next) = try await MessageService().shareRecipients(q: listQuery, cursor: cursor)
+            // A new search started meanwhile: this page belongs to the old one.
+            guard generation == listGeneration else { return }
             // Guard against a duplicate append if two onAppear fire for the same
             // row before the first request returns.
             let known = Set(recipients.map(\.id))
@@ -382,35 +563,148 @@ struct SendPostView: View {
         }
     }
 
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if case .network(let urlError) = error as? APIError { return urlError.code == .cancelled }
+        return (error as? URLError)?.code == .cancelled
+    }
+
+    /// One 1:1 thread per person — there is no batch share endpoint. The server
+    /// re-checks each person's message settings at the send, so a setting
+    /// changed since the list loaded refuses that person alone (S17).
     private func send() async {
-        guard !selected.isEmpty else { return }
+        guard !selected.isEmpty, !sending else { return }
         sending = true
         defer { sending = false }
-        let service = MessageService()
+        let people = selected
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        var failed = 0
-        for id in selected {
+        let service = MessageService()
+        var failed: [String: String] = [:]
+        var delivered = 0
+        for person in people {
             do {
-                // One 1:1 thread per recipient — there is no batch share
-                // endpoint, which is also why the cap is enforced client-side.
-                let conversationId = try await service.findOrCreate(targetUserId: id)
-                _ = try await service.send(
-                    in: conversationId,
-                    SendMessagePayload(body: text, sharedPostId: postId)
-                )
+                let conversationId = try await service.findOrCreate(targetUserId: person.id)
+                try await service.share(postId: request.postId, note: text, in: conversationId)
+                delivered += 1
             } catch {
-                failed += 1
+                failed[person.id] = ShareSendFailure.message(for: error)
             }
         }
-        if failed > 0 {
-            // §5: the setting can change between the list loading and the send.
-            errorText = failed == selected.count
-                ? "This account is not accepting messages."
-                : "Sent, but \(failed) couldn't be delivered."
-            if failed < selected.count { dismiss() }
-        } else {
-            Haptics.lightTap()
+        lastAttemptCount = people.count
+        if delivered > 0 {
+            let postId = request.postId
+            let inbox = inboxStore
+            Task {
+                await Analytics.shared.track(.postShared, [
+                    "post_id": .string(postId),
+                    "dest": .string("inbox"),
+                    "recipients": .int(delivered),
+                ])
+            }
+            Task { await inbox.refresh() }
+        }
+        if failed.isEmpty {
+            Haptics.success()
+            // Shown once the sheet is gone, on the screen underneath.
+            SendPostPresenter.shared.confirmOnClose("Sent")
             dismiss()
+        } else {
+            // P-b: the screen stays. Those it reached leave the selection; those
+            // it didn't stay picked and named, ready to try again.
+            selected = people.filter { failed[$0.id] != nil }
+            failures = failed
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+}
+
+/// Calls `onAttempt` when the user tries to swipe away a sheet that
+/// `.interactiveDismissDisabled` is holding — SwiftUI has no hook for that, and
+/// the Send screen turns that swipe into "leave search mode".
+///
+/// UIKit reports it to the presentation controller's delegate, which SwiftUI
+/// owns (it learns of a dismissal there and resets the sheet's binding). So
+/// this wraps that delegate instead of replacing it: everything else is
+/// forwarded to SwiftUI's object untouched.
+private struct SheetDismissAttemptReader: UIViewControllerRepresentable {
+    var onAttempt: () -> Void
+
+    func makeUIViewController(context: Context) -> Reader {
+        let reader = Reader()
+        reader.onAttempt = onAttempt
+        return reader
+    }
+
+    func updateUIViewController(_ reader: Reader, context: Context) {
+        reader.onAttempt = onAttempt
+        reader.install()
+    }
+
+    final class Reader: UIViewController {
+        var onAttempt: () -> Void = {}
+        private var proxy: DelegateProxy?
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            install()
+        }
+
+        func install() {
+            // The presented controller is the top of this one's parent chain.
+            var top: UIViewController = self
+            while let parent = top.parent { top = parent }
+            guard top.presentingViewController != nil,
+                  let controller = top.presentationController else { return }
+            if let proxy, controller.delegate === proxy { return }
+            let proxy = DelegateProxy(wrapping: controller.delegate) { [weak self] in self?.onAttempt() }
+            self.proxy = proxy
+            controller.delegate = proxy
+        }
+    }
+
+    final class DelegateProxy: NSObject, UIAdaptivePresentationControllerDelegate {
+        // Read by the runtime's forwarding hooks below, which UIKit calls on
+        // the main thread but which NSObject declares nonisolated.
+        nonisolated(unsafe) private weak var wrapped: UIAdaptivePresentationControllerDelegate?
+        private let onAttempt: () -> Void
+
+        init(wrapping delegate: UIAdaptivePresentationControllerDelegate?, onAttempt: @escaping () -> Void) {
+            wrapped = delegate
+            self.onAttempt = onAttempt
+        }
+
+        func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+            wrapped?.presentationControllerDidAttemptToDismiss?(presentationController)
+            onAttempt()
+        }
+
+        // The dismissal callbacks SwiftUI depends on, spelled out rather than
+        // left to forwarding, so its binding always hears the sheet close.
+        func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
+            wrapped?.presentationControllerShouldDismiss?(presentationController) ?? true
+        }
+
+        func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
+            wrapped?.presentationControllerWillDismiss?(presentationController)
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            wrapped?.presentationControllerDidDismiss?(presentationController)
+        }
+
+        nonisolated override func responds(to aSelector: Selector!) -> Bool {
+            super.responds(to: aSelector) || (wrapped?.responds(to: aSelector) ?? false)
+        }
+
+        nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
+            if let wrapped, wrapped.responds(to: aSelector) { return wrapped }
+            return super.forwardingTarget(for: aSelector)
         }
     }
 }

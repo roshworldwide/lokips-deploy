@@ -11,6 +11,9 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     var content: String
     var media: [String]
     var mediaType: PostMediaType?
+    /// Parallel to `media` (migration 050), nil entries where unknown, `[]`
+    /// from rows written before it. Best-effort: never required.
+    var mediaMeta: [MediaDimensions?] = []
     var hashtags: [String]
 
     var threadId: String?
@@ -39,7 +42,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, userId, authorName, authorHandle, authorAvatar
         case authorSubscriptionTier
-        case content, media, mediaType, hashtags
+        case content, media, mediaType, mediaMeta, hashtags
         case threadId, parentId, isThreadHead
         case replySettings, timestamp, createdAt
         case likes, reposts, comments, shares, impressions
@@ -60,6 +63,7 @@ extension Post {
         content = try c.decode(String.self, forKey: .content)
         media = try c.decode([String].self, forKey: .media)
         mediaType = try c.decodeIfPresent(PostMediaType.self, forKey: .mediaType)
+        mediaMeta = LenientMediaDimensions.decodeArray(from: c, forKey: .mediaMeta)
         hashtags = try c.decode([String].self, forKey: .hashtags)
         threadId = try c.decodeIfPresent(String.self, forKey: .threadId)
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
@@ -90,6 +94,12 @@ extension Post {
     var heroMediaURL: URL? {
         guard let first = media.first, let url = URL(string: first) else { return nil }
         return url
+    }
+
+    /// A video post, including one from before `mediaType` existed — its
+    /// media URL's extension decides (`MediaTypeRule`, the backend's rule too).
+    var isVideoPost: Bool {
+        MediaTypeRule.isVideo(mediaType: mediaType?.rawValue, firstMediaURL: media.first)
     }
 
     func adjustingLikes(by delta: Int) -> Post {
