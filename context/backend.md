@@ -337,7 +337,8 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
 - `GET /auth/username-available?username=` (2026-10-05) is the signup form's
   live check: `200 { available, reason: 'taken' | 'invalid' | null }`. Exact
   and case-insensitive against registered `users` only (pending signups never
-  count), `invalid` = fails signup's own username schema, 60/min per IP.
+  count), `invalid` = fails signup's own username schema (whatever its length —
+  an over-long value is `invalid`, not a 400), 60/min per IP.
   Clients fall back to the old user-search check if it 404s (an older server).
 - `lib/authThrottle.ts` adds per-action throttles with exponential lockout, and
   **fails open if the DB is unreachable** (availability over strictness).

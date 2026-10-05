@@ -42,7 +42,9 @@ describe('GET /auth/username-available', () => {
   });
 
   it("says invalid for anything signup's format rule rejects", async () => {
-    for (const bad of ['', 'ab', '1abc', 'has space', 'dash-ed', 'a'.repeat(21), '@handle', 'émile']) {
+    // Over-long values too (201 chars used to hit the query schema's max and
+    // 400, which a form can only show as "couldn't check").
+    for (const bad of ['', 'ab', '1abc', 'has space', 'dash-ed', 'a'.repeat(21), '@handle', 'émile', 'a'.repeat(201), 'a'.repeat(5000)]) {
       const res = await check(bad);
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ available: false, reason: 'invalid' });

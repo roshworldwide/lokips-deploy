@@ -132,7 +132,11 @@ const LoginBody = z
   .strict();
 
 const ExistsQuery = z.object({ identifier: z.string().trim().min(1).max(254) }).strict();
-const UsernameAvailableQuery = z.object({ username: z.string().max(200).default('') }).strict();
+// No `max` on purpose: a value that isn't a valid username — however long, e.g.
+// a paragraph pasted into the field — is answered 200 `invalid`, never a 400 the
+// form would have to show as "couldn't check". Node's 16 KB header limit bounds
+// it, and the check itself is signup's anchored regex.
+const UsernameAvailableQuery = z.object({ username: z.string().default('') }).strict();
 
 const PasswordResetRequestBody = z.object({ identifier: z.string().min(1).max(254) }).strict();
 const PasswordResetConfirmBody = z
