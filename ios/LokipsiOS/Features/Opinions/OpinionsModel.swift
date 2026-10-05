@@ -248,7 +248,10 @@ public final class OpinionsStore {
         /// The next page's offset, nil on the last page.
         var cursor: String?
         var phase: Phase = .idle
+        /// The next page is on its way ("Show more" turns into a spinner).
         var loadingMore = false
+        /// Why the next page didn't load, shown with Try again; nil otherwise.
+        var moreError: String?
     }
 
     struct OpenRequest: Equatable {
@@ -264,14 +267,16 @@ public final class OpinionsStore {
     private(set) var homeIds: [String] = []
     private(set) var homeCursor: String?
     private(set) var homePhase: Phase = .idle
-    private(set) var homeLoadingMore = false
+    /// Why home's next page didn't load (the list offers Try again), nil otherwise.
+    private(set) var homeMoreError: String?
 
     private(set) var threads: [String: ThreadState] = [:]
 
     private(set) var mineIds: [String] = []
     private(set) var mineCursor: String?
     private(set) var minePhase: Phase = .idle
-    private(set) var mineLoadingMore = false
+    /// Why My Opinions' next page didn't load, nil otherwise.
+    private(set) var mineMoreError: String?
 
     private(set) var savedTopicIds: [String] = []
     private(set) var savedOpinionIds: [String] = []
@@ -289,6 +294,8 @@ public final class OpinionsStore {
 
     @ObservationIgnored private let service: OpinionsService
     @ObservationIgnored private var viewerLoading = false
+    /// The next-page loads on their way, one per list (see `loadMore`).
+    @ObservationIgnored private var moreLoads: [MoreList: (cursor: String, task: Task<Void, Never>)] = [:]
     /// Bumped per tap, so only the latest vote / save on an item settles it —
     /// an earlier request finishing late can't undo a later tap.
     @ObservationIgnored private var generations: [String: Int] = [:]
@@ -359,6 +366,8 @@ public final class OpinionsStore {
                 homeCursor = page.nextCursor
             }
             homePhase = .loaded
+            // A fresh start: the end of the list tries its page again.
+            homeMoreError = nil
         } catch {
             if Self.isCancellation(error) {
                 if homePhase == .loading { homePhase = .idle }
@@ -368,14 +377,10 @@ public final class OpinionsStore {
         }
     }
 
+    /// Home's next page (the end of the list came into view). A failure is
+    /// kept in `homeMoreError` for the list to show with Try again.
     func loadMoreHome() async {
-        guard let cursor = homeCursor, !homeLoadingMore else { return }
-        homeLoadingMore = true
-        defer { homeLoadingMore = false }
-        guard let page = try? await service.topics(cursor: cursor) else { return }
-        put(page.topics)
-        homeIds = Self.unique(homeIds + page.topics.map(\.id))
-        homeCursor = page.nextCursor
+        await loadMore(.home, cursor: homeCursor)
     }
 
     /// Loads the viewer's opinion ID unless it's here already. Never throws:
@@ -420,16 +425,10 @@ public final class OpinionsStore {
         }
     }
 
+    /// A thread's next page ("Show more"). A failure is kept in the thread's
+    /// `moreError` for it to show with Try again.
     func loadMoreThread(_ topicId: String) async {
-        guard let state = threads[topicId], let cursor = state.cursor, !state.loadingMore else { return }
-        threads[topicId]?.loadingMore = true
-        defer { threads[topicId]?.loadingMore = false }
-        guard let page = try? await service.thread(topicId, cursor: cursor) else { return }
-        put(page.opinions)
-        // The thread may have gone meanwhile (deleted): don't bring it back.
-        guard let current = threads[topicId] else { return }
-        threads[topicId]?.ids = ranked(Self.unique(current.ids + page.opinions.map(\.id)))
-        threads[topicId]?.cursor = page.nextCursor
+        await loadMore(.thread(topicId), cursor: threads[topicId]?.cursor)
     }
 
     /// My Opinions from the top (it also brings the viewer's opinion ID).
@@ -442,6 +441,7 @@ public final class OpinionsStore {
             mineIds = page.opinions.map(\.id)
             mineCursor = page.nextCursor
             minePhase = .loaded
+            mineMoreError = nil
         } catch {
             if Self.isCancellation(error) {
                 if minePhase == .loading { minePhase = .idle }
@@ -451,14 +451,105 @@ public final class OpinionsStore {
         }
     }
 
+    /// My Opinions' next page (the end of the list came into view). A failure
+    /// is kept in `mineMoreError` for the list to show with Try again.
     func loadMoreMine() async {
-        guard let cursor = mineCursor, !mineLoadingMore else { return }
-        mineLoadingMore = true
-        defer { mineLoadingMore = false }
-        guard let page = try? await service.mine(cursor: cursor) else { return }
-        put(page.opinions)
-        mineIds = Self.unique(mineIds + page.opinions.map(\.id))
-        mineCursor = page.nextCursor
+        await loadMore(.mine, cursor: mineCursor)
+    }
+
+    /// The lists that page: home, My Opinions, a topic's thread.
+    private enum MoreList: Hashable {
+        case home, mine
+        case thread(String)
+    }
+
+    /// Loads `list`'s page at `cursor` — or waits for that load if it's already
+    /// on its way. The load runs in a task of its own, not the caller's: the
+    /// caller is often a spinner's `.task`, which SwiftUI cancels when the
+    /// spinner scrolls away. Scrolling it away and back then neither cancels
+    /// the page nor asks for it twice (the second `.task` waits for the first
+    /// load), and nothing is left waiting on a load that was dropped.
+    private func loadMore(_ list: MoreList, cursor: String?) async {
+        guard let cursor else { return }
+        if let running = moreLoads[list], running.cursor == cursor {
+            await running.task.value
+            return
+        }
+        let task = Task { [weak self] in await self?.fetchMore(list, cursor: cursor) }
+        moreLoads[list] = (cursor, task)
+        await task.value
+        if moreLoads[list]?.cursor == cursor { moreLoads[list] = nil }
+    }
+
+    private func fetchMore(_ list: MoreList, cursor: String) async {
+        setMoreError(list, nil)
+        setLoadingMore(list, true)
+        defer {
+            // Unless a later load (a refresh's new cursor) has taken over.
+            if moreLoads[list].map({ $0.cursor == cursor }) ?? true { setLoadingMore(list, false) }
+        }
+        do {
+            switch list {
+            case .home:
+                let page = try await service.topics(cursor: cursor)
+                // A refresh moved the list on meanwhile: this page isn't its next one.
+                guard homeCursor == cursor else { return }
+                put(page.topics)
+                homeIds = Self.unique(homeIds + page.topics.map(\.id))
+                homeCursor = page.nextCursor
+            case .mine:
+                let page = try await service.mine(cursor: cursor)
+                guard mineCursor == cursor else { return }
+                put(page.opinions)
+                mineIds = Self.unique(mineIds + page.opinions.map(\.id))
+                mineCursor = page.nextCursor
+            case .thread(let topicId):
+                let page = try await service.thread(topicId, cursor: cursor)
+                // Deleted meanwhile (don't bring it back), or started over.
+                guard let current = threads[topicId], current.cursor == cursor else { return }
+                put(page.opinions)
+                threads[topicId]?.ids = ranked(Self.unique(current.ids + page.opinions.map(\.id)))
+                threads[topicId]?.cursor = page.nextCursor
+            }
+        } catch {
+            guard !Self.isCancellation(error), self.cursor(of: list) == cursor else { return }
+            let fallback: String
+            switch list {
+            case .home: fallback = "Couldn't load more topics."
+            case .mine: fallback = "Couldn't load more of your opinions."
+            case .thread: fallback = "Couldn't load more opinions."
+            }
+            setMoreError(list, Self.message(error, fallback: fallback))
+        }
+    }
+
+    private func cursor(of list: MoreList) -> String? {
+        switch list {
+        case .home: return homeCursor
+        case .mine: return mineCursor
+        case .thread(let topicId): return threads[topicId]?.cursor
+        }
+    }
+
+    // The next-page state, written only when it changes: every write redraws
+    // the screens that read it.
+
+    private func setMoreError(_ list: MoreList, _ error: String?) {
+        switch list {
+        case .home:
+            if homeMoreError != error { homeMoreError = error }
+        case .mine:
+            if mineMoreError != error { mineMoreError = error }
+        case .thread(let topicId):
+            if let state = threads[topicId], state.moreError != error { threads[topicId]?.moreError = error }
+        }
+    }
+
+    /// Only a thread shows it ("Show more" turns into a spinner); home and My
+    /// Opinions show their spinner whenever there's more.
+    private func setLoadingMore(_ list: MoreList, _ loading: Bool) {
+        guard case .thread(let topicId) = list, let state = threads[topicId], state.loadingMore != loading else { return }
+        threads[topicId]?.loadingMore = loading
     }
 
     /// Saved → Opinions: the saved L.Topics and opinions, newest save first.
