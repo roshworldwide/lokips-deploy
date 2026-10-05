@@ -128,8 +128,12 @@ The backend no-ops push when APNs env vars are unset, so local dev is safe.
   under the field; one naming the email goes to the email's step.
 - UI tour: `LokipsiOSUITests/ProfileAuthTour` (seed `tools/seed_navbar_tour.sh`
   then `tools/seed_profile_auth_tour.sh`: a private @meeraprivate and
-  @kavyaphoto with a photo uploaded to the backend's own `/uploads`).
-  Unit tests: `LokipsiOSTests/ProfileAuthTests`.
+  @kavyaphoto with a photo uploaded to the backend's own `/uploads`). Run it
+  against a Blank 67 backend (NODE_ENV=development, so the code 000000 works):
+  it covers follow/refresh/revisit, a request to a private account, a follow
+  from a post's ⋯ menu (`post-menu`), the avatar viewer, the sign-up Back and
+  swipe paths, the username races (individual and company) and the add-account
+  cover. Unit tests: `LokipsiOSTests/ProfileAuthTests`.
 
 ## CI & release
 

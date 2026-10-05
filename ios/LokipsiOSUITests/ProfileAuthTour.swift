@@ -85,6 +85,142 @@ final class ProfileAuthTour: XCTestCase {
         shot("a2-6-onboarding")
     }
 
+    /// The username step says when a name is taken; on the code step a swipe
+    /// down (the sheet's own "back") goes one step back instead of closing
+    /// sign-up, and so does a swipe in from the left edge on any later step.
+    func test_signupSwipesGoBackOneStepAndATakenNameSaysSo() async throws {
+        try await requireBackend()
+        launchSignedOut()
+        let name = "Swipe Tester"
+        let email = "swipe\(stamp)@example.test"
+        let username = "sw\(stamp)"
+
+        // Before the code a swipe down still closes the sheet — and it opens
+        // again: the proxied delegate (onSheetDismissAttempt) still reaches
+        // SwiftUI's, which clears the sheet's binding.
+        startSignup()
+        swipeSheetDown()
+        if !app.textFields["Name"].firstMatch.waitForNonExistence(timeout: 10) { shot("a2s-0-step1-after-swipe") }
+        XCTAssertFalse(app.textFields["Name"].firstMatch.exists, "a swipe down on step 1 didn't close sign-up")
+        startSignup()
+
+        fillStepOne(name: name, email: email)
+
+        // Taken: one of seed_navbar_tour.sh's accounts.
+        let field = app.textFields["@ username"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no username step")
+        field.tap(); field.typeText("priyasharma")
+        XCTAssertTrue(app.staticTexts["✗ @priyasharma is already taken. Try another."].waitForExistence(timeout: 20),
+                      "a taken username wasn't called taken")
+        XCTAssertFalse(app.buttons["Next"].firstMatch.isEnabled, "Next must wait for a free username")
+        shot("a1a-1-taken")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "priyasharma".count))
+        field.typeText(username)
+        XCTAssertTrue(app.staticTexts["✓ @\(username) is available"].waitForExistence(timeout: 20))
+        shot("a1a-2-available")
+        tapHittable("Next")
+        enterPassword()
+        tapHittable("Create account")
+        waitForCodeStep("a2s-1-code-step")
+
+        // Swipe the sheet down: it stays up, one step back, everything kept.
+        swipeSheetDown()
+        if !app.staticTexts["You'll need a password"].waitForExistence(timeout: 10) { shot("a2s-0-after-swipe") }
+        XCTAssertTrue(app.staticTexts["You'll need a password"].exists,
+                      "a swipe down on the code step didn't go back to the password step")
+        let dots = (app.secureTextFields["Password"].firstMatch.value as? String) ?? ""
+        XCTAssertEqual(dots.count, password.count, "the password was cleared")
+        shot("a2s-2-swiped-down-to-password")
+
+        // In from the left edge: the username step, as it was.
+        edgeSwipeBack()
+        XCTAssertTrue(app.staticTexts["Choose your username"].waitForExistence(timeout: 10),
+                      "an edge swipe didn't go one step back")
+        XCTAssertEqual(app.textFields["@ username"].firstMatch.value as? String, username)
+        shot("a2s-3-edge-swiped-to-username")
+
+        // On again, and the code still verifies.
+        tapHittable("Next")
+        XCTAssertTrue(app.staticTexts["You'll need a password"].waitForExistence(timeout: 10))
+        tapHittable("Create account")
+        waitForCodeStep("a2s-4-code-again")
+        onboardAfterwards(username)
+        enterCode()
+        XCTAssertTrue(app.staticTexts["What are you interested in?"].waitForExistence(timeout: 30),
+                      "a verified code didn't reach onboarding")
+        dismissSystemAlerts()
+        shot("a2s-5-onboarding")
+    }
+
+    /// Sign-up from the drawer's "Create a new account", signed in: the code
+    /// step stays inside the add-account cover (the parked pending signup reads
+    /// as no user, which must not close it), Back keeps the form, and closing
+    /// it unverified leaves navtester signed in — no sign-out, no switch. A
+    /// second go verifies and lands on the new account's onboarding.
+    func test_addAccountSignupKeepsTheCoverAndTheSession() async throws {
+        try await requireBackend()
+        try await launchSignedIn()
+
+        openCreateNewAccount()
+        let username = "aa\(stamp)"
+        fillStepOne(name: "Added Tester", email: "added\(stamp)@example.test")
+        chooseUsername(username)
+        enterPassword()
+        tapHittable("Create account")
+        waitForCodeStep("aa-1-code-in-cover")
+
+        tapBack()
+        XCTAssertTrue(app.staticTexts["You'll need a password"].waitForExistence(timeout: 10),
+                      "Back from the code didn't stay in the cover on the password step")
+        shot("aa-2-back-in-cover")
+
+        // Close it unverified: navtester is still the account (the cover
+        // closes onto the drawer it was opened from).
+        tapBack(); tapBack(); tapBack()
+        XCTAssertTrue(app.textFields["Name"].firstMatch.waitForNonExistence(timeout: 15), "the form didn't close")
+        let logout = app.buttons["Log out @navtester"].firstMatch
+        if !logout.waitForExistence(timeout: 5) { home.tap() }
+        XCTAssertTrue(logout.waitForExistence(timeout: 10),
+                      "abandoning the sign-up signed navtester out or switched accounts")
+        shot("aa-3-still-navtester")
+
+        // Again, to the end: the new account's onboarding.
+        openCreateNewAccount()
+        let second = "ab\(stamp)"
+        fillStepOne(name: "Added Tester", email: "added2\(stamp)@example.test")
+        chooseUsername(second)
+        enterPassword()
+        tapHittable("Create account")
+        waitForCodeStep("aa-4-code-again")
+        onboardAfterwards(second)
+        enterCode()
+        XCTAssertTrue(app.staticTexts["What are you interested in?"].waitForExistence(timeout: 30),
+                      "a verified code in the cover didn't reach the new account's onboarding")
+        dismissSystemAlerts()
+        shot("aa-5-onboarding")
+
+        // Leave navtester the only account, as the seed has it (other tours
+        // expect a stray account's Log out to reach the landing page): onboard
+        // the new one so it has a Log out, relaunch, and log it out —
+        // navtester's saved session takes over.
+        await Self.onboardViaAPI(origin: apiOrigin, username: second, password: password)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(home.waitForExistence(timeout: 30), "the new account didn't come up after onboarding")
+        dismissSystemAlerts()
+        home.tap()
+        let logoutNew = app.buttons["Log out @\(second)"].firstMatch
+        XCTAssertTrue(logoutNew.waitForExistence(timeout: 10), "relaunched as someone other than @\(second)")
+        logoutNew.tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        sleep(2)
+        dismissSystemAlerts()
+        home.tap()
+        XCTAssertTrue(app.buttons["Log out @navtester"].firstMatch.waitForExistence(timeout: 10),
+                      "logging the added account out didn't return to navtester")
+        closeDrawer()
+    }
+
     // MARK: - A1: the username is free until someone verifies with it
 
     func test_signupUsernameTakenWhileAwaitingTheCode() async throws {
@@ -321,6 +457,55 @@ final class ProfileAuthTour: XCTestCase {
         try await api("POST", "/follows/\(navId)/decline", token: meera)
     }
 
+    /// Followed from a post's ⋯ menu on another screen (search's Posts), the
+    /// author's profile opens on "Following" with the server's count, and a
+    /// refresh keeps both.
+    func test_followFromAPostMenuShowsOnTheProfile() async throws {
+        try await requireBackend()
+        let nav = try await token("navtester")
+        let kavya = try await profileJSON("kavyaphoto")
+        let kavyaId = try XCTUnwrap(kavya["id"] as? String)
+        try await api("DELETE", "/follows/\(kavyaId)", token: nav)
+        let start = try await followers("kavyaphoto")
+
+        try await launchSignedIn()
+        app.buttons["feed-header-search"].firstMatch.tap()
+        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "Search didn't open")
+        search.tap()
+        search.typeText("kavya\n")
+        let post = app.staticTexts["Kavya here, testing how a profile photo opens up"].firstMatch
+        if !post.waitForExistence(timeout: 20) { shot("b7m-0-no-post") }
+        XCTAssertTrue(post.exists, "Kavya's post isn't in the Posts results")
+        let menu = app.buttons.matching(identifier: "post-menu").allElementsBoundByIndex
+            .first { $0.exists && $0.isHittable }
+        XCTAssertNotNil(menu, "no ⋯ on the post")
+        menu?.tap()
+        let follow = app.buttons["Follow @kavyaphoto"].firstMatch
+        XCTAssertTrue(follow.waitForExistence(timeout: 10), "the post menu has no Follow @kavyaphoto")
+        follow.tap()
+        sleep(2)
+        let serverCount = try await followers("kavyaphoto")
+        XCTAssertEqual(serverCount, start + 1, "the menu's follow didn't reach the server")
+        shot("b7m-1-followed-from-menu")
+
+        let people = app.buttons["People"].firstMatch
+        XCTAssertTrue(people.waitForExistence(timeout: 10))
+        people.tap()
+        openFromResults(handle: "kavyaphoto", name: "Kavya Photo")
+        XCTAssertTrue(followButton("Following").waitForExistence(timeout: 15),
+                      "a follow from a post menu didn't show on the profile")
+        XCTAssertEqual(shownFollowers(), start + 1)
+        shot("b7m-2-profile-following")
+
+        pullToRefresh()
+        XCTAssertTrue(followButton("Following").exists, "a refresh lost the menu's follow")
+        XCTAssertEqual(shownFollowers(), start + 1, "the refresh counted the follower again")
+        shot("b7m-3-refreshed")
+
+        try await api("DELETE", "/follows/\(kavyaId)", token: nav) // the seed's state
+    }
+
     // MARK: - B9: a profile photo, large
 
     func test_avatarOpensLargeAndCloses() async throws {
@@ -421,19 +606,24 @@ final class ProfileAuthTour: XCTestCase {
         let origin = apiOrigin
         let password = password
         addTeardownBlock {
-            func call(_ path: String, _ body: [String: Any], token: String? = nil) async -> [String: Any] {
-                var req = URLRequest(url: URL(string: "\(origin)/api/v1\(path)")!)
-                req.httpMethod = "POST"
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-                req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-                guard let (data, _) = try? await URLSession.shared.data(for: req) else { return [:] }
-                return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            }
-            let login = await call("/auth/login", ["identifier": username, "password": password])
-            guard let token = login["token"] as? String else { return }
-            _ = await call("/auth/onboarding", ["interests": ["technology"], "follow": []], token: token)
+            await Self.onboardViaAPI(origin: origin, username: username, password: password)
         }
+    }
+
+    /// Finishes `username`'s onboarding on the server (safe to repeat).
+    nonisolated private static func onboardViaAPI(origin: String, username: String, password: String) async {
+        func call(_ path: String, _ body: [String: Any], token: String? = nil) async -> [String: Any] {
+            var req = URLRequest(url: URL(string: "\(origin)/api/v1\(path)")!)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            guard let (data, _) = try? await URLSession.shared.data(for: req) else { return [:] }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        }
+        let login = await call("/auth/login", ["identifier": username, "password": password])
+        guard let token = login["token"] as? String else { return }
+        _ = await call("/auth/onboarding", ["interests": ["technology"], "follow": []], token: token)
     }
 
     // MARK: - Profiles
@@ -549,6 +739,20 @@ final class ProfileAuthTour: XCTestCase {
         dismissSystemAlerts()
     }
 
+    /// Drawer → Account options → Create a new account (the add-account cover).
+    /// Works from a closed drawer or one already open with its menu out.
+    private func openCreateNewAccount() {
+        dismissSystemAlerts()
+        let create = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Create a new account'")).firstMatch
+        let options = app.buttons["Account options"].firstMatch
+        if !options.exists { home.tap() }
+        XCTAssertTrue(options.waitForExistence(timeout: 10), "the drawer has no Account options")
+        if !(create.exists && create.isHittable) { options.tap() }
+        XCTAssertTrue(create.waitForExistence(timeout: 5), "no Create a new account")
+        create.tap()
+        XCTAssertTrue(app.textFields["Name"].firstMatch.waitForExistence(timeout: 15), "sign-up didn't open")
+    }
+
     private func closeDrawer() {
         let settings = app.buttons["Settings & Privacy"].firstMatch
         for _ in 0..<2 where settings.exists && settings.isHittable {
@@ -590,6 +794,23 @@ final class ProfileAuthTour: XCTestCase {
         let back = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Back' OR label == 'Close'"))
             .allElementsBoundByIndex.first { $0.exists && $0.isHittable }
         if let back { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+        sleep(1)
+    }
+
+    /// A long, quick drag down from near the top of a sheet — what a person
+    /// does to put one away (`swipeDown()` on an element drags too short).
+    private func swipeSheetDown() {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+        sleep(1)
+    }
+
+    /// A drag in from the screen's left edge, the way a pushed screen is swiped back.
+    private func edgeSwipeBack() {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.55))
+        from.press(forDuration: 0.05, thenDragTo: to)
         sleep(1)
     }
 

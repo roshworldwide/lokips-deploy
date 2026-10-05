@@ -226,6 +226,7 @@ struct PostCardView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("post-menu")
     }
 
     @ViewBuilder
