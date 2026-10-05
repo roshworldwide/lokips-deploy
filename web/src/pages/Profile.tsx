@@ -589,9 +589,13 @@ export default function Profile() {
                 <Mail className="w-4 h-4" /> {(profileUser as any).contactEmail || (profileUser as any).email}
               </a>
             )}
-            <span className="flex items-center gap-1.5">
-              Joined {formatJoinedDate(profileUser.joinedDate || (profileUser as any).createdAt)}
-            </span>
+            {/* A private account's locked stub carries no join date: say
+                nothing rather than "Joined Invalid Date aN". */}
+            {!Number.isNaN(new Date(profileUser.joinedDate || (profileUser as any).createdAt).getTime()) && (
+              <span className="flex items-center gap-1.5">
+                Joined {formatJoinedDate(profileUser.joinedDate || (profileUser as any).createdAt)}
+              </span>
+            )}
           </div>
 
           <div className="flex gap-6 py-2 border-b border-border">
