@@ -48,6 +48,15 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
             // scheduled (the scene-phase session start), as before these
             // methods became nonisolated.
             Task { @MainActor in await Analytics.shared.track(.notificationReceived, ["type": .string(payload.type.rawValue)]) }
+            // An open chat fetches the new message straight away (Blank 70).
+            if payload.type == .message, let conversationId = payload.conversationId {
+                Task { @MainActor in
+                    NotificationCenter.default.post(
+                        name: .lokipsMessagePushReceived, object: nil,
+                        userInfo: ["conversationId": conversationId]
+                    )
+                }
+            }
         }
         completionHandler([.banner, .list, .sound, .badge])
     }
@@ -94,4 +103,6 @@ struct LokipsPushPayload {
 extension Notification.Name {
     static let lokipsAPNsTokenReceived = Notification.Name("LokipsAPNsTokenReceived")
     static let lokipsPushTapped = Notification.Name("LokipsPushTapped")
+    /// A message push arrived while the app was in the foreground.
+    static let lokipsMessagePushReceived = Notification.Name("LokipsMessagePushReceived")
 }

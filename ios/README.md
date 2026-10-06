@@ -113,10 +113,11 @@ ios/
 
 Every web feature is implemented on iOS except Clubs, which was removed from
 iOS. Navigation runs through the sidebar (the avatar at top left, or an
-edge swipe). The Social landing page also shows a lower nav bar —
-Home · Videos · Opinions · Messages — where Home opens the sidebar (Search is
-the header's magnifying glass, Profile is in the sidebar); every other screen
-hides it.
+edge swipe). The Social landing page, the Messages inbox and the Opinions
+home also show a lower nav bar — Home · Clips · Opinions · Messages, the page
+you're on highlighted — where Home opens the sidebar on Social and goes to
+Social elsewhere (Search is the header's magnifying glass, Profile is in the
+sidebar); every other screen, a chat or an Opinions thread included, hides it.
 
 | Surface | Status |
 |---|---|

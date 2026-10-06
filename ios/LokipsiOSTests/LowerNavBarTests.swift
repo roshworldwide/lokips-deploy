@@ -25,7 +25,7 @@ final class LowerNavBarTests: XCTestCase {
         }
         let variants: [(String, ColorScheme, Int)] = [("light", .light, 0), ("dark", .dark, 0), ("badge", .light, 3)]
         for (name, scheme, unread) in variants {
-            let bar = LowerNavBar(unreadMessages: unread, openDrawer: {}, openVideos: {}, openOpinions: {}, openMessages: {})
+            let bar = LowerNavBar(unreadMessages: unread, openHome: {}, openVideos: {}, openOpinions: {}, openMessages: {})
                 .frame(width: 428)
                 .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: bar)

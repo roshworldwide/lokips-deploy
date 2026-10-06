@@ -26,9 +26,16 @@ public struct OpinionsRootView: View {
 
     public init() {}
 
+    // Lokips: the app's lower nav bar under the Opinions home (Blank 70),
+    // from MainTabView.
+    private var lowerNavBar: LowerNavBar?
+
     // Lokips: MainTabView keeps the store, so closing and reopening Opinions
     // keeps what was done there.
-    init(store: OpinionsStore) { _store = State(initialValue: store) }
+    init(store: OpinionsStore, lowerNavBar: LowerNavBar? = nil) {
+        _store = State(initialValue: store)
+        self.lowerNavBar = lowerNavBar
+    }
 
     public var body: some View {
         // Lokips: the stack lives in the store, so deleting a topic can leave
@@ -36,7 +43,7 @@ public struct OpinionsRootView: View {
         NavigationStack(path: $store.path) {
             // A closure: HomeView's `open` takes only the topic, and a function
             // reference keeps openThread's defaulted second parameter.
-            HomeView(store: store, open: { openThread($0.id) }, compose: { composeTopic = $0 })
+            HomeView(store: store, open: { openThread($0.id) }, compose: { composeTopic = $0 }, lowerNavBar: lowerNavBar)
                 // Lokips: the Saved page opens a saved topic or opinion here.
                 .onChange(of: store.openRequest, initial: true) { _, request in
                     guard let request else { return }
@@ -102,6 +109,9 @@ struct HomeView: View {
     @Bindable var store: OpinionsStore
     var open: (Topic) -> Void
     var compose: (Topic) -> Void
+    // Lokips: on the home only — a thread, My Opinions or Create a Topic
+    // pushed over it replaces the bar, as on Social.
+    var lowerNavBar: LowerNavBar? = nil
 
     var body: some View {
         ScrollView {
@@ -180,6 +190,9 @@ struct HomeView: View {
             .accessibilityLabel("Create a topic")
             .accessibilityIdentifier("opinions-create-topic")
             .padding(20)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let lowerNavBar { lowerNavBar }
         }
     }
 }

@@ -29,8 +29,11 @@ struct ClipsGrid: View {
             .aspectRatio(9.0 / 16.0, contentMode: .fit)
             .overlay { ClipThumbnail(url: post.heroMediaURL) }
             .overlay(alignment: .topTrailing) {
-                Image(systemName: "movieclapper")
-                    .font(.system(size: 15, weight: .semibold))
+                // The same Clips icon as the lower nav bar and the sidebar (Blank 70).
+                Image("NavVideos")
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: 18, height: 18)
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.45), radius: 2)
                     .padding(7)

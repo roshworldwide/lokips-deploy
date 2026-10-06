@@ -51,8 +51,9 @@ struct FeedTabView: View {
             .overlay(alignment: .bottomTrailing) { composeFAB }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 LowerNavBar(
+                    page: .home,
                     unreadMessages: unreadMessages,
-                    openDrawer: openDrawer,
+                    openHome: openDrawer,
                     openVideos: { path.append(MoreRoute.videos) },
                     openOpinions: openOpinions,
                     openMessages: openMessages

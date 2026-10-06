@@ -4,6 +4,11 @@ struct InboxView: View {
     @Environment(\.inboxStore) private var inboxStore
     @Environment(\.authStore) private var authStore
 
+    /// The lower nav bar's Home and Opinions (Blank 70: the bar shows under
+    /// the conversation list too), from MainTabView.
+    var openHome: () -> Void = {}
+    var openOpinions: () -> Void = {}
+
     @State private var path = NavigationPath()
     @State private var showNewMessage = false
     @State private var searchText = ""
@@ -16,6 +21,17 @@ struct InboxView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                // On the list only: a chat (or anything else) pushed over it
+                // replaces the bar, as on Social.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    InboxLowerNavBar(
+                        unreadMessages: inboxStore.totalUnread,
+                        openHome: openHome,
+                        openVideos: { path.append(MoreRoute.videos) },
+                        openOpinions: openOpinions,
+                        refresh: { Task { await inboxStore.refresh() } }
+                    )
+                }
                 .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search messages")
                 .navigationTitle("Messages")
                 .navigationBarTitleDisplayMode(.inline)
@@ -171,4 +187,30 @@ extension Notification.Name {
     InboxView()
         .environment(\.authStore, AuthStore())
         .environment(\.inboxStore, InboxStore())
+}
+
+/// The inbox's lower nav bar, with Messages current. It steps aside while the
+/// search field is in use, so it doesn't ride up on the keyboard.
+private struct InboxLowerNavBar: View {
+    @Environment(\.isSearching) private var isSearching
+
+    var unreadMessages: Int
+    var openHome: () -> Void
+    var openVideos: () -> Void
+    var openOpinions: () -> Void
+    var refresh: () -> Void
+
+    var body: some View {
+        if !isSearching {
+            LowerNavBar(
+                page: .messages,
+                unreadMessages: unreadMessages,
+                openHome: openHome,
+                openVideos: openVideos,
+                openOpinions: openOpinions,
+                // The page you're on: fetch the latest.
+                openMessages: refresh
+            )
+        }
+    }
 }

@@ -45,7 +45,7 @@ struct MainTabView: View {
                 if opinionsShown {
                     // Modal for VoiceOver, like the drawer: the feed's bar and
                     // compose button are still under it.
-                    OpinionsRootView(store: opinionsStore)
+                    OpinionsRootView(store: opinionsStore, lowerNavBar: opinionsLowerNavBar)
                         .accessibilityAddTraits(.isModal)
                 }
             }
@@ -115,10 +115,7 @@ struct MainTabView: View {
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
                 // The bar's Opinions item opens the Opinions home.
-                openOpinions: {
-                    opinionsStore.path = []
-                    opinionsShown = true
-                },
+                openOpinions: showOpinionsHome,
                 openMessages: { selection = .messages },
                 behindDrawer: drawerOpen,
                 covered: opinionsShown,
@@ -133,7 +130,7 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
-            InboxView()
+            InboxView(openHome: goHome, openOpinions: showOpinionsHome)
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Messages", systemImage: "envelope.fill") }
                 .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
@@ -176,6 +173,41 @@ struct MainTabView: View {
 
     private func closeDrawer() {
         withAnimation(.snappy(duration: 0.2)) { drawerOpen = false }
+    }
+
+    // MARK: Lower nav bar (Blank 70: on Social, the inbox and the Opinions home)
+
+    /// Home from the inbox or Opinions: the Social landing page itself, where
+    /// the bar's Home opens the drawer.
+    private func goHome() {
+        opinionsShown = false
+        homePath = NavigationPath()
+        selection = .social
+    }
+
+    private func showOpinionsHome() {
+        opinionsStore.path = []
+        opinionsShown = true
+    }
+
+    /// The bar under the Opinions home. Clips opens on Social's stack, as from
+    /// the Social page (Opinions has no Clips route), so Back leads home.
+    private var opinionsLowerNavBar: LowerNavBar {
+        LowerNavBar(
+            page: .opinions,
+            unreadMessages: inboxStore.totalUnread,
+            openHome: goHome,
+            openVideos: {
+                goHome()
+                homePath.append(MoreRoute.videos)
+            },
+            // The page you're on: fetch the latest topics.
+            openOpinions: { Task { await opinionsStore.loadHome() } },
+            openMessages: {
+                opinionsShown = false
+                selection = .messages
+            }
+        )
     }
 
     private func handleDrawer(_ action: DrawerAction) {

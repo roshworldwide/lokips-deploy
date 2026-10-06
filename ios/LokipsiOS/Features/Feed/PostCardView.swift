@@ -314,8 +314,8 @@ struct PostCardView: View {
                 }
             }
         } else {
-            let isLong = post.content.count > 140
-            let shown = (isLong && !showFullText) ? String(post.content.prefix(140)) + "…" : post.content
+            let isLong = Self.isLongText(post.content)
+            let shown = showFullText ? post.content : Self.collapsedText(post.content)
             VStack(alignment: .leading, spacing: 2) {
                 HashtagText(content: shown, onHashtag: onOpenHashtag, onMention: onOpenProfile)
                     .multilineTextAlignment(.leading)
@@ -332,6 +332,17 @@ struct PostCardView: View {
                 }
             }
         }
+    }
+
+    /// Text posts show this many characters before "Show more" (Blank 70: up from 140).
+    nonisolated static let collapsedCharacterLimit = 260
+
+    nonisolated static func isLongText(_ content: String) -> Bool {
+        content.count > collapsedCharacterLimit
+    }
+
+    nonisolated static func collapsedText(_ content: String) -> String {
+        isLongText(content) ? String(content.prefix(collapsedCharacterLimit)) + "…" : content
     }
 
     private struct ContentSegment { let text: String; let isCode: Bool; let language: String }

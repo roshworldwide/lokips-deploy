@@ -11,10 +11,13 @@ struct ConversationView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.inboxStore) private var inboxStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var messages: [Message] = []
     @State private var isLoading = false
     @State private var hasInitialized = false
+    /// The first page (and its older-messages cursor) has arrived.
+    @State private var loadedFirstPage = false
     @State private var error: APIError?
 
     @State private var otherId: String?
@@ -43,8 +46,6 @@ struct ConversationView: View {
     /// A chat photo opened full screen (Blank 67 B8).
     @State private var viewerItem: ImageViewerItem?
 
-    @State private var pollTask: Task<Void, Never>?
-
     private let service = MessageService()
     private let uploads = UploadService()
     private let blockService = BlockService()
@@ -64,8 +65,15 @@ struct ConversationView: View {
             ToolbarItem(placement: .principal) { headerTitle }
             ToolbarItem(placement: .topBarTrailing) { overflowMenu }
         }
-        .task { await openConversation() }
-        .onDisappear { stopPolling() }
+        // Restarted whenever the chat comes back on screen and whenever the
+        // app comes back to the foreground (Blank 70) — see runConversation.
+        .task(id: scenePhase == .active) { await runConversation(active: scenePhase == .active) }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsMessagePushReceived)) { note in
+            // A push for this chat arrived while the app is open: fetch it now
+            // rather than at the next check.
+            guard note.userInfo?["conversationId"] as? String == conversationId else { return }
+            Task { if await load() { await markRead() } }
+        }
         .onChange(of: pickerItem) { _, newValue in
             Task { await loadAttachment(newValue) }
         }
@@ -381,29 +389,43 @@ struct ConversationView: View {
         return !text.isEmpty || uploadedMediaURL != nil
     }
 
-    private func openConversation() async {
-        guard !hasInitialized else { return }
-        hasInitialized = true
-        if let other = inboxStore.conversations.first(where: { $0.id == conversationId })?
-            .other(currentUserId: viewerId) {
-            applyOther(other)
-        }
-        await load(initial: true)
-        inboxStore.optimisticallyMarkRead(conversationId)
-        try? await service.markRead(conversationId)
-        await refreshRelationship()
-        pollTask = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 6_000_000_000)
-                if Task.isCancelled { return }
-                await load()
+    /// How often an open chat checks for new messages while it's on screen.
+    nonisolated static let livePollInterval: Duration = .seconds(2)
+
+    /// Keeps the chat live (Blank 70: received messages showed only after
+    /// going back to the inbox, refreshing or switching tabs). It runs for as
+    /// long as the chat is on screen: SwiftUI cancels it when the chat
+    /// disappears — a profile or post pushed over it, the photo viewer, another
+    /// tab — and starts it again when the chat comes back, and again when the
+    /// app returns to the foreground. Each start catches up at once; then,
+    /// while the app is active, it checks every `livePollInterval` and marks
+    /// what arrives as read, since it's on screen. (It used to poll from a
+    /// one-shot task every 6 s that stopped on the first disappear and never
+    /// restarted.)
+    private func runConversation(active: Bool) async {
+        if !hasInitialized {
+            hasInitialized = true
+            if let other = inboxStore.conversations.first(where: { $0.id == conversationId })?
+                .other(currentUserId: viewerId) {
+                applyOther(other)
             }
+            await load(initial: true)
+            await markRead()
+            await refreshRelationship()
+        } else if await load(initial: !loadedFirstPage) {
+            await markRead()
+        }
+        guard active else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: Self.livePollInterval)
+            if Task.isCancelled { return }
+            if await load() { await markRead() }
         }
     }
 
-    private func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+    private func markRead() async {
+        inboxStore.optimisticallyMarkRead(conversationId)
+        try? await service.markRead(conversationId)
     }
 
     private func applyOther(_ other: UserStub) {
@@ -427,7 +449,10 @@ struct ConversationView: View {
         }
     }
 
-    private func load(initial: Bool = false) async {
+    /// Fetches the newest page and merges it in. True when it brought a
+    /// message from the other person that wasn't on screen yet.
+    @discardableResult
+    private func load(initial: Bool = false) async -> Bool {
         if initial { isLoading = messages.isEmpty }
         defer { if initial { isLoading = false } }
         do {
@@ -437,17 +462,21 @@ struct ConversationView: View {
                 otherDeliveredAt = max(otherDeliveredAt, other.lastDeliveredAt ?? 0)
             }
             var byId = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+            let arrived = page.messages.contains { byId[$0.id] == nil && !$0.isMine(currentUserId: viewerId) }
             for m in page.messages { byId[m.id] = m }
             messages = byId.values.sorted { $0.createdAt < $1.createdAt }
             if initial {
                 olderCursor = page.nextCursor
                 hasOlder = page.nextCursor != nil
+                loadedFirstPage = true
             }
             error = nil
+            return arrived
         } catch let err as APIError {
             error = err
         } catch {
         }
+        return false
     }
 
     private func loadOlder() async {

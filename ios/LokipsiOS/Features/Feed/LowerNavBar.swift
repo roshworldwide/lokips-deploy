@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The bottom navigation on the Social landing page — and only there: it lives
-/// in FeedTabView's root, so pushing anything onto the feed's stack (a post, a
-/// profile, Clips, Web Network) replaces it, and the other tabs never show it.
-/// Home · Clips · Opinions · Messages. Home is the page you're on, so tapping
-/// it opens the sidebar instead; Search is the header's magnifying glass and
-/// Profile is in the sidebar.
+/// The bottom navigation on the Social landing page, the Messages inbox and
+/// the Opinions home (Blank 70) — the root screens its items lead to. Each
+/// mounts it on its stack's root, so pushing anything (a chat, a thread, a
+/// post, a profile, Clips) replaces it. Home · Clips · Opinions · Messages,
+/// the page you're on (`page`) current. On Social, Home is the page you're on,
+/// so tapping it opens the sidebar instead; Search is the header's magnifying
+/// glass and Profile is in the sidebar.
 ///
 /// Drawn to the client's nav bar design (screenshot, 2026-10-02): outline
 /// icons 24 pt with a 1.75 stroke (Lucide's house, circle-play and
@@ -13,8 +14,13 @@ import SwiftUI
 /// NavVideos, NavMessages and NavOpinions assets), the page you're on in the
 /// design's blue and the others in ink, 10 pt system-font labels.
 struct LowerNavBar: View {
+    /// The root screens that show the bar.
+    enum Page { case home, opinions, messages }
+
+    var page: Page = .home
     var unreadMessages: Int = 0
-    var openDrawer: () -> Void
+    /// Home: the sidebar on Social, Social everywhere else.
+    var openHome: () -> Void
     var openVideos: () -> Void
     var openOpinions: () -> Void
     var openMessages: () -> Void
@@ -24,10 +30,12 @@ struct LowerNavBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            item("Home", icon: "NavHome", active: true, hint: "Opens the menu", id: "lower-nav-home", action: openDrawer)
+            item("Home", icon: "NavHome", active: page == .home, hint: page == .home ? "Opens the menu" : nil,
+                 id: "lower-nav-home", action: openHome)
             item("Clips", icon: "NavVideos", id: "lower-nav-videos", action: openVideos)
-            item("Opinions", icon: "NavOpinions", id: "lower-nav-opinions", action: openOpinions)
-            item("Messages", icon: "NavMessages", badge: unreadMessages, id: "lower-nav-messages", action: openMessages)
+            item("Opinions", icon: "NavOpinions", active: page == .opinions, id: "lower-nav-opinions", action: openOpinions)
+            item("Messages", icon: "NavMessages", active: page == .messages, badge: unreadMessages,
+                 id: "lower-nav-messages", action: openMessages)
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)

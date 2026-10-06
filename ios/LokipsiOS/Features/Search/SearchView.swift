@@ -13,9 +13,13 @@ struct SearchView: View {
             switch self {
             case .trending: return "chart.line.uptrend.xyaxis"
             case .news:     return "newspaper"
-            case .clips:    return "movieclapper"
+            case .clips:    return "NavVideos"
             }
         }
+
+        /// Clips draws the lower nav bar's and sidebar's Clips icon from the
+        /// asset catalog (Blank 70); the others are SF Symbols.
+        var iconIsAsset: Bool { self == .clips }
     }
 
     /// Search results: Posts | People | Tools | Clips (Blank 65).
@@ -209,9 +213,21 @@ struct SearchView: View {
                 } label: {
                     VStack(spacing: 0) {
                         HStack(spacing: 6) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 14))
-                                .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                            Group {
+                                if tab.iconIsAsset {
+                                    Image(tab.icon)
+                                        .renderingMode(.template)
+                                        .resizable()
+                                        .frame(width: 16, height: 16)
+                                } else {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 14))
+                                }
+                            }
+                            .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                            // Decorative: the title names the tab (an asset
+                            // icon would read out as "NavVideos").
+                            .accessibilityHidden(true)
                             Text(tab.rawValue)
                                 .font(LokipsFont.sans(14, isSelected ? .bold : .medium))
                                 .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)

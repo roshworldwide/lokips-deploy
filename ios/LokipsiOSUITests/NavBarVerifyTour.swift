@@ -1,8 +1,10 @@
 import XCTest
 
-/// Harness tour for the Social landing page's lower nav bar (Home · Videos ·
-/// Opinions · Messages — Search is the header's magnifying glass, Profile is in
-/// the sidebar) and the Clubs removal. Needs the real backend
+/// Harness tour for the lower nav bar (Home · Clips · Opinions · Messages —
+/// Search is the header's magnifying glass, Profile is in the sidebar) on
+/// Social, and since Blank 70 on the inbox and the Opinions home too, the
+/// Clubs removal, and the Blank 70 checks (test_b70_*, which also need
+/// `tools/seed_b70_tour.sh`). Needs the real backend
 /// on localhost:4000, or `TEST_RUNNER_API_ORIGIN` (NODE_ENV=development, a throwaway local database) seeded
 /// by `tools/seed_navbar_tour.sh`; skips when the backend isn't reachable, so it
 /// is CI-safe.
@@ -61,6 +63,14 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 8), "bar missing on \(context)", file: file, line: line)
         for id in barIds {
             XCTAssertTrue(bar(id).exists && bar(id).isHittable, "\(id) not visible on \(context)", file: file, line: line)
+        }
+    }
+
+    /// The bar marks the page you're on, and only that one, as selected.
+    private func assertCurrent(_ id: String, on context: String, file: StaticString = #filePath, line: UInt = #line) {
+        for other in barIds {
+            XCTAssertEqual(bar(other).isSelected, other == id,
+                           "\(other) \(other == id ? "isn't" : "is") the current item on \(context)", file: file, line: line)
         }
     }
 
@@ -421,28 +431,87 @@ final class NavBarVerifyTour: XCTestCase {
         goBack()
         assertBarShown("Social after Web Network")
 
-        // 07 — Messages.
+        // 07 — Messages (Blank 70): the inbox keeps the bar, with Messages
+        // current; a chat replaces it; the bar's Clips opens on the inbox's
+        // stack; Home goes back to Social.
         bar("lower-nav-messages").tap()
         XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "inbox didn't open")
         sleep(2)
-        assertBarHidden("Messages")
+        assertBarShown("Messages inbox")
+        assertCurrent("lower-nav-messages", on: "the inbox")
         noMoreController("Messages")
         shot("07-messages")
-        backToSocial()
-        assertBarShown("Social after Messages")
+        dump("07-messages")
+        let chat = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")))
+        XCTAssertNotNil(chat, "no conversation with Priya in Messages")
+        chat?.tap()
+        XCTAssertTrue(app.staticTexts["@priyasharma"].firstMatch.waitForExistence(timeout: 10), "the chat didn't open")
+        sleep(1)
+        assertBarHidden("a chat")
+        shot("07a-chat-no-bar")
+        goBack()
+        assertBarShown("the inbox after a chat")
+        assertCurrent("lower-nav-messages", on: "the inbox after a chat")
+        bar("lower-nav-videos").tap()
+        XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "the inbox bar's Clips didn't open Clips")
+        assertBarHidden("Clips from the inbox")
+        goBack()
+        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "back from Clips didn't return to the inbox")
+        assertBarShown("the inbox after Clips")
+        bar("lower-nav-home").tap()
+        XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "the inbox bar's Home didn't go to Social")
+        XCTAssertFalse(drawerOpen, "Home from the inbox opened the sidebar instead of Social")
+        assertBarShown("Social after the inbox bar's Home")
+        assertCurrent("lower-nav-home", on: "Social")
+        shot("07c-social-from-inbox-home")
 
-        // 07b — Opinions: over the feed, bar out of reach; the drawer avatar goes back.
+        // 07b — Opinions (Blank 70): its home keeps the bar, with Opinions
+        // current; a pushed page (My Opinions) replaces it; the drawer avatar
+        // is still there.
         bar("lower-nav-opinions").tap()
         XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "Opinions didn't open")
         sleep(1)
-        assertBarHidden("Opinions")
+        assertBarShown("the Opinions home")
+        assertCurrent("lower-nav-opinions", on: "the Opinions home")
+        // Clear of the bar: the create button sits above it.
+        let create = app.buttons["opinions-create-topic"].firstMatch
+        XCTAssertTrue(create.exists && create.isHittable, "Create a topic isn't reachable over the bar")
+        XCTAssertLessThanOrEqual(create.frame.maxY, bar("lower-nav-home").frame.minY + 1, "Create a topic overlaps the bar")
         // The feed's avatar is still under the Opinions screens: one must be on top.
         let avatars = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'")).allElementsBoundByIndex
         XCTAssertTrue(avatars.contains(where: \.isHittable), "Opinions has no drawer avatar")
         noMoreController("Opinions")
         shot("07b-opinions")
-        backToSocial()
+        dump("07b-opinions")
+        app.buttons["My Opinions"].firstMatch.tap()
+        sleep(2)
+        assertBarHidden("My Opinions")
+        shot("07d-my-opinions-no-bar")
+        goBack()
+        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "back didn't return to the Opinions home")
+        assertBarShown("the Opinions home after My Opinions")
+        // Opinions → Messages → Opinions → Home, all from the bar.
+        bar("lower-nav-messages").tap()
+        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "the Opinions bar's Messages didn't open the inbox")
+        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still over the inbox")
+        assertCurrent("lower-nav-messages", on: "the inbox from Opinions")
+        bar("lower-nav-opinions").tap()
+        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "the inbox bar's Opinions didn't open Opinions")
+        assertCurrent("lower-nav-opinions", on: "Opinions from the inbox")
+        bar("lower-nav-videos").tap()
+        XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "the Opinions bar's Clips didn't open Clips")
+        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still over Clips")
+        goBack()
+        XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "back from Clips (opened from Opinions) didn't land on Social")
+        assertBarShown("Social after Clips from Opinions")
+        bar("lower-nav-opinions").tap()
+        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "Opinions didn't open again")
+        bar("lower-nav-home").tap()
+        XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "the Opinions bar's Home didn't go to Social")
+        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still showing after Home")
+        XCTAssertFalse(drawerOpen, "Home from Opinions opened the sidebar instead of Social")
         assertBarShown("Social after Opinions")
+        assertCurrent("lower-nav-home", on: "Social after Opinions")
 
         // 08 — Profile (from the sidebar): own profile, no Clubs tab.
         openFromSidebar("Profile")
@@ -938,5 +1007,208 @@ final class NavBarVerifyTour: XCTestCase {
         sleep(1)
         XCTAssertTrue(onScreen(authors), "no posts after the reopen refresh")
         shot("reopen-03-after")
+    }
+
+    // MARK: - Blank 70
+
+    /// The local API as `handle` (navtester and the seeded friends share a password).
+    @discardableResult
+    private func api(_ method: String, _ path: String, _ body: [String: Any]? = nil,
+                     as handle: String? = nil) async throws -> [String: Any] {
+        var token: String?
+        if let handle {
+            let login = try await api("POST", "/auth/login", ["identifier": handle, "password": password])
+            token = try XCTUnwrap(login["token"] as? String, "couldn't log in as \(handle)")
+        }
+        var req = URLRequest(url: URL(string: "\(apiOrigin)/api/v1\(path)")!)
+        req.httpMethod = method
+        if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    /// Seconds until `text` shows up on screen, nil if it doesn't within `timeout`.
+    private func secondsUntilShown(_ text: String, timeout: TimeInterval) -> TimeInterval? {
+        let el = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        let start = Date()
+        while Date().timeIntervalSince(start) < timeout {
+            if el.exists { return Date().timeIntervalSince(start) }
+            usleep(100_000)
+        }
+        return nil
+    }
+
+    /// Blank 70 (6): a message from the other person shows up in the open chat
+    /// by itself, within seconds — also after the chat was covered (a profile
+    /// pushed over it, the app in the background) and came back, which used
+    /// to stop its refresh for good. What arrives on screen is read.
+    func test_b70_liveChat() async throws {
+        try await launchSignedIn()
+        let me = try await api("POST", "/auth/login", ["identifier": identifier, "password": password])
+        let myId = try XCTUnwrap((me["user"] as? [String: Any])?["id"] as? String)
+        let convo = try await api("POST", "/conversations", ["targetUserId": myId], as: "priyasharma")
+        let conversationId = try XCTUnwrap(convo["conversationId"] as? String, "no conversation: \(convo)")
+        let stamp = Int(Date().timeIntervalSince1970) % 1_000_000
+        func send(_ text: String) async throws {
+            let sent = try await api("POST", "/conversations/\(conversationId)/messages", ["body": text], as: "priyasharma")
+            XCTAssertNotNil(sent["message"], "sending as Priya failed: \(sent)")
+        }
+
+        bar("lower-nav-messages").tap()
+        let chat = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")))
+        XCTAssertNotNil(chat, "no conversation with Priya in Messages")
+        chat?.tap()
+        let header = app.staticTexts["@priyasharma"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "the chat didn't open")
+        sleep(3)
+
+        // 1 — the chat open: no back, no refresh, no tab switch.
+        let first = "Live one \(stamp)"
+        try await send(first)
+        let t1 = secondsUntilShown(first, timeout: 8)
+        note("live chat: open chat showed a new message after \(t1.map { String(format: "%.1f s", $0) } ?? "never")")
+        XCTAssertNotNil(t1, "a message sent to the open chat didn't show up by itself")
+        XCTAssertLessThanOrEqual(t1 ?? 99, 5, "the open chat took too long to show a new message")
+        shot("b70-chat-01-live")
+
+        // The chat is on screen, so what arrived is read: no unread left.
+        sleep(1)
+        let list = try await api("GET", "/conversations", as: identifier)
+        let row = (list["conversations"] as? [[String: Any]])?.first { $0["id"] as? String == conversationId }
+        XCTAssertEqual(row?["unreadCount"] as? Int, 0, "a message seen in the open chat still counts as unread")
+
+        // 2 — after a profile was pushed over the chat and popped.
+        header.tap()
+        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 10), "Priya's profile didn't open from the chat")
+        goBack()
+        XCTAssertTrue(header.waitForExistence(timeout: 8), "back didn't return to the chat")
+        sleep(1)
+        let second = "Live two \(stamp)"
+        try await send(second)
+        let t2 = secondsUntilShown(second, timeout: 8)
+        note("live chat: after a profile and back, \(t2.map { String(format: "%.1f s", $0) } ?? "never")")
+        XCTAssertNotNil(t2, "after coming back from a profile the chat stopped showing new messages")
+        XCTAssertLessThanOrEqual(t2 ?? 99, 5)
+        shot("b70-chat-02-after-profile")
+
+        // 3 — a message that came while the app was in the background is
+        // there as soon as it's back.
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        let third = "Live three \(stamp)"
+        try await send(third)
+        app.activate()
+        let t3 = secondsUntilShown(third, timeout: 8)
+        note("live chat: back from the background, \(t3.map { String(format: "%.1f s", $0) } ?? "never")")
+        XCTAssertNotNil(t3, "a message sent while the app was away didn't show when it came back")
+        XCTAssertLessThanOrEqual(t3 ?? 99, 4)
+        // ...and it keeps going afterwards.
+        let fourth = "Live four \(stamp)"
+        try await send(fourth)
+        let t4 = secondsUntilShown(fourth, timeout: 8)
+        XCTAssertNotNil(t4, "the chat stopped updating after the app came back")
+        XCTAssertLessThanOrEqual(t4 ?? 99, 5)
+        shot("b70-chat-03-after-background")
+    }
+
+    /// Blank 70 (4): a post shows 260 characters before "Show more" (it was 140).
+    /// Seeded by tools/seed_b70_tour.sh: Priya's 300-character "B70 long post"
+    /// and 250-character "B70 medium post".
+    func test_b70_postShowMoreAt260() async throws {
+        try await launchSignedIn()
+        let long = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B70 long post'")).firstMatch
+        let medium = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B70 medium post'")).firstMatch
+        for _ in 0..<6 where !(long.exists && medium.exists) { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(long.waitForExistence(timeout: 10), "the seeded 300-character post isn't in the feed")
+        XCTAssertTrue(medium.exists, "the seeded 250-character post isn't in the feed")
+
+        // The 250-character post shows whole, with no Show more.
+        XCTAssertEqual(medium.label.count, 250, "the 250-character post was cut: \(medium.label.count)")
+        XCTAssertTrue(medium.label.hasSuffix("DONE"))
+        // The 300-character one: its first 260 characters, then Show more.
+        XCTAssertEqual(long.label.count, 261, "the long post doesn't show exactly 260 characters (+ …): \(long.label.count)")
+        XCTAssertTrue(long.label.hasSuffix("X…"), "the cut isn't at character 260")
+        XCTAssertFalse(long.label.contains("TAILEND"))
+        let showMore = app.buttons.matching(NSPredicate(format: "label == 'Show more'"))
+        XCTAssertEqual(showMore.count, 1, "only the 300-character post should have Show more (the 250 one had it at 140)")
+        let more = try XCTUnwrap(showMore.allElementsBoundByIndex.first)
+        XCTAssertGreaterThan(more.frame.minY, long.frame.minY, "Show more isn't under the long post")
+        if long.frame.maxY > bar("lower-nav-home").frame.minY - 60 { app.swipeUp(); sleep(1) }
+        shot("b70-post-01-collapsed")
+        more.tap()
+        sleep(1)
+        let expanded = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B70 long post'")).firstMatch
+        XCTAssertEqual(expanded.label.count, 300, "Show more didn't show the whole post")
+        XCTAssertTrue(expanded.label.contains("TAILEND"))
+        XCTAssertTrue(app.buttons["Show less"].firstMatch.exists, "no Show less once expanded")
+        shot("b70-post-02-expanded")
+    }
+
+    /// Blank 70 (7): on the Web Network page a catalogue tool's logo fills the
+    /// card's banner instead of sitting small in the middle of it.
+    func test_b70_toolLogoFillsBanner() async throws {
+        try await launchSignedIn()
+        app.buttons["Web Network"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Web Network"].firstMatch.waitForExistence(timeout: 8), "Web Network didn't open")
+        let banners = app.otherElements.matching(identifier: "tool-logo-banner")
+        let logos = app.images.matching(identifier: "tool-logo")
+        let start = Date()
+        while logos.count < 2, Date().timeIntervalSince(start) < 20 { usleep(250_000) }
+        sleep(2)
+        dump("b70-tools-01")
+        shot("b70-tools-01-cards")
+        XCTAssertGreaterThanOrEqual(logos.count, 2, "no catalogue logos loaded on the Web Network cards")
+        var checked = 0, filled = 0
+        for logo in logos.allElementsBoundByIndex where logo.exists && !logo.frame.isEmpty {
+            guard let banner = banners.allElementsBoundByIndex.first(where: {
+                $0.frame.insetBy(dx: -1, dy: -1).contains(logo.frame)
+            }) else { continue }
+            let b = banner.frame, l = logo.frame
+            note("tool logo \(l.size) in banner \(b.size)")
+            XCTAssertEqual(b.width / b.height, 16.0 / 9.0, accuracy: 0.05, "the banner isn't 16:9")
+            // Full height (on its own colour) or nearly (8 pt each side on
+            // white) — it used to be the banner less 28 pt each side. Only a
+            // 16 px favicon stops short, at 48 pt (ToolLogoBanner.maxUpscale).
+            if l.height >= b.height - 16.5 { filled += 1 } else {
+                XCTAssertEqual(l.height, 48, accuracy: 0.5, "a logo sits small in its banner: \(l.size) in \(b.size)")
+            }
+            XCTAssertEqual(l.midX, b.midX, accuracy: 1)
+            checked += 1
+        }
+        XCTAssertGreaterThanOrEqual(checked, 2, "couldn't match logos to their banners")
+        XCTAssertGreaterThanOrEqual(filled, checked - 1, "only a 16 px favicon may stop short of the banner's height")
+        app.swipeUp()
+        sleep(2)
+        shot("b70-tools-02-more-cards")
+    }
+
+    /// Blank 70 (3): Search's Clips tab and the clip tiles' corner badge use
+    /// the app's Clips icon (the lower nav bar's and the sidebar's play circle)
+    /// — screenshots for the visual check; the icon itself is pinned by
+    /// Blank70Tests. The tiles need clips: three posted here (their videos
+    /// needn't load — the badge sits on the black tile either way).
+    func test_b70_searchClipsIcon() async throws {
+        try await launchSignedIn()
+        let stamp = Int(Date().timeIntervalSince1970)
+        for i in 1...3 {
+            try await apiPost(as: "arjunmehta", "B70 clip \(stamp) no. \(i)", video: "\(clipBase)/clip\(i).mp4")
+        }
+        _ = openSearch()
+        XCTAssertNotNil(tab("Clips"), "Search has no Clips tab")
+        shot("b70-search-01-tabs")
+        tab("Clips")?.tap()
+        XCTAssertTrue(app.buttons["clip-tile"].firstMatch.waitForExistence(timeout: 10), "no clip tiles")
+        sleep(1)
+        shot("b70-search-02-clip-tiles")
+        // For comparison: the sidebar's Clips row and the bar's Clips item.
+        backToSocial()
+        bar("lower-nav-home").tap()
+        XCTAssertTrue(app.buttons["Clips"].firstMatch.waitForExistence(timeout: 5), "the sidebar has no Clips row")
+        shot("b70-search-03-sidebar-reference")
+        closeDrawer()
     }
 }

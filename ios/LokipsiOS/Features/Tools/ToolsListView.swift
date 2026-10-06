@@ -1486,14 +1486,12 @@ struct AIToolCard: View {
             .overlay { imagePlaceholder }
             .overlay {
                 if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
-                    let isLogo = img.contains("s2/favicons")
-                    CachedImage(url: url) { phase in
-                        if case .success(let i) = phase {
-                            if isLogo {
-                                i.resizable().scaledToFit().padding(28)
-                            } else {
-                                i.resizable().scaledToFill()
-                            }
+                    if ToolLogoBanner.isLogo(img) {
+                        // A catalogue tool's square logo fills the banner (Blank 70).
+                        ToolLogoBanner(url: url)
+                    } else {
+                        CachedImage(url: url) { phase in
+                            if case .success(let i) = phase { i.resizable().scaledToFill() }
                         }
                     }
                 }
