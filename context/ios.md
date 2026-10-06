@@ -2,7 +2,7 @@
 
 **Last verified:** 2026-09-27 · Native SwiftUI, iOS 17+, 197 Swift files / ~40k lines
 
-A shipped native app — not a wrapper around the web SPA. Version `1.0.16`
+A shipped native app — not a wrapper around the web SPA. Version `1.0.17`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
@@ -247,7 +247,7 @@ counted.
 - **Response-shape changes in the backend break this app in the field.** It's a
   binary on user devices; you cannot redeploy it alongside the web app. Add
   fields, don't rename or remove them. See [monorepo.md](monorepo.md).
-- Version `1.0.16` here vs Android `2.0.29` — the two clients version
+- Version `1.0.17` here vs Android `2.0.29` — the two clients version
   independently and have diverged. Don't infer one from the other.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review

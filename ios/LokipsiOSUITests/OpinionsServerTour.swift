@@ -654,4 +654,60 @@ final class OpinionsServerTour: XCTestCase {
         XCTAssertEqual(gone.status, 404, "the server still has the deleted topic")
         note("deleted L.\(slug): home without it, the API says \(gone.status)")
     }
+
+    /// Create Topic "not working" (2026-10): with the keyboard up after the
+    /// description the button sat under the keyboard, and only its words took
+    /// a tap. Fill the form as a person does — no logo, keyboard up — and tap
+    /// the capsule where a thumb lands, away from its centred label. Also: the
+    /// faded button says why it's faded.
+    func test_createTopicWithTheKeyboardUp() async throws {
+        try await connect()
+        launch()
+        openOpinions()
+        let create = app.buttons["opinions-create-topic"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.tap()
+        XCTAssertTrue(app.navigationBars["Create a Topic"].waitForExistence(timeout: 5), "Create a Topic didn't open")
+        let submit = button("Create Topic")
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertFalse(submit.isEnabled, "Create Topic is enabled on an empty form")
+        XCTAssertTrue(element("create-topic-missing").label.contains("name"), "the empty form doesn't say a name is needed")
+
+        let slug = "Thumb\(Int(Date().timeIntervalSince1970) % 1_000_000)"
+        let name = app.textFields["diwali2026"].firstMatch
+        name.tap(); name.typeText(slug)
+        sleep(1)
+        XCTAssertFalse(submit.isEnabled, "Create Topic is enabled without a description")
+        XCTAssertTrue(element("create-topic-missing").label.contains("description"), "no word that a description is needed")
+        shot("c1-name-only")
+        // Return on the name goes on to the description.
+        name.typeText("\n")
+        let about = app.textFields["What is this topic about?"].firstMatch.exists
+            ? app.textFields["What is this topic about?"].firstMatch : app.textViews.firstMatch
+        about.typeText("Made by the keyboard-up check, deleted by it a moment later.")
+        sleep(1)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists, "the keyboard should still be up")
+        shot("c2-keyboard-up")
+        dump("c2-keyboard-up")
+        // On screen above the keyboard, the full width, and enabled.
+        XCTAssertTrue(submit.isEnabled, "Create Topic isn't enabled with a name and a description")
+        XCTAssertTrue(submit.isHittable, "Create Topic is under the keyboard")
+        XCTAssertLessThanOrEqual(submit.frame.maxY, keyboard.frame.minY + 1, "Create Topic overlaps the keyboard")
+        XCTAssertGreaterThan(submit.frame.width, app.windows.firstMatch.frame.width * 0.8, "only the label takes a tap")
+        XCTAssertFalse(element("create-topic-missing").exists, "a 'missing' hint on a complete form")
+        // A thumb on the capsule's left end, well away from the words.
+        submit.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
+        XCTAssertTrue(sawToast("Topic created"), "tapping the button's end didn't create the topic")
+        XCTAssertTrue(topicCard(slug).waitForExistence(timeout: 8), "the new topic isn't on home")
+        shot("c3-created")
+        let created = try await topics().first { $0["slug"] as? String == slug }
+        XCTAssertNotNil(created, "the server has no L.\(slug)")
+        XCTAssertNil(created?["logo"] as? String, "a logo nobody picked")
+        if let id = created?["id"] as? String {
+            let gone = try await api("DELETE", "/opinions/topics/\(id)")
+            XCTAssertEqual(gone.status, 200, "couldn't clean up L.\(slug)")
+        }
+        note("created L.\(slug) by tapping the end of the button with the keyboard up")
+    }
 }

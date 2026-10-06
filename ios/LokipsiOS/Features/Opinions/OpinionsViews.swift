@@ -637,6 +637,10 @@ struct CreateTopicView: View {
     @State private var createError: String?
     /// Lokips: whether the form is still up when its request comes back.
     @State private var presence = ScreenPresence()
+    /// Lokips: the field being typed in — Return on the name goes on to the
+    /// description, and Create Topic puts the keyboard away.
+    @FocusState private var focus: Field?
+    private enum Field { case name, description }
 
     private var invalid: Bool { !slug.isEmpty && slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) == nil }
     // Lokips: taken per the server's live check (or its 409), or a topic already loaded here.
@@ -647,6 +651,13 @@ struct CreateTopicView: View {
     }
     private var nameOK: Bool { slug.range(of: "^[A-Za-z0-9]{1,50}$", options: .regularExpression) != nil && !exists }
     private var descOK: Bool { !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && description.count <= 200 }
+    /// Lokips: why Create Topic is faded, when the form doesn't already say so
+    /// in red (a bad or taken name does).
+    private var missing: String? {
+        if slug.isEmpty { return "Give your topic a name to create it." }
+        if nameOK && !descOK { return "Add a description to create your topic." }
+        return nil
+    }
 
     var body: some View {
         ScrollView {
@@ -683,6 +694,9 @@ struct CreateTopicView: View {
                     TextField("diwali2026", text: $slug)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focus, equals: .name)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .description }
                         .onChange(of: slug) { _, value in slug = String(value.prefix(50)) }
                 }
                 .padding(12)
@@ -705,36 +719,21 @@ struct CreateTopicView: View {
                     .foregroundStyle(invalid || exists ? LokipsColor.danger : LokipsColor.muted)
                 Text("Description").font(.subheadline.weight(.bold))
                 TextField("What is this topic about?", text: $description, axis: .vertical)
+                    .focused($focus, equals: .description)
                     .lineLimit(3...6)
                     .padding(12)
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(LokipsColor.line))
                     .onChange(of: description) { _, value in description = String(value.prefix(200)) }
-                Button { create() } label: {
-                    // Lokips: a spinner while the server creates it.
-                    Group {
-                        if creating {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Create Topic")
-                        }
-                    }
-                }
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background((nameOK && descOK) || creating ? LokipsColor.blue : LokipsColor.blue.opacity(0.4), in: Capsule())
-                .disabled(!(nameOK && descOK) || creating)
-                // Lokips: why it couldn't be created; the form keeps everything.
-                if let createError {
-                    Text(createError)
-                        .font(.subheadline)
-                        .foregroundStyle(LokipsColor.danger)
-                        .accessibilityIdentifier("create-topic-error")
-                }
             }
             .padding(16)
         }
+        // Lokips: a drag on the form puts the keyboard away.
+        .scrollDismissesKeyboard(.interactively)
+        // Lokips (Blank 70 follow-up, "create topic button not working"): the
+        // button is pinned under the form, so it rides above the keyboard —
+        // it sat under it once the description was typed, with no way to
+        // reach it — and the whole capsule takes the tap, not just its words.
+        .safeAreaInset(edge: .bottom, spacing: 0) { createBar }
         .background(Color.white)
         .navigationTitle("Create a Topic")
         .navigationBarTitleDisplayMode(.inline)
@@ -742,7 +741,50 @@ struct CreateTopicView: View {
         .onDisappear { presence.shown = false }
     }
 
+    private var createBar: some View {
+        VStack(spacing: 8) {
+            // Lokips: why it couldn't be created; the form keeps everything.
+            if let createError {
+                Text(createError)
+                    .font(.subheadline)
+                    .foregroundStyle(LokipsColor.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("create-topic-error")
+            }
+            Button { create() } label: {
+                // Lokips: a spinner while the server creates it.
+                Group {
+                    if creating {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Create Topic")
+                    }
+                }
+                .font(.headline)
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background((nameOK && descOK) || creating ? LokipsColor.blue : LokipsColor.blue.opacity(0.4), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!(nameOK && descOK) || creating)
+            if let missing, !creating {
+                Text(missing)
+                    .font(.caption)
+                    .foregroundStyle(LokipsColor.muted)
+                    .accessibilityIdentifier("create-topic-missing")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .background(Color.white)
+        .overlay(alignment: .top) { LokipsColor.line.frame(height: 1) }
+    }
+
     private func create() {
+        focus = nil
         creating = true
         createError = nil
         // The request isn't the view's to cancel: a topic the server made
