@@ -102,3 +102,14 @@ in production). `MAINTENANCE_MODE=true` is a kill switch that 503s everything bu
 - `deploy/` vs `deploy/ec2/` — edit the right one (see above).
 - Leftover `backend/DEPLOY_FLY.md` documents a Fly.io target that isn't current.
   Useful only for the `APNS_KEY` / `FCM_PRIVATE_KEY_B64` secrets-as-values notes.
+
+## DB password rotation (added 2026-10-07, not yet applied)
+
+On 2026-10-07 06:08 UTC RDS began rejecting the backend's `postgres` password
+(28P01) while `.env.production` on the instance still held the old one, so every
+DB-backed route 500'd. `deploy/ec2/sync-db-password.sh` (runs on the instance)
+rewrites `DATABASE_URL` from Secrets Manager and recreates the backend;
+`deploy/ec2/eventbridge-setup.sh` wires an EventBridge rule
+(`RotationSucceeded` on the secret, via CloudTrail) to run it through SSM.
+Requires an RDS-managed or self-made secret holding `{username,password}`;
+neither script has been run yet.
