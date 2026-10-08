@@ -86,8 +86,15 @@ sub = open_sub || Spaceship::ConnectAPI.post_review_submission(app_id: app.id, p
 puts "review submission #{sub.id} state=#{sub.state}"
 items = Spaceship::ConnectAPI.get_review_submission_items(review_submission_id: sub.id).to_models
 if items.empty?
-  Spaceship::ConnectAPI.post_review_submission_item(review_submission_id: sub.id, app_store_version_id: v.id)
-  puts "added version #{version_string} to the submission"
+  begin
+    Spaceship::ConnectAPI.post_review_submission_item(review_submission_id: sub.id, app_store_version_id: v.id)
+    puts "added version #{version_string} to the submission"
+  rescue Spaceship::UnexpectedResponse => e
+    # A fresh submission can list no items for a moment after ASC has already
+    # put the version in it (1.0.17, 2026-10-06): it answers "already added".
+    raise unless e.message.include?("already added")
+    puts "version #{version_string} was already in the submission"
+  end
 else
   puts "submission already has #{items.size} item(s)"
 end

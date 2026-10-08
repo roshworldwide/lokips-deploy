@@ -1211,4 +1211,458 @@ final class NavBarVerifyTour: XCTestCase {
         shot("b70-search-03-sidebar-reference")
         closeDrawer()
     }
+
+    // MARK: - Blank 71 (client 2026-10-08)
+    // Seeds: seed_navbar_tour.sh + seed_opinions_tour.sh + seed_b71_tour.sh, the
+    // backend behind tools/delay_proxy.py (the inbox check holds its list back).
+    // test_b71_feedVideo… instead needs seed_clips.sh served slowly (see it).
+
+    private func proxyDelay(_ prefix: String, ms: Int) async throws {
+        var req = URLRequest(url: URL(string: "\(apiOrigin)/__delay")!)
+        req.httpMethod = "POST"
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["prefix": prefix, "ms": ms])
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else {
+            throw XCTSkip("needs tools/delay_proxy.py in front of the backend at \(apiOrigin)")
+        }
+    }
+
+    /// Every request of `user`'s (by its session token), its logout aside, held `ms`.
+    private func proxyHold(user: String, ms: Int) async throws {
+        var req = URLRequest(url: URL(string: "\(apiOrigin)/__delay")!)
+        req.httpMethod = "POST"
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["user": user, "ms": ms])
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else {
+            throw XCTSkip("needs tools/delay_proxy.py in front of the backend at \(apiOrigin)")
+        }
+    }
+
+    private func proxyReset() async { await Self.resetProxy(at: apiOrigin) }
+
+    private nonisolated static func resetProxy(at origin: String) async {
+        var req = URLRequest(url: URL(string: "\(origin)/__delay/reset")!)
+        req.httpMethod = "POST"
+        _ = try? await URLSession.shared.data(for: req)
+    }
+
+    /// On screen between the top bar and the bottom of the window. From one
+    /// snapshot: an element scrolling away between two queries fails a test.
+    private func isVisible(_ element: XCUIElement) -> Bool {
+        guard let snapshot = try? element.snapshot() else { return false }
+        let window = app.windows.firstMatch.frame
+        let f = snapshot.frame
+        return !f.isEmpty && f.midY > 110 && f.midY < window.maxY - 60 && f.midX > 0 && f.midX < window.maxX
+    }
+
+    /// Blank 71 (1): the Messages page before its list arrives keeps the lower
+    /// nav bar at the bottom — it sat in the middle of the screen until the
+    /// inbox loaded.
+    func test_b71_inboxBarStaysAtTheBottomWhileTheListLoads() async throws {
+        // Signed in first; then the app opened again with its inbox loads (at
+        // launch, and the page's own) held back.
+        try await launchSignedIn()
+        app.terminate()
+        try await proxyDelay("/api/v1/conversations", ms: 15000)
+        let origin = apiOrigin
+        addTeardownBlock { await Self.resetProxy(at: origin) }
+        app.launch()
+        XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 20), "the app didn't open signed in")
+        dismissSystemAlerts()
+        bar("lower-nav-messages").tap()
+        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "inbox didn't open")
+        let spinner = app.activityIndicators.firstMatch
+        XCTAssertTrue(spinner.waitForExistence(timeout: 5), "the inbox had loaded already: nothing to check")
+        let window = app.windows.firstMatch.frame
+        let home = bar("lower-nav-home")
+        XCTAssertTrue(home.waitForExistence(timeout: 3), "no bar on the loading inbox")
+        assertBarShown("the inbox while its list loads")
+        XCTAssertGreaterThan(home.frame.minY, window.maxY - 120,
+                             "the bar sits mid-screen while the inbox loads: \(home.frame) in \(window)")
+        note("inbox loading: bar at y \(home.frame.minY) of \(window.height)")
+        shot("b71-inbox-1-loading")
+        let barTop = home.frame.minY
+
+        await proxyReset()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the list never came")
+        XCTAssertEqual(bar("lower-nav-home").frame.minY, barTop, accuracy: 1, "the bar moved when the list came")
+        shot("b71-inbox-2-loaded")
+    }
+
+    /// Blank 71 (2): a chat opens at its latest message and stays there — it
+    /// opened at the top of the page and scrolled down a moment later, every
+    /// time. An older page loading above doesn't move the list either.
+    /// The seed's chat: "B71 message 01" … "60"; the first page is 11–60.
+    func test_b71_chatOpensAtItsLatestMessage() async throws {
+        try await launchSignedIn()
+        let origin = apiOrigin
+        addTeardownBlock { await Self.resetProxy(at: origin) }
+        bar("lower-nav-messages").tap()
+        for round in 1...3 {
+            // The third time, the messages take 2.5 s to come, as over a
+            // phone's network: they still land at the latest one.
+            if round == 3 { try await proxyDelay("/api/v1/conversations/", ms: 2500) }
+            let chat = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")))
+            XCTAssertNotNil(chat, "no chat with Priya")
+            chat?.tap()
+            watchChatOpening(round: round, seconds: round == 3 ? 7 : 5)
+            if round == 3 { await proxyReset() }
+            goBack()
+            XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8))
+        }
+
+        // Older messages: scroll to the top and load the page before; what was
+        // at the top stays where it was.
+        let chat = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")))
+        chat?.tap()
+        XCTAssertTrue(app.staticTexts["B71 message 60"].firstMatch.waitForExistence(timeout: 10))
+        let loadOlder = app.buttons["Load older messages"].firstMatch
+        for _ in 0..<12 where !isVisible(loadOlder) { app.swipeDown(); usleep(300_000) }
+        XCTAssertTrue(isVisible(loadOlder), "couldn't scroll up to Load older messages")
+        let top = app.staticTexts["B71 message 11"].firstMatch
+        XCTAssertTrue(isVisible(top), "message 11 should be at the top of the first page")
+        let before = top.frame.minY
+        loadOlder.tap()
+        let older = app.staticTexts["B71 message 10"].firstMatch
+        XCTAssertTrue(older.waitForExistence(timeout: 10), "the older page didn't load")
+        sleep(1)
+        XCTAssertTrue(isVisible(top), "loading older messages moved the list away from where it was")
+        note("load older: message 11 at y \(before) before, \(top.frame.minY) after")
+        XCTAssertFalse(isVisible(app.staticTexts["B71 message 60"].firstMatch), "it jumped back to the bottom")
+        shot("b71-chat-3-older-loaded")
+    }
+
+    /// Blank 71 (2), with what real chats have: shared clips and photos whose
+    /// size is known only once their media loads — slowly here. The latest
+    /// message (the chat photo) is on screen from the start and stays put
+    /// while the cards above it take their size. Needs seed_share_tour.sh run
+    /// after seed_b71_tour.sh (its cards and photo are the chat's latest), its
+    /// media served slowly: `serve_clips.py <media> 8766 2000 150`.
+    func test_b71_chatWithSharesOpensAndStaysAtItsLatest() async throws {
+        try await launchSignedIn()
+        bar("lower-nav-messages").tap()
+        // The row's middle: beside a short preview ("📷 Photo") it's empty
+        // space, which a tap used to fall through. (Her avatar opens her photo.)
+        let header = app.staticTexts["@priyasharma"].firstMatch
+        let row = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma, '")))
+        XCTAssertNotNil(row, "no chat with Priya")
+        row?.tap()
+        let opened = header.waitForExistence(timeout: 5)
+        XCTAssertTrue(opened, "a tap on the middle of the row didn't open the chat")
+        if !opened { app.staticTexts["Priya Sharma"].firstMatch.tap(); _ = header.waitForExistence(timeout: 5) }
+        XCTAssertTrue(header.exists, "the chat didn't open")
+        let photo = app.descendants(matching: .any).matching(identifier: "chat-photo").firstMatch
+        let early = app.staticTexts["B71 message 12"].firstMatch
+        let window = app.windows.firstMatch.frame
+        let start = Date()
+        var firstSeen: TimeInterval?
+        var bottoms: [CGFloat] = []
+        var earlyShown = false
+        while Date().timeIntervalSince(start) < 10 {
+            if let snap = try? photo.snapshot(), snap.frame.midY > 110, snap.frame.maxY < window.maxY {
+                if firstSeen == nil { firstSeen = Date().timeIntervalSince(start) }
+                bottoms.append(snap.frame.maxY)
+            }
+            if isVisible(early) { earlyShown = true }
+            usleep(150_000)
+        }
+        note("chat with shares: photo seen after \(firstSeen.map { String(format: "%.2f s", $0) } ?? "never"), "
+             + "bottom y \(bottoms.min() ?? -1)…\(bottoms.max() ?? -1) over \(bottoms.count) looks, early shown \(earlyShown)")
+        shot("b71-chat-shares-opened")
+        XCTAssertNotNil(firstSeen, "the latest message (the photo) never showed")
+        XCTAssertFalse(earlyShown, "the chat showed its older messages first")
+        XCTAssertLessThan((bottoms.max() ?? 0) - (bottoms.min() ?? 0), 2,
+                          "the latest message moved while the cards above it loaded — the chat didn't stay at its latest")
+    }
+
+    /// From the tap on a chat: watches its first seconds.
+    private func watchChatOpening(round: Int, seconds: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line) {
+        let latest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'B71 message 60'")).firstMatch
+        let early = ["B71 message 11", "B71 message 12", "B71 message 13", "B71 message 15", "B71 message 16"]
+            .map { app.staticTexts[$0].firstMatch }
+        let start = Date()
+        var firstSeen: TimeInterval?
+        var positions: [CGFloat] = []
+        var earlyShown: [String] = []
+        while Date().timeIntervalSince(start) < seconds {
+            if isVisible(latest) {
+                if firstSeen == nil { firstSeen = Date().timeIntervalSince(start) }
+                positions.append(latest.frame.midY)
+            }
+            for e in early where isVisible(e) && !earlyShown.contains(e.label) { earlyShown.append(e.label) }
+            usleep(100_000)
+        }
+        note("chat open \(round): latest seen after \(firstSeen.map { String(format: "%.2f s", $0) } ?? "never"), "
+             + "y \(positions.min() ?? -1)…\(positions.max() ?? -1), early shown: \(earlyShown)")
+        XCTAssertNotNil(firstSeen, "round \(round): the latest message never showed", file: file, line: line)
+        XCTAssertTrue(earlyShown.isEmpty, "round \(round): the chat showed its older messages first (\(earlyShown))",
+                      file: file, line: line)
+        XCTAssertLessThan((positions.max() ?? 0) - (positions.min() ?? 0), 2,
+                          "round \(round): the latest message moved after it showed — the chat scrolled", file: file, line: line)
+        shot("b71-chat-\(round)-opened")
+    }
+
+    /// Blank 71 (3): Opinions cards show the whole L.topic — long ones a size
+    /// smaller, never cut off — with a smaller @username and a one-line
+    /// "N opinions · Created …". Checked by eye on the screenshots (the
+    /// accessibility label carries the whole name either way).
+    func test_b71_opinionsCardsShowWholeTopicNames() async throws {
+        try await launchSignedIn()
+        bar("lower-nav-opinions").tap()
+        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 10), "Opinions didn't open")
+        sleep(2)
+        shot("b71-opinions-1-top")
+        dump("b71-opinions-1-top")
+        for slug in ["CricketvsFootballWhoOwnsTheWeekend", "IndiaVsPakistanWorldCupFinal2026Debate", "JantarMantarProtest2026", "CricketvsFootball"] {
+            let card = app.otherElements["topic-card-\(slug)"].firstMatch
+            for _ in 0..<8 where !isVisible(card) { app.swipeUp(); usleep(400_000) }
+            XCTAssertTrue(card.exists, "no card for L.\(slug)")
+            let label = card.buttons.firstMatch.label
+            XCTAssertTrue(label.contains("L.\(slug)"), "the card's name isn't L.\(slug): \(label)")
+            note("card L.\(slug): \(label)")
+        }
+        app.swipeDown(); app.swipeDown(); sleep(1)
+        shot("b71-opinions-2-long-names")
+        // The longest one's thread: its whole name in the header.
+        let longest = app.otherElements["topic-card-IndiaVsPakistanWorldCupFinal2026Debate"].firstMatch
+        for _ in 0..<8 where !isVisible(longest) { app.swipeUp(); usleep(400_000) }
+        longest.buttons["View opinion thread"].firstMatch.tap()
+        sleep(2)
+        shot("b71-opinions-3-long-thread-header")
+        goBack()
+    }
+
+    /// Blank 71 (5): a profile's L.Topics tab lists the topics that account
+    /// started — yours on your profile, theirs on someone else's — and a card
+    /// opens its thread.
+    func test_b71_profileListsTheLTopicsItsAccountStarted() async throws {
+        try await launchSignedIn()
+        openFromSidebar("Profile")
+        let handle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@\(identifier)")).firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 10), "own profile didn't open")
+        let tab = app.buttons["L.Topics"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "no L.Topics tab on the profile")
+        tab.tap()
+        let mine = app.otherElements["topic-card-Diwali2026"].firstMatch
+        _ = mine.waitForExistence(timeout: 5)
+        for _ in 0..<6 where !isVisible(mine) { app.swipeUp(); usleep(400_000) }
+        if !mine.exists { shot("b71-profile-0-missing"); dump("b71-profile-0-missing") }
+        XCTAssertTrue(mine.exists, "your L.Diwali2026 isn't on your profile")
+        XCTAssertFalse(app.otherElements["topic-card-Delhiprotest2026"].firstMatch.exists, "someone else's topic on your profile")
+        sleep(1)
+        shot("b71-profile-1-own-ltopics")
+
+        // Priya's profile (from your Following list): her three.
+        let following = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Following' AND label != 'Following'")).firstMatch
+        for _ in 0..<4 where !isVisible(following) { app.swipeDown(); usleep(300_000) }
+        following.tap()
+        let priya = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "@priyasharma")).firstMatch
+        XCTAssertTrue(priya.waitForExistence(timeout: 10), "Priya isn't in your Following list")
+        priya.tap()
+        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 10), "Priya's profile didn't open")
+        app.buttons["L.Topics"].firstMatch.tap()
+        for slug in ["JantarMantarProtest2026", "WorkFromHome", "Delhiprotest2026"] {
+            let card = app.otherElements["topic-card-\(slug)"].firstMatch
+            for _ in 0..<6 where !card.exists { app.swipeUp(); usleep(300_000) }
+            XCTAssertTrue(card.exists, "Priya's L.\(slug) isn't on her profile")
+        }
+        XCTAssertFalse(app.otherElements["topic-card-Diwali2026"].firstMatch.exists, "your topic on Priya's profile")
+        app.swipeDown(); app.swipeDown(); sleep(1)
+        shot("b71-profile-2-priya-ltopics")
+
+        // A card opens its thread in Opinions.
+        let card = app.otherElements["topic-card-JantarMantarProtest2026"].firstMatch
+        for _ in 0..<6 where !isVisible(card) { app.swipeUp(); usleep(300_000) }
+        card.buttons["View opinion thread"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["L.JantarMantarProtest2026"].waitForExistence(timeout: 10),
+                      "the card didn't open its thread")
+        shot("b71-profile-3-thread")
+    }
+
+    /// Drawer → Account options → Add an existing account, as `handle`.
+    private func addExistingAccount(_ handle: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !drawerOpen { bar("lower-nav-home").tap(); sleep(1) }
+        let options = app.buttons["Account options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 5), "no Account options", file: file, line: line)
+        let add = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Add an existing account'")).firstMatch
+        if !(add.exists && add.isHittable) { options.tap() }
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "no Add an existing account", file: file, line: line)
+        add.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the add-account form didn't open", file: file, line: line)
+        field.tap(); field.typeText(handle)
+        app.buttons["Next"].firstMatch.tap()
+        let secure = app.secureTextFields.firstMatch
+        XCTAssertTrue(secure.waitForExistence(timeout: 10), "no password step", file: file, line: line)
+        secure.tap(); secure.typeText(password)
+        app.buttons["Log in"].firstMatch.tap()
+        XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 20), "didn't come back signed in as @\(handle)",
+                      file: file, line: line)
+        sleep(2)
+        dismissSystemAlerts()
+    }
+
+    /// Whose drawer this is ("Log out @…"), by opening it; leaves it closed.
+    private func signedInHandle() -> String? {
+        if !drawerOpen { bar("lower-nav-home").tap(); sleep(1) }
+        let logout = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log out @'")).firstMatch
+        let handle = logout.waitForExistence(timeout: 5) ? String(logout.label.dropFirst("Log out @".count)) : nil
+        closeDrawer()
+        return handle
+    }
+
+    /// Ends `handle`'s every session from "another device" (a password reset
+    /// or "log out of all devices" there).
+    private func endSessionsElsewhere(_ handle: String) async throws {
+        let other = try await api("POST", "/auth/login", ["identifier": handle, "password": password])
+        let token = try XCTUnwrap(other["token"] as? String, "couldn't log \(handle) in elsewhere")
+        var revoke = URLRequest(url: URL(string: "\(apiOrigin)/api/v1/auth/logout-all")!)
+        revoke.httpMethod = "POST"
+        revoke.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try await URLSession.shared.data(for: revoke)
+    }
+
+    /// Blank 71 (6): with several accounts on the device, logging one out
+    /// leaves the others signed in — the next one takes over, past any whose
+    /// session ended meanwhile; and the account in use signed out from
+    /// elsewhere (another device: a password reset, "log out of all devices")
+    /// is the only one that goes. Both signed every account on the device out.
+    /// Needs seed_b71_tour.sh (its chitra_nair_official is the fourth account).
+    func test_b71_loggingOutOneAccountKeepsTheOthers() async throws {
+        try await launchSignedIn()
+        let origin = apiOrigin
+        addTeardownBlock { await Self.resetProxy(at: origin) }
+        addExistingAccount("chitra_nair_official")
+        addExistingAccount("priyasharma")
+        addExistingAccount("arjunmehta")
+        XCTAssertEqual(signedInHandle(), "arjunmehta")
+
+        // navtester — the first account on the device — signed out of
+        // everywhere from another phone: its session here is dead.
+        try await endSessionsElsewhere(identifier)
+
+        // Log Arjun out, with requests of his still on their way (every one
+        // held 8 s, as over a phone's network; they're turned down after the
+        // logout). The next account takes over: Priya, the latest other one.
+        try await proxyHold(user: "arjunmehta", ms: 8000)
+        bar("lower-nav-messages").tap()
+        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8))
+        let avatar = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'")).allElementsBoundByIndex
+            .first(where: \.isHittable)
+        XCTAssertNotNil(avatar, "no drawer avatar on the inbox")
+        avatar?.tap()
+        let logoutArjun = app.buttons["Log out @arjunmehta"].firstMatch
+        XCTAssertTrue(logoutArjun.waitForExistence(timeout: 5))
+        logoutArjun.tap()
+        let signIn = app.buttons["Sign in"].firstMatch
+        sleep(12) // the held requests land, after the logout
+        await proxyReset()
+        XCTAssertFalse(signIn.exists, "logging one account out signed every account out")
+        let reached = signIn.exists ? nil : signedInHandle()
+        XCTAssertEqual(reached, "priyasharma", "the next account didn't take over")
+        if !signIn.exists {
+            bar("lower-nav-home").tap(); sleep(1)
+            app.buttons["Account options"].firstMatch.tap(); sleep(1)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '@chitra_nair_official'")).firstMatch.exists,
+                          "the other accounts should still be on the device")
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS '@arjunmehta'")).firstMatch.exists,
+                           "Arjun is still offered after logging out")
+            shot("b71-accounts-1-after-logout")
+            closeDrawer()
+        } else {
+            shot("b71-accounts-1-signed-out")
+        }
+
+        // Priya — the account in use — signed out of everywhere from another
+        // phone: her session here is turned down on the app's next request,
+        // and only she goes; the next account with a live session takes over.
+        guard !signIn.exists else { return }
+        try await endSessionsElsewhere("priyasharma")
+        bar("lower-nav-messages").tap() // the inbox asks the server at once
+        let toast = app.staticTexts["@priyasharma was signed out."].firstMatch
+        var sawToast = false
+        let start = Date()
+        while Date().timeIntervalSince(start) < 15, !sawToast {
+            if toast.exists { sawToast = true; shot("b71-accounts-2-signed-out-elsewhere") } else { usleep(100_000) }
+        }
+        XCTAssertTrue(sawToast, "no word that Priya was signed out")
+        XCTAssertFalse(signIn.waitForExistence(timeout: 3), "a session ended elsewhere signed every account out")
+        backToSocial()
+        XCTAssertEqual(signedInHandle(), "chitra_nair_official", "the next account with a live session didn't take over")
+        bar("lower-nav-home").tap(); sleep(1)
+        app.buttons["Account options"].firstMatch.tap(); sleep(1)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS '@priyasharma'")).firstMatch.exists,
+                       "Priya's ended session is still offered")
+        shot("b71-accounts-3-chitra")
+        closeDrawer()
+    }
+
+    /// Share of a screen element's pixels that are near black.
+    private func darkShare(of element: XCUIElement) -> Double {
+        let screenshot = XCUIScreen.main.screenshot()
+        let image = screenshot.image
+        guard let cg = image.cgImage else { return 1 }
+        let window = app.windows.firstMatch.frame
+        let f = element.frame.intersection(window)
+        guard !f.isEmpty else { return 1 }
+        let scale = CGFloat(cg.width) / window.width
+        let rect = CGRect(x: f.minX * scale, y: f.minY * scale, width: f.width * scale, height: f.height * scale).integral
+        guard let crop = cg.cropping(to: rect) else { return 1 }
+        let side = 48
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                      bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(crop, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return 1 }
+        var dark = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) where pixels[i] < 24 && pixels[i + 1] < 24 && pixels[i + 2] < 24 {
+            dark += 1
+        }
+        return Double(dark) / Double(side * side)
+    }
+
+    /// Blank 71 (4): a video card in the feed never goes blank black when it's
+    /// scrolled onto — its poster stays up until the clip's own frames show.
+    /// Needs the clips (seed_clips.sh after seed_navbar_tour.sh) served SLOWLY,
+    /// as a phone network would: `serve_clips.py <dir> 8765 3000 150`.
+    func test_b71_feedVideoNeverGoesBlankBlack() async throws {
+        try await launchSignedIn()
+        let video = app.otherElements["post-video"].firstMatch
+        for _ in 0..<10 where !isVisible(video) { app.swipeUp(); usleep(500_000) }
+        XCTAssertTrue(video.exists, "no video post in the feed (seed_clips.sh)")
+        // Let it play: poster and clip are both loaded by then.
+        var playing = false
+        let start = Date()
+        while Date().timeIntervalSince(start) < 30, !playing {
+            playing = isVisible(video) && !app.activityIndicators.matching(NSPredicate(format: "label == 'Loading video'")).firstMatch.exists && darkShare(of: video) < 0.6
+            if !playing { usleep(500_000) }
+        }
+        note("first play: \(playing ? "frames after \(Int(Date().timeIntervalSince(start))) s" : "never")")
+        shot("b71-video-1-playing")
+
+        // Away (another video plays, or none) and back: the card must show its
+        // poster, then its frames — never a black box.
+        app.swipeUp(); app.swipeUp(); sleep(2)
+        app.swipeDown(); app.swipeDown()
+        var samples: [Double] = []
+        var blackSamples = 0
+        let back = Date()
+        while Date().timeIntervalSince(back) < 6 {
+            if isVisible(video) {
+                let share = darkShare(of: video)
+                samples.append(share)
+                if share > 0.75 { blackSamples += 1; if blackSamples == 1 { shot("b71-video-2-black") } }
+            }
+            usleep(200_000)
+        }
+        note("back on the video: dark shares \(samples.map { String(format: "%.2f", $0) })")
+        shot("b71-video-3-back")
+        XCTAssertFalse(samples.isEmpty, "the video card wasn't back on screen")
+        XCTAssertEqual(blackSamples, 0, "the video card went blank black while its clip loaded")
+    }
 }

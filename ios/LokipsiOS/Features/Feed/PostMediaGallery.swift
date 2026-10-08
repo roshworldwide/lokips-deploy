@@ -66,10 +66,22 @@ struct PostMediaGallery: View {
     private func videoArea(_ urlString: String) -> some View {
         ZStack {
             Color.black
+            // The poster stays under the player until the player shows this
+            // clip's own frames (client 2026-10-08: scrolled onto, a video
+            // card went black while its clip loaded) — and meanwhile a spinner
+            // says it's coming, where the play mark otherwise sits.
+            VideoPosterView(urlString: urlString)
             if let controller = inlinePlayer {
-                FeedPlayerLayerView(player: controller.player)
+                let showing = controller.renderingURL != nil && controller.renderingURL == URL(string: urlString)
+                FeedPlayerLayerView(player: controller.player, background: .clear)
+                    .opacity(showing ? 1 : 0)
+                if !showing {
+                    ProgressView()
+                        .tint(.white)
+                        .shadow(radius: 4)
+                        .accessibilityLabel("Loading video")
+                }
             } else {
-                VideoPosterView(urlString: urlString)
                 Image(systemName: "play.fill")
                     .font(.system(size: 24))
                     .foregroundStyle(.white)
@@ -112,6 +124,8 @@ struct PostMediaGallery: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("post-video")
         .padding(.horizontal, 16)
     }
 }

@@ -64,6 +64,13 @@ func activeFeedVideoPostId(
 final class FeedVideoPlayerController {
     let player = AVPlayer()
     private(set) var activeURL: URL?
+    /// The clip whose frames are on screen: set once the current item has
+    /// played past its start, cleared whenever the clip changes. Until it's a
+    /// card's own clip the card keeps its poster up (client 2026-10-08: a
+    /// video card scrolled onto went black while its clip loaded — the player
+    /// shows nothing until the first frame decodes, and over a slow network
+    /// that took seconds).
+    private(set) var renderingURL: URL?
 
     var isMuted: Bool = false {
         didSet { player.isMuted = isMuted }
@@ -80,11 +87,24 @@ final class FeedVideoPlayerController {
     @ObservationIgnored private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var resumeObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var timeObserver: Any?
+    /// The player again, for `deinit` (nonisolated) to take the observer off.
+    @ObservationIgnored private nonisolated(unsafe) var observedPlayer: AVPlayer?
 
     init(ownsOverlay: Bool = false) {
         self.ownsOverlay = ownsOverlay
         player.volume = 1
         player.actionAtItemEnd = .none
+        observedPlayer = player
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 10), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self, let url = self.activeURL, self.renderingURL != url,
+                      time.seconds > 0, self.player.currentItem?.status == .readyToPlay else { return }
+                self.renderingURL = url
+            }
+        }
         stopObserver = NotificationCenter.default.addObserver(
             forName: .lokipsStopVideos, object: nil, queue: .main
         ) { [weak self] _ in
@@ -115,6 +135,7 @@ final class FeedVideoPlayerController {
         for observer in [pauseObserver, resumeObserver, stopObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let timeObserver { observedPlayer?.removeTimeObserver(timeObserver) }
     }
 
     /// Whether this player may start now, or must wait for an overlay to end.
@@ -123,6 +144,7 @@ final class FeedVideoPlayerController {
     func setActive(url: URL?) {
         guard url != activeURL else { return }
         activeURL = url
+        renderingURL = nil
         if let loopObserver {
             NotificationCenter.default.removeObserver(loopObserver)
             self.loopObserver = nil

@@ -548,6 +548,60 @@ final class OpinionsStoreTests: XCTestCase {
         XCTAssertEqual(store.toast, "not your topic")
     }
 
+    // MARK: - A profile's L.Topics (client 2026-10-08)
+
+    @MainActor
+    func test_aProfilesLTopicsAreThatAccountsOwn_thenPage() async throws {
+        let store = stub.makeStore()
+        stub.on("GET", "/opinions/topics", page([topic("t3", at: Self.t0 + 3), topic("t2", at: Self.t0 + 2)], next: "c1"))
+        await store.loadUserTopics("usr_9")
+        XCTAssertEqual(store.userTopicLists["usr_9"]?.phase, .loaded)
+        XCTAssertEqual(store.userTopics("usr_9").map(\.id), ["t3", "t2"])
+        XCTAssertTrue(store.homeTopics.isEmpty, "a profile's list isn't the home's")
+
+        stub.on("GET", "/opinions/topics", page([topic("t1", at: Self.t0 + 1)]))
+        await store.loadMoreUserTopics("usr_9")
+        XCTAssertEqual(store.userTopics("usr_9").map(\.id), ["t3", "t2", "t1"])
+        XCTAssertNil(store.userTopicLists["usr_9"]?.cursor, "the last page")
+        let asked = stub.requests("GET", "/opinions/topics")
+        XCTAssertEqual(asked.map { $0.query["userId"] }, ["usr_9", "usr_9"], "the account's own, every page")
+        XCTAssertEqual(asked.map { $0.query["cursor"] }, [nil, "c1"])
+        XCTAssertTrue(store.userTopics("usr_other").isEmpty)
+    }
+
+    @MainActor
+    func test_aDeletedTopicLeavesTheProfilesList() async throws {
+        let store = stub.makeStore()
+        stub.on("GET", "/opinions/topics", page([topic("t2", mine: true), topic("t1", mine: true)]))
+        await store.loadUserTopics("usr_me")
+        stub.on("DELETE", "/opinions/topics/t1", ok)
+        let deleted = await store.deleteTopic("t1")
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(store.userTopics("usr_me").map(\.id), ["t2"])
+    }
+
+    @MainActor
+    func test_aProfilesLTopicsThatDidntLoadSayWhy() async throws {
+        let store = stub.makeStore()
+        stub.on("GET", "/opinions/topics", error(500, "boom"))
+        await store.loadUserTopics("usr_9")
+        guard case .failed = store.userTopicLists["usr_9"]?.phase else {
+            return XCTFail("a failed load should say so, not spin: \(String(describing: store.userTopicLists["usr_9"]))")
+        }
+    }
+
+    func test_aTopicCardsSecondLine() {
+        let now = Date(timeIntervalSince1970: 1_791_000_000)
+        let nbsp = "\u{00A0}"
+        func line(_ s: String) -> String { s.replacingOccurrences(of: "~", with: nbsp) }
+        XCTAssertEqual(OpinionsFormat.topicMeta(opinions: 1, createdAt: now, now: now),
+                       line("1 opinion · Created~just~now"))
+        XCTAssertEqual(OpinionsFormat.topicMeta(opinions: 0, createdAt: now.addingTimeInterval(-16 * 60), now: now),
+                       line("0 opinions · Created~16~minutes~ago"))
+        XCTAssertEqual(OpinionsFormat.topicMeta(opinions: 1234, createdAt: now.addingTimeInterval(-7200), now: now),
+                       line("1,234 opinions · Created~2~hours~ago"))
+    }
+
     // MARK: - isMine
 
     func test_whatsYoursComesFromTheServer() async {

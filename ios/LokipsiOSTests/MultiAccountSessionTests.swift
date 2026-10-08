@@ -96,9 +96,33 @@ final class MultiAccountSessionTests: XCTestCase {
     @MainActor
     func test_aRejectedSessionLeavesTheSavedAccountsSoItsOwnerCanLogInAgain() async throws {
         let rejected = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_1")
-        MultiAccountStore.upsert(token: jwt(expiresIn: 7 * 24 * 3600, sub: "usr_2"), user: try user("usr_2"))
+        let other = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_2")
+        MultiAccountStore.upsert(token: other, user: try user("usr_2"))
         MultiAccountStore.upsert(token: rejected, user: try user("usr_1"))
         XCTAssertTrue(MultiAccountStore.hasLiveSession("usr_1"), "by its JWT, the session still looks live")
+        let server = SessionStub()
+        server.reply("/auth/me", token: rejected, status: 401, #"{"error":"Unauthorized"}"#)
+        server.reply("/auth/me", token: other, #"{"user":\#(userJSON("usr_2"))}"#)
+        let store = try await makeStore(through: server, token: rejected, cachedUser: user("usr_1"))
+
+        await store.bootstrap()
+
+        // Only the turned-down account goes; the other takes over (client
+        // 2026-10-08: it signed every account out).
+        XCTAssertEqual(store.user?.id, "usr_2")
+        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_2"])
+        let activeToken = await TokenStore.shared.read()
+        XCTAssertEqual(activeToken, other)
+        XCTAssertFalse(MultiAccountStore.isAlreadyLoggedIn("usr_1", activeUserId: store.user?.id, activeToken: activeToken),
+                       "its owner can log in again")
+    }
+
+    @MainActor
+    func test_whenEveryOtherSessionHasEndedTooItSignsOut() async throws {
+        let rejected = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_1")
+        MultiAccountStore.upsert(token: jwt(expiresIn: 7 * 24 * 3600, sub: "usr_3"), user: try user("usr_3"))
+        MultiAccountStore.upsert(token: jwt(expiresIn: 7 * 24 * 3600, sub: "usr_2"), user: try user("usr_2"))
+        MultiAccountStore.upsert(token: rejected, user: try user("usr_1"))
         let server = SessionStub()
         server.reply("/auth/me", status: 401, #"{"error":"Unauthorized"}"#)
         let store = try await makeStore(through: server, token: rejected, cachedUser: user("usr_1"))
@@ -106,10 +130,7 @@ final class MultiAccountSessionTests: XCTestCase {
         await store.bootstrap()
 
         XCTAssertEqual(store.phase, .signedOut)
-        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_2"], "the other account stays, to switch to")
-        let activeToken = await TokenStore.shared.read()
-        XCTAssertNil(activeToken)
-        XCTAssertFalse(MultiAccountStore.isAlreadyLoggedIn("usr_1", activeUserId: store.user?.id, activeToken: activeToken))
+        XCTAssertTrue(MultiAccountStore.accounts.isEmpty, "every one was tried, and dropped")
     }
 
     @MainActor
@@ -125,7 +146,8 @@ final class MultiAccountSessionTests: XCTestCase {
         server.reply("/auth/me", token: other, #"{"user":\#(userJSON("usr_2"))}"#)
         let store = try await makeStore(through: server, token: rejected, cachedUser: user("usr_1"))
         await store.bootstrap()
-        XCTAssertEqual(store.phase, .signedOut)
+        XCTAssertEqual(store.user?.id, "usr_2", "the saved account took over")
+        XCTAssertNil(MultiAccountStore.token(for: "usr_1"))
 
         await store.signIn(identifier: "a", password: "password")
         XCTAssertEqual(store.user?.id, "usr_1")
@@ -188,6 +210,169 @@ final class MultiAccountSessionTests: XCTestCase {
         XCTAssertTrue(feed.forYou.postIds.isEmpty, "reset with the sign-out, not after the app hears of it")
     }
 
+    // MARK: Logging one account out (client 2026-10-08)
+
+    @MainActor
+    func test_loggingOutSwitchesToTheNextAccountAndKeepsTheOthers() async throws {
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        let b = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_b")
+        let c = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_c")
+        MultiAccountStore.upsert(token: c, user: try user("usr_c"))
+        MultiAccountStore.upsert(token: b, user: try user("usr_b"))
+        MultiAccountStore.upsert(token: a, user: try user("usr_a"))
+        let server = SessionStub()
+        server.reply("/auth/me", token: a, #"{"user":\#(userJSON("usr_a"))}"#)
+        server.reply("/auth/me", token: b, #"{"user":\#(userJSON("usr_b"))}"#)
+        server.reply("/auth/me", token: c, #"{"user":\#(userJSON("usr_c"))}"#)
+        server.reply("/auth/logout", token: a, #"{"ok":true}"#)
+        let store = try await makeStore(through: server, token: a, cachedUser: user("usr_a"))
+        await store.bootstrap()
+        XCTAssertEqual(store.user?.id, "usr_a")
+
+        await store.signOut()
+
+        XCTAssertEqual(store.user?.id, "usr_b", "the next account in the switcher's order")
+        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_b", "usr_c"], "only the account logged out goes")
+        let stored = await TokenStore.shared.read()
+        XCTAssertEqual(stored, b)
+    }
+
+    @MainActor
+    func test_aLateRejectionOfTheLoggedOutSessionLeavesTheNextAccountSignedIn() async throws {
+        // A request sent with A's token before the logout answers 401 after it.
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        let b = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_b")
+        MultiAccountStore.upsert(token: b, user: try user("usr_b"))
+        MultiAccountStore.upsert(token: a, user: try user("usr_a"))
+        let server = SessionStub()
+        server.reply("/auth/me", token: a, #"{"user":\#(userJSON("usr_a"))}"#)
+        server.reply("/auth/me", token: b, #"{"user":\#(userJSON("usr_b"))}"#)
+        server.reply("/auth/logout", token: a, #"{"ok":true}"#)
+        let store = try await makeStore(through: server, token: a, cachedUser: user("usr_a"))
+        await store.bootstrap()
+        await store.signOut()
+        XCTAssertEqual(store.user?.id, "usr_b")
+
+        NotificationCenter.default.post(
+            name: .lokipsUnauthorized, object: server.client,
+            userInfo: [HTTPClient.rejectedTokenKey: a, HTTPClient.rejectedWasCurrentKey: false]
+        )
+        try await Task.sleep(for: .milliseconds(200))
+
+        XCTAssertEqual(store.user?.id, "usr_b", "still signed in as B")
+        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_b"])
+        let stored = await TokenStore.shared.read()
+        XCTAssertEqual(stored, b)
+    }
+
+    @MainActor
+    func test_theSessionInUseTurnedDownSwitchesToTheNextAccount() async throws {
+        // A logged in elsewhere and reset the password there (every session of
+        // A's revoked): only A goes from this device.
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        let b = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_b")
+        MultiAccountStore.upsert(token: b, user: try user("usr_b"))
+        MultiAccountStore.upsert(token: a, user: try user("usr_a"))
+        let server = SessionStub()
+        server.reply("/auth/me", token: a, #"{"user":\#(userJSON("usr_a"))}"#)
+        server.reply("/auth/me", token: b, #"{"user":\#(userJSON("usr_b"))}"#)
+        let store = try await makeStore(through: server, token: a, cachedUser: user("usr_a"))
+        await store.bootstrap()
+        XCTAssertEqual(store.user?.id, "usr_a")
+
+        // Any request of A's now: the server says 401 for A's token.
+        server.reply("/feed", token: a, status: 401, #"{"error":"Unauthorized"}"#)
+        _ = try? await server.client.request(Endpoint(path: "/feed", method: .GET), as: EmptyJSON.self)
+        await eventually("B takes over") { store.user?.id == "usr_b" }
+
+        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_b"])
+        let stored = await TokenStore.shared.read()
+        XCTAssertEqual(stored, b)
+    }
+
+    @MainActor
+    func test_switchingToAnAccountWhoseSessionEndedStaysOnTheOneInUse() async throws {
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        let b = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_b")
+        MultiAccountStore.upsert(token: b, user: try user("usr_b"))
+        MultiAccountStore.upsert(token: a, user: try user("usr_a"))
+        let server = SessionStub()
+        server.reply("/auth/me", token: a, #"{"user":\#(userJSON("usr_a"))}"#)
+        server.reply("/auth/me", token: b, status: 401, #"{"error":"Unauthorized"}"#)
+        let store = try await makeStore(through: server, token: a, cachedUser: user("usr_a"))
+        await store.bootstrap()
+
+        await store.switchAccount(to: "usr_b")
+
+        XCTAssertEqual(store.user?.id, "usr_a", "back on A, never the sign-in screen")
+        XCTAssertEqual(MultiAccountStore.accounts.map(\.id), ["usr_a"], "B's dead session is dropped")
+        let stored = await TokenStore.shared.read()
+        XCTAssertEqual(stored, a)
+    }
+
+    @MainActor
+    func test_loggingOutTheOnlyAccountSignsOut() async throws {
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        MultiAccountStore.upsert(token: a, user: try user("usr_a"))
+        let server = SessionStub()
+        server.reply("/auth/me", token: a, #"{"user":\#(userJSON("usr_a"))}"#)
+        server.reply("/auth/logout", token: a, #"{"ok":true}"#)
+        let store = try await makeStore(through: server, token: a, cachedUser: user("usr_a"))
+        await store.bootstrap()
+
+        await store.signOut()
+
+        XCTAssertEqual(store.phase, .signedOut)
+        XCTAssertTrue(MultiAccountStore.accounts.isEmpty)
+        var stored = await TokenStore.shared.read()
+        for _ in 0..<100 where stored != nil {
+            try await Task.sleep(for: .milliseconds(20))
+            stored = await TokenStore.shared.read()
+        }
+        XCTAssertNil(stored, "the session's token is gone")
+    }
+
+    // MARK: HTTPClient: which session a 401 is about
+
+    @MainActor
+    func test_a401ForTheSessionInUseDeletesItAndSaysSo() async throws {
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        await TokenStore.shared.write(a)
+        let server = SessionStub()
+        server.reply("/feed", token: a, status: 401, #"{"error":"Unauthorized"}"#)
+        let heard = expectation(forNotification: .lokipsUnauthorized, object: server.client) { note in
+            note.userInfo?[HTTPClient.rejectedTokenKey] as? String == a
+                && note.userInfo?[HTTPClient.rejectedWasCurrentKey] as? Bool == true
+        }
+
+        _ = try? await server.client.request(Endpoint(path: "/feed", method: .GET), as: EmptyJSON.self)
+
+        await fulfillment(of: [heard], timeout: 2)
+        let stored = await TokenStore.shared.read()
+        XCTAssertNil(stored)
+    }
+
+    @MainActor
+    func test_a401ForAnEarlierSessionLeavesTheStoredOneAlone() async throws {
+        // Sent with A's token; by the time it's turned down, B is stored.
+        let a = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_a")
+        let b = jwt(expiresIn: 7 * 24 * 3600, sub: "usr_b")
+        await TokenStore.shared.write(a)
+        let server = SessionStub()
+        server.reply("/feed", token: a, status: 401, #"{"error":"Unauthorized"}"#)
+        server.beforeReply = { await TokenStore.shared.write(b) }
+        let heard = expectation(forNotification: .lokipsUnauthorized, object: server.client) { note in
+            note.userInfo?[HTTPClient.rejectedTokenKey] as? String == a
+                && note.userInfo?[HTTPClient.rejectedWasCurrentKey] as? Bool == false
+        }
+
+        _ = try? await server.client.request(Endpoint(path: "/feed", method: .GET), as: EmptyJSON.self)
+
+        await fulfillment(of: [heard], timeout: 2)
+        let stored = await TokenStore.shared.read()
+        XCTAssertEqual(stored, b, "the account switched to keeps its session")
+    }
+
     /// An AuthStore that signs in through `server`, on a device whose session
     /// token is `token` and whose last account shown is `cachedUser`.
     @MainActor
@@ -218,6 +403,12 @@ private final class SessionStub: Sendable {
     private let host = "\(UUID().uuidString.lowercased()).session.test"
     let client: HTTPClient
 
+    /// Runs before each reply is sent (a switch landing while a request is out).
+    var beforeReply: (@Sendable () async -> Void)? {
+        get { SessionStubProtocol.hook(for: host) }
+        set { SessionStubProtocol.setHook(newValue, for: host) }
+    }
+
     init() {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SessionStubProtocol.self]
@@ -238,9 +429,18 @@ private final class SessionStub: Sendable {
 private final class SessionStubProtocol: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var replies: [String: (Int, Data)] = [:]
+    nonisolated(unsafe) private static var hooks: [String: @Sendable () async -> Void] = [:]
 
     static func set(_ reply: (Int, Data), for key: String) {
         lock.withLock { replies[key] = reply }
+    }
+
+    static func hook(for host: String) -> (@Sendable () async -> Void)? {
+        lock.withLock { hooks[host] }
+    }
+
+    static func setHook(_ hook: (@Sendable () async -> Void)?, for host: String) {
+        lock.withLock { hooks[host] = hook }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -257,10 +457,31 @@ private final class SessionStubProtocol: URLProtocol {
         let (status, body) = reply ?? (404, Data(#"{"error":"NotFound"}"#.utf8))
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: body)
-        client?.urlProtocolDidFinishLoading(self)
+        let answer = Reply(protocol: self, response: response, body: body)
+        if let hook = Self.hook(for: host) {
+            Task { await hook(); answer.send() }
+        } else {
+            answer.send()
+        }
+    }
+
+    /// The answer to send, handed to the hook's task (URLProtocol isn't Sendable).
+    private final class Reply: @unchecked Sendable {
+        let urlProtocol: URLProtocol
+        let response: HTTPURLResponse
+        let body: Data
+        init(protocol: URLProtocol, response: HTTPURLResponse, body: Data) {
+            urlProtocol = `protocol`; self.response = response; self.body = body
+        }
+        func send() {
+            urlProtocol.client?.urlProtocol(urlProtocol, didReceive: response, cacheStoragePolicy: .notAllowed)
+            urlProtocol.client?.urlProtocol(urlProtocol, didLoad: body)
+            urlProtocol.client?.urlProtocolDidFinishLoading(urlProtocol)
+        }
     }
 
     override func stopLoading() {}
 }
+
+/// Any JSON object, for requests whose answer the tests don't read.
+private struct EmptyJSON: Decodable {}

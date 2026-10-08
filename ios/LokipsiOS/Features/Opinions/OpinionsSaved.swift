@@ -111,7 +111,7 @@ struct SavedOpinionsList: View {
             HStack(alignment: .top, spacing: 12) {
                 TopicMark(name: topic.name, data: topic.logoData)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue).lineLimit(1)
+                    TopicNameText(name: topic.name)
                     Text(topic.description)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(LokipsColor.ink)
@@ -156,5 +156,71 @@ struct SavedOpinionsList: View {
         .overlay(alignment: .bottom) { LokipsColor.line.frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved-opinion-\(opinion.id)")
+    }
+}
+
+/// A profile's L.Topics tab (client 2026-10-08, as on web and Android): the
+/// topics that account created, newest first, as the Opinions home's cards
+/// (`GET /opinions/topics?userId=`). A card opens its thread in Opinions;
+/// "Write opinion" writes in it from here. Light in either theme, like Saved's
+/// Opinions list — the cards are the Opinions screens' own.
+struct ProfileLTopicsList: View {
+    @Environment(\.opinionsStore) private var store
+    let userId: String
+    let isSelf: Bool
+    @State private var composeTopic: Topic?
+
+    var body: some View {
+        let topics = store.userTopics(userId)
+        let state = store.userTopicLists[userId]
+        VStack(spacing: 0) {
+            if topics.isEmpty {
+                switch state?.phase ?? .idle {
+                case .idle, .loading:
+                    ProgressView().padding(40).frame(maxWidth: .infinity)
+                case .failed(let message):
+                    EmptyStateView(
+                        systemImage: "exclamationmark.triangle",
+                        title: message,
+                        message: nil,
+                        action: ("Try again", { Task { await store.loadUserTopics(userId) } })
+                    )
+                    .padding(.top, 24)
+                case .loaded, .missing:
+                    EmptyStateView(
+                        systemImage: "bubble.left.and.bubble.right",
+                        title: "No L.Topics yet.",
+                        message: isSelf ? "L.Topics you start will show up here." : "L.Topics they start will show up here."
+                    )
+                    .padding(.top, 24)
+                }
+            } else {
+                ForEach(topics) { topic in
+                    TopicCard(store: store, topic: topic, open: { open(topic.id) }, compose: { composeTopic = topic })
+                        .onShown(threshold: 0.35) { store.noteTopicSeen(topic.id) }
+                }
+                if let cursor = state?.cursor {
+                    OpinionsMore(cursor: cursor, error: state?.moreError) { await store.loadMoreUserTopics(userId) }
+                        .padding(24)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
+        // Each time the tab shows: topics made or deleted since come and go.
+        .task(id: userId) { await store.loadUserTopics(userId) }
+        .sheet(item: $composeTopic) { topic in
+            ComposeView(store: store, topic: topic) { _ in
+                // Only from the sheet that posted it.
+                guard composeTopic?.id == topic.id else { return }
+                composeTopic = nil
+            }
+        }
+        .opinionsToast(store)
+    }
+
+    private func open(_ topicId: String) {
+        NotificationCenter.default.post(name: .lokipsOpenOpinion, object: nil, userInfo: ["topicId": topicId])
     }
 }

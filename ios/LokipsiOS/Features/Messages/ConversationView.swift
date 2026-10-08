@@ -31,6 +31,10 @@ struct ConversationView: View {
     @State private var otherDeliveredAt: Int64 = 0
 
     @State private var olderCursor: String?
+    /// The message that was first on screen when an older page was asked for:
+    /// the list goes back to it once the page is in, so loading older
+    /// messages adds them above instead of moving what was being read.
+    @State private var keepInView: String?
     @State private var hasOlder = false
     @State private var loadingOlder = false
 
@@ -229,9 +233,43 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    if isLoading && messages.isEmpty {
-                        ProgressView().padding(40)
-                    } else if messages.isEmpty {
+                    if hasOlder {
+                        loadOlderButton
+                    }
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                        let previous = index > 0 ? messages[index - 1] : nil
+                        if shouldShowDate(message: message, previous: previous) {
+                            dateSeparator(message.createdAt)
+                        }
+                        MessageBubbleView(
+                            message: message,
+                            previous: previous,
+                            viewerId: viewerId,
+                            otherName: otherName ?? otherUserName,
+                            otherDeliveredAt: otherDeliveredAt,
+                            quotedFor: { id in messages.first { $0.id == id } },
+                            onReply: { replyingTo = $0 },
+                            onLongPress: { actionTarget = $0 },
+                            onOpenPost: { openSharedPost($0) },
+                            onOpenImage: { viewerItem = ImageViewerItem(url: $0) }
+                        )
+                        .id(message.id)
+                    }
+                    Color.clear.frame(height: 1).id("bottom-anchor")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            }
+            // A chat opens at its latest messages and stays there while the
+            // photos and shared cards above them take their size (client
+            // 2026-10-08: it opened at the top of the page and scrolled down to
+            // them a moment later, every time, and didn't stay there).
+            .defaultScrollAnchor(.bottom)
+            .overlay {
+                if messages.isEmpty {
+                    if isLoading {
+                        ProgressView()
+                    } else {
                         VStack(spacing: 8) {
                             Text("✉️").font(.system(size: 40))
                             Text("Start a conversation with \(otherName ?? otherUserName ?? "them")")
@@ -241,40 +279,29 @@ struct ConversationView: View {
                                 .font(LokipsFont.sans(14))
                                 .foregroundStyle(.lokipsMuted)
                         }
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
-                        .padding(.vertical, 60)
-                    } else {
-                        if hasOlder {
-                            loadOlderButton
-                        }
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            let previous = index > 0 ? messages[index - 1] : nil
-                            if shouldShowDate(message: message, previous: previous) {
-                                dateSeparator(message.createdAt)
-                            }
-                            MessageBubbleView(
-                                message: message,
-                                previous: previous,
-                                viewerId: viewerId,
-                                otherName: otherName ?? otherUserName,
-                                otherDeliveredAt: otherDeliveredAt,
-                                quotedFor: { id in messages.first { $0.id == id } },
-                                onReply: { replyingTo = $0 },
-                                onLongPress: { actionTarget = $0 },
-                                onOpenPost: { openSharedPost($0) },
-                                onOpenImage: { viewerItem = ImageViewerItem(url: $0) }
-                            )
-                            .id(message.id)
-                        }
-                        Color.clear.frame(height: 1).id("bottom-anchor")
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
-            .onChange(of: messages.count) { _, _ in
-                withAnimation(.easeOut(duration: 0.2)) {
+            // An older page came in above: back to the message that was at the
+            // top, so what was being read stays put.
+            .onChange(of: messages.first?.id) { _, _ in
+                guard let id = keepInView else { return }
+                keepInView = nil
+                proxy.scrollTo(id, anchor: .top)
+            }
+            // A new latest message (one arriving, one sent): bring it into
+            // view. The first page lands there without a visible scroll, and
+            // an older page loading above never moves the list.
+            .onChange(of: messages.last?.id) { previous, latest in
+                guard latest != nil else { return }
+                if previous == nil {
                     proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    }
                 }
             }
         }
@@ -488,7 +515,10 @@ struct ConversationView: View {
             var byId: [String: Message] = [:]
             for m in page.messages { byId[m.id] = m }
             for m in messages { byId[m.id] = m }
+            let firstBefore = messages.first?.id
             messages = byId.values.sorted { $0.createdAt < $1.createdAt }
+            // Only when older messages did arrive above.
+            keepInView = messages.first?.id != firstBefore ? firstBefore : nil
             olderCursor = page.nextCursor
             hasOlder = page.nextCursor != nil
         } catch {

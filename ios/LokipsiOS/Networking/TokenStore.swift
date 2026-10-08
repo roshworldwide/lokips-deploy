@@ -46,6 +46,17 @@ actor TokenStore {
         #endif
     }
 
+    /// Deletes the stored token only while it is still `token`: a request
+    /// turned down after an account switch carried the account left's token,
+    /// and the one stored now (the account switched to) must stay. True when
+    /// it was the stored one.
+    @discardableResult
+    func deleteIfCurrent(_ token: String) async -> Bool {
+        guard await read() == token else { return false }
+        await delete()
+        return true
+    }
+
     func delete() async {
         #if canImport(KeychainAccess)
         try? keychain.remove(key)

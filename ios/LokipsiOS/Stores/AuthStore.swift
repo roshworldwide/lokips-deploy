@@ -33,6 +33,13 @@ final class AuthStore {
 
     private var sessionEpoch = 0
 
+    /// Sessions this store is done with — signed out here, or turned down and
+    /// already dealt with: a late 401 for one of them changes nothing.
+    @ObservationIgnored private var retiredTokens: Set<String> = []
+    /// Sessions whose own check is under way (a switch, a refresh): their 401
+    /// is handled where it lands, not again by the 401 notification.
+    @ObservationIgnored private var checkingTokens: Set<String> = []
+
     private var pendingPreviousUser: User?
 
     /// What `heldPhase` was when a held signup parked its pending phase there —
@@ -69,8 +76,9 @@ final class AuthStore {
             queue: .main
         ) { [weak self] note in
             let rejected = note.userInfo?[HTTPClient.rejectedTokenKey] as? String
+            let wasCurrent = note.userInfo?[HTTPClient.rejectedWasCurrentKey] as? Bool ?? false
             Task { @MainActor in
-                self?.forceSignOut(rejectedToken: rejected)
+                await self?.sessionRejected(token: rejected, wasCurrent: wasCurrent)
             }
         }
 
@@ -117,10 +125,12 @@ final class AuthStore {
 
     func refreshMe(silently: Bool = false) async {
         let epoch = sessionEpoch
-        guard await tokenStore.read() != nil else {
+        guard let token = await tokenStore.read() else {
             transition(to: .signedOut)
             return
         }
+        checkingTokens.insert(token)
+        defer { checkingTokens.remove(token) }
         do {
             let user = try await service.me()
             guard epoch == sessionEpoch else { return }
@@ -129,7 +139,7 @@ final class AuthStore {
             await refreshSavedAccount(user, createIfMissing: true)
         } catch APIError.unauthorized {
             guard epoch == sessionEpoch else { return }
-            forceSignOut()
+            await activeSessionEnded(token: token)
         } catch let error as APIError {
             guard epoch == sessionEpoch else { return }
             if !silently { lastError = error }
@@ -256,54 +266,132 @@ final class AuthStore {
     }
 
     func switchAccount(to id: String) async {
-        guard let token = MultiAccountStore.token(for: id) else { return }
-        if let leaving = user, leaving.id != id {
-            await refreshSavedAccount(leaving)
+        guard let account = MultiAccountStore.accounts.first(where: { $0.id == id }) else { return }
+        let previous = user
+        if let previous, previous.id != id {
+            await refreshSavedAccount(previous)
         }
+        guard await activate(account) == .rejected else { return }
+        // That account's session had ended (signed out on another device, a
+        // password reset there): it's dropped, and the app stays with the
+        // account it was on — never the sign-in screen while one is left.
+        ToastCenter.shared.show("@\(account.username) was signed out. Log in to add it again.",
+                                systemImage: "person.crop.circle.badge.exclamationmark")
+        if let previous, previous.id != id,
+           let saved = MultiAccountStore.accounts.first(where: { $0.id == previous.id }),
+           await activate(saved) == .active {
+            return
+        }
+        await continueWithNextAccount(after: id)
+    }
+
+    /// Logs this account out — this account only (client 2026-10-08: logging
+    /// one out logged every account on the device out). Its session is
+    /// revoked, and the next saved account, the first the switcher lists,
+    /// takes over; the sign-in screen only when none is left.
+    func signOut() async {
+        let leavingId = user?.id
+        if let token = await tokenStore.read() { retiredTokens.insert(token) }
+        if let leavingId { MultiAccountStore.remove(leavingId) }
+        try? await service.signOut()
+        await continueWithNextAccount(after: leavingId)
+    }
+
+    /// The server turned a session down (HTTPClient's 401 notification).
+    /// `wasCurrent`: it was the session in use, not one a request carried from
+    /// before a switch or a logout.
+    private func sessionRejected(token: String?, wasCurrent: Bool) async {
+        // A request without a session, or one this store is done with or
+        // checking itself: nothing more to do.
+        guard let token, !retiredTokens.contains(token), !checkingTokens.contains(token) else { return }
+        if wasCurrent {
+            await activeSessionEnded(token: token)
+        } else {
+            // Another account's session (a request from before a switch): only
+            // its saved row goes. The account in use is untouched.
+            retiredTokens.insert(token)
+            MultiAccountStore.removeByToken(token)
+        }
+    }
+
+    /// The account in use was turned away — signed out on another device, a
+    /// password reset there, the account gone. Only it goes: the next saved
+    /// account takes over, as when it logs out.
+    private func activeSessionEnded(token: String) async {
+        retiredTokens.insert(token)
+        let leaving = user
+        MultiAccountStore.removeByToken(token)
+        if let id = leaving?.id { MultiAccountStore.remove(id) }
+        await tokenStore.deleteIfCurrent(token)
+        if let leaving, !MultiAccountStore.accounts.isEmpty {
+            ToastCenter.shared.show("@\(leaving.username) was signed out.",
+                                    systemImage: "person.crop.circle.badge.exclamationmark")
+        }
+        await continueWithNextAccount(after: leaving?.id)
+    }
+
+    /// The next saved account that still has a session — newest first, the
+    /// switcher's order — becomes the one in use; one that doesn't is dropped
+    /// on the way. Signed out only when none is left.
+    private func continueWithNextAccount(after leavingId: String?) async {
+        var tried: Set<String> = []
+        if let leavingId { tried.insert(leavingId) }
+        while let next = MultiAccountStore.accounts.first(where: { !tried.contains($0.id) }) {
+            tried.insert(next.id)
+            switch await activate(next) {
+            case .active, .unavailable: return
+            case .rejected: continue
+            }
+        }
+        forceSignOut()
+    }
+
+    private enum Activation { case active, rejected, unavailable }
+
+    /// Makes `account` the one in use: its token stored, its profile fetched.
+    /// `.rejected` when its session has ended (the account is dropped),
+    /// `.unavailable` when the server couldn't be asked (sign-in screen, error
+    /// shown, saved accounts kept).
+    private func activate(_ account: SavedAccount) async -> Activation {
         sessionEpoch += 1
-        await tokenStore.write(token)
+        let epoch = sessionEpoch
+        await tokenStore.write(account.token)
         onAccountScopedReset?()
         cache.removeObject(forKey: userCacheKey)
         transition(to: .bootstrapping)
+        checkingTokens.insert(account.token)
+        defer { checkingTokens.remove(account.token) }
         do {
             let me = try await service.me()
+            // A later switch or sign-out took over meanwhile: it decides.
+            guard epoch == sessionEpoch else { return .active }
             transition(to: .signedIn(me))
             saveCachedUser(me)
-            MultiAccountStore.upsert(token: token, user: me)
+            MultiAccountStore.upsert(token: account.token, user: me)
+            return .active
         } catch APIError.unauthorized {
-            MultiAccountStore.remove(id)
-            await tokenStore.delete()
-            cache.removeObject(forKey: userCacheKey)
-            lastError = .unauthorized
-            transition(to: .signedOut)
+            retiredTokens.insert(account.token)
+            MultiAccountStore.remove(account.id)
+            await tokenStore.deleteIfCurrent(account.token)
+            return .rejected
         } catch let error as APIError {
+            guard epoch == sessionEpoch else { return .active }
             lastError = error
             transition(to: .signedOut)
+            return .unavailable
         } catch {
+            guard epoch == sessionEpoch else { return .active }
             lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
             transition(to: .signedOut)
+            return .unavailable
         }
     }
 
-    func signOut() async {
-        let leavingId = user?.id
-        if let leavingId { MultiAccountStore.remove(leavingId) }
-        try? await service.signOut()
-        if let fallback = MultiAccountStore.accounts.last(where: { $0.id != leavingId }) {
-            await switchAccount(to: fallback.id)
-        } else {
-            forceSignOut()
-        }
-    }
-
-    /// The session's saved account goes too: left behind, it reads as live until
-    /// its JWT expires and the login guard turns its owner away. HTTPClient has
-    /// already deleted a token the server rejected, so the lookup below finds
-    /// nothing; it's handed over, and the account in use goes by its id anyway.
-    private func forceSignOut(rejectedToken: String? = nil) {
+    /// The session's saved account goes too: left behind, it reads as live
+    /// until its JWT expires and the login guard turns its owner away.
+    private func forceSignOut() {
         sessionEpoch += 1
         if let id = user?.id { MultiAccountStore.remove(id) }
-        if let rejectedToken { MultiAccountStore.removeByToken(rejectedToken) }
         Task {
             if let token = await tokenStore.read() {
                 MultiAccountStore.removeByToken(token)

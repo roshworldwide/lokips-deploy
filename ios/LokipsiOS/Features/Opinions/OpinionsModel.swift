@@ -172,6 +172,16 @@ public enum OpinionsFormat {
 
     public static func score(up: Int, down: Int) -> Int { up - down }
 
+    /// Lokips (client 2026-10-08): a topic card's second line, "1 opinion ·
+    /// Created just now" — singular for one, the time lower-case mid-line, and
+    /// "Created …" kept on one line (no-break spaces) when the line wraps.
+    public static func topicMeta(opinions: Int, createdAt: Date, now: Date = .now) -> String {
+        let when = ago(createdAt, now: now)
+        let lowered = when.prefix(1).lowercased() + when.dropFirst()
+        let created = "Created \(lowered)".replacingOccurrences(of: " ", with: "\u{00A0}")
+        return "\(count(opinions)) \(opinions == 1 ? "opinion" : "opinions") · \(created)"
+    }
+
     /// The API's epoch milliseconds.
     static func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 }
@@ -281,6 +291,16 @@ public final class OpinionsStore {
     private(set) var savedOpinionIds: [String] = []
     private(set) var savedPhase: Phase = .idle
 
+    /// Lokips (client 2026-10-08): the L.Topics each profile's tab lists — the
+    /// ones that account created, newest first — by user id.
+    struct UserTopicsState: Equatable {
+        var ids: [String] = []
+        var cursor: String?
+        var phase: Phase = .idle
+        var moreError: String?
+    }
+    private(set) var userTopicLists: [String: UserTopicsState] = [:]
+
     /// The account's own opinion ID, from `GET /opinions/me`; nil until it loads.
     private(set) var viewer: Viewer?
 
@@ -329,6 +349,11 @@ public final class OpinionsStore {
 
     /// My Opinions, newest first.
     var mine: [Opinion] { mineIds.compactMap { opinionsById[$0] } }
+
+    /// The L.Topics `userId` created (their profile's tab), newest first.
+    func userTopics(_ userId: String) -> [Topic] {
+        userTopicLists[userId]?.ids.compactMap { topicsById[$0] } ?? []
+    }
 
     /// Saved → Opinions. Unsaving one drops it from here at once.
     var savedTopics: [Topic] { savedTopicIds.compactMap { topicsById[$0] }.filter(\.isSaved) }
@@ -380,6 +405,29 @@ public final class OpinionsStore {
     /// kept in `homeMoreError` for the list to show with Try again.
     func loadMoreHome() async {
         await loadMore(.home, cursor: homeCursor)
+    }
+
+    /// A profile's L.Topics: the first page, each time the tab shows (topics
+    /// made or deleted since come and go).
+    func loadUserTopics(_ userId: String) async {
+        if userTopicLists[userId]?.phase != .loaded {
+            userTopicLists[userId, default: UserTopicsState()].phase = .loading
+        }
+        do {
+            let page = try await service.topics(userId: userId)
+            put(page.topics)
+            userTopicLists[userId] = UserTopicsState(ids: page.topics.map(\.id), cursor: page.nextCursor, phase: .loaded)
+        } catch {
+            if Self.isCancellation(error) {
+                if userTopicLists[userId]?.phase == .loading { userTopicLists[userId]?.phase = .idle }
+            } else if userTopicLists[userId]?.phase != .loaded {
+                userTopicLists[userId]?.phase = .failed(Self.message(error, fallback: "Couldn't load L.Topics."))
+            }
+        }
+    }
+
+    func loadMoreUserTopics(_ userId: String) async {
+        await loadMore(.user(userId), cursor: userTopicLists[userId]?.cursor)
     }
 
     /// Loads the viewer's opinion ID unless it's here already. Never throws:
@@ -460,6 +508,8 @@ public final class OpinionsStore {
     private enum MoreList: Hashable {
         case home, mine
         case thread(String)
+        /// A profile's L.Topics, by user id.
+        case user(String)
     }
 
     /// Loads `list`'s page at `cursor` — or waits for that load if it's already
@@ -508,12 +558,18 @@ public final class OpinionsStore {
                 put(page.opinions)
                 threads[topicId]?.ids = ranked(Self.unique(current.ids + page.opinions.map(\.id)))
                 threads[topicId]?.cursor = page.nextCursor
+            case .user(let userId):
+                let page = try await service.topics(userId: userId, cursor: cursor)
+                guard let current = userTopicLists[userId], current.cursor == cursor else { return }
+                put(page.topics)
+                userTopicLists[userId]?.ids = Self.unique(current.ids + page.topics.map(\.id))
+                userTopicLists[userId]?.cursor = page.nextCursor
             }
         } catch {
             guard !Self.isCancellation(error), self.cursor(of: list) == cursor else { return }
             let fallback: String
             switch list {
-            case .home: fallback = "Couldn't load more topics."
+            case .home, .user: fallback = "Couldn't load more topics."
             case .mine: fallback = "Couldn't load more of your opinions."
             case .thread: fallback = "Couldn't load more opinions."
             }
@@ -526,6 +582,7 @@ public final class OpinionsStore {
         case .home: return homeCursor
         case .mine: return mineCursor
         case .thread(let topicId): return threads[topicId]?.cursor
+        case .user(let userId): return userTopicLists[userId]?.cursor
         }
     }
 
@@ -538,6 +595,8 @@ public final class OpinionsStore {
             if mineMoreError != error { mineMoreError = error }
         case .thread(let topicId):
             if let state = threads[topicId], state.moreError != error { threads[topicId]?.moreError = error }
+        case .user(let userId):
+            if let state = userTopicLists[userId], state.moreError != error { userTopicLists[userId]?.moreError = error }
         }
     }
 
@@ -895,6 +954,9 @@ public final class OpinionsStore {
         threads[id] = nil
         homeIds.removeAll { $0 == id }
         savedTopicIds.removeAll { $0 == id }
+        for (userId, state) in userTopicLists where state.ids.contains(id) {
+            userTopicLists[userId]?.ids.removeAll { $0 == id }
+        }
         pendingTopicViews.removeAll { $0 == id }
         removeOpinionsLocally(Set(opinionsById.values.filter { $0.topicId == id }.map(\.id)))
         if openRequest?.topicId == id { openRequest = nil }

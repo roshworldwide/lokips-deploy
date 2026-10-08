@@ -29,8 +29,8 @@ actor HTTPClient {
 
     func request<T: Decodable>(_ endpoint: Endpoint, as type: T.Type) async throws -> T {
         do {
-            let (data, response) = try await perform(endpoint)
-            return try await decode(T.self, from: data, response: response)
+            let (data, response, sentToken) = try await perform(endpoint)
+            return try await decode(T.self, from: data, response: response, sentToken: sentToken)
         } catch {
             await Self.reportAPIError(path: endpoint.path, error)
             throw error
@@ -91,8 +91,9 @@ actor HTTPClient {
         let url = baseURL.appendingPathComponent(path)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        if let token = await tokenStore.read() {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let sentToken = await tokenStore.read()
+        if let sentToken {
+            req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization")
         }
         let boundary = "Lokips-\(UUID().uuidString)"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -113,7 +114,7 @@ actor HTTPClient {
         do {
             let (data, response) = try await session.upload(for: req, from: body)
             Self.noteMaintenanceIfNeeded(data: data, response: response)
-            return try await decode(T.self, from: data, response: response)
+            return try await decode(T.self, from: data, response: response, sentToken: sentToken)
         } catch {
             let apiError = (error as? URLError).map(APIError.network) ?? error
             await Self.reportAPIError(path: path, apiError)
@@ -121,7 +122,8 @@ actor HTTPClient {
         }
     }
 
-    private func perform(_ endpoint: Endpoint) async throws -> (Data, URLResponse) {
+    /// The answer, and the session token the request went with (nil: none).
+    private func perform(_ endpoint: Endpoint) async throws -> (Data, URLResponse, String?) {
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent(endpoint.path),
             resolvingAgainstBaseURL: false
@@ -146,8 +148,9 @@ actor HTTPClient {
             req.timeoutInterval = timeout
         }
 
-        if endpoint.requiresAuth, let token = await tokenStore.read() {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let sentToken = endpoint.requiresAuth ? await tokenStore.read() : nil
+        if let sentToken {
+            req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization")
         }
 
         for (k, v) in endpoint.extraHeaders {
@@ -162,13 +165,15 @@ actor HTTPClient {
         do {
             let (data, response) = try await session.data(for: req)
             Self.noteMaintenanceIfNeeded(data: data, response: response)
-            return (data, response)
+            return (data, response, sentToken)
         } catch let urlError as URLError {
             throw APIError.network(urlError)
         }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data, response: URLResponse) async throws -> T {
+    private func decode<T: Decodable>(
+        _ type: T.Type, from data: Data, response: URLResponse, sentToken: String?
+    ) async throws -> T {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.invalidResponse
         }
@@ -191,15 +196,21 @@ actor HTTPClient {
             if HTTPClient.isCredentialPath(http.url?.path ?? "") {
                 throw APIError.invalidCredentials
             }
-            // Handed to the sign-out: it drops the saved account holding this
-            // session (MultiAccountStore), and once deleted the token can't be
-            // looked up there any more.
-            let rejected = await tokenStore.read()
-            await tokenStore.delete()
-            await MainActor.run {
+            // The session THIS request went with was turned down — not
+            // whatever is stored now: one sent before an account switch (or a
+            // logout) answers after it, and deleting the stored token then
+            // signed out the account switched to as well, and with it every
+            // account on the device (client 2026-10-08). So the stored token
+            // goes only if it's still this one, and AuthStore hears which it
+            // was and whether it was the one in use.
+            var wasCurrent = false
+            if let sentToken { wasCurrent = await tokenStore.deleteIfCurrent(sentToken) }
+            await MainActor.run { [wasCurrent] in
                 NotificationCenter.default.post(
                     name: .lokipsUnauthorized, object: self,
-                    userInfo: rejected.map { [HTTPClient.rejectedTokenKey: $0] }
+                    userInfo: sentToken.map {
+                        [HTTPClient.rejectedTokenKey: $0, HTTPClient.rejectedWasCurrentKey: wasCurrent] as [String: Any]
+                    }
                 )
             }
             throw APIError.unauthorized
@@ -241,6 +252,9 @@ extension HTTPClient {
     /// `.lokipsUnauthorized` carries the token the server turned down under
     /// this key (when one was stored); the client that got the 401 is its object.
     static let rejectedTokenKey = "rejectedToken"
+    /// …and under this one whether it was still the stored session (the account
+    /// in use) when the 401 came back.
+    static let rejectedWasCurrentKey = "rejectedWasCurrent"
 
     nonisolated static func isCredentialPath(_ path: String) -> Bool {
         path.range(

@@ -21,6 +21,10 @@ struct InboxView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                // The whole page, whatever is showing: the spinner and the
+                // empty state are only as tall as themselves, and the bar under
+                // them sat in the middle of the screen until the list loaded.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // On the list only: a chat (or anything else) pushed over it
                 // replaces the bar, as on Social.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -111,6 +115,10 @@ struct InboxView: View {
                 ForEach(conversations) { conv in
                     Button { openConversation(conv) } label: {
                         row(for: conv)
+                            // The whole row opens the chat: a plain button
+                            // only takes taps on what it draws, so the gap
+                            // beside a short preview ("📷 Photo") did nothing.
+                            .contentShape(Rectangle())
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .buttonStyle(.plain)

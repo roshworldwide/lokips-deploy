@@ -72,9 +72,11 @@ struct OpinionsService {
 
     // MARK: - Topics
 
-    /// Every topic, newest first (keyset-paged). There is no "featured" flag.
-    func topics(cursor: String? = nil, limit: Int? = nil) async throws -> TopicPage {
+    /// Every topic, newest first (keyset-paged) — or, given `userId`, the ones
+    /// that account created (a profile's L.Topics). There is no "featured" flag.
+    func topics(userId: String? = nil, cursor: String? = nil, limit: Int? = nil) async throws -> TopicPage {
         var query: [URLQueryItem] = []
+        if let userId { query.append(.init(name: "userId", value: userId)) }
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
         if let limit { query.append(.init(name: "limit", value: String(limit))) }
         return try await client.request(

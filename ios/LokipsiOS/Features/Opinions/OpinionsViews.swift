@@ -203,24 +203,35 @@ struct TopicCard: View {
     var open: () -> Void
     var compose: () -> Void
 
+    /// Lokips: "by (@handle) · 1 opinion · Created just now" — the handle in
+    /// the topic blue, the rest muted.
+    private var topicByline: Text {
+        let meta = Text(OpinionsFormat.topicMeta(opinions: topic.opinionCount, createdAt: topic.createdAt))
+            .foregroundStyle(LokipsColor.muted)
+        guard !topic.creatorHandle.isEmpty else { return meta }
+        return Text("by (@\(topic.creatorHandle))").fontWeight(.semibold).foregroundStyle(LokipsColor.blue)
+            + Text(" · ").foregroundStyle(LokipsColor.muted)
+            + meta
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 12) {
                         TopicMark(name: topic.name, data: topic.logoData)
+                        // Lokips (client 2026-10-08): the name always whole,
+                        // across the card's width; the creator and the
+                        // "N opinions · Created …" line small, under it, and
+                        // never cut off. The bold handle beside the name
+                        // squeezed long names down to "L.CricketvsFoot…".
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue).lineLimit(1)
-                            Text("\(OpinionsFormat.count(topic.opinionCount)) opinions · Created \(OpinionsFormat.ago(topic.createdAt))")
-                                .font(.subheadline)
-                                .foregroundStyle(LokipsColor.muted)
+                            TopicNameText(name: topic.name)
+                            topicByline
+                                .font(.caption)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 8)
-                        if !topic.creatorHandle.isEmpty {
-                            Text("by (@\(topic.creatorHandle))")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(LokipsColor.blue)
-                        }
+                        Spacer(minLength: 0)
                     }
                     Text(topic.description)
                         .font(.body.weight(.semibold))
@@ -391,11 +402,14 @@ struct ThreadView: View {
             ToolbarItem(placement: .principal) {
                 if let topic {
                     VStack(spacing: 0) {
-                        Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue).lineLimit(1)
+                        // Lokips (client 2026-10-08): whole, shrinking to fit.
+                        Text(topic.name).font(.headline).foregroundStyle(LokipsColor.blue)
+                            .lineLimit(1).minimumScaleFactor(0.5).allowsTightening(true)
                         if !topic.creatorHandle.isEmpty {
                             Text("by (@\(topic.creatorHandle))")
-                                .font(.caption.weight(.bold))
+                                .font(.caption2.weight(.semibold))
                                 .foregroundStyle(LokipsColor.blue)
+                                .lineLimit(1)
                         }
                     }
                 }
@@ -934,6 +948,29 @@ struct ComposeView: View {
                 postError = OpinionsStore.message(error, fallback: "Please try again.")
             }
         }
+    }
+}
+
+/// Lokips (client 2026-10-08): a topic's name, always whole. Long names step
+/// down a size at a time (17, 15, 13 pt) to stay on one line, and only past
+/// the smallest wrap onto more — never cut off with "…".
+struct TopicNameText: View {
+    let name: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(.headline)
+            line(.subheadline.weight(.semibold))
+            line(.footnote.weight(.semibold))
+            Text(name)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(LokipsColor.blue)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func line(_ font: Font) -> some View {
+        Text(name).font(font).foregroundStyle(LokipsColor.blue).lineLimit(1)
     }
 }
 
