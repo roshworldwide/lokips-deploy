@@ -31,11 +31,16 @@ import {
   HelpCircle,
   Globe,
   IndianRupee,
-  Menu
+  Menu,
+  PlayCircle,
+  MessageCircle,
 } from 'lucide-react';
+import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { listAccounts, type StoredAccount } from '@/lib/multiAccountStore';
 import { beginAddAccount } from '@/hooks/useAuth';
 import { useDoubleClickRefresh } from '@/hooks/useDoubleClickRefresh';
@@ -56,6 +61,8 @@ interface XLayoutProps {
 
 export function XLayout({ children }: XLayoutProps) {
   const { user, logout, switchAccount } = useAuth();
+  const { requireAuth, promptAuth } = useAuthGate();
+  const { t } = useLanguage();
   const [storedAccounts, setStoredAccounts] = useState<StoredAccount[]>([]);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -178,7 +185,9 @@ export function XLayout({ children }: XLayoutProps) {
   // Add swipe gesture for mobile sidebar (X.com style)
   useSwipeGesture({
     onSwipeRight: () => {
-      // Open sidebar on mobile
+      // Open sidebar on mobile. Signed out there's nothing in it to use, and
+      // an accidental swipe shouldn't throw up a login prompt — so ignore it.
+      if (!user) return;
       setShowLogoMenu(true);
     },
     onSwipeLeft: () => {
@@ -225,10 +234,12 @@ export function XLayout({ children }: XLayoutProps) {
   
   // Follow system handlers
   const handleFollow = (_userId: string) => {
+    if (!requireAuth('follow people')) return;
     setSuggestedUsers([]);
   };
-  
+
   const handleUserClick = (user: UserType) => {
+    if (!requireAuth('view profiles')) return;
     navigate(`/profile/${user.username}`);
   };
   
@@ -283,6 +294,31 @@ export function XLayout({ children }: XLayoutProps) {
   // Use shared navigation config
   const navigationItems = getNavigationItems(user?.username, (user as any)?.type);
 
+  /**
+   * Destinations a signed-out visitor may actually reach. Must stay in step
+   * with `PUBLIC_PATHS` in `App.tsx` — that list is what opens the route; this
+   * one only decides whether the click is worth intercepting.
+   */
+  const isPublicNavPath = (path: string) =>
+    path === ROUTE_PATHS.HOME || path === ROUTE_PATHS.SOCIAL;
+
+  /**
+   * Intercept a nav click that needs an account.
+   *
+   * Letting it through would also work — `ProtectedRoute` bounces to `/auth` —
+   * but that costs a route change and a re-render before the visitor learns
+   * why. Prompting on the spot is instant and keeps them on the feed if they
+   * dismiss it.
+   *
+   * Returns true when the click was swallowed, so callers can bail early.
+   */
+  const gateNavClick = (e: React.MouseEvent, path: string, label: string): boolean => {
+    if (isPublicNavPath(path)) return false;
+    if (requireAuth(`open ${label}`)) return false;
+    e.preventDefault();
+    return true;
+  };
+
   return (
     <div className="min-h-screen bg-background relative">
 
@@ -296,10 +332,15 @@ export function XLayout({ children }: XLayoutProps) {
         style={{ height: 'calc(52px + env(safe-area-inset-top))', paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="flex items-center justify-between px-4 h-full">
-          {/* Left: user avatar — opens the full navigation drawer */}
+          {/* Left: user avatar — opens the full navigation drawer.
+              Signed out there is no account to show and every row in that
+              drawer is gated, so it prompts instead of opening an empty one. */}
           <button
-            onClick={() => setShowLogoMenu(!showLogoMenu)}
-            aria-label="Open menu"
+            onClick={() => {
+              if (!requireAuth('use the menu')) return;
+              setShowLogoMenu(!showLogoMenu);
+            }}
+            aria-label={user ? 'Open menu' : 'Log in'}
             className="h-10 w-10 -ml-1 flex items-center justify-center rounded-full transition-colors"
           >
             <UserAvatar name={user?.name || 'U'} imageUrl={user?.avatar} size="sm" />
@@ -312,20 +353,31 @@ export function XLayout({ children }: XLayoutProps) {
             </div>
           </div>
           
-          {/* Right: Notification bell */}
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className="h-10 w-10 p-0 relative"
-            onClick={() => navigate(ROUTE_PATHS.NOTIFICATIONS)}
-          >
-            <Bell className="h-5 w-5" />
-            {unreadNotifications > 0 && (
-              <div className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
-                {unreadNotifications > 9 ? '9+' : unreadNotifications}
-              </div>
-            )}
-          </Button>
+          {/* Right: notification bell when signed in — otherwise the way in.
+              A signed-out visitor has no notifications to check, and this is
+              the top-right corner the whole anonymous-browsing flow points at. */}
+          {user ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-10 w-10 p-0 relative"
+              onClick={() => navigate(ROUTE_PATHS.NOTIFICATIONS)}
+            >
+              <Bell className="h-5 w-5" />
+              {unreadNotifications > 0 && (
+                <div className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </div>
+              )}
+            </Button>
+          ) : (
+            <button
+              onClick={() => promptAuth()}
+              className="lk-reset rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              Log in
+            </button>
+          )}
         </div>
       </div>
 
@@ -341,7 +393,12 @@ export function XLayout({ children }: XLayoutProps) {
             {/* Logo */}
             <div className="mb-8 mt-2 relative">
               <button
-                onClick={() => setShowLogoMenu(!showLogoMenu)}
+                onClick={() => {
+                  // Same drawer as the phone top bar — nothing in it works
+                  // without an account (see the avatar button above).
+                  if (!requireAuth('use the menu')) return;
+                  setShowLogoMenu(!showLogoMenu);
+                }}
                 className="flex items-center gap-3 hover:bg-accent/50 rounded-lg p-2 -m-2 transition-colors w-full"
               >
                 <div style={{width:36,height:36,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>
@@ -371,14 +428,15 @@ export function XLayout({ children }: XLayoutProps) {
                     <NavLink
                       key="services"
                       to="/services"
+                      onClick={(e) => { gateNavClick(e, '/services', 'Services'); }}
                       className={({ isActive }) =>
                         `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
                           isActive ? 'font-bold bg-accent' : 'font-medium'
                         }`
                       }
                     >
-                      <item.icon className="w-6 h-6" />
-                      <span className="text-xl">{item.label}</span>
+                      <item.icon className="w-6 h-6 shrink-0" />
+                      <span className="text-xl leading-normal">{t('nav.services', 'Services')}</span>
                     </NavLink>
                   );
                 }
@@ -388,11 +446,16 @@ export function XLayout({ children }: XLayoutProps) {
                   return (
                     <div key="more-menu" className="relative more-menu-container">
                       <button
-                        onClick={() => setShowMoreMenu(!showMoreMenu)}
-                        className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left"
+                        onClick={() => {
+                          // Every entry under "More" is account-only, so gate
+                          // the menu itself rather than each row inside it.
+                          if (!requireAuth('use those features')) return;
+                          setShowMoreMenu(!showMoreMenu);
+                        }}
+                        className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
                       >
-                        <item.icon className="w-6 h-6" />
-                        <span className="text-xl">{item.label}</span>
+                        <item.icon className="w-6 h-6 shrink-0" />
+                        <span className="text-xl leading-normal">{t('nav.more', 'More')}</span>
                       </button>
                       
                       {/* More Menu Dropdown */}
@@ -408,61 +471,50 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate(ROUTE_PATHS.SAVED);
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
                           >
-                            <Bookmark className="w-6 h-6" />
-                            <span className="text-xl">Saved</span>
+                            <Bookmark className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.saved', 'Saved')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/ads-office');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
                           >
-                            <Sparkles className="w-6 h-6" />
-                            <span className="text-xl">Ads Office</span>
+                            <Sparkles className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.ads_office', 'Ads Office')}</span>
                           </button>
-                          {/* Innovation temporarily hidden
-                          <button
-                            onClick={() => {
-                              navigate('/innovation');
-                              setShowMoreMenu(false);
-                            }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
-                          >
-                            <span className="text-xl">Innovation</span>
-                          </button>
-                          */}
                           <button
                             onClick={() => {
                               navigate('/dashboard');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
                           >
-                            <IndianRupee className="w-6 h-6" />
-                            <span className="text-xl">Dashboard</span>
+                            <IndianRupee className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.dashboard', 'Dashboard')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/help');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
                           >
-                            <HelpCircle className="w-6 h-6" />
-                            <span className="text-xl">Help Centre</span>
+                            <HelpCircle className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.help_centre', 'Help Centre')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/revenue-analytics');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left"
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
                           >
-                            <BarChart3 className="w-6 h-6" />
-                            <span className="text-xl">Revenue Analytics</span>
+                            <BarChart3 className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.revenue_analytics', 'Revenue Analytics')}</span>
                           </button>
                         </motion.div>
                       )}
@@ -480,6 +532,9 @@ export function XLayout({ children }: XLayoutProps) {
                       }`
                     }
                     onClick={(e) => {
+                      // Signed out: prompt in place rather than letting the
+                      // click navigate into a ProtectedRoute bounce.
+                      if (gateNavClick(e, itemPath, item.label)) return;
                       // Handle double-click refresh for Social and Web Network
                       if (isSocialItem) {
                         socialRefresh.handleDoubleClick();
@@ -503,7 +558,9 @@ export function XLayout({ children }: XLayoutProps) {
                         </div>
                       )}
                     </div>
-                    <span className="text-xl">{item.label}</span>
+                    <span className="text-xl leading-normal">
+                      {item.label === 'Web Network' ? 'Web Network' : t(item.translationKey || '', item.label)}
+                    </span>
                     {isRefreshing && (
                       <div className="ml-auto">
                         <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -515,10 +572,10 @@ export function XLayout({ children }: XLayoutProps) {
               
               <button
                 onClick={() => setShowPublishOptions(true)}
-                className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left"
+                className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
               >
-                <PlusCircle className="w-6 h-6" />
-                <span className="linkedin-body-lg">Publish</span>
+                <PlusCircle className="w-6 h-6 shrink-0" />
+                <span className="linkedin-body-lg leading-normal">{t('nav.publish', 'Publish')}</span>
               </button>
             </nav>
 
@@ -539,8 +596,8 @@ export function XLayout({ children }: XLayoutProps) {
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex-1">
-                        <p className="font-semibold">{user.name || user.username}</p>
-                        <p className="text-sm text-muted-foreground">@{user.username}</p>
+                        <p className="font-semibold leading-normal">{user.name || user.username}</p>
+                        <p className="text-sm text-muted-foreground leading-normal">@{user.username}</p>
                       </div>
                     </button>
                     
@@ -565,15 +622,13 @@ export function XLayout({ children }: XLayoutProps) {
                       <button
                         onClick={() => {
                           setShowProfileOptions(false);
-                          // Park the current account + clear the active session so
-                          // /auth renders a clean, unauthenticated slate.
                           beginAddAccount();
                           navigate('/auth?action=signup');
                         }}
                         className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                       >
                         <UserPlus className="w-5 h-5" />
-                        <span>Create new account</span>
+                        <span className="leading-normal">{t('nav.create_new_account', 'Create new account')}</span>
                       </button>
 
                       <button
@@ -585,7 +640,7 @@ export function XLayout({ children }: XLayoutProps) {
                         className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                       >
                         <LogIn className="w-5 h-5" />
-                        <span>Log into existing account</span>
+                        <span className="leading-normal">{t('nav.log_into_existing', 'Log into existing account')}</span>
                       </button>
                       
                       <button
@@ -596,7 +651,7 @@ export function XLayout({ children }: XLayoutProps) {
                         className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                       >
                         <RefreshCw className="w-5 h-5" />
-                        <span>Switch account</span>
+                        <span className="leading-normal">{t('nav.switch_account', 'Switch account')}</span>
                       </button>
                       
                       <div className="border-t border-border">
@@ -608,7 +663,7 @@ export function XLayout({ children }: XLayoutProps) {
                           className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                         >
                           <HelpCircle className="w-5 h-5" />
-                          <span>Help Centre</span>
+                          <span className="leading-normal">{t('nav.help_centre', 'Help Centre')}</span>
                         </button>
                         
                         <button
@@ -619,7 +674,7 @@ export function XLayout({ children }: XLayoutProps) {
                           className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                         >
                           <Settings className="w-5 h-5" />
-                          <span>Settings & Privacy</span>
+                          <span className="leading-normal">{t('nav.settings_privacy', 'Settings & Privacy')}</span>
                         </button>
                         
                         <button
@@ -631,7 +686,7 @@ export function XLayout({ children }: XLayoutProps) {
                           className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left text-destructive"
                         >
                           <LogOut className="w-5 h-5" />
-                          <span>Log out @{user.username}</span>
+                          <span className="leading-normal">{t('nav.log_out', 'Log out')} @{user.username}</span>
                         </button>
                       </div>
                     </motion.div>
@@ -645,13 +700,13 @@ export function XLayout({ children }: XLayoutProps) {
                     className="w-full rounded-full"
                   >
                     <LogIn className="w-4 h-4 mr-2" />
-                    Log in
+                    {t('auth.login', 'Log in')}
                   </Button>
                   <Button
                     onClick={() => navigate('/signup')}
                     className="w-full rounded-full"
                   >
-                    Sign up
+                    {t('auth.signup', 'Sign up')}
                   </Button>
                 </div>
               )}
@@ -663,23 +718,48 @@ export function XLayout({ children }: XLayoutProps) {
         <div className="flex-1 lg:ml-64 xl:ml-80">
           <div className="flex h-screen overflow-hidden">
             {/* Center Content */}
-            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[calc(52px_+_env(safe-area-inset-top))] lg:pt-0 pb-8 lg:pb-0`}>
+            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[calc(52px_+_env(safe-area-inset-top))] lg:pt-0 pb-20 lg:pb-0`}>
               {children}
             </div>
 
             {/* Right Sidebar - Show on home page, social page, and videos page */}
             {(isHomePage || isSocialPage || isVideosPage) && (
                 <div className="w-80 hidden lg:flex flex-col h-screen overflow-hidden sticky top-0">
+                  {/* Signed-out: the desktop "top right corner" sign-in entry.
+                      Desktop has no top bar, and this sidebar (`hidden lg:flex`)
+                      takes over exactly where the phone top bar stops
+                      (`lg:hidden`), so between them every width has a visible
+                      way in. */}
+                  {!user && (
+                    <div className="lk-reset flex-shrink-0 w-full px-4 pt-4 pb-2 flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => promptAuth()}
+                        className="rounded-full border border-border px-4 py-2 text-sm font-semibold transition-colors hover:bg-accent/50"
+                      >
+                        Log in
+                      </button>
+                      <button
+                        onClick={() => promptAuth()}
+                        className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                      >
+                        Sign up
+                      </button>
+                    </div>
+                  )}
+
                   {/* Fixed Search Bar - Never scrolls */}
                   <div className="flex-shrink-0 px-4 py-3 bg-background w-full">
-                    <button 
-                      onClick={() => navigate(ROUTE_PATHS.SEARCH)}
+                    <button
+                      onClick={() => {
+                        if (!requireAuth('search Lokips')) return;
+                        navigate(ROUTE_PATHS.SEARCH);
+                      }}
                       className="w-full relative"
                     >
                       <div className="relative">
                         <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <div className="pl-12 h-12 bg-muted/50 border-none rounded-full flex items-center text-muted-foreground hover:bg-muted/70 transition-colors cursor-pointer w-full">
-                          Search Lokips
+                        <div className="pl-12 h-12 bg-muted/50 border-none rounded-full flex items-center text-muted-foreground hover:bg-muted/70 transition-colors cursor-pointer w-full leading-normal">
+                          {t('nav.search_lokips', 'Search Lokips')}
                         </div>
                       </div>
                     </button>
@@ -692,7 +772,7 @@ export function XLayout({ children }: XLayoutProps) {
 
 {/* Who to Follow - Enhanced */}
                   <div className="bg-card rounded-2xl border border-black/20 p-4">
-                    <h3 className="text-xl font-bold mb-4">Who to follow</h3>
+                    <h3 className="text-xl font-bold mb-4 leading-normal">{t('nav.who_to_follow', 'Who to follow')}</h3>
                     <div className="space-y-3">
                       {/* Suggested users from API */}
                       {suggestedUsers.map((user) => (
@@ -706,23 +786,23 @@ export function XLayout({ children }: XLayoutProps) {
                           />
                           <div className="flex-1 cursor-pointer" onClick={() => handleUserClick(user)}>
                             <div className="flex items-center gap-1">
-                              <p className="font-semibold hover:underline">{user.name}</p>
+                              <p className="font-semibold hover:underline leading-normal">{user.name}</p>
                               {user.verified && <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center">
                                 <span className="text-primary-foreground text-xs">✓</span>
                               </div>}
                             </div>
-                            <p className="text-sm text-muted-foreground hover:underline">@{user.username}</p>
+                            <p className="text-sm text-muted-foreground hover:underline leading-normal">@{user.username}</p>
                           </div>
                           <Button
                             variant="outline"
                             size="sm"
-                            className="rounded-full border-black/20 hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors"
+                            className="rounded-full border-black/20 hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors leading-normal"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleFollow(user.id);
                             }}
                           >
-                            Follow
+                            {t('nav.follow', 'Follow')}
                           </Button>
                         </div>
                       ))}
@@ -735,18 +815,75 @@ export function XLayout({ children }: XLayoutProps) {
         </div>
       </div>
 
-      {/* Mobile navigation lives entirely in the slide-in drawer (hamburger in
-          the top bar). The old bottom tab bar was removed for a cleaner,
-          full-height content area on phones. A floating compose button keeps
-          posting one tap away. */}
+      {/* Floating Action Button (above bottom bar on mobile) */}
       <button
-        onClick={() => setShowPublishOptions(true)}
+        onClick={() => {
+          if (!requireAuth('post')) return;
+          setShowPublishOptions(true);
+        }}
         aria-label="Create"
-        className="lg:hidden fixed z-[55] right-4 bottom-5 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
-        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
+        className="lg:hidden fixed z-[55] right-4 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 76px)' }}
       >
         <Plus className="h-7 w-7" />
       </button>
+
+      {/* Mobile Bottom Navigation: Home, Clips, Opinions, Messages */}
+      <nav
+        className="lg:hidden fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-md border-t border-border flex justify-around items-center h-16 z-50 px-2"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <NavLink
+          to={ROUTE_PATHS.HOME}
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center w-full h-full gap-0.5 transition-colors ${
+              isActive ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`
+          }
+        >
+          <Home className="w-5 h-5 shrink-0" />
+          <span className="text-[11px] leading-normal truncate">{t('bottom_nav.home', 'Home')}</span>
+        </NavLink>
+
+        <NavLink
+          to={ROUTE_PATHS.VIDEOS}
+          onClick={(e) => { gateNavClick(e, ROUTE_PATHS.VIDEOS, 'Clips'); }}
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center w-full h-full gap-0.5 transition-colors ${
+              isActive ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`
+          }
+        >
+          <PlayCircle className="w-5 h-5 shrink-0" />
+          <span className="text-[11px] leading-normal truncate">Clips</span>
+        </NavLink>
+
+        <NavLink
+          to={ROUTE_PATHS.OPINIONS}
+          onClick={(e) => { gateNavClick(e, ROUTE_PATHS.OPINIONS, 'Opinions'); }}
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center w-full h-full gap-0.5 transition-colors ${
+              isActive ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`
+          }
+        >
+          <OpinionsIcon className="w-5 h-5 shrink-0" />
+          <span className="text-[11px] leading-normal truncate">Opinions</span>
+        </NavLink>
+
+        <NavLink
+          to={ROUTE_PATHS.MESSAGES}
+          onClick={(e) => { gateNavClick(e, ROUTE_PATHS.MESSAGES, 'Messages'); }}
+          className={({ isActive }) =>
+            `flex flex-col items-center justify-center w-full h-full gap-0.5 transition-colors ${
+              isActive ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
+            }`
+          }
+        >
+          <MessageCircle className="w-5 h-5 shrink-0" />
+          <span className="text-[11px] leading-normal truncate">{t('bottom_nav.messages', 'Messages')}</span>
+        </NavLink>
+      </nav>
 
       {/* Logo Dropdown Menu - Rendered at root level for proper z-index */}
       <LogoDropdownMenu 
@@ -760,7 +897,7 @@ export function XLayout({ children }: XLayoutProps) {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg mx-4 shadow-2xl">
             <div className="flex items-center justify-between p-6 border-b border-border">
-              <h2 className="text-xl font-bold">What would you like to publish?</h2>
+              <h2 className="text-xl font-bold leading-normal">{t('nav.publish_options_title', 'What would you like to publish?')}</h2>
               <Button
                 variant="ghost"
                 size="sm"
@@ -779,12 +916,12 @@ export function XLayout({ children }: XLayoutProps) {
                 }}
                 className="w-full flex items-center gap-4 p-4 rounded-xl hover:bg-accent/50 transition-colors text-left"
               >
-                <div className="w-14 h-14 bg-primary-foreground/20 rounded-xl flex items-center justify-center">
+                <div className="w-14 h-14 bg-primary-foreground/20 rounded-xl flex items-center justify-center shrink-0">
                   <Upload className="w-7 h-7" />
                 </div>
                 <div className="text-left flex-1">
-                  <h3 className="font-bold text-lg">Publish Your AI Tools/Projects</h3>
-                  <p className="text-sm opacity-90">Publish Your AI Tools & Projects to Web Network or Profile</p>
+                  <h3 className="font-bold text-lg leading-normal">{t('nav.publish_tools_title', 'Publish Your AI Tools/Projects')}</h3>
+                  <p className="text-sm opacity-90 leading-normal">{t('nav.publish_tools_desc', 'Publish Your AI Tools & Projects to Web Network or Profile')}</p>
                 </div>
               </button>
               
@@ -801,12 +938,12 @@ export function XLayout({ children }: XLayoutProps) {
                 }}
                 className="w-full flex items-center gap-4 p-4 rounded-xl hover:bg-accent/50 transition-colors text-left"
               >
-                <div className="w-14 h-14 bg-primary-foreground/20 rounded-xl flex items-center justify-center">
+                <div className="w-14 h-14 bg-primary-foreground/20 rounded-xl flex items-center justify-center shrink-0">
                   <Plus className="w-7 h-7" />
                 </div>
                 <div className="text-left flex-1">
-                  <h3 className="font-bold text-lg">Post</h3>
-                  <p className="text-sm opacity-90">Share your thoughts, updates, insights with Everyone</p>
+                  <h3 className="font-bold text-lg leading-normal">{t('nav.publish_post_title', 'Post')}</h3>
+                  <p className="text-sm opacity-90 leading-normal">{t('nav.publish_post_desc', 'Share your thoughts, updates, insights with Everyone')}</p>
                 </div>
               </button>
             </div>
@@ -833,8 +970,8 @@ export function XLayout({ children }: XLayoutProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6 border-b border-border">
-              <h2 className="text-2xl font-bold">Switch Account</h2>
-              <p className="text-sm text-muted-foreground mt-1">Select an account to switch to</p>
+              <h2 className="text-2xl font-bold leading-normal">{t('nav.switch_account_title', 'Switch Account')}</h2>
+              <p className="text-sm text-muted-foreground mt-1 leading-normal">{t('nav.switch_account_subtitle', 'Select an account to switch to')}</p>
             </div>
 
             <div className="p-4 space-y-2">
@@ -843,8 +980,8 @@ export function XLayout({ children }: XLayoutProps) {
                 if (others.length === 0) {
                   return (
                     <div className="text-center py-8 text-muted-foreground">
-                      <p>No other accounts found.</p>
-                      <p className="text-sm mt-2">Log into another account to see it here.</p>
+                      <p className="leading-normal">{t('nav.no_other_accounts', 'No other accounts found.')}</p>
+                      <p className="text-sm mt-2 leading-normal">{t('nav.log_in_another', 'Log into another account to see it here.')}</p>
                     </div>
                   );
                 }

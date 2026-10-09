@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, TrendingUp, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2, Clapperboard } from 'lucide-react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { ROUTE_PATHS, Post } from '@/lib/index';
 import { cn } from '@/lib/utils';
@@ -33,6 +34,7 @@ const CLIPS_GRID = 21;
 
 const SearchPage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedQuery = useDebounce(searchQuery, 300);
   const [isSearching, setIsSearching] = useState(false);
@@ -60,9 +62,9 @@ const SearchPage: React.FC = () => {
 
   // Tab configuration
   const tabs = [
-    { id: 'trending', label: 'Trending', icon: TrendingUp },
-    { id: 'news', label: 'News', icon: Newspaper },
-    { id: 'clips', label: 'Clips', icon: Clapperboard },
+    { id: 'trending', label: t('search.trending', 'Trending'), icon: TrendingUp },
+    { id: 'news', label: t('search.news', 'News'), icon: Newspaper },
+    { id: 'clips', label: t('search.clips', 'Clips'), icon: Clapperboard },
   ];
 
   // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
@@ -345,7 +347,7 @@ const SearchPage: React.FC = () => {
                   }
                   <input
                     type="text"
-                    placeholder="Search for people, topics, or AI tools..."
+                    placeholder={t('search.search_lokips', 'Search Lokips')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-10 py-3 bg-muted rounded-full border-0 focus:ring-2 focus:ring-primary focus:outline-none"

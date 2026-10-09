@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { requestPasswordReset, confirmPasswordResetCode } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ForgotPasswordProps {
   onBack: () => void;
@@ -8,6 +9,7 @@ interface ForgotPasswordProps {
 }
 
 export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
+  const { t } = useLanguage();
   const [step, setStep] = useState<'find' | 'code' | 'newpass' | 'done'>('find');
   const [identifier, setIdentifier] = useState(''); // email or phone
   const [code, setCode] = useState(['', '', '', '', '', '']);
@@ -96,14 +98,14 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
       {step === 'find' && (
         <>
           <div style={{ fontSize: 48, marginBottom: 16 }}>🔑</div>
-          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>Find your account</h2>
+          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>{t('auth.find_account', 'Find your account')}</h2>
           <p style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>
-            Enter your email or phone number
+            {t('auth.enter_email_or_phone', 'Enter your email or phone number')}
           </p>
           
           <input
             type="text"
-            placeholder="Email or phone number"
+            placeholder={t('auth.email_or_phone', 'Email or phone number')}
             value={identifier}
             onChange={(e) => { setIdentifier(e.target.value); setError(''); }}
             style={{
@@ -124,14 +126,14 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
               cursor: identifier.trim() ? 'pointer' : 'not-allowed', marginTop: 8,
             }}
           >
-            Find Account
+            {t('auth.find_account', 'Find Account')}
           </button>
           
           <button onClick={onBack} style={{
             background: 'none', border: 'none', color: '#536471',
             fontSize: 14, cursor: 'pointer', marginTop: 12
           }}>
-            ← Back to login
+            ← {t('auth.login', 'Back to login')}
           </button>
         </>
       )}
@@ -139,9 +141,9 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
       {step === 'code' && (
         <>
           <div style={{ fontSize: 48, marginBottom: 16 }}>📬</div>
-          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>Enter reset code</h2>
+          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>{t('auth.enter_otp', 'Enter reset code')}</h2>
           <p style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>
-            We sent a code to your email and phone number
+            {t('auth.code_sent_info', 'We sent a code to your email and phone number')}
           </p>
           
           <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 16 }}>
@@ -168,7 +170,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
             width: '100%', padding: '12px', borderRadius: 9999, background: '#1D9BF0',
             color: '#FFFFFF', fontSize: 15, fontWeight: 700, border: 'none', cursor: 'pointer',
           }}>
-            Verify Code
+            {t('auth.verify', 'Verify Code')}
           </button>
         </>
       )}
@@ -176,12 +178,12 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
       {step === 'newpass' && (
         <>
           <div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div>
-          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>Create new password</h2>
-          <p style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>Must be at least 6 characters</p>
+          <h2 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>{t('auth.create_new_password', 'Create new password')}</h2>
+          <p style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>{t('auth.min_chars', 'Must be at least 6 characters')}</p>
           
           <input
             type="password"
-            placeholder="New password"
+            placeholder={t('auth.password', 'New password')}
             value={newPassword}
             onChange={(e) => { setNewPassword(e.target.value); setError(''); }}
             style={{
@@ -191,7 +193,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
           />
           <input
             type="password"
-            placeholder="Confirm new password"
+            placeholder={t('auth.password', 'Confirm new password')}
             value={confirmPassword}
             onChange={(e) => { setConfirmPassword(e.target.value); setError(''); }}
             style={{
@@ -207,7 +209,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
             color: '#FFFFFF', fontSize: 15, fontWeight: 700, border: 'none', cursor: 'pointer', marginTop: 8,
             opacity: busy ? 0.7 : 1,
           }}>
-            Reset Password
+            {t('auth.reset_password', 'Reset Password')}
           </button>
         </>
       )}

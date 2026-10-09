@@ -22,11 +22,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { useToast } from '@/hooks/use-toast';
 import { SEO } from '@/components/SEO';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export default function Login() {
   const navigate = useNavigate();
   const { signIn } = useAuth();
   const { toast } = useToast();
+  const { t } = useLanguage();
   const notifyComingSoon = (provider: string) => {
     toast({
       title: `${provider} sign-in coming soon`,
@@ -161,7 +163,7 @@ export default function Login() {
           <Card className="border-2 shadow-2xl">
             <CardHeader className="space-y-4">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-2xl">Sign In</CardTitle>
+                <CardTitle className="text-2xl">{t('auth.login', 'Sign In')}</CardTitle>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -169,12 +171,12 @@ export default function Login() {
                   className="gap-2"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  Back
+                  {t('common.back', 'Back')}
                 </Button>
               </div>
               
               <p className="text-muted-foreground">
-                Welcome back! Please sign in to your account.
+                {t('auth.welcome_back', 'Welcome back! Please sign in to your account.')}
               </p>
 
               {/* Login Method Toggle */}
@@ -186,7 +188,7 @@ export default function Login() {
                   className="flex-1 gap-2"
                 >
                   <Mail className="w-4 h-4" />
-                  Email
+                  {t('auth.email', 'Email')}
                 </Button>
                 <Button
                   variant={loginMethod === 'phone' ? 'default' : 'ghost'}
@@ -195,7 +197,7 @@ export default function Login() {
                   className="flex-1 gap-2"
                 >
                   <Phone className="w-4 h-4" />
-                  Phone
+                  {t('auth.phone', 'Phone')}
                 </Button>
               </div>
             </CardHeader>
@@ -210,7 +212,7 @@ export default function Login() {
                 {/* Email/Phone Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">
-                    {loginMethod === 'email' ? 'Email Address' : 'Phone Number'}
+                    {loginMethod === 'email' ? t('auth.email', 'Email Address') : t('auth.phone', 'Phone Number')}
                   </label>
                   <div className="relative">
                     {loginMethod === 'email' ? (
@@ -220,7 +222,7 @@ export default function Login() {
                     )}
                     <Input
                       type={loginMethod === 'email' ? 'email' : 'tel'}
-                      placeholder={loginMethod === 'email' ? 'Enter your email' : 'Enter your phone number'}
+                      placeholder={loginMethod === 'email' ? t('auth.email', 'Enter your email') : t('auth.phone', 'Enter your phone number')}
                       value={loginMethod === 'email' ? formData.email : formData.phone}
                       onChange={(e) => handleInputChange(loginMethod, e.target.value)}
                       className="pl-10 h-12"
@@ -231,12 +233,12 @@ export default function Login() {
 
                 {/* Password Input */}
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Password</label>
+                  <label className="text-sm font-medium">{t('auth.password', 'Password')}</label>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                       type={showPassword ? 'text' : 'password'}
-                      placeholder="Enter your password"
+                      placeholder={t('auth.password', 'Enter your password')}
                       value={formData.password}
                       onChange={(e) => handleInputChange('password', e.target.value)}
                       className="pl-10 pr-10 h-12"
@@ -265,7 +267,7 @@ export default function Login() {
                     Remember me
                   </label>
                   <Button variant="link" size="sm" className="p-0 h-auto">
-                    Forgot password?
+                    {t('auth.forgot_password', 'Forgot password?')}
                   </Button>
                 </div>
 
@@ -278,10 +280,10 @@ export default function Login() {
                   {isLoading ? (
                     <div className="flex items-center gap-2">
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Signing in...
+                      {t('common.loading', 'Signing in...')}
                     </div>
                   ) : (
-                    'Sign In'
+                    t('auth.login', 'Sign In')
                   )}
                 </Button>
               </form>
@@ -319,12 +321,12 @@ export default function Login() {
               {/* Sign Up Link */}
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
-                  Don't have an account?{' '}
+                  {t('auth.dont_have_account', "Don't have an account?")}{' '}
                   <Link 
                     to={ROUTE_PATHS.SIGNUP} 
                     className="font-medium text-primary hover:underline"
                   >
-                    Sign up for free
+                    {t('auth.signup', 'Sign up for free')}
                   </Link>
                 </p>
               </div>

@@ -6,6 +6,8 @@ import { PostSuccessNotification } from '@/components/PostSuccessNotification';
 
 import { TrendingTopics } from '@/components/TrendingTopics';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuthGate } from '@/contexts/AuthGateContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { SEO } from '@/components/SEO';
 import { motion, AnimatePresence } from 'framer-motion';
 import { InlinePostCreator } from '@/components/InlinePostCreator';
@@ -55,6 +57,8 @@ import { dedupeFeedPosts } from '@/lib/feedOrder';
 export default function Social() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { requireAuth } = useAuthGate();
+  const { t } = useLanguage();
   const {
     getPostsForUser,
     getPersonalizedFeed,
@@ -153,6 +157,16 @@ export default function Social() {
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
     const isOnboarding = currentUser && (!currentUser.interests || currentUser.interests.length === 0);
 
+    // A deep link opens the post detail without ever passing through
+    // `onPostClick`, so it needs the same gate — otherwise `?post=<id>` is a
+    // way around it. Clearing the param stops the prompt re-firing as the feed
+    // re-renders.
+    if (postId && !user) {
+      requireAuth('open posts and reply');
+      setSearchParams({});
+      return;
+    }
+
     if (postId && allPosts.length > 0 && !isOnboarding) {
       const post = allPosts.find(p => p.id === postId);
       if (post) {
@@ -178,7 +192,7 @@ export default function Social() {
         setSearchParams({});
       }
     }
-  }, [searchParams, allPosts, setSearchParams]);
+  }, [searchParams, allPosts, setSearchParams, user, requireAuth]);
   
   // Handle scroll restoration using the XLayout scroll container
   useEffect(() => {
@@ -719,7 +733,7 @@ export default function Social() {
               }`}
               style={activeTab === 'social' ? { backgroundColor: '#296cd8', color: '#FFFFFF', transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' } : {}}
             >
-              Social
+              {t('nav.social', 'Social')}
             </button>
             <button
               onClick={() => {
@@ -785,13 +799,18 @@ export default function Social() {
         />
       )}
 
-      {/* Inline Post Creator - X.com Style - HIDDEN ON MOBILE */}
+      {/* Inline Post Creator - X.com Style - HIDDEN ON MOBILE.
+          Signed out, expanding the composer prompts for an account instead —
+          cheaper than letting someone type a post they can't publish. */}
       <div className="hidden lg:block">
-        <InlinePostCreator 
+        <InlinePostCreator
           onSubmit={handlePostSubmit}
           onCancel={() => setIsPostExpanded(false)}
           isExpanded={isPostExpanded}
-          onExpand={() => setIsPostExpanded(true)}
+          onExpand={() => {
+            if (!requireAuth('post')) return;
+            setIsPostExpanded(true);
+          }}
         />
       </div>
 
@@ -844,6 +863,9 @@ export default function Social() {
                   <PostCard
                     post={post}
                     onPostClick={() => {
+                      // Reading the feed is public; opening a post is not —
+                      // the detail view carries replies and the full action bar.
+                      if (!requireAuth('open posts and reply')) return;
                       const scrollContainer = document.getElementById('main-scroll-container');
                       const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
                       sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());
@@ -911,10 +933,10 @@ export default function Social() {
             fontSize: 22, margin: '0 auto 12px',
           }}>✓</div>
           <h3 style={{ fontSize: 18, fontWeight: 700, color: 'var(--foreground)', margin: '0 0 6px' }}>
-            You're all caught up
+            {t('feed.caught_up_title', "You're all caught up")}
           </h3>
           <p style={{ fontSize: 14, color: 'var(--muted-foreground)', margin: '0 0 16px' }}>
-            You have seen all new posts. Refresh for more content.
+            {t('feed.caught_up_desc', 'You have seen all new posts. Refresh for more content.')}
           </p>
           <button
             onClick={() => triggerFeedRefresh(true)}
@@ -943,7 +965,7 @@ export default function Social() {
                 animation: 'spin 0.8s linear infinite',
               }} />
             )}
-            {isFeedRefreshing ? 'Refreshing…' : 'Refresh Feed'}
+            {isFeedRefreshing ? t('feed.refreshing', 'Refreshing…') : t('feed.refresh_feed', 'Refresh Feed')}
           </button>
         </div>
         </div>

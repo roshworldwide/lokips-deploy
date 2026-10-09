@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useToast } from '@/hooks/use-toast';
 import { toast } from 'sonner';
 import { SEO } from '@/components/SEO';
@@ -231,6 +232,7 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
   activeConvId: string | null;
   onNew: () => void;
 }) {
+  const { t } = useLanguage();
   const [filter, setFilter] = useState('');
 
   const filtered = conversations.filter((c) => {
@@ -246,7 +248,7 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 20, fontWeight: 700, color: '#0F1419' }}>Messages</span>
+          <span style={{ fontSize: 20, fontWeight: 700, color: '#0F1419' }}>{t('messages.title', 'Messages')}</span>
           <button
             onClick={onNew}
             style={{
@@ -257,7 +259,7 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
           >+</button>
         </div>
         <input
-          placeholder="Search messages..."
+          placeholder={t('messages.search_messages', 'Search messages...')}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           style={{
@@ -275,15 +277,15 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
         ) : filtered.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '60px 20px' }}>
             <div style={{ fontSize: 48, marginBottom: 16 }}>✉️</div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 8 }}>No messages yet</div>
-            <div style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>Start a conversation!</div>
+            <div style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 8 }}>{t('messages.no_messages', 'No messages yet')}</div>
+            <div style={{ fontSize: 14, color: '#536471', marginBottom: 20 }}>{t('messages.write_message', 'Start a conversation!')}</div>
             <button
               onClick={onNew}
               style={{
                 padding: '10px 24px', borderRadius: 9999, background: '#1D9BF0',
                 color: '#fff', fontSize: 15, fontWeight: 700, border: 'none', cursor: 'pointer',
               }}
-            >New Message</button>
+            >{t('messages.new_message', 'New Message')}</button>
           </div>
         ) : filtered.map((conv) => {
           const other = getOtherParticipant(conv, myId);
@@ -519,6 +521,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   markRead: (id: string) => void;
   onBack: () => void;
 }) {
+  const { t } = useLanguage();
   const { toast: uiToast } = useToast();
   const navigate = useNavigate();
   const { messages, participants, loading, loadingOlder, hasOlder, loadOlderMessages, sendMessage, dropMessage, tombstoneMessage } = useChat(convId);
@@ -917,7 +920,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Type a message..."
+          placeholder={t('messages.type_message', 'Type a message...')}
           rows={1}
           style={{
             flex: 1, resize: 'none', border: '1px solid #EFF3F4', borderRadius: 20,
@@ -950,6 +953,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 export default function MessagesPage() {
   const location = useLocation();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const { conversations, loading, markRead, openWith, refresh } = useInbox();
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showNewMessage, setShowNewMessage] = useState(false);
@@ -1017,9 +1021,9 @@ export default function MessagesPage() {
   ) : (
     <div className="flex flex-col items-center justify-center h-full p-10">
       <div className="text-6xl mb-5">✉️</div>
-      <div className="text-2xl font-bold text-foreground mb-2">Select a message</div>
+      <div className="text-2xl font-bold text-foreground mb-2">{t('messages.start_conversation', 'Select a message')}</div>
       <div className="text-sm text-muted-foreground text-center max-w-md">
-        Choose from your existing conversations or start a new one.
+        {t('messages.start_conversation_desc', 'Choose from your existing conversations or start a new one.')}
       </div>
     </div>
   );

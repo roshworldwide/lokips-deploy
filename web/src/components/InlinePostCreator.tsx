@@ -4,6 +4,7 @@ import { MentionInput } from './MentionInput';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useToast } from '@/hooks/use-toast';
 import { useComposerMedia } from '@/components/composer/useComposerMedia';
 import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
@@ -23,6 +24,7 @@ interface InlinePostCreatorProps {
 
 export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: InlinePostCreatorProps) {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const { toast } = useToast();
   const [content, setContent] = useState('');
   // Media + code snippets live in the shared composer hook so the post composer
@@ -216,7 +218,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               <MentionInput
                 value={content}
                 onChange={(val) => setContent(val)}
-                placeholder="What's Going on?"
+                placeholder={t('feed.what_is_happening', "What's Going on?")}
                 className="w-full resize-none border-none outline-none bg-transparent text-xl placeholder:text-muted-foreground/60"
                 style={{ fontSize: '20px', lineHeight: '1.5' }}
                 minHeight={120}
@@ -233,7 +235,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
                   onClick={() => handleReset(false)}
                   className="rounded-full"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </Button>
               )}
               <Button
@@ -242,7 +244,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
                 className="rounded-full px-6 font-semibold"
               >
                 {media.uploading > 0 && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
-                {schedule ? 'Schedule' : threadPosts.length > 0 ? 'Post All' : 'Post'}
+                {schedule ? t('feed.schedule', 'Schedule') : threadPosts.length > 0 ? t('feed.post_all', 'Post All') : t('feed.post', 'Post')}
               </Button>
             </div>
           </div>

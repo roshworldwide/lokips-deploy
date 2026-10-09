@@ -4,6 +4,7 @@ import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, Share2 } from 'lucid
 import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { SendPostDialog } from '@/components/SendPostDialog';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
 import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
 import { measureAspect, objectFitFor, type MediaShape } from '@/lib/mediaAspect';
@@ -171,6 +172,7 @@ function ReelScrubber({
 }
 
 function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
+  const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   // Mirrors the element's own paused flag via onPlay/onPause, so the Play
   // overlay always matches reality (blocked autoplay included) instead of a
@@ -457,7 +459,7 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
           }}
         >
           <VolumeX style={{ width: 16, height: 16 }} />
-          Tap to unmute
+          {t('clips.tap_to_unmute', 'Tap to unmute')}
         </button>
       )}
 
@@ -651,7 +653,7 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
                 color: isFollowing ? '#FFFFFF' : '#0F1419',
               }}
             >
-              {isFollowing ? 'Following' : 'Follow'}
+              {isFollowing ? t('nav.following', 'Following') : t('nav.follow', 'Follow')}
             </button>
           )}
         </div>
@@ -676,7 +678,7 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             backdropFilter: 'blur(8px)',
           }}
         >
-          View Post →
+          {t('clips.view_post', 'View Post →')}
         </button>
 
         {/* Instagram-style playback progress bar — below the View Post area */}
@@ -858,6 +860,7 @@ const NEAR_SLOTS = 2;
 export default function Videos() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [searchParams] = useSearchParams();
   // Deep link (a feed video, a Search grid tile): /videos?post=<id> opens on
   // that clip, then carries on with the stream.
@@ -1100,9 +1103,9 @@ export default function Videos() {
             textAlign: 'center',
           }}>
             <div style={{ fontSize: 64, marginBottom: 16 }}>🎬</div>
-            <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>No Clips Yet</h2>
+            <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>{t('clips.no_clips', 'No Clips Yet')}</h2>
             <p style={{ fontSize: 15, color: 'rgba(255,255,255,0.7)' }}>
-              When people post videos on the Social feed, they'll appear here as clips.
+              {t('clips.no_clips_desc', "When people post videos on the Social feed, they'll appear here as clips.")}
             </p>
           </div>
         ) : (

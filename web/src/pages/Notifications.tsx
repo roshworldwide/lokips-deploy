@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Badge } from '@/components/ui/badge';
 import { NotificationItem } from '@/components/NotificationItem';
 import { Notification, toLegacy } from '@/lib/notifications';
@@ -38,6 +39,7 @@ const FILTERS: { id: NotificationFilter; label: string }[] = [
 
 export default function Notifications() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [items, setItems] = useState<ApiNotification[]>([]);
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const [cursor, setCursor] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export default function Notifications() {
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">Notifications</h1>
+            <h1 className="text-2xl font-bold">{t('notifications.title', 'Notifications')}</h1>
             {unreadCount > 0 && (
               <Badge variant="default" className="bg-primary text-primary-foreground">
                 {unreadCount}
@@ -304,7 +306,7 @@ export default function Notifications() {
               onClick={markAllRead}
               className="text-primary hover:text-primary"
             >
-              Mark all read
+              {t('notifications.mark_all_read', 'Mark all read')}
             </Button>
           )}
         </div>
@@ -312,7 +314,13 @@ export default function Notifications() {
 
       <div className="border-b overflow-x-auto">
         <div className="max-w-2xl mx-auto flex">
-          {FILTERS.map((f) => (
+          {[
+            { id: 'all' as NotificationFilter, label: t('notifications.all', 'All') },
+            { id: 'interactions' as NotificationFilter, label: t('notifications.likes_reposts', 'Likes & Reposts') },
+            { id: 'comments' as NotificationFilter, label: t('notifications.replies', 'Replies') },
+            { id: 'follows' as NotificationFilter, label: t('notifications.followers', 'Followers') },
+            { id: 'messages' as NotificationFilter, label: t('nav.messages', 'Messages') },
+          ].map((f) => (
             <button
               key={f.id}
               onClick={() => setFilter(f.id)}
@@ -395,9 +403,9 @@ export default function Notifications() {
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
               <Bell className="w-8 h-8 text-muted-foreground" />
             </div>
-            <h3 className="text-xl font-semibold mb-2">No notifications yet</h3>
+            <h3 className="text-xl font-semibold mb-2">{t('notifications.no_notifications', 'No notifications yet')}</h3>
             <p className="text-muted-foreground max-w-sm mx-auto">
-              When someone interacts with your posts or profile, you'll see it here.
+              {t('notifications.no_notifications_desc', 'When someone interacts with your posts or profile, you\'ll see it here.')}
             </p>
           </div>
         ) : (
@@ -417,7 +425,7 @@ export default function Notifications() {
             )}
             {!hasMore && items.length > 0 && (
               <div className="py-6 text-center text-xs text-muted-foreground">
-                You're all caught up
+                {t('feed.caught_up_title', "You're all caught up")}
               </div>
             )}
           </>

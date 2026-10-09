@@ -6,6 +6,7 @@ import { SEO } from '@/components/SEO';
 import { EmailVerificationStep } from '@/components/EmailVerification';
 import { ForgotPasswordFlow } from '@/components/ForgotPassword';
 import { useAuth, cancelAddAccount, establishSession } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { fetchMe } from '@/lib/api/auth';
 import { checkIdentifierExists } from '@/lib/api/auth';
@@ -95,6 +96,7 @@ const Modal = ({
 export default function Auth() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useLanguage();
   const {
     toast
   } = useToast();
@@ -813,7 +815,7 @@ export default function Auth() {
           cursor: 'pointer',
           marginBottom: 8
         }}>
-            Create account
+            {t('auth.create_account', 'Create account')}
           </button>
           
           {/* Terms */}
@@ -822,7 +824,7 @@ export default function Auth() {
           </p>
           
           {/* Already have account */}
-          <h3 className="text-[17px] font-bold mb-4 text-[#0F1419]">Already have an account?</h3>
+          <h3 className="text-[17px] font-bold mb-4 text-[#0F1419]">{t('auth.already_have_account', 'Already have an account?')}</h3>
           
           <button onClick={() => setShowLoginModal(true)} style={{
           width: '100%',
@@ -837,7 +839,7 @@ export default function Auth() {
           cursor: 'pointer',
           marginBottom: 40
         }}>
-            Sign in
+            {t('auth.login', 'Sign in')}
           </button>
         </div>
       </div>
@@ -928,7 +930,7 @@ export default function Auth() {
             opacity: checkingIdentifier ? 0.7 : 1,
             marginBottom: 24
           }}>
-                  {checkingIdentifier ? 'Checking…' : 'Next'}
+                  {checkingIdentifier ? 'Checking…' : t('common.next', 'Next')}
                 </button>
                 
                 <button onClick={() => {
@@ -946,14 +948,14 @@ export default function Auth() {
             cursor: 'pointer',
             marginBottom: 24
           }}>
-                  Forgot password?
+                  {t('auth.forgot_password', 'Forgot password?')}
                 </button>
                 
                 <p className="text-[15px] text-[#536471] mt-auto">
-                  Don't have an account? <span onClick={() => {
+                  {t('auth.dont_have_account', "Don't have an account?")} <span onClick={() => {
               setShowLoginModal(false);
               setShowSignupModal(true);
-            }} className="text-[#1D9BF0] cursor-pointer hover:underline">Sign up</span>
+            }} className="text-[#1D9BF0] cursor-pointer hover:underline">{t('auth.signup', 'Sign up')}</span>
                 </p>
               </>}
 
@@ -974,14 +976,14 @@ export default function Auth() {
             cursor: 'pointer',
             marginBottom: 24
           }}>
-                  Log in
+                  {t('auth.login', 'Log in')}
                 </button>
                 
                 <p className="text-[15px] text-[#536471] mt-auto">
-                  Don't have an account? <span onClick={() => {
+                  {t('auth.dont_have_account', "Don't have an account?")} <span onClick={() => {
               setShowLoginModal(false);
               setShowSignupModal(true);
-            }} className="text-[#1D9BF0] cursor-pointer hover:underline">Sign up</span>
+            }} className="text-[#1D9BF0] cursor-pointer hover:underline">{t('auth.signup', 'Sign up')}</span>
                 </p>
               </>}
           </div>
@@ -990,7 +992,7 @@ export default function Auth() {
       {showSignupModal && <Modal onClose={handleCloseModal} onBack={() => setSignupStep(signupStep - 1)} showBack={signupStep > 1}>
           <div className="max-w-[400px] mx-auto w-full flex flex-col h-full">
             {signupStep === 1 && <>
-                <h2 className="text-3xl font-bold mb-8 text-[#0F1419]">Create your account</h2>
+                <h2 className="text-3xl font-bold mb-8 text-[#0F1419]">{t('auth.create_account', 'Create your account')}</h2>
                 
                 <FloatingInput label="Name" value={fullName} onChange={(e: any) => setFullName(e.target.value)} maxLength={50} rightElement={<span className="text-xs text-[#536471]">{fullName.length}/50</span>} />
                 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 // Help Categories
 const HELP_CATEGORIES = [
@@ -163,6 +164,7 @@ function ContactFormModal({ onClose, type }: { onClose: () => void; type: 'suppo
 // Main Help Centre Component
 export default function HelpCentre() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
@@ -185,10 +187,10 @@ export default function HelpCentre() {
       
       {/* Header */}
       <h1 style={{ fontSize: 28, fontWeight: 800, color: '#0F1419', marginBottom: 4 }}>
-        Help Centre
+        {t('help.title', 'Help Centre')}
       </h1>
       <p style={{ fontSize: 15, color: '#536471', marginBottom: 20 }}>
-        Find answers, get support, and learn how to use Lokips.
+        {t('help.how_can_we_help', 'How can we help?')}
       </p>
 
       {/* Search */}
@@ -199,7 +201,7 @@ export default function HelpCentre() {
         }}>🔍</span>
         <input
           type="text"
-          placeholder="Search for help..."
+          placeholder={t('help.search_placeholder', 'Search for help...')}
           value={searchQuery}
           onChange={(e) => { setSearchQuery(e.target.value); setActiveCategory(null); }}
           style={{
@@ -246,7 +248,7 @@ export default function HelpCentre() {
       {/* FAQ list */}
       <div style={{ marginBottom: 32 }}>
         <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', marginBottom: 12 }}>
-          {searchQuery ? 'Search Results' : activeCategory ? HELP_CATEGORIES.find(c => c.id === activeCategory)?.label : 'Frequently Asked Questions'}
+          {searchQuery ? 'Search Results' : activeCategory ? HELP_CATEGORIES.find(c => c.id === activeCategory)?.label : t('help.faqs', 'Frequently Asked Questions')}
         </h3>
         
         {filteredFaqs.length === 0 ? (
@@ -334,7 +336,7 @@ export default function HelpCentre() {
             padding: '10px 24px', borderRadius: 9999, background: '#1D9BF0',
             color: '#FFFFFF', fontSize: 14, fontWeight: 700, border: 'none', cursor: 'pointer',
           }}>
-            📧 Contact Support
+            📧 {t('help.contact_support', 'Contact Support')}
           </button>
           <button onClick={() => setShowBugReport(true)} style={{
             padding: '10px 24px', borderRadius: 9999, background: '#FFFFFF',

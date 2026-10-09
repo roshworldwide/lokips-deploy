@@ -10,6 +10,12 @@ API="http://localhost:4000/api/v1"
 USER="alex_johnson"
 PASS="Lokips@2026"
 
+if ! python3 -c "exit(0)" 2>/dev/null; then
+    if python -c "exit(0)" 2>/dev/null; then
+        python3() { python "$@"; }
+    fi
+fi
+
 PASS_COUNT=0
 FAIL_COUNT=0
 FAILURES=""
@@ -100,7 +106,10 @@ check "DELETE /replies/:id"               200 "$(curl_status -X DELETE "$API/rep
 
 echo
 echo "[5/12] FOLLOWS"
-JESSIE=$(curl -s -X GET "$API/users/jessie_funk49" | python3 -c "import sys,json; print(json.load(sys.stdin)['user']['id'])")
+JESSIE=$(curl -s -X GET "$API/users/jessie_funk49" | python3 -c "import sys,json; print(json.load(sys.stdin).get('user',{}).get('id',''))" 2>/dev/null)
+if [ -z "$JESSIE" ]; then
+    JESSIE=$(curl -s -X GET "$API/feed?limit=10" | python3 -c "import sys,json; p=[x['userId'] for x in json.load(sys.stdin).get('posts',[]) if x.get('userId') and x['userId'] != '$USER_ID']; print(p[0] if p else '')" 2>/dev/null)
+fi
 check "POST /follows/:userId"             200/201 "$(curl_status -X POST "$API/follows/$JESSIE" -H "$AUTH")"
 check "GET  /users/:id/followers"         200 "$(curl_status -X GET "$API/users/$JESSIE/followers")"
 check "GET  /users/:id/following"         200 "$(curl_status -X GET "$API/users/$JESSIE/following")"

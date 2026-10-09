@@ -5,6 +5,7 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { createServiceBooking, payForBooking, type CreateBookingResponse } from '@/lib/api/services';
 import { paymentErrorMessage, preloadCheckout } from '@/lib/payments';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 // Issue 2: "AI for Everyone" (srv-4) links out to the education portal instead of
 // opening the in-app detail/booking flow.
@@ -2122,6 +2123,7 @@ function AiForEveryoneSection() {
 
 // ─── Booking Form Modal (Developer Consultation) ─────────────────────────────
 function BookingModal({ service, onClose }: { service: Service; onClose: () => void }) {
+  const { t } = useLanguage();
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [name, setName] = useState(currentUser.name || '');
   const [email, setEmail] = useState(currentUser.email || '');
@@ -2144,9 +2146,9 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
           textAlign: 'center',
         }} onClick={e => e.stopPropagation()}>
           <div style={{ fontSize: 48, marginBottom: 16 }}>✅</div>
-          <h3 style={{ fontSize: 22, fontWeight: 800, color: '#0F1419', margin: '0 0 10px' }}>Booking Confirmed!</h3>
+          <h3 style={{ fontSize: 22, fontWeight: 800, color: '#0F1419', margin: '0 0 10px' }}>{t('devhelp.booking_confirmed', 'Booking Confirmed!')}</h3>
           <p style={{ fontSize: 15, color: '#536471', margin: '0 0 24px', lineHeight: 1.6 }}>
-            We've received your booking for <strong>{service.name}</strong>. A senior developer will call you back within <strong>5 minutes</strong>.
+            {t('devhelp.received_booking', "We've received your booking for")} <strong>{service.name}</strong>. {t('devhelp.senior_call_5min', 'A senior developer will call you back within')} <strong>{t('devhelp.senior_call_5min_bold', '5 minutes')}</strong>.
           </p>
           <button
             onClick={onClose}
@@ -2155,7 +2157,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
               background: '#0F1419', color: '#FFFFFF',
               border: 'none', fontSize: 15, fontWeight: 700, cursor: 'pointer',
             }}
-          >Done</button>
+          >{t('devhelp.done', 'Done')}</button>
         </div>
       </div>
     );
