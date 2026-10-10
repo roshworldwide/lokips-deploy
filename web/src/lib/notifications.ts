@@ -32,7 +32,7 @@ export function toLegacy(n: ApiNotification): Notification {
     id: n.id,
     type: n.type as Notification['type'],
     userId: (n.actorId ?? (get('userId') as string) ?? '') as string,
-    userName: (get('userName') as string) ?? 'Unknown User',
+    userName: (get('userName') as string) || (get('userHandle') as string) || 'Someone',
     userAvatar: (get('userAvatar') as string | null) ?? null,
     userHandle: (get('userHandle') as string) ?? '',
     postId: n.postId,
@@ -50,6 +50,46 @@ export function toLegacy(n: ApiNotification): Notification {
     isRead: n.isRead,
     createdAt: n.createdAt,
   };
+}
+
+const GROUP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function groupKey(n: ApiNotification): string | null {
+  switch (n.type) {
+    case 'like':
+    case 'repost':
+      return n.postId ? `${n.type}:${n.postId}` : null;
+    case 'tool_like':
+      return n.toolId ? `tool_like:${n.toolId}` : null;
+    case 'follow':
+      return 'follow';
+    case 'message':
+      return n.conversationId ? `message:${n.conversationId}` : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * X-style rows: one per (type, target) within a day of the group's newest item
+ * — "A and 2 others liked your post", "Bapu sent you 5 messages". Input and
+ * output are newest first; a group sits where its newest item was.
+ */
+export function groupNotifications(list: ApiNotification[]): ApiNotification[][] {
+  const groups: ApiNotification[][] = [];
+  const open = new Map<string, ApiNotification[]>();
+  for (const n of list) {
+    const key = groupKey(n);
+    const g = key ? open.get(key) : undefined;
+    if (g && g[0].createdAt - n.createdAt < GROUP_WINDOW_MS) {
+      g.push(n);
+      continue;
+    }
+    const fresh = [n];
+    groups.push(fresh);
+    if (key) open.set(key, fresh);
+  }
+  return groups;
 }
 
 export function createNotification(type: Notification['type'], data: any) {

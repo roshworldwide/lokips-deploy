@@ -41,6 +41,9 @@ type NotifRow = {
   is_read: number;
   created_at: number;
   actor_is_bot: number | null;
+  actor_name: string | null;
+  actor_username: string | null;
+  actor_avatar: string | null;
 };
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -67,8 +70,14 @@ const routes: FastifyPluginAsync = async (app) => {
     // they are hidden, and reappears if they come back.
     // The actor's bot flag is read here, not frozen into payload_json when the
     // row is written, so the badge follows bot_settings for old rows too.
-    const sql = `SELECT notifications.*,
-               (SELECT ab.is_bot FROM users ab WHERE ab.id = notifications.actor_id) AS actor_is_bot
+    // The actor's name/handle/avatar are read live too: payload_json froze
+    // them at write time, and a missing name there is what rendered
+    // "Unknown User" (and a rename never showed).
+    // (Scalar subqueries, not a JOIN: the WHERE/ORDER BY below use bare
+    // column names that `users` shares.)
+    const actorCol = (col: string) => `(SELECT ab.${col} FROM users ab WHERE ab.id = notifications.actor_id)`;
+    const sql = `SELECT notifications.*, ${actorCol('is_bot')} AS actor_is_bot, ${actorCol('name')} AS actor_name,
+               ${actorCol('username')} AS actor_username, ${actorCol('avatar_url')} AS actor_avatar
         FROM notifications
         WHERE ${where}
           AND (actor_id IS NULL OR EXISTS (
@@ -90,7 +99,12 @@ const routes: FastifyPluginAsync = async (app) => {
         toolId: r.tool_id,
         clubId: r.club_id,
         conversationId: r.conversation_id,
-        payload: JSON.parse(r.payload_json),
+        payload: {
+          ...JSON.parse(r.payload_json),
+          ...(r.actor_username
+            ? { userName: r.actor_name || r.actor_username, userHandle: r.actor_username, userAvatar: r.actor_avatar }
+            : {}),
+        },
         isRead: !!r.is_read,
         createdAt: r.created_at,
       })),

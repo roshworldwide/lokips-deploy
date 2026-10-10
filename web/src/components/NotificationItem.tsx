@@ -4,9 +4,13 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Notification, getTimeAgo } from '@/lib/notifications';
 import { acceptCollaboration, rejectCollaboration } from '@/lib/api/tools';
+import { AtSign, Handshake, Heart, Mail, MessageCircle, Repeat2, User, Users, type LucideIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface NotificationItemProps {
   notification: Notification;
+  /** The rest of a grouped row, newest first (see `groupNotifications`). */
+  others?: Notification[];
   onClick: (notification: Notification) => void;
 }
 
@@ -61,7 +65,7 @@ async function handleCollabResponse(notification: any, responseStatus: 'accepted
   console.log('🤝 Collaboration', responseStatus, 'for', notification.toolName || notification.projectName);
 }
 
-export function NotificationItem({ notification, onClick }: NotificationItemProps) {
+export function NotificationItem({ notification, others = [], onClick }: NotificationItemProps) {
   const navigate = useNavigate();
   const timeAgo = getTimeAgo(notification.createdAt);
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
@@ -335,106 +339,61 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
-  // ─── DEFAULT: existing notification types ────────────────────────────────
-  const config: Record<string, { icon: string; color: string; label: string }> = {
-    like: { icon: '❤️', color: '#F91880', label: 'liked your post' },
-    comment: { icon: '💬', color: '#1D9BF0', label: 'replied to your post' },
-    reply: { icon: '💬', color: '#1D9BF0', label: 'replied to your reply' },
-    repost: { icon: '🔄', color: '#00BA7C', label: 'reposted your post' },
-    tool_like: { icon: '❤️', color: '#F91880', label: 'liked your tool' },
-    follow: { icon: '👤', color: '#1D9BF0', label: 'started following you' },
-    follow_request: { icon: '👤', color: '#1D9BF0', label: 'wants to follow you' },
-    follow_accepted: { icon: '✓', color: '#1D9BF0', label: 'accepted your invitation & followed back!' },
-    message: { icon: '📩', color: '#1D9BF0', label: 'sent you a message' },
-    collaboration: { icon: '🤝', color: '#7C3AED', label: 'invited you to collaborate' },
-    mention: { icon: '@', color: '#1D9BF0', label: 'mentioned you' },
-    club_post: { icon: '🏛️', color: '#F97316', label: '' },
-  };
-
-  const { icon, color, label } = config[notification.type] || config.like;
+  // ─── DEFAULT: the social types, drawn like X's notifications tab ─────────
+  // A type icon in the left column, the actors' avatars, then one line of
+  // text and the thing it is about. `others` are the rest of a grouped row
+  // ("A and 2 others liked your post", "Bapu sent you 5 messages").
+  const group = [notification, ...others];
+  const actors = group.filter((n, i) => group.findIndex((m) => m.userId === n.userId) === i);
+  const { Icon, color, fill } = TYPE_ICON[notification.type] ?? TYPE_ICON.like;
+  const andOthers = actors.length > 1 ? ` and ${actors.length - 1} other${actors.length > 2 ? 's' : ''}` : '';
+  const action = actionText(notification, group.length);
+  const snippet =
+    notification.type === 'comment' || notification.type === 'reply' || notification.type === 'mention'
+      ? notification.commentText
+      : notification.type === 'message'
+        ? notification.messagePreview
+        : notification.type === 'tool_like'
+          ? notification.toolName
+          : notification.type === 'like' || notification.type === 'repost'
+            ? notification.postPreview
+            : null;
+  // Someone's words to you read as content; a preview of your own post reads muted.
+  const snippetIsTheirs = ['comment', 'reply', 'mention', 'message'].includes(notification.type);
 
   return (
     <div
       onClick={() => onClick(notification)}
-      className="flex gap-3 p-4 border-b border-border cursor-pointer transition-colors hover:bg-muted/50"
-      style={{
-        background: notification.isRead ? '#FFFFFF' : '#F8FBFE',
-      }}
+      className={cn(
+        'flex cursor-pointer gap-3 border-b border-border px-4 py-3 transition-colors hover:bg-muted/40',
+        !notification.isRead && 'bg-[#1D9BF0]/[0.05]',
+      )}
     >
-      {/* Icon */}
-      <div
-        className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-xl"
-        style={{ backgroundColor: color + '20' }}
-      >
-        {icon}
+      <div className="flex w-10 shrink-0 justify-end pt-0.5">
+        <Icon className="size-7" style={{ color }} fill={fill ? color : 'none'} strokeWidth={fill ? 1.5 : 2} />
       </div>
 
-      {/* Content */}
-      <div className="flex-1 min-w-0">
-        {/* Avatar + text */}
-        <div className="flex items-start gap-2 mb-1">
-          <Avatar className="w-6 h-6 flex-shrink-0">
-            <AvatarImage src={notification.userAvatar || undefined} />
-            <AvatarFallback className="text-xs">
-              {(notification.userName || 'U').charAt(0).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-
-          <p className="text-sm leading-tight">
-            <span className="font-semibold">{notification.userName || 'Unknown User'}</span>
-            {' '}
-            {notification.message
-              ? notification.message.replace(notification.userName || '', '').trim()
-              : (notification.type === 'club_post'
-                  ? `New post in ${(notification as any).clubName}`
-                  : label)}
-          </p>
+      <div className="min-w-0 flex-1">
+        <div className="flex gap-1">
+          {actors.slice(0, 6).map((a) => (
+            <Avatar key={a.userId || a.id} className="size-8">
+              <AvatarImage src={a.userAvatar || undefined} className="object-cover" />
+              <AvatarFallback className="text-xs font-semibold">{(a.userName || '?').charAt(0).toUpperCase()}</AvatarFallback>
+            </Avatar>
+          ))}
         </div>
-
-        {/* Preview text */}
-        {((notification as any).postPreview || (notification as any).commentText || (notification as any).messagePreview || notification.toolName) && (
-          <div className="text-sm text-muted-foreground mb-1">
-            {notification.type === 'comment' || notification.type === 'reply'
-              ? `"${((notification as any).commentText || '').substring(0, 40)}..."`
-              : ''}
-            {notification.type === 'tool_like'
-              ? `🔧 ${notification.toolName}`
-              : ''}
-            {notification.type === 'message'
-              ? `"${((notification as any).messagePreview || '').substring(0, 40)}..."`
-              : ''}
-            {(notification.type === 'like' || notification.type === 'repost') && (notification as any).postPreview
-              ? `"${(notification as any).postPreview.substring(0, 50)}..."`
-              : ''}
-            {notification.type === 'follow' && (notification as any).userHandle
-              ? `@${(notification as any).userHandle}`
-              : ''}
-          </div>
+        <p className="mt-2 text-[15px] leading-5 text-foreground">
+          <span className="font-bold">{notification.userName}</span>
+          {andOthers} {action}
+          <span className="text-muted-foreground"> · {timeAgo}</span>
+        </p>
+        {snippet && (
+          <p className={cn('mt-1 text-[15px] leading-5', snippetIsTheirs ? 'line-clamp-3 text-foreground' : 'line-clamp-2 text-muted-foreground')}>
+            {snippet}
+          </p>
         )}
-
-        {/* Post image thumbnail */}
-        {(notification as any).postImage && (
-          <div className="mb-2">
-            <img
-              src={(notification as any).postImage}
-              alt="Post"
-              className="w-8 h-8 rounded object-cover"
-            />
-          </div>
-        )}
-
-        {/* Follow back button */}
-        {notification.type === 'follow' && (
-          <div className="mt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs"
-              onClick={(e) => e.stopPropagation()}
-            >
-              Follow back
-            </Button>
-          </div>
+        {!snippet && notification.postImage && (
+          <img src={notification.postImage} alt="" className="mt-2 size-16 rounded-lg object-cover" />
         )}
 
         {/* Legacy collaboration type (invite) */}
@@ -448,17 +407,40 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
             </Button>
           </div>
         )}
-
-        {/* Time ago */}
-        <div className="text-xs text-muted-foreground mt-1">
-          {timeAgo}
-        </div>
       </div>
-
-      {/* Unread dot */}
-      {!notification.isRead && (
-        <div className="flex-shrink-0 w-2 h-2 bg-primary rounded-full mt-2" />
-      )}
     </div>
   );
+}
+
+const TYPE_ICON: Record<string, { Icon: LucideIcon; color: string; fill?: boolean }> = {
+  like: { Icon: Heart, color: '#F91880', fill: true },
+  tool_like: { Icon: Heart, color: '#F91880', fill: true },
+  repost: { Icon: Repeat2, color: '#00BA7C' },
+  follow: { Icon: User, color: '#1D9BF0', fill: true },
+  follow_request: { Icon: User, color: '#1D9BF0', fill: true },
+  follow_accepted: { Icon: User, color: '#1D9BF0', fill: true },
+  comment: { Icon: MessageCircle, color: '#1D9BF0' },
+  reply: { Icon: MessageCircle, color: '#1D9BF0' },
+  mention: { Icon: AtSign, color: '#1D9BF0' },
+  message: { Icon: Mail, color: '#1D9BF0' },
+  collaboration: { Icon: Handshake, color: '#7856FF' },
+  club_post: { Icon: Users, color: '#F97316' },
+};
+
+function actionText(n: Notification, count: number): string {
+  switch (n.type) {
+    case 'like': return 'liked your post';
+    case 'repost': return 'reposted your post';
+    case 'tool_like': return 'liked your tool';
+    case 'follow': return 'followed you';
+    case 'follow_request': return 'wants to follow you';
+    case 'follow_accepted': return 'accepted your follow request';
+    case 'comment': return 'replied to your post';
+    case 'reply': return 'replied to your reply';
+    case 'mention': return 'mentioned you';
+    case 'message': return count > 1 ? `sent you ${count} messages` : 'sent you a message';
+    case 'collaboration': return 'invited you to collaborate';
+    case 'club_post': return `posted in ${n.clubName ?? 'a club'}`;
+    default: return n.message ? n.message.replace(n.userName || '', '').trim() : '';
+  }
 }

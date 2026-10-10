@@ -236,6 +236,19 @@ Coverage is still thin relative to 42 pages and ~103 components: no
 integration test for login → feed or post creation. Adding one alongside a
 change in those areas is worth more than a unit test on a helper.
 
+## Notifications
+
+`pages/Notifications.tsx` + `components/NotificationItem.tsx`, X-style
+(2026-10-10): a type icon column, the actors' avatars, "**Name** and N others
+liked your post · 4d", then the snippet (your own post muted; someone's reply /
+message in ink). `groupNotifications` (`lib/notifications.ts`, tested) folds
+likes/reposts on one post, follows, and one chat's messages into a row when
+they're within a day of the row's newest; opening or scrolling past a row marks
+every id in it read. A message row opens that chat (`/messages?user=<actor>`).
+Push-only nudge types are hidden and retired (`PUSH_ONLY`). The collaboration
+/ copyright branches at the top of `NotificationItem` are legacy
+localStorage rows, left as they were.
+
 ## SEO
 
 Every app route is behind `ProtectedRoute`, so what Google renders for

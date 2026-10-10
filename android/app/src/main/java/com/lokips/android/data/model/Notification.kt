@@ -33,6 +33,8 @@ data class LokipsNotification(
         val userAvatar: String? = null,
         val postPreview: String? = null,
         val messagePreview: String? = null,
+        /** The reply's own text, on `reply` rows. */
+        val commentText: String? = null,
         val toolName: String? = null,
         val message: String? = null,
         val requestId: String? = null,
@@ -44,7 +46,9 @@ data class LokipsNotification(
      */
     val summary: String
         get() {
-            val actor = payload?.userName ?: "Someone"
+            // The server fills these from the live account (GET /notifications).
+            val actor = payload?.userName?.takeIf { it.isNotBlank() } ?: payload?.userHandle ?: "Someone"
+            val tool = payload?.toolName
             return when (type) {
                 NotificationType.FOLLOW -> "$actor followed you"
                 NotificationType.FOLLOW_REQUEST -> "$actor requested to follow you"
@@ -53,12 +57,19 @@ data class LokipsNotification(
                 NotificationType.REPOST -> "$actor reposted your post"
                 NotificationType.REPLY -> "$actor replied to your post"
                 NotificationType.MESSAGE -> "$actor sent you a message"
-                NotificationType.COLLABORATION_REQUEST -> {
-                    val tool = payload?.toolName ?: "your tool"
-                    "$actor wants to collaborate on $tool"
-                }
+                NotificationType.COLLABORATION_REQUEST -> "$actor wants to collaborate on ${tool ?: "your tool"}"
+                NotificationType.COLLABORATION_ACCEPTED -> "$actor accepted your collaboration request on ${tool ?: "a tool"}"
+                NotificationType.COLLABORATION_INVITE -> "$actor invited you to collaborate on ${tool ?: "a tool"}"
                 NotificationType.TOOL_LIKE -> "$actor liked your tool"
-                NotificationType.UNKNOWN -> "You have a new notification"
+                NotificationType.TOOL_VERSION -> "$actor shipped a new version of ${tool ?: "a tool you follow"}"
+                NotificationType.TOOL_VERSION_APPROVED -> "Your update to ${tool ?: "your tool"} was approved"
+                NotificationType.TOOL_VERSION_REJECTED -> "Your update to ${tool ?: "your tool"} needs changes"
+                NotificationType.RESUME_PARSE_FAILED -> "We couldn't read your resume — try uploading it again"
+                NotificationType.SUBSCRIPTION_CANCELLED -> "Your subscription has been cancelled"
+                // Push-only — filtered out of the list by persistsInApp; never shown.
+                NotificationType.CAMPAIGN, NotificationType.POST_LOW_REACH,
+                NotificationType.COLLAB_PENDING, NotificationType.VIDEO_FOLLOW_DISPATCHED,
+                NotificationType.UNKNOWN -> payload?.message ?: "Lokips update"
             }
         }
 
@@ -67,14 +78,15 @@ data class LokipsNotification(
         get() = when (type) {
             NotificationType.LIKE,
             NotificationType.REPOST,
-            NotificationType.REPLY,
             NotificationType.TOOL_LIKE -> payload?.postPreview
+            NotificationType.REPLY -> payload?.commentText ?: payload?.postPreview
             NotificationType.MESSAGE -> payload?.messagePreview
-            NotificationType.COLLABORATION_REQUEST -> payload?.message
-            NotificationType.FOLLOW,
-            NotificationType.FOLLOW_REQUEST,
-            NotificationType.FOLLOW_ACCEPTED,
-            NotificationType.UNKNOWN -> null
+            NotificationType.COLLABORATION_REQUEST,
+            NotificationType.COLLABORATION_INVITE -> payload?.message
+            NotificationType.TOOL_VERSION,
+            NotificationType.TOOL_VERSION_APPROVED,
+            NotificationType.TOOL_VERSION_REJECTED -> payload?.toolName
+            else -> null
         }
 
     /**
@@ -91,8 +103,10 @@ data class LokipsNotification(
             NotificationType.REPOST -> "arrow.2.squarepath"
             NotificationType.REPLY -> "bubble.left.fill"
             NotificationType.MESSAGE -> "envelope.fill"
-            NotificationType.COLLABORATION_REQUEST -> "person.2.fill"
-            NotificationType.UNKNOWN -> "bell.fill"
+            NotificationType.COLLABORATION_REQUEST,
+            NotificationType.COLLABORATION_ACCEPTED,
+            NotificationType.COLLABORATION_INVITE -> "person.2.fill"
+            else -> "bell.fill"
         }
 }
 
