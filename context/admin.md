@@ -25,10 +25,17 @@ clients (web/iOS/Android) ──▶ GET /api/v1/trending · GET /api/v1/news
 - **`src/validate.ts` mirrors the server's `validateHeroCard`** (same limits:
   badge 32, headline 160, CTA 20, hashtag 64, ≤4 chips of ≤24, http(s) URLs).
   The server is the authority; the panel just fails earlier.
-- No login of its own: each admin pastes a personal token from the backend's
-  `ADMIN_TOKENS`. "Remember on this device" → `localStorage`, else
-  `sessionStorage`. A 401/403 mid-session drops the token and asks again
-  (that is how a revoked token shows up).
+- **Token-gated (2026-10-10):** until a token checks out against
+  `GET /admin/me`, `components/TokenGate.tsx` is the whole page — the form,
+  preview, live cards and SQL fallback don't render (`App.tsx` returns early,
+  after all hooks; SSR renders the gate too). Each admin pastes a personal
+  token from the backend's `ADMIN_TOKENS` — that list *is* who can get in;
+  the API also refuses browser calls from any origin but
+  `ADMIN_ALLOWED_ORIGINS`. "Remember on this device" → `localStorage`, else
+  `sessionStorage`. A 401/403 mid-session drops the token and returns to the
+  gate (that is how a revoked token shows up). Settings → `ConnectModal` still
+  changes the token or disconnects. To add/remove a person: edit
+  `ADMIN_TOKENS` (Secrets Manager) and restart the backend.
 - The "SQL fallback" box generates an `INSERT` for when the API is down. It
   does **not** retire the slot's previous card the way the API does, so a
   later expiry can resurface the older card.

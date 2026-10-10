@@ -10,6 +10,7 @@ import { PhonePreview } from "@/components/PhonePreview";
 import { RecentList } from "@/components/RecentList";
 import { SqlFallback } from "@/components/SqlFallback";
 import { Toast } from "@/components/Toast";
+import { TokenGate } from "@/components/TokenGate";
 import { buildInsert } from "@/sql";
 import { SLOTS, defaultDraft, draftFromInput, isSlot } from "@/slots";
 import { clearToken, pushRecent, readRecent, readToken, writeToken } from "@/storage";
@@ -51,16 +52,16 @@ export function App() {
 
   /**
    * A 401/403 from an admin call mid-session means the token was revoked or
-   * rotated. Drop the stored token and ask for a new one instead of leaving the
-   * panel showing "Connected" while every action fails. Returns true if handled.
+   * rotated. Drop the stored token and go back to the gate instead of leaving
+   * the panel showing "Connected" while every action fails. Returns true if handled.
    */
   const handleAuthLoss = useCallback((err: unknown): boolean => {
     if (!isApiError(err) || (err.status !== 401 && err.status !== 403)) return false;
     clearToken();
     setHasStored(false);
     setConn({ phase: "off" });
+    setConnectOpen(false);
     setConnectError("Your token stopped working. It may have been revoked or changed — ask your developer for a new one.");
-    setConnectOpen(true);
     return true;
   }, []);
 
@@ -236,6 +237,22 @@ export function App() {
     } catch {
       showToast({ tone: "bad", text: "Couldn’t copy. Select the statement instead." });
     }
+  }
+
+  // Auth guard: until a token checks out, the gate is the whole page — none
+  // of the panel (form, preview, live cards, SQL fallback) renders.
+  if (conn.phase !== "on") {
+    return (
+      <>
+        <TokenGate
+          checking={conn.phase === "checking"}
+          busy={connectBusy}
+          error={connectError}
+          onSubmit={(value, remember) => void submitToken(value, remember)}
+        />
+        {toast ? <Toast tone={toast.tone} text={toast.text} /> : null}
+      </>
+    );
   }
 
   return (

@@ -875,3 +875,29 @@ textarea {
     transition: none;
   }
 }
+
+/* ── Token gate: the whole page until a token checks out (TokenGate.tsx) ── */
+.lp-gate {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5) var(--space-4);
+}
+
+.lp-gate-card {
+  width: min(420px, 100%);
+}
+
+.lp-gate-title {
+  margin-top: var(--space-5);
+}
+
+.lp-gate-status {
+  margin-top: var(--space-5);
+}
+
+.lp-gate-submit {
+  width: 100%;
+  margin-top: var(--space-3);
+}
