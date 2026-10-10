@@ -106,7 +106,9 @@ const EnvSchema = z
     // Optional — when GROK_API_KEY is unset the /web-network/analyze-media route
     // returns 400 ("can't analyze") and no upstream call is made. The insight
     // step reuses OPENAI_API_KEY; if that's unset the route still answers with
-    // Grok's analysis alone (dev guide §8 fallback). ─────────────────────────────
+    // Grok's analysis alone (dev guide §8 fallback). The Trending category
+    // labels (lib/topicCategories.ts) use the same key + model; unset, they
+    // fall back to keyword rules. ───────────────────────────────────────────────
     GROK_API_KEY: z.string().optional(),
     GROK_API_BASE_URL: z.string().default('https://api.x.ai/v1'),
     // Dev guide §5 writes this "grok-4-3" (dash) — that id 400s on xAI
@@ -124,11 +126,6 @@ const EnvSchema = z
     // deliberately no *.vercel.app wildcard. ────────────────────────────────────
     ADMIN_TOKENS: z.string().default(''),
     ADMIN_ALLOWED_ORIGINS: z.string().default(''),
-    // Hashtag categorizer phase 2 (lib/topicCategories.ts). Optional — without a
-    // key, hashtags the keyword rules can't place show as "General" and no
-    // network call is made.
-    GEMINI_API_KEY: z.string().optional(),
-    CATEGORIZER_MODEL: z.string().default('gemini-2.0-flash'),
 
     // ─── Push: APNs (Phase 6). Optional; push is a no-op when unset. ─────────────
     APNS_KEY_ID: z.string().optional(),

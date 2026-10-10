@@ -34,6 +34,8 @@ export default defineConfig({
       // Search admin panel (test/hero-cards.test.ts): one 64-char token.
       ADMIN_TOKENS: `${'a'.repeat(64)}:admin@lokips.com,short:ignored@lokips.com`,
       ADMIN_ALLOWED_ORIGINS: 'https://admin.lokips.com',
+      // Blank even if .env has one: the categorizer test must not call xAI.
+      GROK_API_KEY: '',
     },
     include: ['test/**/*.test.ts'],
     // Almost every case signs a user up, and bcrypt costs ~0.7s per hash — a
