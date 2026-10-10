@@ -131,6 +131,13 @@ one. 044 was rewritten in place (commit 1649494) and DBs that ran the first
 version broke with `column t.slug does not exist`; `046_opinions_reshape`
 repairs them (no-op on fresh DBs). Add a new migration instead.
 
+**Migration numbers are global across branches.** `runMigrations` skips every
+version ≤ the DB's highest, so a branch migration deployed to production
+(`052_user_language`, feat/public-feed-anon-browsing) made prod skip `main`'s
+`052_search_hero_cards`, and 053 then crash-looped boot (2026-10-10; 053 now
+re-runs 052's idempotent body). Before numbering a migration, check
+`git ls-tree` on the other branches and what production has applied.
+
 **`CREATE TABLE IF NOT EXISTS` keeps a stale table.** Production RDS had an
 `opinion_votes` from an earlier hand-built Opinions design (`value`/`voted_at`)
 and a hand-made **`legacy` schema** holding that design's `opinions`. 044/046
