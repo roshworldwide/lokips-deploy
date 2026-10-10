@@ -385,10 +385,18 @@ private fun MessagesList(
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(ui.messages.size) {
-        if (ui.messages.isNotEmpty()) listState.animateScrollToItem(ui.messages.size - 1)
+    // The list holds more rows than messages (date separators, "load older"), so
+    // scrolling to `messages.size - 1` stopped short and a message the 6s poll
+    // brought in sat below the fold until the user left and came back.
+    val itemCount = (if (ui.hasOlder) 1 else 0) + ui.messages.size +
+        ui.messages.indices.count { shouldShowDate(ui.messages[it], ui.messages.getOrNull(it - 1)) }
+    // Born already at the bottom (re-made when the first messages arrive), so
+    // opening a chat never visibly scrolls down from the top.
+    val listState = remember(ui.messages.isEmpty()) {
+        androidx.compose.foundation.lazy.LazyListState(firstVisibleItemIndex = (itemCount - 1).coerceAtLeast(0))
+    }
+    LaunchedEffect(itemCount) {
+        if (ui.messages.isNotEmpty()) listState.animateScrollToItem(itemCount - 1)
     }
 
     when {

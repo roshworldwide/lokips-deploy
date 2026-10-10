@@ -117,7 +117,7 @@ export default async function middleware(request: Request) {
 
   const canonicalUrl = `${url.origin}${url.pathname}`;
   const imageUrl = `${url.origin}${resolved.imagePath}`;
-  const html = renderMetaHtml(resolved.entity ?? NOT_FOUND_FALLBACK, canonicalUrl, imageUrl);
+  const html = renderMetaHtml(resolved.entity ?? NOT_FOUND_FALLBACK, canonicalUrl, imageUrl, !resolved.entity);
 
   return new Response(html, {
     status: 200,

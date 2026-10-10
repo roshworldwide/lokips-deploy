@@ -90,6 +90,21 @@ fun PostMediaGallery(
                     .aspectRatio(videoAspect ?: (16f / 9f)),
                 contentAlignment = Alignment.Center,
             ) {
+                // Poster is always underneath: the live surface is transparent until
+                // its first frame, so scrolling/switching never flashes black.
+                // Doubles as the dimension source for the card shape.
+                AsyncImage(
+                    model = media[0],
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { state ->
+                        videoAspect = MediaAspect.feedCardAspect(
+                            state.result.image.width,
+                            state.result.image.height,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 if (inlinePlayer != null && !LocalInspectionMode.current) {
                     // Live inline surface — controller-less; taps fall through to
                     // the overlay below, which keeps the tap → Reels navigation.
@@ -97,13 +112,10 @@ fun PostMediaGallery(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
-                                // Always FIT here. This box already carries the
-                                // clip's own ratio, so fitting fills it edge to
-                                // edge; and where the ratio was clamped, bars
-                                // beat cropping the subject. A NATURAL frame in
-                                // MediaAspect terms — never a vertical one.
+                                // Always FIT: the box already carries the clip's ratio.
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                setBackgroundColor(android.graphics.Color.BLACK)
+                                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                setKeepContentOnPlayerReset(true)
                             }
                         },
                         update = { view -> view.player = inlinePlayer },
@@ -111,25 +123,6 @@ fun PostMediaGallery(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    // Poster: the video's decoded first frame (coil-video).
-                    // Doubles as the dimension source for the card shape —
-                    // cheaper than attaching a player just to measure, and the
-                    // frame is being fetched anyway.
-                    AsyncImage(
-                        model = media[0],
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { state ->
-                            // `result.image` carries exact Int dimensions;
-                            // `painter.intrinsicSize` is a Float Size that can
-                            // be Unspecified (NaN) and would measure as zero.
-                            videoAspect = MediaAspect.feedCardAspect(
-                                state.result.image.width,
-                                state.result.image.height,
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
                     Icon(Icons.Filled.PlayArrow, "Play video", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
                 if (onVideoClick != null) {

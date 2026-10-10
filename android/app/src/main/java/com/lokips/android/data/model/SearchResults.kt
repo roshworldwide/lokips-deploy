@@ -51,6 +51,8 @@ data class TrendingTopic(
      * categorizer job). Null when the list came from `/trending/topics`.
      */
     val category: String? = null,
+    /** Posts per day, last 7 days, oldest first (`GET /trending`); empty from `/trending/topics`. */
+    val spark: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -106,6 +108,8 @@ data class SearchTrendingRow(
     val hashtag: String = "",
     @SerialName("post_count") val postCount: Int = 0,
     val category: String? = null,
+    /** Posts per day, last 7 days, oldest first — the row's sparkline. Absent on an older server. */
+    val spark: List<Int> = emptyList(),
 )
 
 /** `GET /news` — 0–2 hero cards, then 0–3 "More stories" rows, both in slot order. */

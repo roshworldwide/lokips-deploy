@@ -47,7 +47,11 @@ function baseUrl(): string {
     // Deployment misconfiguration, not a network problem — say so plainly.
     throw apiError("Admin panel isn't set up: VITE_LOKIPS_API_URL is missing in Vercel's environment variables.");
   }
-  return raw.trim().replace(/\/+$/, "");
+  // The Lokips API lives under /api/v1. Accept the bare host too: the admin
+  // handoff's own example (`https://api.lokips.com`) omits it, and without it
+  // every call 404s as "Couldn't reach the API".
+  const base = raw.trim().replace(/\/+$/, "");
+  return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
 }
 
 function readDetails(body: unknown): string[] | undefined {

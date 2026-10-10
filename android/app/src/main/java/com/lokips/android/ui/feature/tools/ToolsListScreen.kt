@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.LokipsIcons
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
@@ -1108,7 +1109,7 @@ internal fun AIToolCard(
             FooterStat(Icons.Outlined.Visibility, tool.views, colors.muted, Modifier)
             Spacer(Modifier.weight(1f))
             Icon(
-                Icons.Outlined.Share, "Share", tint = colors.muted,
+                LokipsIcons.Share, "Share", tint = colors.muted,
                 modifier = Modifier.size(15.dp).clickable { onShare() },
             )
         }

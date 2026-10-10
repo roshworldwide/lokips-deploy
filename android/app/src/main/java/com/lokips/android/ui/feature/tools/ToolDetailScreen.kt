@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.LokipsIcons
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -616,7 +617,7 @@ private fun StatsRow(tool: Tool, onShare: () -> Unit, modifier: Modifier = Modif
             if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             tool.likes, if (tool.isLiked) colors.like else colors.muted,
         )
-        Icon(Icons.Outlined.Share, "Share", tint = colors.muted, modifier = Modifier.size(15.dp).clickable { onShare() })
+        Icon(LokipsIcons.Share, "Share", tint = colors.muted, modifier = Modifier.size(15.dp).clickable { onShare() })
     }
 }
 

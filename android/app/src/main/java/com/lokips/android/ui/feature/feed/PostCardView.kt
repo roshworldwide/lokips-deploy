@@ -650,8 +650,8 @@ private fun BodyText(
             }
         }
     } else {
-        val isLong = post.content.length > 140
-        val shown = if (isLong && !showFullText) post.content.take(140) + "…" else post.content
+        val isLong = post.content.length > 260
+        val shown = if (isLong && !showFullText) post.content.take(260) + "…" else post.content
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             HashtagText(content = shown, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = Modifier.fillMaxWidth())
             if (isLong) {

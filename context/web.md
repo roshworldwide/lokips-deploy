@@ -179,11 +179,18 @@ in the app shell, so any downward swipe mid-feed refreshed instead of scrolling.
 admin-published hero card, then "Rising in India" rows labelled
 `{rank} · {category}`. News reads `GET /news` — up to 2 hero cards, then up to
 3 "More stories" article rows — above the unchanged `/posts/news` feed. Cards
-are `components/SearchHeroCards.tsx`, styled like the rest of the app (shadcn
-tokens, `ui/button`, the Search rows' own spacing) — the handoff's "Frost
-Glass" mock governs content and tap rules only, not the look (2026-10-10,
-same rule as Opinions). The admin's `badge_color` maps to `primary` /
-`foreground` / `destructive`. The JSON is snake_case on purpose (the
+and rows are `components/SearchHeroCards.tsx`, drawn to the handoff's "Lokips
+FrostGlass PhoneFormat" mock **pixel for pixel in light mode** (user,
+2026-10-10, reversing the same day's "follow the app's look"): the sky band
+gradient (`#E0F2FE` → page), 1.5px `#7DD3FC` card border, badges `#0284C7` /
+`#0C4A6E` / `#DC2626` (uppercase, 0.1em tracking), sky chips, a `#1D9BF0` CTA,
+uppercase kickers, a 7-day sparkline per Trending row (`spark` from
+`GET /trending`, `sparkPoints`), full-bleed `#EFF3F4` hairlines. The search bar
+("Search people, topics, AI tools", 40px) and the tab bar (17px labels, no
+icons, a fixed 60px underline) follow the same mock; Search's content now runs
+edge to edge (no `p-4` wrapper). The mock's hex values are literal on purpose,
+with `dark:` fallbacks; Android `HeroCards.kt` uses the same numbers. The mock's
+"People" tab stays Clips. The JSON is snake_case on purpose (the
 admin panel's contract, see [admin.md](admin.md)). A topic card opens
 `/search/results?q=%23tag`; an article opens with
 `window.open(url, '_blank', 'noopener,noreferrer')` only after an http(s)
@@ -228,6 +235,21 @@ automatic runtime, like the app; without it every component render failed with
 Coverage is still thin relative to 42 pages and ~103 components: no
 integration test for login → feed or post creation. Adding one alongside a
 change in those areas is worth more than a unit test on a helper.
+
+## SEO
+
+Every app route is behind `ProtectedRoute`, so what Google renders for
+`lokips.com/` is the signed-out **`Auth.tsx`** page. That page therefore
+carries the homepage SEO (2026-10-10): `<SEO canonical="https://lokips.com/">`
+(so `/auth` consolidates into `/`), the brand as its `h1` (tags changed level
+only — the classes keep the look), one line of product copy and real
+`<a href>` footer links (About / Terms / Privacy → `about.lokips.com`, App
+Store, Google Play). `index.html` has the keyword title/description,
+Organization (+ `sameAs` stores) / WebSite / MobileApplication JSON-LD, and
+**static crawlable text inside `#root`** for crawlers that don't run JS —
+`createRoot` replaces it on mount; keep it true to the product. Profiles, posts
+and tools reach crawlers through the edge meta documents ([edge.md](edge.md)).
+`public/sitemap.xml` lists `/`, `/login`, `/signup` only (no entity sitemap yet).
 
 ## Gotchas
 
@@ -294,6 +316,10 @@ change in those areas is worth more than a unit test on a helper.
   `@theme inline` inside `src/index.css` (oklch colour space, indigo hue 260).
   Creating a `tailwind.config.ts` is wrong here. Fonts are self-hosted via
   `@fontsource` — no external font requests.
+- **Web Network tool card logo** (`AIToolCard` in `Cards.tsx`): catalogue tools
+  use a small favicon; it fills the banner (`!h-full object-contain p-2`) — the
+  `!` is needed because legacy CSS forces `img { height: auto !important }`.
+  Post text collapses at 260 characters (same on Android/iOS).
 - **`strict: false`** in `tsconfig.app.json`. Null-safety is not enforced, so
   the compiler will not catch what it would in a strict project.
 - **The 15 MB build ceiling is enforced in CI** (`ci.yml`, fonts excluded).

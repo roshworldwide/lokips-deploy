@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.LokipsIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -199,7 +200,7 @@ fun SendPostScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Filled.Share,
+                    LokipsIcons.Share,
                     contentDescription = "Share to WhatsApp",
                     tint = Color.White,
                     modifier = Modifier.size(16.dp),

@@ -149,4 +149,12 @@ describe('curated Search cards (admin handoff)', () => {
     expect(list.find((r) => r.hashtag === '#vibes')?.category).toBe('General');
     expect(list.map((r) => r.rank)).toEqual(list.map((_, i) => i + 1));
   });
+
+  it('each Trending row carries a 7-day sparkline, today last', async () => {
+    const a = await signup(app);
+    await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'first #sparktest' } });
+    await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'second #sparktest' } });
+    const list = (await app.inject({ method: 'GET', url: `${BASE}/trending` })).json().list as { hashtag: string; spark: number[] }[];
+    expect(list.find((r) => r.hashtag === '#sparktest')?.spark).toEqual([0, 0, 0, 0, 0, 0, 2]);
+  });
 });

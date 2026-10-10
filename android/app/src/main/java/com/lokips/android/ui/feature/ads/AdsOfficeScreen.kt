@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.ads
 
+import com.lokips.android.ui.components.LokipsIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CurrencyRupee
@@ -130,7 +130,7 @@ internal fun AdsOfficeContent(
             }
 
             campaigns.isEmpty() -> EmptyStateView(
-                icon = Icons.Filled.Campaign,
+                icon = LokipsIcons.Megaphone,
                 title = "No campaigns yet",
                 message = if (purchasesEnabled) "Launch your first ad campaign in a few taps."
                 else "Campaigns are created on desktop. Active campaigns appear here.",

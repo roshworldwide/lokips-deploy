@@ -330,16 +330,21 @@ internal fun FeedContent(
     }
 }
 
-private val SocialBarHeight = 64.dp
+internal val SocialBarHeight = 64.dp
+
+enum class SocialTab { Home, Clips, Opinions, Messages }
 
 /**
  * The lower nav bar (client design 2026-09-30) — only on this landing Social
  * screen, nowhere else. Home is the current screen, so it's always the
  * highlighted item, and tapping it opens the side menu rather than
- * navigating. Clips / Opinions / Messages open their sections.
+ * navigating. Clips / Opinions / Messages open their sections. Since
+ * 2026-10-06 it also sits under the Inbox and the Opinions home (`selected`
+ * highlights the current tab; MainScaffold wires the taps there).
  */
 @Composable
-private fun SocialBottomBar(
+internal fun SocialBottomBar(
+    selected: SocialTab = SocialTab.Home,
     onHome: () -> Unit,
     onVideos: () -> Unit,
     onOpinions: () -> Unit,
@@ -350,10 +355,10 @@ private fun SocialBottomBar(
     Column(modifier.fillMaxWidth().height(SocialBarHeight).background(colors.background)) {
         HorizontalDivider(color = colors.border)
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            SocialBarItem(LokipsIcons.House, "Home", selected = true, onClick = onHome)
-            SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = false, onClick = onVideos)
-            SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = false, onClick = onOpinions)
-            SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = false, onClick = onMessages)
+            SocialBarItem(LokipsIcons.House, "Home", selected = selected == SocialTab.Home, onClick = onHome)
+            SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = selected == SocialTab.Clips, onClick = onVideos)
+            SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = selected == SocialTab.Opinions, onClick = onOpinions)
+            SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = selected == SocialTab.Messages, onClick = onMessages)
         }
     }
 }

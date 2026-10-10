@@ -142,7 +142,7 @@ internal fun InboxContent(
 
         when {
             isLoading && filtered.isEmpty() ->
-                Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                Box(Modifier.fillMaxWidth().weight(1f).padding(40.dp), Alignment.TopCenter) {
                     CircularProgressIndicator(color = colors.blue)
                 }
 
@@ -161,7 +161,7 @@ internal fun InboxContent(
                     isRefreshing = true
                     scope.launch { onRefresh(); isRefreshing = false }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f),
             ) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.id }) { conv ->

@@ -28,6 +28,7 @@ import { fetchFeed, type PostPage } from '@/lib/api/posts';
 import { searchAll } from '@/lib/api/search';
 import { fetchSearchNews, fetchSearchTrending, type HeroCard } from '@/lib/api/trending';
 import type { Post } from '@/lib/index';
+import { sparkPoints } from '@/components/SearchHeroCards';
 import SearchPage from './SearchPage';
 import SearchResultsPage from './SearchResultsPage';
 
@@ -135,6 +136,11 @@ describe('Search, curated cards (admin.lokips.com)', () => {
     expect(screen.getByText('Rising in India')).toBeInTheDocument();
     expect(screen.getByText('1 · Politics')).toBeInTheDocument();
     expect(screen.getAllByText('19.2K posts on Lokips')).toHaveLength(2); // hero + row
+  });
+
+  it('a row sparkline spans its own min..max, rising up the box; a flat week is a mid-line', () => {
+    expect(sparkPoints([0, 1, 2])).toBe('2,22 24,12 46,2');
+    expect(sparkPoints([3, 3])).toBe('2,12 46,12');
   });
 
   it('a News feature opens its article in a new tab — never a non-http(s) link', async () => {

@@ -223,7 +223,7 @@ internal fun ReplyRow(
                             )
                             // Repost — backend-backed (POST /replies/:id/repost).
                             ReplyAction(
-                                icon = Icons.Filled.Repeat,
+                                icon = LokipsIcons.Repost,
                                 count = reply.reposts,
                                 tint = if (reply.isReposted) colors.success else colors.muted,
                                 contentDescription = "Repost",
@@ -243,7 +243,7 @@ internal fun ReplyRow(
                             // (iOS parity: the plain post link dumped recipients at the
                             // top of the post instead of on this reply).
                             ReplyAction(
-                                icon = Icons.Outlined.Share,
+                                icon = LokipsIcons.Share,
                                 count = null,
                                 tint = colors.muted,
                                 contentDescription = "Share",

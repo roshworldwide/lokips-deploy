@@ -337,7 +337,7 @@ fun LTopicDetailScreen(
     }
 }
 
-/** Stateless body of [LTopicDetailScreen] — renderable headlessly (screenshot tests) with a mock state. Light-only, like iOS. */
+/** Stateless body of [LTopicDetailScreen] — renderable headlessly (screenshot tests) with a mock state. */
 @Composable
 internal fun LTopicDetailContent(
     ui: LTopicDetailViewModel.UiState,
@@ -357,7 +357,7 @@ internal fun LTopicDetailContent(
     onReport: (Opinion) -> Unit,
     onLoadMore: () -> Unit,
     onDeleteTopic: () -> Unit = {},
-) = OpinionsLight {
+) {
     val colors = LokipsTheme.colors
     // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
     val sorted = ui.opinions

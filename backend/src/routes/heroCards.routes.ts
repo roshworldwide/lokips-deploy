@@ -115,8 +115,10 @@ export function validateHeroCard(body: unknown): { ok: true; card: HeroCardInput
   if (cta_label.length > LIMITS.cta_label) errors.push(`cta_label max ${LIMITS.cta_label} chars`);
 
   if (kind === 'topic_broadcast') {
+    // One or more tags however typed ("Delhi, #JantarMantar") → "#Delhi #JantarMantar";
+    // the card's tap searches them all (search.routes.ts).
+    hashtag = (hashtag ?? '').split(/[\s,]+/).map((t) => t.replace(/^#+/, '')).filter(Boolean).map((t) => `#${t}`).join(' ') || null;
     if (!hashtag) errors.push('hashtag is required for topic_broadcast');
-    if (hashtag && !hashtag.startsWith('#')) hashtag = '#' + hashtag;
     if (hashtag && hashtag.length > LIMITS.hashtag) errors.push(`hashtag max ${LIMITS.hashtag} chars`);
   }
   if (kind === 'external_article') {

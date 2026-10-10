@@ -267,7 +267,7 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
         Text("More", style = LokipsType.sans(20, FontWeight.Medium), color = colors.ink)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MoreItem(Icons.Outlined.Bookmark, "Saved") { open = false; onNavigate(SavedRoute) }
-            MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
+            MoreItem(LokipsIcons.Megaphone, "Ads Office") { open = false; onNavigate(AdsRoute) }
             // MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) } // temporarily hidden
             MoreItem(Icons.Outlined.CurrencyRupee, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
             MoreItem(Icons.Outlined.CurrencyRupee, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }

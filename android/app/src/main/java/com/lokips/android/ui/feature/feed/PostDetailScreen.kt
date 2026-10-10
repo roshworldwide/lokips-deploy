@@ -628,7 +628,7 @@ private fun ReplyHero(
         ) {
             Action(LokipsIcons.Reply, reply.repliesCount, colors.muted, 18.dp, 13, "Reply") {}
             Action(
-                icon = Icons.Filled.Repeat,
+                icon = LokipsIcons.Repost,
                 count = reply.reposts,
                 tint = if (reply.isReposted) colors.success else colors.muted,
                 iconSize = 18.dp, countSize = 13, contentDescription = "Repost",
@@ -641,7 +641,7 @@ private fun ReplyHero(
                 iconSize = 18.dp, countSize = 13, contentDescription = "Like",
                 onClick = onLike,
             )
-            Action(Icons.Outlined.Share, null, colors.muted, 18.dp, 13, "Share") {
+            Action(LokipsIcons.Share, null, colors.muted, 18.dp, 13, "Share") {
                 // Plain link only, same as PostActionsBar (client spec 2026-08-14).
                 ShareLinks.send(heroContext, ShareLinks.post(reply.postId))
             }

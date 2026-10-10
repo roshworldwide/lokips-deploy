@@ -28,7 +28,7 @@ The backend must allow this origin: add `http://localhost:5173` to the API's
    If Vercel guesses the framework as "Vite" and asks for an output directory,
    set Framework Preset to **Other** and leave Output Directory empty.
 2. **Settings → Environment Variables**, for Production (and Preview if you use it):
-   `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` (the `/api/v1` matters)
+   `VITE_LOKIPS_API_URL=https://api.lokips.com` (`/api/v1` is added if you leave it off)
 3. **Settings → Domains** → add `admin.lokips.com`.
 4. On the **API**, add `https://admin.lokips.com` to `ADMIN_ALLOWED_ORIGINS`.
 5. Optional but recommended: **Settings → Deployment Protection** → keep

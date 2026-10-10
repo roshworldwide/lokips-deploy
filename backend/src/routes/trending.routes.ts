@@ -1,8 +1,35 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { optionalUser } from '../auth/middleware.js';
 import { getDb } from '../db.js';
-import { trendingTags } from './posts.routes.js';
+import { authorActiveSql, publishedSql, trendingTags } from './posts.routes.js';
 import { activeCards } from './heroCards.routes.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SPARK_DAYS = 7;
+
+/**
+ * Each tag's live posts per day over the last 7 days, oldest first — the
+ * sparkline on a "Rising in India" row. Same liveness filter as the ranking.
+ */
+export async function tagSparks(tags: string[], now = Date.now()): Promise<Map<string, number[]>> {
+  const start = now - SPARK_DAYS * DAY_MS;
+  const rows = (await getDb()
+    .prepare(
+      `SELECT h.tag, ((p.created_at - ?) / ?)::int AS bucket, COUNT(DISTINCT h.post_id) AS n
+         FROM post_hashtags h
+         JOIN posts p ON p.id = h.post_id
+        WHERE h.tag = ANY (?::text[]) AND p.deleted_at IS NULL AND p.club_id IS NULL
+          AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND p.created_at >= ?
+        GROUP BY h.tag, bucket`,
+    )
+    .all(start, DAY_MS, tags, start)) as { tag: string; bucket: number; n: number }[];
+  const sparks = new Map(tags.map((t) => [t, new Array<number>(SPARK_DAYS).fill(0)]));
+  for (const r of rows) {
+    const s = sparks.get(r.tag);
+    if (s && r.bucket >= 0 && r.bucket < SPARK_DAYS) s[r.bucket] = Number(r.n);
+  }
+  return sparks;
+}
 
 /**
  * `GET /trending/topics` — ranked hashtags over recent live posts.
@@ -18,8 +45,10 @@ import { activeCards } from './heroCards.routes.js';
  * `{ hero, list }`. `hero` is the admin-curated `trending_hero` card or null
  * (heroCards.routes.ts); `list` is the SAME ranking as `/trending/topics` with
  * each tag's category from `topic_categories` (lib/topicCategories.ts),
- * 'General' until categorised. snake_case like the rest of the handoff's
- * contract. `/trending/topics` stays as it was for shipped builds.
+ * 'General' until categorised, and `spark` — posts per day for the last 7
+ * days, oldest first ({@link tagSparks}; additive, 2026-10-10). snake_case
+ * like the rest of the handoff's contract. `/trending/topics` stays as it was
+ * for shipped builds.
  */
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/topics', { preHandler: optionalUser }, async () => ({ topics: await trendingTags() }));
@@ -27,6 +56,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/', async (_req, reply) => {
     const [hero] = await activeCards(['trending_hero']);
     const topics = await trendingTags();
+    const sparks = await tagSparks(topics.map((t) => t.tag));
     const categories = new Map(
       (
         (await getDb()
@@ -42,6 +72,7 @@ const routes: FastifyPluginAsync = async (app) => {
         hashtag: `#${t.tag}`,
         post_count: t.count,
         category: categories.get(t.tag) ?? 'General',
+        spark: sparks.get(t.tag),
       })),
     };
   });

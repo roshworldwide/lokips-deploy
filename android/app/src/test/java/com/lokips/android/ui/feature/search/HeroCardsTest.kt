@@ -1,0 +1,13 @@
+package com.lokips.android.ui.feature.search
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Same cases as web `SearchPage.test.tsx` — the two clients must draw the same line. */
+class HeroCardsTest {
+    @Test
+    fun `a sparkline spans its own min to max rising up the box, a flat week is a mid-line`() {
+        assertEquals(listOf(2f to 22f, 24f to 12f, 46f to 2f), sparkPoints(listOf(0, 1, 2), 48f, 24f, 2f))
+        assertEquals(listOf(2f to 12f, 46f to 12f), sparkPoints(listOf(3, 3), 48f, 24f, 2f))
+    }
+}

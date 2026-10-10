@@ -98,6 +98,8 @@ import com.lokips.android.ui.feature.feed.ComposePostScreen
 import com.lokips.android.ui.feature.feed.FeedScreen
 import com.lokips.android.ui.feature.feed.HashtagFeedScreen
 import com.lokips.android.ui.feature.feed.PostDetailScreen
+import com.lokips.android.ui.feature.feed.SocialBottomBar
+import com.lokips.android.ui.feature.feed.SocialTab
 import com.lokips.android.ui.feature.feed.ScheduledPostsScreen
 import com.lokips.android.ui.feature.auth.LoginScreen
 import com.lokips.android.ui.feature.auth.SignupDraft
@@ -163,6 +165,23 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     fun fromDrawer(route: Any) {
         scope.launch { drawer.close() }
         nav.navigate(route) { launchSingleTop = true }
+    }
+
+    // Inbox and Opinions home keep the Social lower nav bar. Taps hop between
+    // the sections without stacking them: each pops back to Social first.
+    @Composable
+    fun WithSocialBar(selected: SocialTab, content: @Composable () -> Unit) {
+        fun hop(route: Any) = nav.navigate(route) { popUpTo<SocialRoute>(); launchSingleTop = true }
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { content() }
+            SocialBottomBar(
+                selected = selected,
+                onHome = { nav.popBackStack<SocialRoute>(inclusive = false) },
+                onVideos = { hop(VideosRoute()) },
+                onOpinions = { hop(OpinionsRoute) },
+                onMessages = { hop(MessagesRoute) },
+            )
+        }
     }
 
     // Ask for POST_NOTIFICATIONS (33+) once we're on a signed-in surface.
@@ -351,12 +370,14 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
 
             // ── Messages / Notifications / Search (Phase 2) ──
             composable<MessagesRoute> {
-                InboxScreen(
-                    onOpenConversation = { nav.navigate(ConversationRoute(it)) },
-                    onNewMessage = { nav.navigate(NewMessageRoute) },
-                    onOpenDrawer = { openDrawer() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                )
+                WithSocialBar(SocialTab.Messages) {
+                    InboxScreen(
+                        onOpenConversation = { nav.navigate(ConversationRoute(it)) },
+                        onNewMessage = { nav.navigate(NewMessageRoute) },
+                        onOpenDrawer = { openDrawer() },
+                        onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    )
+                }
             }
             composable<ConversationRoute> { e ->
                 ConversationScreen(
@@ -440,13 +461,15 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
 
             // ── Opinions: L.Topics + anonymous opinions (replaced Clubs) ──
             composable<OpinionsRoute> {
-                OpinionsScreen(
-                    onOpenTopic = { nav.navigate(LTopicRoute(it.slug)) },
-                    onOpenMine = { nav.navigate(MyOpinionsRoute) },
-                    onCreateTopic = { nav.navigate(CreateLTopicRoute) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                    onOpenDrawer = { openDrawer() },
-                )
+                WithSocialBar(SocialTab.Opinions) {
+                    OpinionsScreen(
+                        onOpenTopic = { nav.navigate(LTopicRoute(it.slug)) },
+                        onOpenMine = { nav.navigate(MyOpinionsRoute) },
+                        onCreateTopic = { nav.navigate(CreateLTopicRoute) },
+                        onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                        onOpenDrawer = { openDrawer() },
+                    )
+                }
             }
             composable<LTopicRoute> { e ->
                 val r = e.toRoute<LTopicRoute>()

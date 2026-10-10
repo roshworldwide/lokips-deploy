@@ -95,10 +95,10 @@ class SearchScreenshotTest {
     )
 
     private val topics = listOf(
-        TrendingTopic(tag = "ai", count = 1_240),
-        TrendingTopic(tag = "design", count = 860),
-        TrendingTopic(tag = "startups", count = 402),
-        TrendingTopic(tag = "climatetech", count = 122),
+        TrendingTopic(tag = "ai", count = 1_240, spark = listOf(2, 4, 3, 6, 5, 8, 9)),
+        TrendingTopic(tag = "design", count = 860, spark = listOf(5, 3, 6, 4, 7, 7, 6)),
+        TrendingTopic(tag = "startups", count = 402, spark = listOf(1, 2, 3, 4, 5, 6, 8)),
+        TrendingTopic(tag = "climatetech", count = 122, spark = listOf(3, 2, 4, 3, 5, 4, 6)),
         TrendingTopic(tag = "compose", count = 1),
     )
 
@@ -120,7 +120,7 @@ class SearchScreenshotTest {
         user("u2", "Priya Menon", "priyam", "Design systems lead. Building the future of accessible UI.", 9_820),
     )
 
-    // The admin-curated cards (Admin Dev Handoff §9), in the app's own card style.
+    // The admin-curated cards (Admin Dev Handoff §9), drawn to the FrostGlass mock.
     private val trendingHero = HeroCard(
         id = 1, kind = "topic_broadcast", badgeLabel = "Live · Delhi", headline =
             "Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained.",

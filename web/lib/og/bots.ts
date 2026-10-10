@@ -23,8 +23,12 @@
  * token, so it can't be reliably targeted this way and will keep seeing the
  * generic fallback card until Apple adds one).
  */
+// Search engines and AI search crawlers are listed too: besides the per-page
+// cards, a match is what keeps a crawler's *phone* User-Agent (Googlebot
+// Smartphone, YandexMobileBot, …) from being 302'd to an app store by the
+// phone redirect in middleware.ts — mobile-first indexing would then see no site.
 const BOT_UA_PATTERN =
-  /facebookexternalhit|Facebot|WhatsApp|Twitterbot|LinkedInBot|TelegramBot|Discordbot|Slackbot|SkypeUriPreview|Pinterest(?:bot)?|redditbot|Googlebot|Google-InspectionTool|bingbot|Applebot|vkShare|W3C_Validator|YandexBot|YandexImages|embedly|iframely|Nuzzel|Outbrain|quora link preview|Bitrix link preview|ViberBot|line-poker|Snapchat|SemrushBot|AhrefsBot|Mail\.RU_Bot/i;
+  /facebookexternalhit|Facebot|WhatsApp|Twitterbot|LinkedInBot|TelegramBot|Discordbot|Slackbot|SkypeUriPreview|Pinterest(?:bot)?|redditbot|Googlebot|Google-InspectionTool|bingbot|Applebot|vkShare|W3C_Validator|Yandex|DuckDuckBot|Baiduspider|PetalBot|SeznamBot|Sogou|Yeti|OAI-SearchBot|GPTBot|PerplexityBot|ClaudeBot|Claude-SearchBot|Amazonbot|embedly|iframely|Nuzzel|Outbrain|quora link preview|Bitrix link preview|ViberBot|line-poker|Snapchat|SemrushBot|AhrefsBot|Mail\.RU_Bot/i;
 
 export function isBot(userAgent: string | null | undefined): boolean {
   if (!userAgent) return false;

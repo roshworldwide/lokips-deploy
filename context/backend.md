@@ -328,9 +328,16 @@ Admins publish the featured cards on Search's Trending and News tabs from
 
 - `GET /admin/me`, `POST|GET /admin/hero-cards`, `GET /admin/hero-cards/active`,
   `DELETE /admin/hero-cards/:id` — admin-token only (below).
+- A topic card's `hashtag` may hold **several tags** ("#Delhi #JantarMantar";
+  `validateHeroCard` normalises any spacing/commas/missing `#`). Clients pass
+  it whole as the search query, and `GET /search` matches `hashtagPosts` (and
+  clips) on **any** `#tag` in `q`, lowercased like `post_hashtags`
+  (2026-10-10: before, the whole string was one tag and the card found nothing).
 - Public, 60 s `Cache-Control`: `GET /trending` → `{ hero, list }` (in
   `trending.routes.ts`; `list` = the `trendingTags()` ranking + `category`,
-  `'General'` until categorised) and `GET /news` → `{ heroes, features }` in
+  `'General'` until categorised, + `spark` — the tag's posts per day for the
+  last 7 days, oldest first, same liveness filter (`tagSparks`; additive
+  2026-10-10, drawn as each row's sparkline)) and `GET /news` → `{ heroes, features }` in
   slot order. The News tab's user posts are still `GET /posts/news`.
 
 > **This contract is snake_case and its errors are `{ error: '<code>',
