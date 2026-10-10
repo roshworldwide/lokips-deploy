@@ -798,6 +798,14 @@ interface LokipsApi {
     @GET("trending/topics")
     suspend fun trendingTopics(): com.lokips.android.data.model.TrendingTopicsResponse
 
+    /** Search's Trending tab: the curated hero card + the ranked list with categories (snake_case). */
+    @GET("trending")
+    suspend fun searchTrending(): com.lokips.android.data.model.SearchTrendingResponse
+
+    /** Search's News tab: curated hero cards + "More stories" rows, shown above `posts/news` (snake_case). */
+    @GET("news")
+    suspend fun searchNews(): com.lokips.android.data.model.SearchNewsResponse
+
     /** Editorial/news posts feed — same Post shape + cursor as the social feed. */
     @GET("posts/news")
     suspend fun newsPosts(

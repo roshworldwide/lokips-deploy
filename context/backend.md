@@ -121,7 +121,7 @@ reach the client (they did until 2026-10-01).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`051` in
+migrations 001–016 already baked in. Migrations `017`–`052` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -312,6 +312,42 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
 `GET /trending/topics` and the feed's phase 2 share `trendingTags()`.
 `/feed/following` and `/feed/trending` are unchanged keyset/top lists.
 
+### Curated Search cards (migration 052, admin handoff 2026-10-09)
+
+Admins publish the featured cards on Search's Trending and News tabs from
+`admin.lokips.com/` (see [admin.md](admin.md)). Six slots:
+`trending_hero`, `news_hero_1` (topic only), `news_hero_2` (topic or article),
+`news_feature_1..3` (articles). Routes in `routes/heroCards.routes.ts`:
+
+- `GET /admin/me`, `POST|GET /admin/hero-cards`, `GET /admin/hero-cards/active`,
+  `DELETE /admin/hero-cards/:id` — admin-token only (below).
+- Public, 60 s `Cache-Control`: `GET /trending` → `{ hero, list }` (in
+  `trending.routes.ts`; `list` = the `trendingTags()` ranking + `category`,
+  `'General'` until categorised) and `GET /news` → `{ heroes, features }` in
+  slot order. The News tab's user posts are still `GET /posts/news`.
+
+> **This contract is snake_case and its errors are `{ error: '<code>',
+> details? }`** — the handoff's shape, which the panel's `src/api.ts` speaks —
+> not the house camelCase / Fastify-default body. Both sides change together.
+> All three clients read it (iOS/Android decode snake_case explicitly).
+
+Publishing retires the slot's live card in the same transaction
+(`expires_at = NOW()`), so one live card per slot and an old card never
+"comes back"; take-down is the same soft update. Nothing is hard-deleted.
+`v_active_hero_cards` is the read path. Timestamps here are `timestamptz`
+(ISO in JSON), unlike the epoch-millis `bigint` everywhere else.
+`curated_hero_cards.hashtag` keeps its `#`; `topic_categories.hashtag` is
+stored like `post_hashtags.tag` (lowercase, no `#`). `article_url` is http(s)
+only (`isSafeHttpUrl`) — clients re-check before opening.
+
+`lib/topicCategories.ts` fills `topic_categories` **in-process every 10 min**
+(server.ts) — a TS port of the handoff's Python cron, which is not used: it
+categorises only the tags `/trending` shows, re-doing each at most hourly.
+Phase 1 is keyword seeds; phase 2 is Gemini (`GEMINI_API_KEY`, optional —
+unset means no network call). Rows with `source = 'manual'` are never
+overwritten. Tests: `test/hero-cards.test.ts`, `test/topicCategories.test.ts`
+(no DB).
+
 ## Auth
 
 - JWT payload `{ sub, username, sid }`, HS256, **60-day expiry** — long on
@@ -346,6 +382,14 @@ Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
 **There is no admin role.** No `is_admin` column, no RBAC. Moderation endpoints
 exist with no role gate — if you add moderation UI, the authorisation layer does
 not exist yet and you must build it.
+
+The one exception is narrow: `/admin/*` in `heroCards.routes.ts` (Search
+cards only) checks a personal bearer token from **`ADMIN_TOKENS`**
+(`token:email` pairs, ≥32 chars, constant-time compare) — *not* a user JWT —
+and refuses any browser `Origin` outside **`ADMIN_ALLOWED_ORIGINS`** with
+403 `cors_blocked` (those origins are also added to CORS in `server.ts`).
+`created_by` is the token's email. Revoke = remove the pair and restart.
+Don't reuse it as a general admin layer without designing one.
 
 ## Providers — `src/providers/`
 

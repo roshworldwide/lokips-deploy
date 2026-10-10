@@ -240,6 +240,34 @@ check Saved → Opinions by screenshot luminance);
 to its end and checks against the server that only on-screen rows were
 counted.
 
+## Search — admin cards (Admin Dev Handoff step 7, 2026-10-10)
+
+Before a query Search is still Trending | News | Clips (Blank 65 — the
+handoff's design shows People; Clips stays). The two first tabs now carry the
+cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
+
+- **Trending** loads `GET /trending` (`SearchService.trending()`): the hero
+  (none → no band) on a light-blue band, then "Rising in India" — `"{rank} ·
+  {CATEGORY}"`, `#tag`, "N posts on Lokips" (`CompactNumber`). If the route
+  fails it falls back to `/trending/topics` (no hero; rows read "· Trending"),
+  so an older server still shows the list.
+- **News** loads `GET /news` (`newsCards()`) alongside `/posts/news`: the two
+  heroes → "More stories" (the three article rows) → the #news posts,
+  unchanged. Either request can fail alone.
+- Both bodies are **snake_case** (they mirror the admin panel's contract,
+  unlike the rest of /api/v1) — `HeroCard`, `TrendingRow`, `SearchTrending`,
+  `SearchNewsCards` in `Models/SearchResults.swift` decode with CodingKeys,
+  leniently (unknown `badge_color` → blue, missing chips → []).
+- Views: `Features/Search/SearchHeroCards.swift` (`SearchHeroCard`,
+  `SearchHeroBand`, `SearchFeatureRow`). The badge dot pulses only for a label
+  containing "live"/"breaking" (not under Reduce Motion).
+- A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag feed;
+  `external_article` → `SFSafariViewController` via `Utilities/InAppBrowser`
+  (also the Razorpay checkout's presenter now), **only** for an http(s) URL —
+  `HeroCard.safeArticleURL` re-checks what the server already enforced.
+  `SearchSessionCache` keeps both responses for its 30 s like the rest.
+  Tests: `LokipsiOSTests/SearchHeroCardTests`.
+
 ## Gotchas
 
 - Regenerate with `xcodegen` after any `project.yml` change; stale generated

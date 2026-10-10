@@ -1,6 +1,4 @@
 import Foundation
-import SafariServices
-import UIKit
 
 struct PaymentOrder: Decodable, Sendable {
     let id: String
@@ -54,7 +52,7 @@ final class PaymentsService {
         default: break
         }
         if let url = Self.checkoutURL(for: response) {
-            Self.presentCheckout(url)
+            InAppBrowser.present(url)
         }
         return await pollUntilSettled(orderId: response.order.id)
     }
@@ -90,15 +88,5 @@ final class PaymentsService {
             .init(name: "currency", value: rp.currency),
         ]
         return comps?.url
-    }
-
-    private static func presentCheckout(_ url: URL) {
-        guard let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .first(where: { $0.activationState == .foregroundActive }),
-              let root = scene.keyWindow?.rootViewController else { return }
-        var top = root
-        while let presented = top.presentedViewController { top = presented }
-        top.present(SFSafariViewController(url: url), animated: true)
     }
 }

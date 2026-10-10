@@ -1,8 +1,11 @@
 package com.lokips.android.data.repository
 
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.core.network.apiCall
+import com.lokips.android.data.model.SearchNewsResponse
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.data.model.SearchScope
+import com.lokips.android.data.model.TrendingPage
 import com.lokips.android.data.model.TrendingTopic
 import com.lokips.android.data.remote.LokipsApi
 import kotlinx.serialization.json.Json
@@ -40,9 +43,27 @@ class SearchRepository @Inject constructor(
     suspend fun clips(query: String, limit: Int = 30): List<com.lokips.android.data.model.Post> =
         apiCall(json) { api.search(q = query.trim(), type = SearchScope.CLIPS.wire, limit = limit).clips.orEmpty() }
 
-    /** Ranked trending hashtags for the Search screen's Trending tab. */
+    /** Ranked trending hashtags (`GET /trending/topics`) — [trending]'s fallback. */
     suspend fun trendingTopics(): List<TrendingTopic> =
         apiCall(json) { api.trendingTopics().topics }
+
+    /**
+     * Search's Trending tab (`GET /trending`): the admin-curated hero card plus
+     * the ranked hashtags with their categories. A server that predates the
+     * route (or any failure of it) falls back to `/trending/topics` — same
+     * ranking, no hero, no categories.
+     */
+    suspend fun trending(): TrendingPage =
+        try {
+            val r = apiCall(json) { api.searchTrending() }
+            TrendingPage(r.hero, r.list.map { TrendingTopic(it.hashtag.removePrefix("#"), it.postCount, it.category) })
+        } catch (_: ApiError) {
+            TrendingPage(null, trendingTopics())
+        }
+
+    /** Search's News tab cards (`GET /news`), shown above the `posts/news` feed. */
+    suspend fun newsCards(): SearchNewsResponse =
+        apiCall(json) { api.searchNews() }
 }
 
 /**

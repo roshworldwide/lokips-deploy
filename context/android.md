@@ -135,6 +135,33 @@ The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
 existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.
 
+## Search
+
+Browse tabs stay Trending | News | Clips (`ui/feature/search/SearchScreen.kt`).
+Since 2026-10-10 the first two carry the **admin-curated cards** published from
+the Lokips Admin panel (design "Lokips FrostGlass PhoneFormat"; composables in
+`HeroCards.kt`):
+
+- **Trending** reads `GET /trending` → `{ hero, list }`: the hero card (if one
+  is live) on a light-blue band, then "Rising in India" — `/trending/topics`'
+  ranking with a category per row ("1 · POLITICS"). `SearchRepository.trending`
+  falls back to `/trending/topics` on any `ApiError` (an older server: no hero,
+  rows read "1 · Trending").
+- **News** reads `GET /news` → `{ heroes, features }`: hero cards, then "More
+  stories" rows, then the unchanged `posts/news` feed.
+- These two payloads are **snake_case** (`HeroCard` has `@SerialName`s) — they
+  share the admin panel's contract, unlike the rest of /api/v1. `chips`,
+  `badge_color` etc. all default, so a partial card still decodes.
+- Tap (`openHeroCard`): `topic_broadcast` → the hashtag's results, like a
+  Trending row; `external_article` → a Custom Tab (`androidx.browser`, already
+  a dependency), only if `HeroCard.webUrl` — the article URL re-checked for
+  http(s), as defence in depth — is non-null.
+- `SearchCache` holds the curated cards for **60 s** (`CARDS_TTL_MS`, the
+  server's own cache) rather than the 5-minute section TTL, so a published or
+  taken-down card shows within a minute; switching to Trending / News re-checks.
+  The badge dot pulses for "live" / "breaking", except under
+  `LocalInspectionMode` (screenshots).
+
 ## Messages
 
 Inbox rows and reply chips share ONE label rule, `messagePreviewLabel` in

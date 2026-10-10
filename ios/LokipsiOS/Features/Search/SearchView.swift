@@ -47,9 +47,15 @@ struct SearchView: View {
     @State private var query: String = ""
     @State private var browseTab: BrowseTab = .trending
 
-    @State private var topics: [TrendingTopic] = []
+    /// The admin's Trending hero (`GET /trending`) — nil hides the band.
+    @State private var trendingHero: HeroCard?
+    @State private var topics: [TrendingRow] = []
     @State private var topicsLoading = false
 
+    /// The admin's News heroes and "More stories" rows (`GET /news`), above
+    /// the #news posts.
+    @State private var newsHeroes: [HeroCard] = []
+    @State private var newsFeatures: [HeroCard] = []
     @State private var news: [Post] = []
     @State private var newsCursor: String?
     @State private var newsLoading = false
@@ -145,8 +151,13 @@ struct SearchView: View {
                 // a clip — the Clips grid is dealt anew, without what was played.
                 if browseTab == .clips { Task { await loadClips() } }
                 await Analytics.shared.track(.searchPageOpened)
-                if topics.isEmpty, let cached = SearchSessionCache.topics {
-                    topics = cached
+                if topics.isEmpty, let cached = SearchSessionCache.trending {
+                    trendingHero = cached.hero
+                    topics = cached.list
+                }
+                if newsHeroes.isEmpty, newsFeatures.isEmpty, let cached = SearchSessionCache.newsCards {
+                    newsHeroes = cached.heroes
+                    newsFeatures = cached.features
                 }
                 if news.isEmpty, let cached = SearchSessionCache.news {
                     feedStore.cache(cached)
@@ -258,21 +269,27 @@ struct SearchView: View {
 
     private var trendingTab: some View {
         ScrollView {
-            if topicsLoading && topics.isEmpty {
-                ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
-            } else if topics.isEmpty {
-                VStack(spacing: 4) {
-                    Text("No trending topics currently")
-                        .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
-                    Text("Trending topics appear as people post")
-                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            LazyVStack(spacing: 0) {
+                if let hero = trendingHero {
+                    SearchHeroBand(cards: [hero]) { openCard($0) }
                 }
-                .padding(.vertical, 48)
-                .frame(maxWidth: .infinity)
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(topics.enumerated()), id: \.element.tag) { index, topic in
-                        trendingRow(rank: index + 1, topic: topic)
+                if topicsLoading && topics.isEmpty {
+                    ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
+                } else if topics.isEmpty {
+                    if trendingHero == nil {
+                        VStack(spacing: 4) {
+                            Text("No trending topics currently")
+                                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                            Text("Trending topics appear as people post")
+                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        }
+                        .padding(.vertical, 48)
+                        .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    SearchSectionHeader(title: "Rising in India")
+                    ForEach(topics, id: \.hashtag) { row in
+                        trendingRow(row)
                     }
                 }
             }
@@ -280,16 +297,18 @@ struct SearchView: View {
         .refreshable { await refreshTrending(force: true) }
     }
 
-    private func trendingRow(rank: Int, topic: TrendingTopic) -> some View {
-        let clean = topic.tag.hasPrefix("#") ? String(topic.tag.dropFirst()) : topic.tag
+    private func trendingRow(_ row: TrendingRow) -> some View {
+        let clean = row.hashtag.hasPrefix("#") ? String(row.hashtag.dropFirst()) : row.hashtag
         return VStack(spacing: 0) {
             Button { path.append(FeedTabView.Route.hashtag(clean)) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(rank) · Trending")
-                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    // The category comes from the server's categorizer; the
+                    // `/trending/topics` fallback has none.
+                    Text("\(row.rank) · \(row.category?.uppercased() ?? "Trending")")
+                        .font(LokipsFont.sans(12, .medium)).tracking(0.8).foregroundStyle(.lokipsMuted)
                     Text("#\(clean)")
                         .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
-                    Text("\(CompactNumber.format(topic.count)) \(topic.count == 1 ? "post" : "posts")")
+                    Text(postsOnLokips(row.postCount))
                         .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,35 +321,56 @@ struct SearchView: View {
         }
     }
 
+    /// The admin's heroes → "More stories" (articles) → the #news posts, unchanged.
     private var newsTab: some View {
         ScrollView {
-            if newsLoading && news.isEmpty {
-                ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
-            } else if news.isEmpty {
-                Text("No news right now")
-                    .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
-                    .padding(.vertical, 48)
-                    .frame(maxWidth: .infinity)
-            } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(news) { post in
-                        PostCardView(
-                            postId: post.id,
-                            onOpenDetail: { p in path.append(FeedTabView.Route.post(p.id)) },
-                            onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
-                            onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
-                        )
-                        .onAppear {
-                            if post.id == news.last?.id { Task { await loadMoreNews() } }
-                        }
+            LazyVStack(spacing: 0) {
+                if !newsHeroes.isEmpty {
+                    SearchHeroBand(cards: newsHeroes) { openCard($0) }
+                }
+                if !newsFeatures.isEmpty {
+                    SearchSectionHeader(title: "More stories")
+                    ForEach(newsFeatures) { card in
+                        SearchFeatureRow(card: card) { openCard(card) }
                     }
-                    if newsLoadingMore {
-                        ProgressView().tint(.lokipsBlue).padding(16)
+                }
+                if newsLoading && news.isEmpty {
+                    ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
+                } else if news.isEmpty && newsHeroes.isEmpty && newsFeatures.isEmpty {
+                    Text("No news right now")
+                        .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                        .padding(.vertical, 48)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(news) { post in
+                    PostCardView(
+                        postId: post.id,
+                        onOpenDetail: { p in path.append(FeedTabView.Route.post(p.id)) },
+                        onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
+                        onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
+                    )
+                    .onAppear {
+                        if post.id == news.last?.id { Task { await loadMoreNews() } }
                     }
+                }
+                if newsLoadingMore {
+                    ProgressView().tint(.lokipsBlue).padding(16)
                 }
             }
         }
         .refreshable { await refreshNews(force: true) }
+    }
+
+    /// A hero or "More stories" tap: a topic opens its hashtag feed; an article
+    /// opens in-app, and only if it's http(s) — the server checks too, this is
+    /// the second check.
+    private func openCard(_ card: HeroCard) {
+        if card.isArticle {
+            if let url = card.safeArticleURL { InAppBrowser.present(url) }
+        } else if let tag = card.topicTag {
+            searchFocused = false
+            path.append(FeedTabView.Route.hashtag(tag))
+        }
     }
 
     /// Clips (Blank 65): an Instagram-style grid of at least 20 clips, random
@@ -504,26 +544,38 @@ struct SearchView: View {
     }
 
     private func refreshTrending(force: Bool = false) async {
-        guard force || topics.isEmpty || SearchSessionCache.isStale(SearchSessionCache.topicsFetchedAt) else { return }
+        guard force || topics.isEmpty || SearchSessionCache.isStale(SearchSessionCache.trendingFetchedAt) else { return }
         if topics.isEmpty { topicsLoading = true }
         defer { topicsLoading = false }
-        guard let fetched = try? await searchService.trendingTopics() else { return }
-        topics = fetched
-        SearchSessionCache.topics = fetched
-        SearchSessionCache.topicsFetchedAt = Date()
+        guard let fetched = try? await searchService.trending() else { return }
+        trendingHero = fetched.hero
+        topics = fetched.list
+        SearchSessionCache.trending = fetched
+        SearchSessionCache.trendingFetchedAt = Date()
     }
 
     private func refreshNews(force: Bool = false) async {
         guard force || news.isEmpty || SearchSessionCache.isStale(SearchSessionCache.newsFetchedAt) else { return }
         if news.isEmpty { newsLoading = true }
         defer { newsLoading = false }
-        guard let page = try? await postService.newsPosts(limit: 20) else { return }
-        feedStore.cache(page.posts)
-        news = page.posts
-        newsCursor = page.nextCursor
-        SearchSessionCache.news = page.posts
-        SearchSessionCache.newsCursor = page.nextCursor
-        SearchSessionCache.newsFetchedAt = Date()
+        // The admin's cards load alongside the posts; either can fail alone.
+        async let cards: Void = refreshNewsCards()
+        if let page = try? await postService.newsPosts(limit: 20) {
+            feedStore.cache(page.posts)
+            news = page.posts
+            newsCursor = page.nextCursor
+            SearchSessionCache.news = page.posts
+            SearchSessionCache.newsCursor = page.nextCursor
+            SearchSessionCache.newsFetchedAt = Date()
+        }
+        await cards
+    }
+
+    private func refreshNewsCards() async {
+        guard let cards = try? await searchService.newsCards() else { return }
+        newsHeroes = cards.heroes
+        newsFeatures = cards.features
+        SearchSessionCache.newsCards = cards
     }
 
     private func loadMoreNews() async {
@@ -602,9 +654,10 @@ struct SearchView: View {
 
 @MainActor
 enum SearchSessionCache {
-    static var topics: [TrendingTopic]?
-    static var topicsFetchedAt: Date?
+    static var trending: SearchTrending?
+    static var trendingFetchedAt: Date?
 
+    static var newsCards: SearchNewsCards?
     static var news: [Post]?
     static var newsCursor: String?
     static var newsFetchedAt: Date?
@@ -617,8 +670,9 @@ enum SearchSessionCache {
     }
 
     static func removeAll() {
-        topics = nil
-        topicsFetchedAt = nil
+        trending = nil
+        trendingFetchedAt = nil
+        newsCards = nil
         news = nil
         newsCursor = nil
         newsFetchedAt = nil

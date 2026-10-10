@@ -115,6 +115,21 @@ const EnvSchema = z
     GROK_MEDIA_MODEL: z.string().default('grok-4.3'),
     MEDIA_INSIGHT_MODEL: z.string().default('gpt-4o-mini'),
 
+    // ─── Search admin panel (admin.lokips.com) — curated Trending/News cards,
+    // routes/heroCards.routes.ts. ADMIN_TOKENS is "token:email" pairs, comma
+    // separated, each token `openssl rand -hex 32` (shorter than 32 chars is
+    // ignored). Empty = every /admin call is refused. Keep it in Secrets Manager,
+    // never in git. ADMIN_ALLOWED_ORIGINS lists the browser origins allowed to
+    // call /admin/* — the panel's domain (+ http://localhost:5173 for local dev);
+    // deliberately no *.vercel.app wildcard. ────────────────────────────────────
+    ADMIN_TOKENS: z.string().default(''),
+    ADMIN_ALLOWED_ORIGINS: z.string().default(''),
+    // Hashtag categorizer phase 2 (lib/topicCategories.ts). Optional — without a
+    // key, hashtags the keyword rules can't place show as "General" and no
+    // network call is made.
+    GEMINI_API_KEY: z.string().optional(),
+    CATEGORIZER_MODEL: z.string().default('gemini-2.0-flash'),
+
     // ─── Push: APNs (Phase 6). Optional; push is a no-op when unset. ─────────────
     APNS_KEY_ID: z.string().optional(),
     APNS_TEAM_ID: z.string().optional(),
@@ -166,5 +181,10 @@ if (!parsed.success) {
 export const env: Env = parsed.data;
 
 export const corsOrigins: string[] = env.CORS_ORIGIN.split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+/** Origins the admin panel may call /admin/* from. Also CORS-allowed (server.ts). */
+export const adminOrigins: string[] = env.ADMIN_ALLOWED_ORIGINS.split(',')
   .map((s) => s.trim())
   .filter(Boolean);

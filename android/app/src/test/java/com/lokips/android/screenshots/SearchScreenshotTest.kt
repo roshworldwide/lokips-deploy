@@ -17,8 +17,10 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import com.lokips.android.core.common.ClipFrames
+import com.lokips.android.data.model.HeroCard
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
+import com.lokips.android.data.model.SearchNewsResponse
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.ui.feature.search.ResultTab
 import com.lokips.android.data.model.ReplyPermission
@@ -118,13 +120,39 @@ class SearchScreenshotTest {
         user("u2", "Priya Menon", "priyam", "Design systems lead. Building the future of accessible UI.", 9_820),
     )
 
+    // The admin-curated cards, as in the "Lokips FrostGlass PhoneFormat" design.
+    private val trendingHero = HeroCard(
+        id = 1, kind = "topic_broadcast", badgeLabel = "Live · Delhi", headline =
+            "Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained.",
+        hashtag = "#paperleak2026", chips = listOf("#PaperLeak", "#Delhi", "Politics"), postCount = 19_200, ctaLabel = "View →",
+    )
+
+    private val newsCards = SearchNewsResponse(
+        heroes = listOf(
+            HeroCard(
+                id = 2, kind = "topic_broadcast", badgeLabel = "Breaking", headline =
+                    "CBSE cancels Class 12 physics exam nationwide after paper leak claims.",
+                hashtag = "#cbse", chips = listOf("Education", "Reuters"), postCount = 42, ctaLabel = "Read Now →",
+            ),
+        ),
+        features = listOf(
+            HeroCard(
+                id = 3, kind = "external_article", badgeLabel = "The Hindu · 3h",
+                headline = "India–Myanmar defence dialogue in Guwahati.", articleUrl = "https://www.thehindu.com/",
+                postCount = 28, ctaLabel = "Read Now →",
+            ),
+        ),
+    )
+
     private val trendingState = SearchViewModel.UiState(
         tab = SearchTab.TRENDING,
-        topics = topics,
+        trendingHero = trendingHero,
+        topics = topics.mapIndexed { i, t -> t.copy(category = listOf("Tech", "Culture", "Startups", "World", "Tech")[i]) },
     )
 
     private val newsState = SearchViewModel.UiState(
         tab = SearchTab.NEWS,
+        newsCards = newsCards,
         news = newsPosts,
     )
 

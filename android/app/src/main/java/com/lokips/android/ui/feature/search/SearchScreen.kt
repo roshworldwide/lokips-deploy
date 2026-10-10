@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,7 +65,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.network.ApiError
+import com.lokips.android.data.model.HeroCard
 import com.lokips.android.data.model.Post
+import com.lokips.android.data.model.SearchNewsResponse
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.data.model.SearchScope
 import com.lokips.android.data.model.TrendingTopic
@@ -101,8 +104,10 @@ enum class SearchTab(val label: String) {
 /**
  * The Search section — matches the desktop `src/pages/SearchPage.tsx`: a rounded
  * pill search bar, then three tabs (Trending | News | Clips, default Trending).
- * Trending is the ranked list from `GET trending/topics` (tap → hashtag
- * results); News pages `GET posts/news` as standard post cards; Clips is an
+ * Trending is the admin-curated hero card + "Rising in India", the ranked list
+ * with categories, from `GET trending` (tap → hashtag results); News is the
+ * curated cards from `GET news` above `GET posts/news` as standard post cards
+ * (cards: `HeroCards.kt`); Clips is an
  * Instagram-style grid of clips from the Clips stream — a new set every time
  * the tab is opened and every time this page comes back into view. Typing
  * shows live suggestions; submitting shows Posts | People | Tools | Clips
@@ -272,12 +277,14 @@ internal fun SearchContent(
 
         when (ui.tab) {
             SearchTab.TRENDING -> TrendingTab(
+                hero = ui.trendingHero,
                 topics = ui.topics,
                 isLoading = ui.topicsLoading,
                 onOpenHashtag = onOpenHashtag,
             )
 
             SearchTab.NEWS -> NewsTab(
+                cards = ui.newsCards,
                 posts = ui.filteredNews,
                 isLoading = ui.newsLoading,
                 isLoadingMore = ui.newsLoadingMore,
@@ -725,20 +732,23 @@ private val SearchTab.icon: ImageVector
 
 // ─────────────────────────────── TRENDING ───────────────────────────────
 
+/** The curated hero card (if one is live), then "Rising in India" — `GET /trending`. */
 @Composable
 private fun TrendingTab(
+    hero: HeroCard?,
     topics: List<TrendingTopic>,
     isLoading: Boolean,
     onOpenHashtag: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    val context = LocalContext.current
     when {
-        isLoading && topics.isEmpty() ->
+        isLoading && topics.isEmpty() && hero == null ->
             Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-        topics.isEmpty() ->
+        topics.isEmpty() && hero == null ->
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -749,7 +759,11 @@ private fun TrendingTab(
             }
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(topics.size, key = { topics[it].tag }) { index ->
+            if (hero != null) {
+                item(key = "card-hero") { HeroBand(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
+            }
+            if (topics.isNotEmpty()) item(key = "header-rising") { SearchSectionHeader("Rising in India") }
+            items(topics.size, key = { "tag-${topics[it].tag}" }) { index ->
                 TrendingRow(rank = index + 1, topic = topics[index], onOpenHashtag = onOpenHashtag)
             }
         }
@@ -767,13 +781,14 @@ private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text("$rank · Trending", style = LokipsType.sans(12), color = colors.muted)
-            Text("#${topic.tag.removePrefix("#")}", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+            // "1 · POLITICS"; an older server's list has no categories.
             Text(
-                "${CompactNumber.format(topic.count)} ${if (topic.count == 1) "post" else "posts"}",
-                style = LokipsType.sans(13),
+                "$rank · ${topic.category?.uppercase() ?: "Trending"}",
+                style = LokipsType.sans(12, FontWeight.Medium).copy(letterSpacing = 1.sp),
                 color = colors.muted,
             )
+            Text("#${topic.tag.removePrefix("#")}", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+            Text(postsOnLokips(topic.count), style = LokipsType.sans(13), color = colors.muted)
         }
         HorizontalDivider(color = colors.border)
     }
@@ -781,8 +796,13 @@ private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String)
 
 // ─────────────────────────────── NEWS ───────────────────────────────
 
+/**
+ * The curated cards from `GET /news` (hero cards, then "More stories" rows),
+ * then the `posts/news` user-post feed, unchanged.
+ */
 @Composable
 private fun NewsTab(
+    cards: SearchNewsResponse,
     posts: List<Post>,
     isLoading: Boolean,
     isLoadingMore: Boolean,
@@ -794,15 +814,17 @@ private fun NewsTab(
     cachePosts: (List<Post>) -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    val context = LocalContext.current
+    val hasCards = cards.heroes.isNotEmpty() || cards.features.isNotEmpty()
     LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
 
     when {
-        isLoading && posts.isEmpty() ->
+        isLoading && posts.isEmpty() && !hasCards ->
             Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-        posts.isEmpty() ->
+        posts.isEmpty() && !hasCards ->
             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
                 Text(
                     "No news right now",
@@ -813,6 +835,22 @@ private fun NewsTab(
             }
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
+            if (cards.heroes.isNotEmpty()) {
+                item(key = "card-heroes") { HeroBand(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
+            }
+            if (cards.features.isNotEmpty()) {
+                item(key = "header-more") { SearchSectionHeader("More stories") }
+                items(cards.features, key = { "feature-${it.id}" }) { card ->
+                    FeatureRow(card) { openHeroCard(context, card, onOpenHashtag) }
+                }
+            }
+            if (isLoading && posts.isEmpty()) {
+                item(key = "news-loading") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
+                        CircularProgressIndicator(color = colors.blue)
+                    }
+                }
+            }
             items(posts, key = { it.id }) { post ->
                 PostCardView(
                     post = post,
@@ -978,10 +1016,12 @@ class SearchViewModel @Inject constructor(
     data class UiState(
         val query: String = "",
         val tab: SearchTab = SearchTab.TRENDING,
-        // Trending
+        // Trending — the admin-curated hero (null = none live) over the ranked list
+        val trendingHero: HeroCard? = null,
         val topics: List<TrendingTopic> = emptyList(),
         val topicsLoading: Boolean = false,
-        // News (cursor-paged)
+        // News — the curated cards (`GET /news`) above the cursor-paged posts
+        val newsCards: SearchNewsResponse = SearchNewsResponse(),
         val news: List<Post> = emptyList(),
         val newsCursor: String? = null,
         val newsLoading: Boolean = false,
@@ -1029,7 +1069,9 @@ class SearchViewModel @Inject constructor(
     // wants a new set on every visit.
     private val _ui = MutableStateFlow(
         UiState(
-            topics = searchCache.topics.orEmpty(),
+            trendingHero = searchCache.trending?.hero,
+            topics = searchCache.trending?.topics.orEmpty(),
+            newsCards = searchCache.newsCards ?: SearchNewsResponse(),
             news = searchCache.news?.posts.orEmpty(),
             newsCursor = searchCache.news?.cursor,
         )
@@ -1044,17 +1086,35 @@ class SearchViewModel @Inject constructor(
     init {
         loadTrending()
         loadNews()
+        loadNewsCards()
     }
 
+    /** Hero + ranked list (`GET /trending`, falling back to `/trending/topics`). */
     private fun loadTrending() {
-        if (searchCache.topicsAreFresh) return
+        if (searchCache.trendingIsFresh) return
         // Only spin when there is nothing to show; a stale list stays up while
         // it revalidates rather than flashing back to a spinner.
-        _ui.update { it.copy(topicsLoading = it.topics.isEmpty()) }
+        _ui.update { it.copy(topicsLoading = it.topics.isEmpty() && it.trendingHero == null) }
         viewModelScope.launch {
-            val topics = runCatching { searchRepository.trendingTopics() }.getOrNull()
-            if (topics != null) searchCache.putTopics(topics)
-            _ui.update { it.copy(topics = topics ?: it.topics, topicsLoading = false) }
+            val page = runCatching { searchRepository.trending() }.getOrNull()
+            if (page != null) searchCache.putTrending(page)
+            _ui.update {
+                it.copy(
+                    trendingHero = if (page != null) page.hero else it.trendingHero,
+                    topics = page?.topics ?: it.topics,
+                    topicsLoading = false,
+                )
+            }
+        }
+    }
+
+    /** The curated News cards. A server without `GET /news` just shows none. */
+    private fun loadNewsCards() {
+        if (searchCache.newsCardsAreFresh) return
+        viewModelScope.launch {
+            val cards = runCatching { searchRepository.newsCards() }.getOrNull() ?: return@launch
+            searchCache.putNewsCards(cards)
+            _ui.update { it.copy(newsCards = cards) }
         }
     }
 
@@ -1131,11 +1191,19 @@ class SearchViewModel @Inject constructor(
         scheduleSuggestions()
     }
 
-    /** Switching to Clips always deals a new set. */
+    /**
+     * Switching to Clips always deals a new set. Trending and News re-check
+     * their curated cards (a no-op inside the 60 s cache), so a card an admin
+     * just published or took down shows without leaving Search.
+     */
     fun selectTab(tab: SearchTab) {
         if (_ui.value.tab == tab) return
         _ui.update { it.copy(tab = tab) }
-        if (tab == SearchTab.CLIPS) loadClips()
+        when (tab) {
+            SearchTab.TRENDING -> loadTrending()
+            SearchTab.NEWS -> loadNewsCards()
+            SearchTab.CLIPS -> loadClips()
+        }
     }
 
     /** Follow / unfollow a matched account. */

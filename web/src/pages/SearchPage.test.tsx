@@ -6,7 +6,10 @@ vi.mock('@/lib/api/posts', async (orig) => {
   const actual = await orig<typeof import('@/lib/api/posts')>();
   return { ...actual, fetchFeed: vi.fn(), fetchNewsPosts: vi.fn(() => Promise.resolve({ posts: [], nextCursor: null })) };
 });
-vi.mock('@/lib/api/trending', () => ({ fetchTrendingTopics: vi.fn(() => Promise.resolve([])) }));
+vi.mock('@/lib/api/trending', () => ({
+  fetchSearchTrending: vi.fn(() => Promise.resolve({ hero: null, list: [] })),
+  fetchSearchNews: vi.fn(() => Promise.resolve({ heroes: [], features: [] })),
+}));
 vi.mock('@/lib/api/search', () => ({ searchAll: vi.fn() }));
 vi.mock('@/components/TrendingTopics', () => ({ TrendingTopics: () => null }));
 vi.mock('@/components/Cards', () => ({
@@ -23,6 +26,7 @@ vi.mock('@/hooks/useAuth', () => ({
 
 import { fetchFeed, type PostPage } from '@/lib/api/posts';
 import { searchAll } from '@/lib/api/search';
+import { fetchSearchNews, fetchSearchTrending, type HeroCard } from '@/lib/api/trending';
 import type { Post } from '@/lib/index';
 import SearchPage from './SearchPage';
 import SearchResultsPage from './SearchResultsPage';
@@ -106,6 +110,47 @@ describe('Search, before a query', () => {
     expect(tiles()[0].style.aspectRatio).toBe('9 / 16');
     expect(tiles()[0]).toHaveTextContent('1.2K');
     expect(tiles()[0].querySelector('video')?.getAttribute('src')).toBe('https://cdn.example/a0.mp4#t=0.1');
+  });
+});
+
+describe('Search, curated cards (admin.lokips.com)', () => {
+  const card = (over: Partial<HeroCard>): HeroCard => ({
+    id: 1, slot: 'trending_hero', kind: 'topic_broadcast', badge_label: 'Live · Delhi', badge_color: 'blue',
+    headline: 'Paper leak protest turns violent', hashtag: '#PaperLeak', article_url: null, article_source: null,
+    chips: ['#PaperLeak', 'Politics'], post_count: 19200, cta_label: 'View →', created_at: '2026-10-09T11:30:00Z',
+    ...over,
+  });
+  const article = (id: number, url: string) =>
+    card({ id, slot: `news_feature_${id}`, kind: 'external_article', badge_label: 'Mint · 3h', headline: `Story ${id}`,
+      hashtag: null, article_url: url, article_source: 'Mint', chips: [], post_count: 0, cta_label: 'Read Now →' });
+
+  it('Trending shows the hero, then "Rising in India" with categories', async () => {
+    vi.mocked(fetchSearchTrending).mockResolvedValueOnce({
+      hero: card({}),
+      list: [{ rank: 1, hashtag: '#paperleak2026', post_count: 19200, category: 'Politics' }],
+    });
+    renderAt('/search');
+    expect(await screen.findByText('Paper leak protest turns violent')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View →' })).toBeInTheDocument();
+    expect(screen.getByText('Rising in India')).toBeInTheDocument();
+    expect(screen.getByText('1 · Politics')).toBeInTheDocument();
+    expect(screen.getAllByText('19.2K posts on Lokips')).toHaveLength(2); // hero + row
+  });
+
+  it('a News feature opens its article in a new tab — never a non-http(s) link', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(fetchSearchNews).mockResolvedValueOnce({
+      heroes: [],
+      features: [article(1, 'https://www.livemint.com/x'), article(2, 'javascript:alert(1)')],
+    });
+    renderAt('/search?tab=news');
+    expect(await screen.findByText('More stories')).toBeInTheDocument();
+    expect(screen.queryByText('No news right now')).toBeNull();
+    fireEvent.click(screen.getByText('Story 1'));
+    expect(open).toHaveBeenCalledWith('https://www.livemint.com/x', '_blank', 'noopener,noreferrer');
+    fireEvent.click(screen.getByText('Story 2'));
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 });
 
