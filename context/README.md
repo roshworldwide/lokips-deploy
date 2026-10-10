@@ -17,6 +17,7 @@ Start with `monorepo.md`, then read the file for whatever you're touching.
 | [android.md](android.md) | Android app — Kotlin + Compose | `android/` | active, shipped |
 | [edge.md](edge.md) | Vercel edge: link-preview cards + phone redirect | `web/middleware.ts`, `web/api/`, `web/lib/` | active |
 | [deploy.md](deploy.md) | Docker/Caddy/EC2 infra + GitHub Actions | `deploy/`, `.github/` | active |
+| [admin.md](admin.md) | Search admin panel — curated Trending/News cards | `admin.lokips.com/` | active, internal |
 | [downloads.md](downloads.md) | APK hosting + store links | `downloads.lokips.com/` | active |
 | [about-site.md](about-site.md) | Static legal/brand pages | `about-site/` | active, low-churn |
 | [about-lokips-com.md](about-lokips-com.md) | Public marketing site | `about.lokips.com/` | active, low-churn |

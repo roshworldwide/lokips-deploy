@@ -9,13 +9,14 @@ import { ZodError } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { env, corsOrigins } from './env.js';
+import { env, corsOrigins, adminOrigins } from './env.js';
 import { initDb, closeDb } from './db.js';
 import { AppError } from './lib/errors.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
 import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
 import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
+import { runTopicCategorizer } from './lib/topicCategories.js';
 import { runMediaCleanup, WEB_NETWORK_MEDIA_PREFIX, WEB_NETWORK_MEDIA_TTL_DAYS } from './lib/webNetworkMedia.js';
 import { ensureMediaLifecycleRule, ensurePublicReadPolicy, PUBLIC_MEDIA_PREFIX, s3Configured, s3DirectBase, storageConfigured } from './lib/storage.js';
 import { paymentProvider } from './providers/payments.js';
@@ -51,6 +52,7 @@ import fundingRoutes from './routes/funding.routes.js';
 import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
+import heroCardsRoutes from './routes/heroCards.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
 
@@ -184,10 +186,12 @@ export async function buildServer(): Promise<FastifyInstance> {
   // Production CORS allowlist comes from CORS_ORIGIN and MUST include the web
   // origins, e.g. https://lokips.com,https://www.lokips.com. Native iOS uses
   // URLSession (no Origin header → allowed by the `!origin` branch below).
+  // ADMIN_ALLOWED_ORIGINS (the Search admin panel) is allowed too, so its
+  // preflights pass; requireAdmin then refuses /admin/* from any other origin.
   await app.register(cors, {
     origin: (origin, cb) => {
       if (!origin) return cb(null, true); // server-to-server / curl / native apps
-      cb(null, corsOrigins.includes(origin));
+      cb(null, corsOrigins.includes(origin) || adminOrigins.includes(origin));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
@@ -334,6 +338,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(servicesRoutes, { prefix: '/services' });
       await api.register(trendingRoutes, { prefix: '/trending' });
       await api.register(webNetworkRoutes, { prefix: '/web-network' });
+      await api.register(heroCardsRoutes); // /admin/* (Search admin panel) + GET /news
     },
     { prefix: '/api/v1' },
   );
@@ -430,6 +435,13 @@ if (isMain) {
       // ensureMediaLifecycleRule below.
       void runMediaCleanup(app.log);
       setInterval(() => void runMediaCleanup(app.log), 60 * 60 * 1000).unref();
+
+      // Category labels on Search's Trending list (lib/topicCategories.ts).
+      // Every 10 minutes per the admin handoff; a tag is re-done at most hourly,
+      // so most ticks touch nothing. Runs once at boot so labels appear right
+      // after a deploy.
+      void runTopicCategorizer(app.log);
+      setInterval(() => void runTopicCategorizer(app.log), 10 * 60 * 1000).unref();
 
       // Bot house accounts (src/bots, docs/bots): source ingester, nightly
       // planner and the per-minute runner. Inert until bot_settings.enabled

@@ -36,4 +36,29 @@ struct SearchService {
         )
         return r.topics
     }
+
+    /// `GET /trending` — the Trending hero plus the ranked hashtags with their
+    /// categories. Falls back to `/trending/topics` (no hero, no categories) so
+    /// a server without the route still shows the list.
+    func trending() async throws -> SearchTrending {
+        do {
+            return try await client.request(
+                Endpoint(path: "/trending", method: .GET, requiresAuth: false),
+                as: SearchTrending.self
+            )
+        } catch {
+            let topics = try await trendingTopics()
+            return SearchTrending(hero: nil, list: topics.enumerated().map { i, t in
+                TrendingRow(rank: i + 1, hashtag: t.tag.hasPrefix("#") ? t.tag : "#\(t.tag)", postCount: t.count, category: nil)
+            })
+        }
+    }
+
+    /// `GET /news` — the admin's News heroes and feature rows.
+    func newsCards() async throws -> SearchNewsCards {
+        try await client.request(
+            Endpoint(path: "/news", method: .GET, requiresAuth: false),
+            as: SearchNewsCards.self
+        )
+    }
 }

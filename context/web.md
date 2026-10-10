@@ -174,6 +174,17 @@ Pull-to-refresh (`usePullToRefresh`) starts only when XLayout's scroll
 container is at the top; it used to check `window.scrollY`, which never moves
 in the app shell, so any downward swipe mid-feed refreshed instead of scrolling.
 
+**Search's curated cards** (admin handoff, 2026-10-09). Trending reads
+`GET /trending` (falls back to `/trending/topics` against an older server): the
+admin-published hero card, then "Rising in India" rows labelled
+`{rank} · {category}`. News reads `GET /news` — up to 2 hero cards, then up to
+3 "More stories" article rows — above the unchanged `/posts/news` feed. Cards
+are `components/SearchHeroCards.tsx`; the JSON is snake_case on purpose (the
+admin panel's contract, see [admin.md](admin.md)). A topic card opens
+`/search/results?q=%23tag`; an article opens with
+`window.open(url, '_blank', 'noopener,noreferrer')` only after an http(s)
+re-check (`isSafeHttpUrl`).
+
 **Search and Clips.** Search before a query has Trending | News | Clips; the
 Clips tab is an Instagram-style grid (`components/feed/ClipGrid.tsx`, 3 × 9:16
 tiles) of a NEW `GET /feed?contentType=video&limit=21` set each time the tab

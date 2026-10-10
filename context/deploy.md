@@ -11,6 +11,7 @@ describes.
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
 | Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
 | Satellite sites | Vercel | Independently, per directory |
+| Search admin panel (`admin.lokips.com/`) | Vercel (own project, Root Directory `admin.lokips.com`) | Git push; only env var `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — see [admin.md](admin.md) |
 
 ## ⚠️ There are two parallel deploy configs
 
@@ -83,7 +84,11 @@ Required or the backend **exits on boot** (`backend/src/env.ts`): `JWT_SECRET`
 [monorepo.md](monorepo.md).
 
 `CORS_ORIGIN` is a comma-separated allowlist (`https://lokips.com,https://www.lokips.com`
-in production). `MAINTENANCE_MODE=true` is a kill switch that 503s everything but
+in production). The Search admin panel needs `ADMIN_TOKENS` (one
+`openssl rand -hex 32` per admin, `token:email`, kept in Secrets Manager) and
+`ADMIN_ALLOWED_ORIGINS=https://admin.lokips.com` on the backend; both default
+empty, which just refuses `/admin/*`. `GEMINI_API_KEY` is optional (Trending
+category labels). `MAINTENANCE_MODE=true` is a kill switch that 503s everything but
 `/health` — it takes a restart, not a redeploy.
 
 ## Gotchas

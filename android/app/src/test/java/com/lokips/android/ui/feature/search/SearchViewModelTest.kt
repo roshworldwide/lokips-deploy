@@ -35,10 +35,12 @@ class SearchViewModelTest {
     private val searchRepo = mockk<SearchRepository>(relaxed = true)
     private val postRepo = mockk<PostRepository>(relaxed = true)
     private val cache = mockk<SearchCache>(relaxed = true) {
-        every { topics } returns null
+        every { trending } returns null
         every { news } returns null
-        every { topicsAreFresh } returns true
+        every { newsCards } returns null
+        every { trendingIsFresh } returns true
         every { newsIsFresh } returns true
+        every { newsCardsAreFresh } returns true
         every { results(any()) } returns null
         every { suggestions(any()) } returns null
     }

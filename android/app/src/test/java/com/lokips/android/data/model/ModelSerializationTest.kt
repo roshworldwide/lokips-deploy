@@ -160,6 +160,33 @@ class ModelSerializationTest {
         assertNull(json.decodeFromString<SearchResults>("""{"posts":[]}""").clips)
     }
 
+    /** Search's curated cards are snake_case (the admin panel's contract), and only http(s) articles may open. */
+    @Test fun search_cards_decode_snake_case_and_gate_article_urls() {
+        val trending = json.decodeFromString<SearchTrendingResponse>(
+            """{"hero":{"id":3,"slot":"trending_hero","kind":"topic_broadcast","badge_label":"Live · Delhi","badge_color":"purple",
+                "headline":"Paper leak protest","hashtag":"#paperleak2026","article_url":null,"article_source":null,
+                "chips":["#PaperLeak","Politics"],"post_count":19200,"cta_label":"View →","created_at":"2026-10-09T11:30:00.000Z"},
+               "list":[{"rank":1,"hashtag":"#paperleak2026","post_count":19200,"category":"Politics"}]}""",
+        )
+        val hero = trending.hero!!
+        assertFalse(hero.isArticle)
+        assertEquals("Live · Delhi", hero.badgeLabel)
+        assertEquals(19_200, hero.postCount)
+        assertEquals(listOf("#PaperLeak", "Politics"), hero.chips)
+        assertEquals("Politics", trending.list.single().category)
+        assertNull(json.decodeFromString<SearchTrendingResponse>("""{"hero":null,"list":[]}""").hero)
+
+        val news = json.decodeFromString<SearchNewsResponse>(
+            """{"heroes":[],"features":[
+                 {"id":9,"kind":"external_article","badge_label":"Mint · 3h","headline":"Nifty","article_url":"https://www.livemint.com/x","chips":null,"post_count":0,"cta_label":"Read Now →"},
+                 {"id":10,"kind":"external_article","badge_label":"x","headline":"y","article_url":"javascript:alert(1)","post_count":0,"cta_label":"z"}]}""",
+        )
+        assertEquals("https://www.livemint.com/x", news.features[0].webUrl)
+        assertTrue(news.features[0].chips.isEmpty()) // null coerces to the default
+        assertNull(news.features[1].webUrl)
+        assertEquals("HTTP://a.b", HeroCard(kind = "external_article", articleUrl = " HTTP://a.b ").webUrl)
+    }
+
     @Test fun saved_opinions_decode_topics_and_opinions_with_their_topic() {
         val raw = """
           {"topics":[{"id":"t1","slug":"diwali2026","name":"L.diwali2026","description":"Diwali plans","logo":null,

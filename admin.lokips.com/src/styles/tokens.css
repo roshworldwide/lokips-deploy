@@ -1,0 +1,35 @@
+:root {
+  --sky: #7DD3FC;
+  --sky-soft: #BAE6FD;
+  --sky-wash: #E0F2FE;
+  --blue: #1D9BF0;
+  --blue-deep: #0284C7;
+  --blue-ink: #0C4A6E;
+  --red: #DC2626;
+  --green: #16A34A;
+  --ink: #0F1419;
+  --muted: #536471;
+  --line: #EFF3F4;
+  --border: #DDE4E9;
+  --canvas: #FFFFFF;
+  --bg: #F7F9FA;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  --radius-ctrl: 8px;
+  --radius-card: 24px;
+  --pad-card: 16px;
+  --shadow: 0 1px 2px rgba(15, 20, 25, 0.04), 0 12px 32px rgba(15, 20, 25, 0.05);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --motion-quick: 150ms;
+  --motion-fast: 250ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: light;
+}

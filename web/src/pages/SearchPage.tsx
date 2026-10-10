@@ -10,7 +10,8 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { useDebounce } from '@/hooks/useDebounce';
 import { searchAll } from '@/lib/api/search';
 import { adaptApiPost, fetchFeed, fetchNewsPosts } from '@/lib/api/posts';
-import { fetchTrendingTopics, type ApiTrendingTopic } from '@/lib/api/trending';
+import { fetchSearchNews, fetchSearchTrending, type HeroCard, type TrendingRow } from '@/lib/api/trending';
+import { HeroBand, SearchFeatureRow, SearchHeroCard, openSearchCard, postsOnLokips } from '@/components/SearchHeroCards';
 import { adaptApiUser } from '@/hooks/useAuth';
 import { PostCard } from '@/components/Cards';
 import { ClipGrid, apiPostVideoUrl } from '@/components/feed/ClipGrid';
@@ -65,15 +66,18 @@ const SearchPage: React.FC = () => {
     { id: 'clips', label: 'Clips', icon: Clapperboard },
   ];
 
-  // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
-  const [trendingTopics, setTrendingTopics] = useState<ApiTrendingTopic[]>([]);
+  const openHashtag = (tag: string) => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(`#${tag}`)}`);
+
+  // ── Trending: the curated hero + server-ranked hashtags (GET /trending) ─────
+  const [trendingHero, setTrendingHero] = useState<HeroCard | null>(null);
+  const [trendingTopics, setTrendingTopics] = useState<TrendingRow[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     const load = () => {
-      fetchTrendingTopics()
-        .then((topics) => { if (!cancelled) setTrendingTopics(topics); })
+      fetchSearchTrending()
+        .then(({ hero, list }) => { if (!cancelled) { setTrendingHero(hero); setTrendingTopics(list); } })
         .catch(() => { if (!cancelled) setTrendingTopics([]); })
         .finally(() => { if (!cancelled) setTrendingLoading(false); });
     };
@@ -82,13 +86,17 @@ const SearchPage: React.FC = () => {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  // ── News: real posts from GET /posts/news (paged) ───────────────────────────
+  // ── News: curated cards (GET /news), then real posts from GET /posts/news
+  // (paged, unchanged) ──────────────────────────────────────────────────────────
+  const [newsCards, setNewsCards] = useState<{ heroes: HeroCard[]; features: HeroCard[] }>({ heroes: [], features: [] });
   const [newsPosts, setNewsPosts] = useState<Post[]>([]);
   const [newsCursor, setNewsCursor] = useState<string | null>(null);
   const [newsLoading, setNewsLoading] = useState(false);
   const [newsLoaded, setNewsLoaded] = useState(false);
 
   const loadNews = useCallback(async (cursor?: string) => {
+    // A cards failure (or an older backend without /news) just leaves no cards.
+    if (!cursor) fetchSearchNews().then(setNewsCards).catch(() => {});
     setNewsLoading(true);
     try {
       const page = await fetchNewsPosts({ cursor, limit: 20 });
@@ -226,7 +234,12 @@ const SearchPage: React.FC = () => {
     switch (activeTab) {
       case 'trending':
         return (
-          <div className="space-y-1">
+          <div>
+            {trendingHero && (
+              <HeroBand>
+                <SearchHeroCard card={trendingHero} onOpen={() => openSearchCard(trendingHero, openHashtag)} />
+              </HeroBand>
+            )}
             {trendingLoading ? (
               <div className="flex justify-center py-12">
                 <Loader2 className="w-6 h-6 text-primary animate-spin" />
@@ -237,23 +250,22 @@ const SearchPage: React.FC = () => {
                 <p className="text-xs mt-1">Trending topics appear as people post</p>
               </div>
             ) : (
-              trendingTopics.map((topic, index) => (
-                <button
-                  key={topic.tag}
-                  onClick={() => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(`#${topic.tag}`)}`)}
-                  className="w-full p-4 hover:bg-muted/50 rounded-lg transition-colors text-left"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm text-muted-foreground">{index + 1} · Trending</span>
-                      </div>
-                      <h3 className="font-bold text-lg">#{topic.tag}</h3>
-                      <p className="text-sm text-muted-foreground">{topic.count.toLocaleString()} post{topic.count !== 1 ? 's' : ''}</p>
-                    </div>
-                  </div>
-                </button>
-              ))
+              <div className="space-y-1">
+                <h2 className="px-4 pt-4 text-xl font-bold">Rising in India</h2>
+                {trendingTopics.map((topic) => (
+                  <button
+                    key={topic.hashtag}
+                    onClick={() => openHashtag(topic.hashtag.replace(/^#+/, ''))}
+                    className="w-full p-4 hover:bg-muted/50 rounded-lg transition-colors text-left"
+                  >
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">
+                      {topic.rank} · {topic.category}
+                    </p>
+                    <h3 className="font-bold text-lg">{topic.hashtag}</h3>
+                    <p className="text-sm text-muted-foreground">{postsOnLokips(topic.post_count)}</p>
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         );
@@ -261,15 +273,35 @@ const SearchPage: React.FC = () => {
       case 'news':
         return (
           <div>
+            {newsCards.heroes.length > 0 && (
+              <HeroBand>
+                {newsCards.heroes.map((card) => (
+                  <SearchHeroCard key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
+                ))}
+              </HeroBand>
+            )}
+            {newsCards.features.length > 0 && (
+              <section className="border-b border-border">
+                <h2 className="px-4 pt-4 text-xl font-bold">More stories</h2>
+                <div className="divide-y divide-border">
+                  {newsCards.features.map((card) => (
+                    <SearchFeatureRow key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
+                  ))}
+                </div>
+              </section>
+            )}
             {newsPosts.length === 0 && newsLoading ? (
               <div className="flex justify-center py-12">
                 <Loader2 className="w-6 h-6 text-primary animate-spin" />
               </div>
             ) : newsPosts.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <p>No news right now</p>
-                <p className="text-xs mt-1">Posts about current events will show up here</p>
-              </div>
+              // Curated cards above already fill the tab; the "no news" note is only for a truly empty tab.
+              newsCards.heroes.length + newsCards.features.length > 0 ? null : (
+                <div className="text-center py-12 text-muted-foreground">
+                  <p>No news right now</p>
+                  <p className="text-xs mt-1">Posts about current events will show up here</p>
+                </div>
+              )
             ) : (
               <>
                 <div className="divide-y divide-border">
