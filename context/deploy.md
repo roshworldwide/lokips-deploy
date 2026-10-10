@@ -7,11 +7,17 @@ describes.
 
 | Component | Where it runs | How |
 |---|---|---|
-| Web SPA + edge functions | **Vercel** | Git push; Root Directory `web/`, `web/vercel.json` + `web/.vercelignore` |
+| Web SPA + edge functions | **Vercel** (project `lokips-official`, team `lokips`) | **Vercel CLI**, not git: `vercel deploy --prod` from `web/` (`web/.vercel/project.json`); `web/vercel.json` + `web/.vercelignore` |
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
 | Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
-| Satellite sites | Vercel | Independently, per directory |
-| Search admin panel (`admin.lokips.com/`) | Vercel (own project, Root Directory `admin.lokips.com`) | Git push; only env var `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — see [admin.md](admin.md) |
+| Satellite sites | Vercel | Independently, per directory (each has its own `.vercel/project.json`) |
+| Search admin panel (`admin.lokips.com/`) | Vercel (project `lokips-admin`, team `lokips`) | Vercel CLI: `vercel deploy --prod` from `admin.lokips.com/`; only env var `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — see [admin.md](admin.md) |
+
+> **A CLI deploy carries the local HEAD commit's author email** (Vercel CLI's
+> git metadata), and the team only accepts its own members — commit as
+> `lokipsmail@gmail.com` (this repo's local `user.email` since 2026-10-10).
+> The CLI uploads the **working tree**, uncommitted changes included, so a
+> deploy is whatever is on disk, not what's on `main`.
 
 ## ⚠️ There are two parallel deploy configs
 

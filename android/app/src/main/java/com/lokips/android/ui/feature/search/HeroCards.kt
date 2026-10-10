@@ -9,9 +9,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,41 +21,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.data.model.HeroCard
+import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /*
- * The admin-curated Search cards (Admin Dev Handoff §9, design "Lokips
- * FrostGlass PhoneFormat"): the big hero card on Trending and News, and News'
- * "More stories" rows. Published from the Lokips Admin panel; read from
- * `GET /trending` and `GET /news`.
+ * The admin-curated Search cards (Admin Dev Handoff §9): the hero card on
+ * Trending and News, and News' "More stories" rows. Published from the Lokips
+ * Admin panel; read from `GET /trending` and `GET /news`. The handoff's
+ * "FrostGlass" mock decides what a card shows and what a tap does; the look is
+ * the app's own — `lokipsCard` surface, theme tokens only, rows like the
+ * Trending rows above them — so dark mode comes from the tokens.
  */
-
-// The handoff's badge fills, plus the sky tints of the design's frost.
-private val BadgeBlue = Color(0xFF0284C7)
-private val BadgeDark = Color(0xFF0C4A6E)
-private val BadgeRed = Color(0xFFDC2626)
-private val Sky = Color(0xFF7DD3FC)
-private val SkyWash = Color(0xFFE0F2FE)
 
 /** "19.2K posts on Lokips" — the count line on cards and Trending rows. */
 internal fun postsOnLokips(count: Int): String =
@@ -75,16 +67,11 @@ internal fun openHeroCard(context: Context, card: HeroCard, onOpenHashtag: (Stri
     runCatching { CustomTabsIntent.Builder().build().launchUrl(context, Uri.parse(url)) }
 }
 
-/** The light-blue frost behind hero cards, fading into the page. Cards stack inside it. */
+/** Hero cards stacked at the top of a tab, with the screen's usual 16dp gutter. */
 @Composable
-internal fun HeroBand(cards: List<HeroCard>, onOpen: (HeroCard) -> Unit) {
-    val colors = LokipsTheme.colors
-    val wash = if (colors.isDark) BadgeBlue.copy(alpha = 0.18f) else SkyWash
+internal fun HeroCardStack(cards: List<HeroCard>, onOpen: (HeroCard) -> Unit) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(wash, colors.background)))
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         cards.forEach { card -> HeroCardView(card, onOpen = { onOpen(card) }) }
@@ -95,23 +82,18 @@ internal fun HeroBand(cards: List<HeroCard>, onOpen: (HeroCard) -> Unit) {
 @Composable
 internal fun HeroCardView(card: HeroCard, onOpen: () -> Unit) {
     val colors = LokipsTheme.colors
-    val accent = if (colors.isDark) Sky else BadgeBlue
-    val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .shadow(2.dp, shape)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.5.dp, if (colors.isDark) BadgeBlue.copy(alpha = 0.6f) else Sky, shape)
+            .clip(LokipsShapes.card)
             .clickable(onClick = onOpen)
-            .padding(16.dp),
+            .lokipsCard(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { CardBadge(card.badgeLabel, card.badgeColor) }
             if (card.postCount > 0) {
-                Text(postsOnLokips(card.postCount), style = LokipsType.sans(13, FontWeight.SemiBold), color = accent, maxLines = 1)
+                Text(postsOnLokips(card.postCount), style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
             }
         }
         Text(
@@ -123,33 +105,35 @@ internal fun HeroCardView(card: HeroCard, onOpen: () -> Unit) {
         )
         HorizontalDivider(color = colors.border)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Chips read like the results' tab pills (hover fill, ink text), minus the tap.
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 card.chips.take(4).forEach { chip ->
                     Text(
                         chip,
                         style = LokipsType.sans(13, FontWeight.SemiBold),
-                        color = accent,
+                        color = colors.ink,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(LokipsShapes.pill)
-                            .background(if (colors.isDark) BadgeBlue.copy(alpha = 0.22f) else SkyWash)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .background(colors.hover)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }
             }
+            // The compact filled pill of Search's Follow button.
             Text(
                 card.ctaLabel,
-                style = LokipsType.sans(14, FontWeight.Bold),
+                style = LokipsType.sans(13, FontWeight.SemiBold),
                 color = colors.onBrand,
                 maxLines = 1,
                 modifier = Modifier
                     .clip(LokipsShapes.pill)
                     .background(colors.blue)
-                    .clickable(onClick = onOpen)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onOpen)
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
             )
         }
     }
@@ -158,10 +142,12 @@ internal fun HeroCardView(card: HeroCard, onOpen: () -> Unit) {
 /** Filled pill with a dot; the dot pulses for "live" / "breaking" (handoff §9). */
 @Composable
 private fun CardBadge(label: String, color: String) {
-    val fill = when (color) {
-        "dark" -> BadgeDark
-        "red" -> BadgeRed
-        else -> BadgeBlue
+    val colors = LokipsTheme.colors
+    // The admin's colour stays semantic, mapped onto the theme: brand, inverse, error.
+    val (fill, text) = when (color) {
+        "dark" -> colors.ink to colors.background
+        "red" -> colors.error to colors.onBrand
+        else -> colors.blue to colors.onBrand
     }
     val pulses = label.contains("live", ignoreCase = true) || label.contains("breaking", ignoreCase = true)
     // A screenshot render holds still (the house rule for live effects).
@@ -176,22 +162,22 @@ private fun CardBadge(label: String, color: String) {
         Modifier
             .clip(LokipsShapes.pill)
             .background(fill)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(7.dp).alpha(dotAlpha).background(Color.White.copy(alpha = 0.85f), CircleShape))
+        Box(Modifier.size(6.dp).alpha(dotAlpha).background(text, CircleShape))
         Text(
-            label.uppercase(),
-            style = LokipsType.sans(12, FontWeight.Bold).copy(letterSpacing = 1.sp),
-            color = Color.White,
+            label,
+            style = LokipsType.sans(12, FontWeight.Bold),
+            color = text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** A News "More stories" row: source · time, headline, count. */
+/** A News "More stories" row: source · time, headline, count — laid out like a Trending row. */
 @Composable
 internal fun FeatureRow(card: HeroCard, onOpen: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -201,17 +187,12 @@ internal fun FeatureRow(card: HeroCard, onOpen: () -> Unit) {
                 .fillMaxWidth()
                 .clickable(onClick = onOpen)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                card.badgeLabel.uppercase(),
-                style = LokipsType.sans(12, FontWeight.Medium).copy(letterSpacing = 1.sp),
-                color = colors.muted,
-                maxLines = 1,
-            )
+            Text(card.badgeLabel, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             Text(
                 card.headline,
-                style = LokipsType.sans(16, FontWeight.Bold),
+                style = LokipsType.sans(17, FontWeight.Bold),
                 color = colors.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -224,13 +205,13 @@ internal fun FeatureRow(card: HeroCard, onOpen: () -> Unit) {
     }
 }
 
-/** "Rising in India" / "More stories". */
+/** "Rising in India" / "More stories" — the feed's card-title style ("Who to follow"). */
 @Composable
 internal fun SearchSectionHeader(title: String) {
     Text(
         title,
-        style = LokipsType.sans(20, FontWeight.Bold),
+        style = LokipsType.sans(18, FontWeight.Bold),
         color = LokipsTheme.colors.ink,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
     )
 }

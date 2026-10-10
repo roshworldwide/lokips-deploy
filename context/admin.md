@@ -43,13 +43,17 @@ npm run dev             # :5173 — add http://localhost:5173 to the API's ADMIN
 npm run typecheck && npm run lint && npm run build
 ```
 
-Vercel: its **own project, Root Directory `admin.lokips.com`**, Framework
-Preset "Other" if Vercel guesses Vite and asks for an output dir. The only env
-var is `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — **the `/api/v1`
-is required** (the handoff's text omits it; the panel appends `/admin/...`).
-`VITE_*` is baked in at build time: redeploy after changing it. Domain
-`admin.lokips.com`; keep Vercel Authentication on for previews. The handoff
-says the commercial use needs Vercel **Pro**.
+Vercel: project **`lokips-admin`** (team `lokips`, created 2026-10-10,
+detected as TanStack Start), deployed with the CLI like `web/` —
+`vercel deploy --prod` from this directory (see [deploy.md](deploy.md) for the
+commit-author rule). Live at `https://lokips-admin.vercel.app`;
+`admin.lokips.com` is attached but needs `A admin.lokips.com 76.76.21.21` at
+lokips.com's (third-party) DNS. The only env var is
+`VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — **the `/api/v1` is
+required** (the handoff's text omits it; the panel appends `/admin/...`).
+`VITE_*` is baked in at build time: redeploy after changing it. `vercel link`
+appends `.vercel` and `.env*` to this `.gitignore` — drop that; `.env*` would
+hide `.env.example`. The handoff says commercial use needs Vercel **Pro**.
 
 ## Gotchas
 

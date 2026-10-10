@@ -11,7 +11,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { searchAll } from '@/lib/api/search';
 import { adaptApiPost, fetchFeed, fetchNewsPosts } from '@/lib/api/posts';
 import { fetchSearchNews, fetchSearchTrending, type HeroCard, type TrendingRow } from '@/lib/api/trending';
-import { HeroBand, SearchFeatureRow, SearchHeroCard, openSearchCard, postsOnLokips } from '@/components/SearchHeroCards';
+import { HeroStack, SearchFeatureRow, SearchHeroCard, openSearchCard, postsOnLokips } from '@/components/SearchHeroCards';
 import { adaptApiUser } from '@/hooks/useAuth';
 import { PostCard } from '@/components/Cards';
 import { ClipGrid, apiPostVideoUrl } from '@/components/feed/ClipGrid';
@@ -236,9 +236,9 @@ const SearchPage: React.FC = () => {
         return (
           <div>
             {trendingHero && (
-              <HeroBand>
+              <HeroStack>
                 <SearchHeroCard card={trendingHero} onOpen={() => openSearchCard(trendingHero, openHashtag)} />
-              </HeroBand>
+              </HeroStack>
             )}
             {trendingLoading ? (
               <div className="flex justify-center py-12">
@@ -251,14 +251,14 @@ const SearchPage: React.FC = () => {
               </div>
             ) : (
               <div className="space-y-1">
-                <h2 className="px-4 pt-4 text-xl font-bold">Rising in India</h2>
+                <h2 className="px-4 pt-3 pb-1 text-lg font-bold">Rising in India</h2>
                 {trendingTopics.map((topic) => (
                   <button
                     key={topic.hashtag}
                     onClick={() => openHashtag(topic.hashtag.replace(/^#+/, ''))}
                     className="w-full p-4 hover:bg-muted/50 rounded-lg transition-colors text-left"
                   >
-                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1">
+                    <p className="text-sm text-muted-foreground mb-1">
                       {topic.rank} · {topic.category}
                     </p>
                     <h3 className="font-bold text-lg">{topic.hashtag}</h3>
@@ -274,15 +274,15 @@ const SearchPage: React.FC = () => {
         return (
           <div>
             {newsCards.heroes.length > 0 && (
-              <HeroBand>
+              <HeroStack>
                 {newsCards.heroes.map((card) => (
                   <SearchHeroCard key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
                 ))}
-              </HeroBand>
+              </HeroStack>
             )}
             {newsCards.features.length > 0 && (
               <section className="border-b border-border">
-                <h2 className="px-4 pt-4 text-xl font-bold">More stories</h2>
+                <h2 className="px-4 pt-3 pb-1 text-lg font-bold">More stories</h2>
                 <div className="divide-y divide-border">
                   {newsCards.features.map((card) => (
                     <SearchFeatureRow key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />

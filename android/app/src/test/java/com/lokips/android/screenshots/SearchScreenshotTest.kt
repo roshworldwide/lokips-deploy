@@ -120,7 +120,7 @@ class SearchScreenshotTest {
         user("u2", "Priya Menon", "priyam", "Design systems lead. Building the future of accessible UI.", 9_820),
     )
 
-    // The admin-curated cards, as in the "Lokips FrostGlass PhoneFormat" design.
+    // The admin-curated cards (Admin Dev Handoff §9), in the app's own card style.
     private val trendingHero = HeroCard(
         id = 1, kind = "topic_broadcast", badgeLabel = "Live · Delhi", headline =
             "Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained.",

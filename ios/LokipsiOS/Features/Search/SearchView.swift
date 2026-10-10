@@ -47,7 +47,7 @@ struct SearchView: View {
     @State private var query: String = ""
     @State private var browseTab: BrowseTab = .trending
 
-    /// The admin's Trending hero (`GET /trending`) — nil hides the band.
+    /// The admin's Trending hero (`GET /trending`) — nil shows none.
     @State private var trendingHero: HeroCard?
     @State private var topics: [TrendingRow] = []
     @State private var topicsLoading = false
@@ -271,7 +271,7 @@ struct SearchView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let hero = trendingHero {
-                    SearchHeroBand(cards: [hero]) { openCard($0) }
+                    SearchHeroStack(cards: [hero]) { openCard($0) }
                 }
                 if topicsLoading && topics.isEmpty {
                     ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
@@ -304,8 +304,8 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     // The category comes from the server's categorizer; the
                     // `/trending/topics` fallback has none.
-                    Text("\(row.rank) · \(row.category?.uppercased() ?? "Trending")")
-                        .font(LokipsFont.sans(12, .medium)).tracking(0.8).foregroundStyle(.lokipsMuted)
+                    Text("\(row.rank) · \(row.category ?? "Trending")")
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                     Text("#\(clean)")
                         .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
                     Text(postsOnLokips(row.postCount))
@@ -326,7 +326,7 @@ struct SearchView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if !newsHeroes.isEmpty {
-                    SearchHeroBand(cards: newsHeroes) { openCard($0) }
+                    SearchHeroStack(cards: newsHeroes) { openCard($0) }
                 }
                 if !newsFeatures.isEmpty {
                     SearchSectionHeader(title: "More stories")
