@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { categorize, normalize } from '../src/lib/topicCategories.js';
 
-// No database and no GEMINI_API_KEY: phase 1 only. The cases and expected
+// No database and no GROK_API_KEY (vitest.config blanks it): phase 1 only. The cases and expected
 // output are the admin handoff's own (README "Categorizer — actual output").
 describe('hashtag categorizer (phase 1)', () => {
   it('splits CamelCase and digits before lowercasing', () => {

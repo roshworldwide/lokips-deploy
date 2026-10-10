@@ -121,7 +121,7 @@ reach the client (they did until 2026-10-01).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`052` in
+migrations 001–016 already baked in. Migrations `017`–`053` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -343,8 +343,10 @@ only (`isSafeHttpUrl`) — clients re-check before opening.
 `lib/topicCategories.ts` fills `topic_categories` **in-process every 10 min**
 (server.ts) — a TS port of the handoff's Python cron, which is not used: it
 categorises only the tags `/trending` shows, re-doing each at most hourly.
-Phase 1 is keyword seeds; phase 2 is Gemini (`GEMINI_API_KEY`, optional —
-unset means no network call). Rows with `source = 'manual'` are never
+Phase 1 is keyword seeds; phase 2 is **xAI Grok** via the Web Network's client and
+`GROK_API_KEY` / `GROK_MEDIA_MODEL` (not the handoff's Gemini — product call
+2026-10-10; migration 053 swapped the `source` CHECK to `phase2_grok`). Optional —
+unset means no network call. Rows with `source = 'manual'` are never
 overwritten. Tests: `test/hero-cards.test.ts`, `test/topicCategories.test.ts`
 (no DB).
 

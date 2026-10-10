@@ -221,7 +221,7 @@ RULES:
 - Keep the total response under 1200 tokens. ONLY return valid JSON.`;
 
 let grokClient: OpenAI | null = null;
-function getGrok(): OpenAI {
+export function getGrok(): OpenAI {
   if (!grokClient) {
     grokClient = new OpenAI({
       apiKey: env.GROK_API_KEY,
@@ -234,7 +234,7 @@ function getGrok(): OpenAI {
 }
 
 /** Pull the model's text out of a Responses API result, SDK shape or raw. */
-function responseText(res: unknown): string {
+export function responseText(res: unknown): string {
   const r = res as {
     output_text?: string;
     output?: { content?: { type?: string; text?: string }[] }[];

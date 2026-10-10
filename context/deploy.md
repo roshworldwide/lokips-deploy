@@ -93,8 +93,9 @@ Required or the backend **exits on boot** (`backend/src/env.ts`): `JWT_SECRET`
 in production). The Search admin panel needs `ADMIN_TOKENS` (one
 `openssl rand -hex 32` per admin, `token:email`, kept in Secrets Manager) and
 `ADMIN_ALLOWED_ORIGINS=https://admin.lokips.com` on the backend; both default
-empty, which just refuses `/admin/*`. `GEMINI_API_KEY` is optional (Trending
-category labels). `MAINTENANCE_MODE=true` is a kill switch that 503s everything but
+empty, which just refuses `/admin/*`. The Trending category labels reuse
+`GROK_API_KEY` (optional; unset = keyword rules only).
+`MAINTENANCE_MODE=true` is a kill switch that 503s everything but
 `/health` — it takes a restart, not a redeploy.
 
 ## Gotchas
