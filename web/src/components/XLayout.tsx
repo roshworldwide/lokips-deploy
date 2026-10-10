@@ -35,7 +35,6 @@ import {
   Menu,
   PlayCircle,
   MessageCircle,
-  Wrench,
 } from 'lucide-react';
 import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -395,8 +394,8 @@ export function XLayout({ children }: XLayoutProps) {
         <div className="hidden lg:flex lg:w-64 xl:w-80 lg:fixed lg:h-screen lg:border-r lg:border-border lg:bg-background/95 lg:backdrop-blur-sm">
           <div className="flex flex-col h-full p-4 overflow-y-auto scrollbar-hide">
             
-            {/* Logo, and the light/dark switch (open to everyone) */}
-            <div className="mb-6 mt-2 flex items-center justify-between gap-2">
+            {/* Logo */}
+            <div className="mb-8 mt-2 relative">
               <button
                 onClick={() => {
                   // Same drawer as the phone top bar — nothing in it works
@@ -404,45 +403,50 @@ export function XLayout({ children }: XLayoutProps) {
                   if (!requireAuth('use the menu')) return;
                   setShowLogoMenu(!showLogoMenu);
                 }}
-                className="flex min-w-0 items-center gap-3 hover:bg-accent/50 rounded-full p-2 -m-2 transition-colors"
+                className="flex items-center gap-3 hover:bg-accent/50 rounded-lg p-2 -m-2 transition-colors w-full"
               >
                 <div style={{width:36,height:36,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>
                   <img src="/lokips-logo.jpg" alt="Lokips" style={{width:'100%',height:'100%',objectFit:'cover',transform:'scale(1.2)',transformOrigin:'center',display:'block'}} />
                 </div>
                 <span className="linkedin-heading-lg">Lokips</span>
               </button>
-              <ThemeToggle className="shrink-0 text-muted-foreground hover:text-foreground" />
+
             </div>
 
-            {/* Navigation — one size for every row; secondary destinations
-                (Services, Settings) live under More on desktop. */}
-            <nav className="flex-1 space-y-1">
-              {navigationItems.filter((item) => !item.desktopInMore).map((item) => {
+            {/* Navigation */}
+            <nav className="flex-1 space-y-2">
+              {navigationItems.map((item) => {
                 const isSocialItem = item.label === 'Social';
                 const isAINetworkItem = item.label === 'Web Network';
                 const isNotificationsItem = item.label === 'Notifications';
-                const hasNewContent = (isSocialItem && socialRefresh.hasNewContent) ||
+                const hasNewContent = (isSocialItem && socialRefresh.hasNewContent) || 
                                     (isAINetworkItem && aiNetworkRefresh.hasNewContent);
-                const isRefreshing = (isSocialItem && (socialRefresh.isRefreshing || isSocialRefreshing)) ||
+                const isRefreshing = (isSocialItem && (socialRefresh.isRefreshing || isSocialRefreshing)) || 
                                    (isAINetworkItem && (aiNetworkRefresh.isRefreshing || isAIRefreshing));
-
+                
                 const itemPath = typeof item.path === 'function' ? item.path(user?.username) : item.path;
-
+                
+                // Handle "Services" - Navigate to /services
+                if (item.label === 'Services') {
+                  return (
+                    <NavLink
+                      key="services"
+                      to="/services"
+                      onClick={(e) => { gateNavClick(e, '/services', 'Services'); }}
+                      className={({ isActive }) =>
+                        `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
+                          isActive ? 'font-bold bg-accent' : 'font-medium'
+                        }`
+                      }
+                    >
+                      <item.icon className="w-6 h-6 shrink-0" />
+                      <span className="text-xl leading-normal">{t('nav.services', 'Services')}</span>
+                    </NavLink>
+                  );
+                }
+                
                 // Handle "More" menu specially
                 if (item.isMore) {
-                  const moreRow = (Icon: React.ElementType, label: string, to: string) => (
-                    <button
-                      key={to}
-                      onClick={() => {
-                        navigate(to);
-                        setShowMoreMenu(false);
-                      }}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-[15px] font-medium transition-colors hover:bg-accent/50"
-                    >
-                      <Icon className="size-5 shrink-0 text-muted-foreground" />
-                      <span className="leading-5">{label}</span>
-                    </button>
-                  );
                   return (
                     <div key="more-menu" className="relative more-menu-container">
                       <button
@@ -452,41 +456,82 @@ export function XLayout({ children }: XLayoutProps) {
                           if (!requireAuth('use those features')) return;
                           setShowMoreMenu(!showMoreMenu);
                         }}
-                        className={`flex w-full items-center gap-4 rounded-full px-4 py-2.5 text-left transition-colors hover:bg-accent/50 ${showMoreMenu ? 'bg-accent font-bold' : 'font-medium'}`}
+                        className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
                       >
-                        <item.icon className="size-6 shrink-0" />
-                        <span className="text-[17px] leading-6">{t('nav.more', 'More')}</span>
+                        <item.icon className="w-6 h-6 shrink-0" />
+                        <span className="text-xl leading-normal">{t('nav.more', 'More')}</span>
                       </button>
-
-                      {/* More menu, in sections */}
+                      
+                      {/* More Menu Dropdown */}
                       {showMoreMenu && (
                         <motion.div
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: 10 }}
-                          className="absolute bottom-full left-0 z-50 mb-2 w-64 overflow-hidden rounded-2xl border border-border bg-background py-1.5 shadow-2xl"
+                          className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-2xl overflow-hidden z-50"
                         >
-                          <p className="px-4 pb-1 pt-1.5 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground">Creator tools</p>
-                          {moreRow(Bookmark, t('nav.saved', 'Saved'), ROUTE_PATHS.SAVED)}
-                          {moreRow(Sparkles, t('nav.ads_office', 'Ads Office'), '/ads-office')}
-                          {moreRow(IndianRupee, t('nav.dashboard', 'Dashboard'), '/dashboard')}
-                          {moreRow(BarChart3, t('nav.revenue_analytics', 'Revenue Analytics'), '/revenue-analytics')}
-                          <div className="my-1.5 border-t border-border" />
-                          {moreRow(Wrench, t('nav.services', 'Services'), ROUTE_PATHS.SERVICES)}
-                          {moreRow(HelpCircle, t('nav.help_centre', 'Help Centre'), ROUTE_PATHS.HELP_CENTRE)}
-                          {moreRow(Settings, t('nav.settings_privacy', 'Settings & Privacy'), ROUTE_PATHS.SETTINGS)}
+                          <button
+                            onClick={() => {
+                              navigate(ROUTE_PATHS.SAVED);
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                          >
+                            <Bookmark className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.saved', 'Saved')}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              navigate('/ads-office');
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                          >
+                            <Sparkles className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.ads_office', 'Ads Office')}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              navigate('/dashboard');
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                          >
+                            <IndianRupee className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.dashboard', 'Dashboard')}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              navigate('/help');
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                          >
+                            <HelpCircle className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.help_centre', 'Help Centre')}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              navigate('/revenue-analytics');
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                          >
+                            <BarChart3 className="w-6 h-6 shrink-0" />
+                            <span className="text-xl leading-normal">{t('nav.revenue_analytics', 'Revenue Analytics')}</span>
+                          </button>
                         </motion.div>
                       )}
                     </div>
                   );
                 }
-
+                
                 return (
                   <NavLink
                     key={itemPath}
                     to={itemPath}
                     className={({ isActive }) =>
-                      `flex items-center gap-4 rounded-full px-4 py-2.5 transition-colors hover:bg-accent/50 ${
+                      `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
                         isActive ? 'font-bold bg-accent' : 'font-medium'
                       }`
                     }
@@ -505,19 +550,19 @@ export function XLayout({ children }: XLayoutProps) {
                     }}
                   >
                     <div className="relative">
-                      <item.icon className={`size-6 ${isRefreshing ? 'animate-pulse' : ''}`} />
-                      {/* New-content dot */}
+                      <item.icon className={`w-6 h-6 ${isRefreshing ? 'animate-pulse' : ''}`} />
+                      {/* Blue dot indicator for new content */}
                       {hasNewContent && (
-                        <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-[#1D9BF0] ring-2 ring-background" />
+                        <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 rounded-full animate-pulse" />
                       )}
-                      {/* Unread notifications */}
+                      {/* Notification badge */}
                       {isNotificationsItem && unreadNotifications > 0 && (
-                        <span className="absolute -right-2 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#1D9BF0] px-1 text-[11px] font-bold text-white ring-2 ring-background">
+                        <div className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-bold">
                           {unreadNotifications > 99 ? '99+' : unreadNotifications}
-                        </span>
+                        </div>
                       )}
                     </div>
-                    <span className="text-[17px] leading-6">
+                    <span className="text-xl leading-normal">
                       {item.label === 'Web Network' ? 'Web Network' : t(item.translationKey || '', item.label)}
                     </span>
                     {isRefreshing && (
@@ -528,19 +573,18 @@ export function XLayout({ children }: XLayoutProps) {
                   </NavLink>
                 );
               })}
-            </nav>
+              
+              <button
+                onClick={() => setShowPublishOptions(true)}
+                className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
+              >
+                <PlusCircle className="w-6 h-6 shrink-0" />
+                <span className="linkedin-body-lg leading-normal">{t('nav.publish', 'Publish')}</span>
+              </button>
 
-            {/* Publish — the one primary action, as a button rather than a row. */}
-            <button
-              onClick={() => {
-                if (!requireAuth('publish')) return;
-                setShowPublishOptions(true);
-              }}
-              className="mt-4 flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[#1D9BF0] text-[17px] font-bold text-white shadow-sm transition-colors hover:bg-[#1A8CD8]"
-            >
-              <PlusCircle className="size-5" />
-              {t('nav.publish', 'Publish')}
-            </button>
+              {/* Light / dark — open to everyone, signed in or not. */}
+              <ThemeToggle showLabel labelClassName="linkedin-body-lg leading-normal" className="w-full gap-4 px-4 py-3 text-left font-medium hover:bg-accent/50 min-h-[48px] [&>svg]:size-6" />
+            </nav>
 
             {/* User Profile Section */}
             <div className="mt-auto pt-4 border-t border-border">
