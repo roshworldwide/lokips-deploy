@@ -1,19 +1,23 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
 import { formatCompactNumber } from '@/lib/index';
+import { Button } from '@/components/ui/button';
 import type { HeroCard } from '@/lib/api/trending';
 
 /**
  * Search's admin-published cards (admin.lokips.com → GET /trending, GET /news):
- * the "Frost Glass" hero card and the News tab's feature rows. Field → UI
- * mapping is the admin handoff's §9 table; iOS (`SearchHeroCards.swift`) and
- * Android draw the same thing.
+ * the hero card and the News tab's feature rows. Content and tap rules are the
+ * admin handoff's §9; the look is the app's own (shadcn tokens, the same card /
+ * row / chip styles as `TrendingTopics` and `FeaturedResult`), not the
+ * handoff's "Frost Glass" mock. iOS (`SearchHeroCards.swift`) and Android
+ * (`HeroCards.kt`) follow their own apps the same way.
  */
 
-const BADGE_BG: Record<string, string> = {
-  blue: 'bg-[#0284C7]',
-  dark: 'bg-[#0C4A6E]',
-  red: 'bg-[#DC2626]',
+/** The admin's badge colour, kept as meaning (brand / neutral / alert) on theme tokens. */
+const BADGE_TONE: Record<string, string> = {
+  blue: 'bg-primary text-primary-foreground',
+  dark: 'bg-foreground text-background',
+  red: 'bg-destructive text-destructive-foreground',
 };
 
 /** The badge's dot pulses only for live/breaking stories (handoff §9). */
@@ -45,11 +49,9 @@ export function openSearchCard(card: HeroCard, openHashtag: (tag: string) => voi
 
 export const postsOnLokips = (n: number) => `${formatCompactNumber(n)} post${n === 1 ? '' : 's'} on Lokips`;
 
-/** The light-blue wash the hero cards sit on, edge to edge of the column. */
-export const HeroBand: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="-mx-4 px-4 py-4 space-y-4 bg-gradient-to-b from-sky-100 to-transparent dark:from-sky-950/40">
-    {children}
-  </div>
+/** Hero cards stacked above a tab's list, on the page's own background. */
+export const HeroStack: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="space-y-3 py-3">{children}</div>
 );
 
 export const SearchHeroCard: React.FC<{ card: HeroCard; onOpen: () => void }> = ({ card, onOpen }) => (
@@ -57,51 +59,43 @@ export const SearchHeroCard: React.FC<{ card: HeroCard; onOpen: () => void }> = 
   // button, and its click bubbles to the same handler.
   <article
     onClick={onOpen}
-    className="cursor-pointer rounded-2xl border-[1.5px] border-sky-300 dark:border-sky-800 bg-card p-4 shadow-sm shadow-sky-200/60 dark:shadow-none"
+    className="cursor-pointer rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted/50"
   >
     <div className="flex items-center justify-between gap-3">
       <span
         className={cn(
-          'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider text-white',
-          BADGE_BG[card.badge_color] ?? BADGE_BG.blue,
+          'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold',
+          BADGE_TONE[card.badge_color] ?? BADGE_TONE.blue,
         )}
       >
-        <span className={cn('h-2 w-2 rounded-full bg-white/80', pulses(card.badge_label) && 'animate-pulse')} aria-hidden />
+        <span className={cn('h-1.5 w-1.5 rounded-full bg-current', pulses(card.badge_label) && 'animate-pulse')} aria-hidden />
         {card.badge_label}
       </span>
       {card.post_count > 0 && (
-        <span className="text-sm font-semibold text-[#0284C7] dark:text-sky-400 whitespace-nowrap">
-          {postsOnLokips(card.post_count)}
-        </span>
+        <span className="text-xs text-muted-foreground whitespace-nowrap">{postsOnLokips(card.post_count)}</span>
       )}
     </div>
     <h3 className="mt-3 text-lg font-bold leading-snug line-clamp-2">{card.headline}</h3>
     <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
-      <div className="flex min-w-0 flex-wrap gap-2 overflow-hidden max-h-8">
+      <div className="flex min-w-0 flex-wrap gap-2 overflow-hidden max-h-7">
         {card.chips.slice(0, 4).map((chip) => (
-          <span
-            key={chip}
-            className="rounded-full bg-sky-100 dark:bg-sky-950 px-3 py-1 text-sm font-medium text-[#0284C7] dark:text-sky-300 whitespace-nowrap"
-          >
+          <span key={chip} className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary whitespace-nowrap">
             {chip}
           </span>
         ))}
       </div>
-      <button
-        type="button"
-        className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-primary/90"
-      >
+      <Button type="button" size="sm" className="shrink-0 rounded-full">
         {card.cta_label}
-      </button>
+      </Button>
     </div>
   </article>
 );
 
-/** A News feature: source · time / headline / count. Always an outside article. */
+/** A News feature: source · time / headline / count — the same row as a trending topic. */
 export const SearchFeatureRow: React.FC<{ card: HeroCard; onOpen: () => void }> = ({ card, onOpen }) => (
-  <button type="button" onClick={onOpen} className="w-full p-4 text-left hover:bg-muted/50 transition-colors">
-    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{card.badge_label}</p>
-    <h3 className="mt-1 font-bold leading-snug line-clamp-2">{card.headline}</h3>
-    {card.post_count > 0 && <p className="mt-1 text-sm text-muted-foreground">{postsOnLokips(card.post_count)}</p>}
+  <button type="button" onClick={onOpen} className="w-full p-4 text-left transition-colors hover:bg-muted/50">
+    <p className="text-sm text-muted-foreground mb-1">{card.badge_label}</p>
+    <h3 className="font-bold text-lg leading-snug line-clamp-2">{card.headline}</h3>
+    {card.post_count > 0 && <p className="text-sm text-muted-foreground">{postsOnLokips(card.post_count)}</p>}
   </button>
 );

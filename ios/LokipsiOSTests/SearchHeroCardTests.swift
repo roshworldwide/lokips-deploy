@@ -22,7 +22,7 @@ final class SearchHeroCardTests: XCTestCase {
         XCTAssertEqual(hero.chips, [])                      // missing → []
         XCTAssertEqual(hero.topicTag, "PaperLeak")
         XCTAssertNil(hero.safeArticleURL)
-        XCTAssertEqual(SearchCardColors.badge(hero.badgeColor), SearchCardColors.badge("blue")) // unknown → blue
+        XCTAssertEqual(heroBadgeFill(hero.badgeColor), heroBadgeFill("blue")) // unknown → blue
         XCTAssertEqual(trending.list.first?.postCount, 12)
         XCTAssertEqual(trending.list.first?.category, "Politics")
 

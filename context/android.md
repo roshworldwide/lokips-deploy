@@ -139,12 +139,16 @@ existing campaigns still decode, but the wizard no longer offers it.
 
 Browse tabs stay Trending | News | Clips (`ui/feature/search/SearchScreen.kt`).
 Since 2026-10-10 the first two carry the **admin-curated cards** published from
-the Lokips Admin panel (design "Lokips FrostGlass PhoneFormat"; composables in
-`HeroCards.kt`):
+the Lokips Admin panel (composables in `HeroCards.kt`). The handoff's
+"FrostGlass" mock sets content and tap rules only; the **look is the app's**
+(2026-10-10, user: blend into the current UI) — `lokipsCard` surface, theme
+tokens only (badge: blue → `blue`, dark → `ink`, red → `error`), chips like the
+results' tab pills, the CTA like Search's Follow pill, rows like the Trending
+rows. No hardcoded colours; don't bring the sky band back.
 
 - **Trending** reads `GET /trending` → `{ hero, list }`: the hero card (if one
-  is live) on a light-blue band, then "Rising in India" — `/trending/topics`'
-  ranking with a category per row ("1 · POLITICS"). `SearchRepository.trending`
+  is live), then "Rising in India" — `/trending/topics`'
+  ranking with a category per row ("1 · Politics"). `SearchRepository.trending`
   falls back to `/trending/topics` on any `ApiError` (an older server: no hero,
   rows read "1 · Trending").
 - **News** reads `GET /news` → `{ heroes, features }`: hero cards, then "More

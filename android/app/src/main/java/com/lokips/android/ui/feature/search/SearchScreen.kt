@@ -760,7 +760,7 @@ private fun TrendingTab(
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
             if (hero != null) {
-                item(key = "card-hero") { HeroBand(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
+                item(key = "card-hero") { HeroCardStack(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
             }
             if (topics.isNotEmpty()) item(key = "header-rising") { SearchSectionHeader("Rising in India") }
             items(topics.size, key = { "tag-${topics[it].tag}" }) { index ->
@@ -781,12 +781,8 @@ private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // "1 · POLITICS"; an older server's list has no categories.
-            Text(
-                "$rank · ${topic.category?.uppercase() ?: "Trending"}",
-                style = LokipsType.sans(12, FontWeight.Medium).copy(letterSpacing = 1.sp),
-                color = colors.muted,
-            )
+            // "1 · Politics"; an older server's list has no categories.
+            Text("$rank · ${topic.category ?: "Trending"}", style = LokipsType.sans(12), color = colors.muted)
             Text("#${topic.tag.removePrefix("#")}", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
             Text(postsOnLokips(topic.count), style = LokipsType.sans(13), color = colors.muted)
         }
@@ -836,7 +832,7 @@ private fun NewsTab(
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
             if (cards.heroes.isNotEmpty()) {
-                item(key = "card-heroes") { HeroBand(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
+                item(key = "card-heroes") { HeroCardStack(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
             }
             if (cards.features.isNotEmpty()) {
                 item(key = "header-more") { SearchSectionHeader("More stories") }

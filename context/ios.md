@@ -247,8 +247,8 @@ handoff's design shows People; Clips stays). The two first tabs now carry the
 cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
 
 - **Trending** loads `GET /trending` (`SearchService.trending()`): the hero
-  (none → no band) on a light-blue band, then "Rising in India" — `"{rank} ·
-  {CATEGORY}"`, `#tag`, "N posts on Lokips" (`CompactNumber`). If the route
+  (if any), then "Rising in India" — `"{rank} · {category}"`, `#tag`, "N
+  posts on Lokips" (`CompactNumber`). If the route
   fails it falls back to `/trending/topics` (no hero; rows read "· Trending"),
   so an older server still shows the list.
 - **News** loads `GET /news` (`newsCards()`) alongside `/posts/news`: the two
@@ -259,8 +259,13 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
   `SearchNewsCards` in `Models/SearchResults.swift` decode with CodingKeys,
   leniently (unknown `badge_color` → blue, missing chips → []).
 - Views: `Features/Search/SearchHeroCards.swift` (`SearchHeroCard`,
-  `SearchHeroBand`, `SearchFeatureRow`). The badge dot pulses only for a label
-  containing "live"/"breaking" (not under Reduce Motion).
+  `SearchHeroStack`, `SearchFeatureRow`). **The look is the app's, not the
+  handoff's "FrostGlass" mock** (2026-10-10, user: blend into the current UI):
+  `lokipsCard()`, `lokipsHover` chips, the `lokipsBlue` capsule CTA, the
+  pre-existing trending-row type; `badge_color` maps to the palette
+  (`heroBadgeFill`: blue → `lokipsBlue`, dark → `lokipsInk`, red →
+  `lokipsError`). The badge dot pulses only for a label containing
+  "live"/"breaking" (not under Reduce Motion).
 - A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag feed;
   `external_article` → `SFSafariViewController` via `Utilities/InAppBrowser`
   (also the Razorpay checkout's presenter now), **only** for an http(s) URL —

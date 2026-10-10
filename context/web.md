@@ -179,7 +179,11 @@ in the app shell, so any downward swipe mid-feed refreshed instead of scrolling.
 admin-published hero card, then "Rising in India" rows labelled
 `{rank} · {category}`. News reads `GET /news` — up to 2 hero cards, then up to
 3 "More stories" article rows — above the unchanged `/posts/news` feed. Cards
-are `components/SearchHeroCards.tsx`; the JSON is snake_case on purpose (the
+are `components/SearchHeroCards.tsx`, styled like the rest of the app (shadcn
+tokens, `ui/button`, the Search rows' own spacing) — the handoff's "Frost
+Glass" mock governs content and tap rules only, not the look (2026-10-10,
+same rule as Opinions). The admin's `badge_color` maps to `primary` /
+`foreground` / `destructive`. The JSON is snake_case on purpose (the
 admin panel's contract, see [admin.md](admin.md)). A topic card opens
 `/search/results?q=%23tag`; an article opens with
 `window.open(url, '_blank', 'noopener,noreferrer')` only after an http(s)
