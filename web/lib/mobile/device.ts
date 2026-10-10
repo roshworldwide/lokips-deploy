@@ -3,7 +3,7 @@
  *
  * The web app is desktop/tablet only — phone users belong in the native
  * Android/iOS apps, not in a cramped browser tab. Any request from a phone
- * browser is sent to the matching store/download page instead of the SPA.
+ * browser is sent to the matching app store instead of the SPA.
  *
  * This module is deliberately dependency-free and DOM-free so the same
  * classifier runs in two places:
@@ -16,8 +16,8 @@
  * neither matches below.
  */
 
-export const ANDROID_DOWNLOAD_URL = 'https://download.lokips.com/';
 export const IOS_APP_STORE_URL = 'https://apps.apple.com/in/app/lokips/id6795841896';
+export const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.lokips.app&hl=en_IN';
 
 /** `?desktop=1` bypasses the gate, so QA/support can open the site on a phone. */
 export const FORCE_DESKTOP_PARAM = 'desktop';
@@ -41,9 +41,12 @@ export function detectPhone(userAgent: string | null | undefined): PhonePlatform
 }
 
 /**
- * Where to send a phone. Platforms with no store listing fall back to the
- * downloads page, which links out to every build.
+ * Where to send a phone: iOS → the App Store, everything else → Google Play
+ * (a non-iOS, non-Android handset has no app either way; Play is the nearer
+ * miss). Straight to the stores since 2026-10-10 — the downloads.lokips.com
+ * page is retired (its DNS is gone). Its code stays in the repo, but nothing
+ * here may point at it again.
  */
 export function phoneDestination(platform: PhonePlatform): string {
-  return platform === 'ios' ? IOS_APP_STORE_URL : ANDROID_DOWNLOAD_URL;
+  return platform === 'ios' ? IOS_APP_STORE_URL : PLAY_STORE_URL;
 }

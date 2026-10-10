@@ -65,8 +65,8 @@ const NOT_FOUND_FALLBACK: OgEntity = {
 };
 
 /**
- * Phones don't get the web app — they get the native app instead (Android →
- * download.lokips.com, iOS → App Store). Only top-level document requests
+ * Phones don't get the web app — they get the native app instead (iOS → App
+ * Store, Android and other phones → Google Play). Only top-level document requests
  * are redirected: API calls, assets and sub-resources must pass through
  * untouched, and crawlers are handled before this runs so link previews keep
  * working when someone shares a Lokips URL in a mobile chat app.
