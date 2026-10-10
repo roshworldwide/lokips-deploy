@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Loader2 } from 'lucide-react';
+import { Bell, Loader2, Settings as SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { Badge } from '@/components/ui/badge';
@@ -306,56 +306,43 @@ export default function Notifications() {
   const showEmpty = !loading && items.length === 0 && !error;
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b">
-        <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">{t('notifications.title', 'Notifications')}</h1>
-            {unreadCount > 0 && (
-              <Badge variant="default" className="bg-primary text-primary-foreground">
-                {unreadCount}
-              </Badge>
-            )}
-          </div>
-          {unreadCount > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={markAllRead}
-              className="text-primary hover:text-primary"
-            >
-              {t('notifications.mark_all_read', 'Mark all read')}
-            </Button>
-          )}
+    // One X-width column, like Profile: title + settings gear, then All | Mentions
+    // (Mentions = replies and @mentions — the backend's `comments` filter).
+    <div className="w-full max-w-[640px] min-h-screen border-x border-border bg-background">
+      <div className="sticky top-[52px] lg:top-0 z-10 border-b border-border bg-background">
+        <div className="flex items-center justify-between px-4 py-3">
+          <h1 className="text-xl font-bold leading-6">{t('notifications.title', 'Notifications')}</h1>
+          <button
+            type="button"
+            onClick={() => navigate('/settings?section=notifications')}
+            aria-label={t('settings.notification_prefs', 'Notification Preferences')}
+            className="rounded-full p-2 text-foreground transition-colors hover:bg-muted"
+          >
+            <SettingsIcon className="size-5" />
+          </button>
         </div>
-      </div>
-
-      <div className="border-b overflow-x-auto">
-        <div className="max-w-2xl mx-auto flex">
+        <div className="flex">
           {[
             { id: 'all' as NotificationFilter, label: t('notifications.all', 'All') },
-            { id: 'interactions' as NotificationFilter, label: t('notifications.likes_reposts', 'Likes & Reposts') },
-            { id: 'comments' as NotificationFilter, label: t('notifications.replies', 'Replies') },
-            { id: 'follows' as NotificationFilter, label: t('notifications.followers', 'Followers') },
-            { id: 'messages' as NotificationFilter, label: t('nav.messages', 'Messages') },
+            { id: 'comments' as NotificationFilter, label: t('notifications.mentions', 'Mentions') },
           ].map((f) => (
             <button
               key={f.id}
               onClick={() => setFilter(f.id)}
-              className="px-5 py-3 text-sm font-medium whitespace-nowrap transition-colors"
-              style={{
-                fontWeight: filter === f.id ? 700 : 500,
-                color: filter === f.id ? '#0F1419' : '#536471',
-                borderBottom: filter === f.id ? '3px solid #1D9BF0' : '3px solid transparent',
-              }}
+              className={`relative flex-1 py-4 text-[15px] transition-colors hover:bg-muted/50 ${
+                filter === f.id ? 'font-bold text-foreground' : 'font-medium text-muted-foreground'
+              }`}
             >
               {f.label}
+              {filter === f.id && (
+                <span className="absolute bottom-0 left-1/2 h-1 w-14 -translate-x-1/2 rounded-full bg-[#1D9BF0]" />
+              )}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto">
+      <div>
         {error && (
           <div className="px-4 py-3 text-sm text-red-600 border-b border-red-200 bg-red-50">
             {error}

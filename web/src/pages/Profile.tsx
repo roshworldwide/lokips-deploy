@@ -310,25 +310,32 @@ export default function Profile() {
       src={profileUser.avatar}
       alt={profileUser.name}
       fallback={profileUser.name}
-      className="w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 border-4 border-background shadow-xl rounded-2xl profile-avatar"
+      className="w-24 h-24 sm:w-[134px] sm:h-[134px] border-4 border-background rounded-full profile-avatar"
     />
   );
 
   return (
-    <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8">
-      {/* Back Button */}
-      <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border/50 px-4 py-3 mb-4">
+    <div className="w-full max-w-[640px] min-h-screen border-x border-border bg-background">
+      {/* Sticky header, X-style: back, name, post count. Solid background —
+          the old 80%-opaque blur let the tabs ghost through behind "Back". */}
+      <div className="sticky top-[52px] lg:top-0 z-20 flex items-center gap-6 border-b border-border bg-background px-4 py-1.5">
         <button
           onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
+          aria-label="Back"
+          className="-ml-2 rounded-full p-2 text-foreground transition-colors hover:bg-muted"
         >
           <ArrowLeft className="w-5 h-5" />
-          <span className="font-medium">Back</span>
         </button>
+        <div className="min-w-0">
+          <div className="truncate text-xl font-bold leading-6">{profileUser.name}</div>
+          <div className="text-[13px] leading-4 text-muted-foreground">
+            {formatCompactNumber(userPosts.length)}{hasMorePosts ? '+' : ''} {userPosts.length === 1 ? 'post' : 'posts'}
+          </div>
+        </div>
       </div>
       
       {/* Cover Image */}
-      <div className="relative h-32 sm:h-48 md:h-64 w-full bg-gradient-to-r from-primary/20 via-primary/10 to-accent/20 overflow-hidden profile-banner">
+      <div className="relative aspect-[3/1] w-full bg-gradient-to-r from-primary/20 via-primary/10 to-accent/20 overflow-hidden profile-banner">
         {profileUser.banner ? (
           <img 
             src={profileUser.banner} 
@@ -345,7 +352,7 @@ export default function Profile() {
       </div>
 
       {/* Profile Header */}
-      <div className="px-4 md:px-6 -mt-12 sm:-mt-16 relative z-10">
+      <div className="px-4 -mt-12 sm:-mt-[67px] relative z-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           {/* lk-reset: a bare <button> gets the legacy 10px 16px padding on
               phones, which would shift the photo inside its border. */}
@@ -356,7 +363,7 @@ export default function Profile() {
                 type="button"
                 onClick={() => setAvatarOpen(true)}
                 aria-label={`View ${profileUser.name}'s profile photo`}
-                className="block rounded-2xl"
+                className="block rounded-full"
               >
                 {bigAvatar}
               </button>
@@ -368,7 +375,7 @@ export default function Profile() {
               onClose={() => setAvatarOpen(false)}
             />
             {(profileUser.isVerified || verifiedState) && (
-              <div className="absolute bottom-2 right-2 bg-background rounded-full p-1">
+              <div className="absolute bottom-1 right-1 bg-background rounded-full p-1">
                 <VerifiedBadge size={24} userType={profileUser.type} />
               </div>
             )}
@@ -469,9 +476,9 @@ export default function Profile() {
         </div>
 
         {/* Profile Info */}
-        <div className="mt-4 space-y-4">
+        <div className="mt-3 space-y-3">
           <div>
-            <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2 flex-wrap">
+            <h1 className="text-xl font-extrabold leading-6 flex items-center gap-2 flex-wrap">
               <span style={{ whiteSpace: 'pre' }}>{profileUser.name}</span>
               {profileUser.type === 'company' && <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">Organization</Badge>}
               {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={24} /> : null; })()}
@@ -491,7 +498,7 @@ export default function Profile() {
                 </button>
               )}
             </h1>
-            <p className="text-muted-foreground">@{profileUser.username}</p>
+            <p className="text-[15px] text-muted-foreground">@{profileUser.username}</p>
             {profileUser.type === 'company' && (profileUser as any).tagline && (
               <p className="text-lg font-medium text-foreground/80 mt-2">{(profileUser as any).tagline}</p>
             )}
@@ -499,7 +506,7 @@ export default function Profile() {
 
           {/* Only show bio for non-company profiles */}
           {profileUser.type !== 'company' && (
-            <p className="text-foreground/90 max-w-2xl leading-relaxed whitespace-pre-wrap">
+            <p className="text-[15px] text-foreground leading-5 whitespace-pre-wrap">
               {profileUser.bio}
             </p>
           )}
@@ -537,7 +544,7 @@ export default function Profile() {
             </div>
           )}
 
-          <div className="flex flex-wrap gap-y-2 gap-x-6 text-sm text-muted-foreground">
+          <div className="flex flex-wrap gap-y-1 gap-x-4 text-[15px] text-muted-foreground">
             {profileUser.location && (
               <span className="flex items-center gap-1.5">
                 <MapPin className="w-4 h-4" /> {profileUser.location}
@@ -593,7 +600,7 @@ export default function Profile() {
             </span>
           </div>
 
-          <div className="flex gap-6 py-2 border-b border-border">
+          <div className="flex gap-5 pb-3 text-[15px]">
             <button 
               onClick={() => navigate(`/profile/${profileUser.username}/followers-following?tab=followers`)}
               className="flex gap-1.5 hover:underline cursor-pointer"
@@ -613,57 +620,57 @@ export default function Profile() {
       </div>
 
       {/* Profile Content Tabs */}
-      <div className="mt-2">
+      <div>
         <Tabs defaultValue={defaultTab} className="w-full">
-          <TabsList className="w-full justify-start rounded-none border-b bg-transparent h-auto p-0 overflow-x-auto profile-tabs">
+          <TabsList className="flex w-full justify-start rounded-none border-b border-border bg-transparent h-auto p-0 overflow-x-auto profile-tabs">
             <TabsTrigger 
               value="posts" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
+              className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              <MessageSquare className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">{t('profile.posts', 'Posts')}</span>
+              
+              <span>{t('profile.posts', 'Posts')}</span>
             </TabsTrigger>
             <TabsTrigger 
               value="tools" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
+              className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              <Layers className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">{t('profile.projects', 'Projects')}</span>
+              
+              <span>{t('profile.projects', 'Projects')}</span>
             </TabsTrigger>
             <TabsTrigger 
               value="reposts" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
+              className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              <Repeat2 className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">{t('profile.reposts', 'Reposts')}</span>
+              
+              <span>{t('profile.reposts', 'Reposts')}</span>
             </TabsTrigger>
 
             <TabsTrigger 
               value="ltopics" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
+              className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              <MessageCircle className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">L.Topics</span>
+              
+              <span>L.Topics</span>
             </TabsTrigger>
 
             {/* About Us tab - Only for company profiles */}
             {profileUser.type === 'company' && (
               <TabsTrigger
                 value="about"
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
+                className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
               >
-                <Building2 className="w-4 h-4 mr-1 md:mr-2" />
-                <span className="text-sm md:text-base">{t('profile.about_us', 'About Us')}</span>
+                
+                <span>{t('profile.about_us', 'About Us')}</span>
               </TabsTrigger>
             )}
           </TabsList>
 
-          <div className="py-6 px-4 md:px-0">
+          <div>
             {/* Viewer has blocked this account: every content section collapses
                 to this banner. The red Unblock lands on Settings & Privacy →
                 Blocked accounts, where unblocking updates instantly. */}
             {!isMe && isBlockedByMe(profileUser.id) && (
-              <div className="py-16 text-center border rounded-xl bg-muted/20 max-w-2xl">
+              <div className="m-4 py-16 text-center border rounded-xl bg-muted/20">
                 <Ban className="w-12 h-12 mx-auto mb-4 text-red-500/60" />
                 <h3 className="text-lg font-semibold mb-2">You have blocked @{profileUser.username}</h3>
                 <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5">
@@ -679,11 +686,11 @@ export default function Profile() {
             )}
             {(isMe || !isBlockedByMe(profileUser.id)) && (<>
             <TabsContent value="posts" className="m-0">
-              <div className="space-y-4 max-w-2xl">
+              <div className="divide-y divide-border">
                 {/* `isLocked` is the server's verdict (private + viewer doesn't
                     follow); the local check covers the pre-fetch/self cases. */}
                 {(isLocked || ((profileUser as any).isPrivate && !isMe && !isFollowing)) ? (
-                  <div className="py-16 text-center border rounded-xl bg-muted/20">
+                  <div className="m-4 py-16 text-center border rounded-xl bg-muted/20">
                     <Lock className="w-12 h-12 mx-auto mb-4 text-muted-foreground/40" />
                     <h3 className="text-lg font-semibold mb-2">This account is private</h3>
                     <p className="text-sm text-muted-foreground max-w-sm mx-auto">
@@ -722,7 +729,7 @@ export default function Profile() {
                     )}
                   </>
                 ) : (
-                  <div className="py-12 text-center border rounded-xl bg-muted/20">
+                  <div className="m-4 py-12 text-center border rounded-xl bg-muted/20">
                     <MessageSquare className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
                     <p className="text-muted-foreground">No posts yet.</p>
                     {/* Open the composer directly — navigating to the feed did
@@ -733,7 +740,7 @@ export default function Profile() {
               </div>
             </TabsContent>
 
-            <TabsContent value="tools" className="m-0">
+            <TabsContent value="tools" className="m-0 p-4">
               {/* Manage Projects Button - Only for profile owner - Blue rounded style */}
               {isMe && (
                 <div className="mb-4 flex justify-end">
@@ -814,7 +821,7 @@ export default function Profile() {
             </TabsContent>
 
             <TabsContent value="reposts" className="m-0">
-              <div className="space-y-4">
+              <div className="divide-y divide-border">
                 {repostedItems.map(item => (
                   item.itemType === 'post' ? (
                     <PostCard key={item.id} post={item} onPostClick={() => navigate(`${ROUTE_PATHS.SOCIAL}?post=${item.id}`)} />
@@ -823,7 +830,7 @@ export default function Profile() {
                   )
                 ))}
                 {repostedItems.length === 0 && (
-                  <div className="py-12 text-center border rounded-xl bg-muted/20">
+                  <div className="m-4 py-12 text-center border rounded-xl bg-muted/20">
                     <Repeat2 className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
                     <p className="text-muted-foreground">No reposts yet.</p>
                   </div>
@@ -832,13 +839,13 @@ export default function Profile() {
             </TabsContent>
 
             
-            <TabsContent value="ltopics" className="m-0">
+            <TabsContent value="ltopics" className="m-0 p-4">
               <UserLTopics userId={profileUser.id} />
             </TabsContent>
 
             {/* About Us Tab - Only for company profiles */}
             {profileUser.type === 'company' && (
-              <TabsContent value="about" className="m-0">
+              <TabsContent value="about" className="m-0 p-4">
                 <div className="max-w-3xl">
                   {/* Company Description Only */}
                   <div className="bg-card rounded-lg p-6 border border-border">

@@ -8,6 +8,7 @@ import { recordAction } from '../lib/campaigns.js';
 import { decodeCursor, encodeCursor } from '../lib/paginate.js';
 import { activeUserSql } from '../lib/accountStatus.js';
 import { actorBotBadge } from '../bots/badge.js';
+import { effectiveMediaType, safeParse } from '../lib/serializers.js';
 
 const ListQuery = z
   .object({
@@ -44,7 +45,17 @@ type NotifRow = {
   actor_name: string | null;
   actor_username: string | null;
   actor_avatar: string | null;
+  post_media_json: string | null;
+  post_media_type: string | null;
 };
+
+/** The post's first photo — the row's thumbnail. Videos have no still to show. */
+function postThumb(mediaJson: string | null, mediaType: string | null): string | null {
+  const media = safeParse<unknown[]>(mediaJson) ?? [];
+  const first = media[0];
+  if (typeof first !== 'string' || effectiveMediaType(mediaType, media) === 'video') return null;
+  return first;
+}
 
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/', { preHandler: requireUser }, async (req) => {
@@ -76,8 +87,12 @@ const routes: FastifyPluginAsync = async (app) => {
     // (Scalar subqueries, not a JOIN: the WHERE/ORDER BY below use bare
     // column names that `users` shares.)
     const actorCol = (col: string) => `(SELECT ab.${col} FROM users ab WHERE ab.id = notifications.actor_id)`;
+    // The post's media too, for the row thumbnail (live posts only).
+    const postCol = (col: string) =>
+      `(SELECT pp.${col} FROM posts pp WHERE pp.id = notifications.post_id AND pp.deleted_at IS NULL)`;
     const sql = `SELECT notifications.*, ${actorCol('is_bot')} AS actor_is_bot, ${actorCol('name')} AS actor_name,
-               ${actorCol('username')} AS actor_username, ${actorCol('avatar_url')} AS actor_avatar
+               ${actorCol('username')} AS actor_username, ${actorCol('avatar_url')} AS actor_avatar,
+               ${postCol('media_json')} AS post_media_json, ${postCol('media_type')} AS post_media_type
         FROM notifications
         WHERE ${where}
           AND (actor_id IS NULL OR EXISTS (
@@ -104,6 +119,7 @@ const routes: FastifyPluginAsync = async (app) => {
           ...(r.actor_username
             ? { userName: r.actor_name || r.actor_username, userHandle: r.actor_username, userAvatar: r.actor_avatar }
             : {}),
+          ...(postThumb(r.post_media_json, r.post_media_type) ? { postImage: postThumb(r.post_media_json, r.post_media_type) } : {}),
         },
         isRead: !!r.is_read,
         createdAt: r.created_at,

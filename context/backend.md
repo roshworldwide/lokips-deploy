@@ -305,7 +305,8 @@ index.
 `payload` is the row's frozen `payload_json` **overlaid with the actor's live
 `userName` / `userHandle` / `userAvatar`** (2026-10-10; name falls back to the
 username). Rows written with no name used to render "Unknown User", and renames
-never showed. No Opinions code writes notifications, so this can't attach an
+never showed. When the row's post is live and its first media is a photo, the
+payload also gets `postImage` (the row thumbnail; never a video). No Opinions code writes notifications, so this can't attach an
 account to an opinion — keep it that way. `campaign`, `post_low_reach`,
 `collab_pending` and `video_follow_dispatched` are push-only nudges: every
 client hides them from the list and marks them read on sight.

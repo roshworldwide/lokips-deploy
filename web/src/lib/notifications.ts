@@ -214,6 +214,20 @@ export function generateDemoNotifications() {
   localStorage.setItem('lokips_notifications', JSON.stringify(demoNotifs));
 }
 
+/** X's notification date: "now", "5m", "3h", then "Oct 6" (+ year when not this year). */
+export function shortTime(timestamp: number): string {
+  const seconds = Math.floor((Date.now() - timestamp) / 1000);
+  if (seconds < 60) return 'now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+  const d = new Date(timestamp);
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+  });
+}
+
 export function getTimeAgo(timestamp: number): string {
   const seconds = Math.floor((Date.now() - timestamp) / 1000);
   

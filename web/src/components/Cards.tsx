@@ -70,12 +70,29 @@ import { VideoPlayer } from '@/components/VideoPlayer';
 import { MeatballMenu } from '@/components/MeatballMenu';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { CodeSnippetBlock } from '@/components/CodeSnippet';
+import { splitFences } from '@/lib/postText';
 
-// Utility function to render text with clickable hashtags, @mentions, and inline code (backticks)
-const renderContentWithHashtags = (content: string, navigate: any) => {
-  // Split by backtick code, @mentions AND hashtags
-  const parts = content.split(/(`[^`]+`|@\w+|#\w+)/g);
-  return parts.map((part, index) => {
+// Post text: fenced ```lang blocks render as a code block (CodeSnippetBlock);
+// the rest gets clickable hashtags, @mentions and inline `code`. Before this a
+// fenced block was read as inline code from its third backtick, leaving stray
+// backticks and one pink chip per line.
+const renderContentWithHashtags = (content: string, navigate: any): React.ReactNode[] =>
+  splitFences(content).flatMap((run, i) =>
+    'code' in run
+      ? [
+          <CodeSnippetBlock
+            key={`fence-${i}`}
+            snippet={{ id: `fence-${i}`, code: run.code, language: run.lang || 'Code', fileName: null, lineCount: run.code.split('\n').length }}
+          />,
+        ]
+      : renderInlineContent(run.text, navigate, `t${i}`),
+  );
+
+const renderInlineContent = (content: string, navigate: any, keyPrefix: string) => {
+  // Split by backtick code (one line at most), @mentions AND hashtags
+  const parts = content.split(/(`[^`\n]+`|@\w+|#\w+)/g);
+  return parts.map((part, i) => {
+    const index = `${keyPrefix}-${i}`;
     // Inline code with backticks
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       const code = part.slice(1, -1);

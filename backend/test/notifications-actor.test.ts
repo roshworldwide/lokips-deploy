@@ -27,5 +27,20 @@ describe('notification actor', () => {
     expect(list[0].payload).toEqual(
       expect.objectContaining({ userName: fan.user.username, userHandle: fan.user.username, postPreview: 'hello' }),
     );
+    expect(list[0].payload.postImage).toBeUndefined(); // a text post has no thumbnail
+  });
+
+  it("carries the post's first photo as postImage, never a video", async () => {
+    const author = await signup(app);
+    const fan = await signup(app);
+    const create = (payload: object) => app.inject({ method: 'POST', url: `${BASE}/posts`, headers: author.auth, payload });
+    const photo = (await create({ content: 'pic', media: ['https://cdn.example.com/p.jpg'] })).json().post;
+    const clip = (await create({ content: 'clip', media: ['https://cdn.example.com/v.mp4'], mediaType: 'video' })).json().post;
+    for (const p of [photo, clip]) await app.inject({ method: 'POST', url: `${BASE}/posts/${p.id}/like`, headers: fan.auth });
+
+    const list = (await app.inject({ method: 'GET', url: `${BASE}/notifications`, headers: author.auth })).json()
+      .notifications as { postId: string; payload: { postImage?: string } }[];
+    expect(list.find((n) => n.postId === photo.id)?.payload.postImage).toBe('https://cdn.example.com/p.jpg');
+    expect(list.find((n) => n.postId === clip.id)?.payload.postImage).toBeUndefined();
   });
 });

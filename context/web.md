@@ -275,12 +275,24 @@ Coverage is still thin relative to 42 pages and ~103 components: no
 integration test for login → feed or post creation. Adding one alongside a
 change in those areas is worth more than a unit test on a helper.
 
+## Profile
+
+`pages/Profile.tsx` is one 640px bordered column (2026-10-10, X-style): a solid
+sticky header (back, name, post count — the old 80%-opaque blur let content
+ghost through), a 3:1 banner, a round avatar, equal-width text tabs with a
+blue underline, and posts edge to edge divided by hairlines. Fenced
+```lang blocks in any post render as a code block (`lib/postText.ts`
+`splitFences` → `CodeSnippetBlock`, in `Cards.tsx`).
+
 ## Notifications
 
 `pages/Notifications.tsx` + `components/NotificationItem.tsx`, X-style
-(2026-10-10): a type icon column, the actors' avatars, "**Name** and N others
-liked your post · 4d", then the snippet (your own post muted; someone's reply /
-message in ink). `groupNotifications` (`lib/notifications.ts`, tested) folds
+(2026-10-10, from the user's X screenshot): one 640px column like Profile, a
+solid sticky header with the title and a settings gear
+(`/settings?section=notifications`), **All | Mentions** tabs (Mentions = the
+`comments` filter), and rows of type icon · "**Name** and N others liked your
+post · Oct 6" (`shortTime`) · muted 2-line preview · the post's photo on the
+right (`payload.postImage`, from the backend). `groupNotifications` (`lib/notifications.ts`, tested) folds
 likes/reposts on one post, follows, and one chat's messages into a row when
 they're within a day of the row's newest; opening or scrolling past a row marks
 every id in it read. A message row opens that chat (`/messages?user=<actor>`).

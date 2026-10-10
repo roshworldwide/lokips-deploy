@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Notification, getTimeAgo } from '@/lib/notifications';
+import { Notification, getTimeAgo, shortTime } from '@/lib/notifications';
 import { acceptCollaboration, rejectCollaboration } from '@/lib/api/tools';
 import { AtSign, Handshake, Heart, Mail, MessageCircle, Repeat2, User, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -340,8 +340,8 @@ export function NotificationItem({ notification, others = [], onClick }: Notific
   }
 
   // ─── DEFAULT: the social types, drawn like X's notifications tab ─────────
-  // A type icon in the left column, the actors' avatars, then one line of
-  // text and the thing it is about. `others` are the rest of a grouped row
+  // As on X: a type icon, one line of text with the date, a muted preview,
+  // and the post's photo on the right. `others` are the rest of a grouped row
   // ("A and 2 others liked your post", "Bapu sent you 5 messages").
   const group = [notification, ...others];
   const actors = group.filter((n, i) => group.findIndex((m) => m.userId === n.userId) === i);
@@ -358,9 +358,6 @@ export function NotificationItem({ notification, others = [], onClick }: Notific
           : notification.type === 'like' || notification.type === 'repost'
             ? notification.postPreview
             : null;
-  // Someone's words to you read as content; a preview of your own post reads muted.
-  const snippetIsTheirs = ['comment', 'reply', 'mention', 'message'].includes(notification.type);
-
   return (
     <div
       onClick={() => onClick(notification)}
@@ -369,32 +366,19 @@ export function NotificationItem({ notification, others = [], onClick }: Notific
         !notification.isRead && 'bg-[#1D9BF0]/[0.05]',
       )}
     >
-      <div className="flex w-10 shrink-0 justify-end pt-0.5">
+      {/* Type icon */}
+      <div className="flex w-8 shrink-0 justify-end pt-0.5">
         <Icon className="size-7" style={{ color }} fill={fill ? color : 'none'} strokeWidth={fill ? 1.5 : 2} />
       </div>
 
+      {/* "**Name** liked your post · Oct 6", then the muted preview */}
       <div className="min-w-0 flex-1">
-        <div className="flex gap-1">
-          {actors.slice(0, 6).map((a) => (
-            <Avatar key={a.userId || a.id} className="size-8">
-              <AvatarImage src={a.userAvatar || undefined} className="object-cover" />
-              <AvatarFallback className="text-xs font-semibold">{(a.userName || '?').charAt(0).toUpperCase()}</AvatarFallback>
-            </Avatar>
-          ))}
-        </div>
-        <p className="mt-2 text-[15px] leading-5 text-foreground">
+        <p className="text-[15px] leading-5 text-foreground">
           <span className="font-bold">{notification.userName}</span>
           {andOthers} {action}
-          <span className="text-muted-foreground"> · {timeAgo}</span>
+          <span className="text-muted-foreground"> · {shortTime(notification.createdAt)}</span>
         </p>
-        {snippet && (
-          <p className={cn('mt-1 text-[15px] leading-5', snippetIsTheirs ? 'line-clamp-3 text-foreground' : 'line-clamp-2 text-muted-foreground')}>
-            {snippet}
-          </p>
-        )}
-        {!snippet && notification.postImage && (
-          <img src={notification.postImage} alt="" className="mt-2 size-16 rounded-lg object-cover" />
-        )}
+        {snippet && <p className="mt-0.5 line-clamp-2 text-[15px] leading-5 text-muted-foreground">{snippet}</p>}
 
         {/* Legacy collaboration type (invite) */}
         {notification.type === 'collaboration' && (
@@ -408,6 +392,11 @@ export function NotificationItem({ notification, others = [], onClick }: Notific
           </div>
         )}
       </div>
+
+      {/* The post's photo, when it has one */}
+      {notification.postImage && (
+        <img src={notification.postImage} alt="" className="size-16 shrink-0 rounded-lg object-cover" />
+      )}
     </div>
   );
 }
