@@ -2,7 +2,8 @@ import XCTest
 
 /// Harness tour for the lower nav bar (Home · Clips · Opinions · Messages —
 /// Search is the header's magnifying glass, Profile is in the sidebar) on
-/// Social, and since Blank 70 on the inbox and the Opinions home too, the
+/// Social, since Blank 70 on the inbox and the Opinions home too, and since
+/// 1.0.19 on Search (Home current, as the FrostGlass mock draws it), the
 /// Clubs removal, and the Blank 70 checks (test_b70_*, which also need
 /// `tools/seed_b70_tour.sh`). Needs the real backend
 /// on localhost:4000, or `TEST_RUNNER_API_ORIGIN` (NODE_ENV=development, a throwaway local database) seeded
@@ -376,17 +377,20 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "feed not shown after Videos → Messages → Social")
         shot("03e-social-after-videos-messages")
 
-        // 04 — Search (the header's magnifying glass): bar gone; results carry
+        // 04 — Search (the header's magnifying glass): the bar, Home current (the
+        // FrostGlass mock, 1.0.19), out of the way while typing; results carry
         // no Clubs section.
         app.buttons["feed-header-search"].firstMatch.tap()
         let search = app.textFields["Search people, topics, AI tools"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8), "Search screen didn't open")
-        assertBarHidden("Search")
+        assertBarShown("Search")
+        assertCurrent("lower-nav-home", on: "Search")
         noMoreController("Search")
         shot("04a-search")
         search.tap()
         search.typeText("navbar")
         sleep(3)
+        assertBarHidden("Search while typing")
         noClubs("search suggestions")
         shot("04b-search-suggestions")
         search.typeText("\n")
@@ -394,7 +398,7 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.buttons["Posts"].firstMatch.exists || app.staticTexts["Posts"].firstMatch.exists,
                       "search results didn't load")
         noClubs("search results")
-        assertBarHidden("Search results")
+        assertBarShown("Search results")
         shot("04c-search-results")
         dump("04c-search-results")
         let people = app.buttons["People"].firstMatch
@@ -1699,6 +1703,9 @@ final class NavBarVerifyTour: XCTestCase {
             XCTAssertTrue(app.staticTexts[chip].firstMatch.exists, "the hero has no \(chip) chip")
         }
         XCTAssertTrue(app.staticTexts["Rising in India"].firstMatch.exists, "no Rising in India header")
+        // The mock's lower nav bar, Home current: Search is part of Home.
+        assertBarShown("Search")
+        assertCurrent("lower-nav-home", on: "Search")
         // Rows show each tag as people write it ("#PaperLeak2026", not the stored "#paperleak2026").
         for (rank, category, tag) in [(1, "Politics", "#PaperLeak2026"), (2, "Sports", "#INDvsAUS"),
                                       (3, "Tech", "#GPT6"), (4, "Startups", "#ZeptoIPO")] {
@@ -1715,6 +1722,7 @@ final class NavBarVerifyTour: XCTestCase {
         hero.tap()
         let post = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Students outside CBSE HQ'")).firstMatch
         XCTAssertTrue(post.waitForExistence(timeout: 15), "the hero didn't open #PaperLeak2026 #Delhi")
+        assertBarHidden("a card's hashtag results")
         sleep(1)
         shot("search-cards-3-hero-opened-hashtag\(suffix)")
         app.navigationBars.buttons.firstMatch.tap()

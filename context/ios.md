@@ -274,6 +274,12 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
   people, topics, AI tools") and text-only tabs (17pt, ink when selected, a
   60×3 underline) follow the mock in `SearchView` and `SearchResultsScreen`.
   Dark mode keeps the theme and dims the sky (Android's values).
+- **The lower nav bar shows on Search too** (the mock draws it; 1.0.19):
+  `LowerNavBar(page: .search)` — Home current (Search is part of Home) and
+  going to Social, Clips on Search's own stack, Opinions/Messages via
+  MainTabView. Mounted on Search's root with `safeAreaInset`, so anything
+  pushed (a hashtag's results, a post, a profile) replaces it, and hidden
+  while the field has the keyboard. `NavBarVerifyTour` step 04 checks it.
 - **The mock's CSS px are used as points.** Its HTML is laid out about 460px
   wide, so a phone screenshot of it shows everything at ~80–88%; on a 6.1–6.3"
   iPhone the app is that much larger and a long headline wraps sooner. A

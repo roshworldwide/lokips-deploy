@@ -1,12 +1,14 @@
 import SwiftUI
 
 /// The bottom navigation on the Social landing page, the Messages inbox and
-/// the Opinions home (Blank 70) — the root screens its items lead to. Each
-/// mounts it on its stack's root, so pushing anything (a chat, a thread, a
-/// post, a profile, Clips) replaces it. Home · Clips · Opinions · Messages,
-/// the page you're on (`page`) current. On Social, Home is the page you're on,
-/// so tapping it opens the sidebar instead; Search is the header's magnifying
-/// glass and Profile is in the sidebar.
+/// the Opinions home (Blank 70), and Search (the FrostGlass mock, 2026-10-11)
+/// — the root screens its items lead to. Each mounts it on its stack's root,
+/// so pushing anything (a chat, a thread, a post, a profile, Clips) replaces
+/// it. Home · Clips · Opinions · Messages, the page you're on (`page`)
+/// current. On Social, Home is the page you're on, so tapping it opens the
+/// sidebar instead; Search (the header's magnifying glass) is part of Home, so
+/// Home shows current there too and takes you to Social. Profile is in the
+/// sidebar.
 ///
 /// Drawn to the client's nav bar design (screenshot, 2026-10-02): outline
 /// icons 24 pt with a 1.75 stroke (Lucide's house, circle-play and
@@ -15,7 +17,7 @@ import SwiftUI
 /// design's blue and the others in ink, 10 pt system-font labels.
 struct LowerNavBar: View {
     /// The root screens that show the bar.
-    enum Page { case home, opinions, messages }
+    enum Page { case home, search, opinions, messages }
 
     var page: Page = .home
     var unreadMessages: Int = 0
@@ -30,7 +32,7 @@ struct LowerNavBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            item("Home", icon: "NavHome", active: page == .home, hint: page == .home ? "Opens the menu" : nil,
+            item("Home", icon: "NavHome", active: page == .home || page == .search, hint: page == .home ? "Opens the menu" : nil,
                  id: "lower-nav-home", action: openHome)
             item("Clips", icon: "NavVideos", id: "lower-nav-videos", action: openVideos)
             item("Opinions", icon: "NavOpinions", active: page == .opinions, id: "lower-nav-opinions", action: openOpinions)

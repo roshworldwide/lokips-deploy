@@ -2,6 +2,13 @@ import SwiftUI
 
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
+    @Environment(\.inboxStore) private var inboxStore
+
+    /// The lower nav bar's Home, Opinions and Messages (the FrostGlass mock
+    /// shows the bar under Search too), from MainTabView.
+    var openHome: () -> Void = {}
+    var openOpinions: () -> Void = {}
+    var openMessages: () -> Void = {}
 
     /// Before a search: Trending | News | Clips (Blank 65 — Clips replaced
     /// the FrostGlass mock's People). Text-only tabs, as the mock draws them.
@@ -90,6 +97,23 @@ struct SearchView: View {
                 }
             }
             .background(Color.lokipsBackground)
+            // The whole page in every state, so the bar stays at the bottom.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // On Search's own page only: anything pushed (a post, a profile, a
+            // hashtag's results, Clips) replaces the bar, as on Social. It
+            // steps aside while the field has the keyboard.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !searchFocused {
+                    LowerNavBar(
+                        page: .search,
+                        unreadMessages: inboxStore.totalUnread,
+                        openHome: openHome,
+                        openVideos: { path.append(MoreRoute.videos) },
+                        openOpinions: openOpinions,
+                        openMessages: openMessages
+                    )
+                }
+            }
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: path.count) { _, _ in searchFocused = false }
             .onChange(of: browseTab) { _, tab in
