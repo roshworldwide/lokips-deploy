@@ -37,6 +37,7 @@ import { m050 } from './050_post_media_meta.js';
 import { m051 } from './051_pending_signup_username_not_unique.js';
 import { m052 } from './052_search_hero_cards.js';
 import { m053 } from './053_topic_categories_grok.js';
+import { m054 } from './054_user_language.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -85,6 +86,7 @@ const ALL: Migration[] = [
   m051,
   m052,
   m053,
+  m054,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

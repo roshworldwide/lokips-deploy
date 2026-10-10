@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { PostCard, AIToolCard } from '@/components/Cards';
 import { Button } from '@/components/ui/button';
 import { searchAll, type SearchResults } from '@/lib/api/search';
@@ -47,6 +48,7 @@ type ResultsTab = 'posts' | 'accounts' | 'aitools' | 'clips';
 const SearchResultsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') || '';
 
@@ -143,10 +145,10 @@ const SearchResultsPage: React.FC = () => {
   };
 
   const tabs: { id: ResultsTab; label: string; icon: typeof Users }[] = [
-    { id: 'posts', label: 'Posts', icon: Hash },
-    { id: 'accounts', label: 'People', icon: Users },
-    { id: 'aitools', label: 'Tools', icon: Globe },
-    { id: 'clips', label: 'Clips', icon: Clapperboard },
+    { id: 'posts', label: t('search.posts', 'Posts'), icon: Hash },
+    { id: 'accounts', label: t('search.people', 'People'), icon: Users },
+    { id: 'aitools', label: t('search.tools', 'Tools'), icon: Globe },
+    { id: 'clips', label: t('search.clips', 'Clips'), icon: Clapperboard },
   ];
 
   // People tab — real users whose profile matches OR who posted/liked posts
@@ -307,7 +309,7 @@ const SearchResultsPage: React.FC = () => {
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="text"
-                  placeholder="Search..."
+                  placeholder={t('search.search_lokips', 'Search Lokips')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-muted rounded-full border-0 focus:ring-2 focus:ring-primary focus:outline-none"

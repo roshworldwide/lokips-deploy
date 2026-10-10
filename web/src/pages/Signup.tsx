@@ -22,10 +22,12 @@ import { Separator } from '@/components/ui/separator';
 import { ROUTE_PATHS } from '@/lib/index';
 import { useToast } from '@/hooks/use-toast';
 import { SEO } from '@/components/SEO';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export default function Signup() {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { t } = useLanguage();
   const notifyComingSoon = (provider: string) => {
     toast({
       title: `${provider} sign-up coming soon`,
@@ -209,7 +211,7 @@ export default function Signup() {
           <Card className="border-2 shadow-2xl">
             <CardHeader className="space-y-4">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-2xl">Create Account</CardTitle>
+                <CardTitle className="text-2xl">{t('auth.create_account', 'Create Account')}</CardTitle>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -217,7 +219,7 @@ export default function Signup() {
                   className="gap-2"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  Back
+                  {t('common.back', 'Back')}
                 </Button>
               </div>
               
@@ -234,7 +236,7 @@ export default function Signup() {
                   className="flex-1 gap-2"
                 >
                   <Mail className="w-4 h-4" />
-                  Email
+                  {t('auth.email', 'Email')}
                 </Button>
                 <Button
                   variant={signupMethod === 'phone' ? 'default' : 'ghost'}
@@ -243,7 +245,7 @@ export default function Signup() {
                   className="flex-1 gap-2"
                 >
                   <Phone className="w-4 h-4" />
-                  Phone
+                  {t('auth.phone', 'Phone')}
                 </Button>
               </div>
             </CardHeader>
@@ -252,7 +254,7 @@ export default function Signup() {
               <form onSubmit={handleSignup} className="space-y-4">
                 {/* Name Input */}
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Full Name</label>
+                  <label className="text-sm font-medium">{t('devhelp.full_name', 'Full Name')}</label>
                   <div className="relative">
                     <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
@@ -268,7 +270,7 @@ export default function Signup() {
 
                 {/* Username Input */}
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Username</label>
+                  <label className="text-sm font-medium">{t('auth.username', 'Username')}</label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">@</span>
                     <Input
@@ -290,7 +292,7 @@ export default function Signup() {
                 {/* Email/Phone Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">
-                    {signupMethod === 'email' ? 'Email Address' : 'Phone Number'}
+                    {signupMethod === 'email' ? t('auth.email', 'Email Address') : t('auth.phone', 'Phone Number')}
                   </label>
                   <div className="relative">
                     {signupMethod === 'email' ? (
@@ -300,7 +302,7 @@ export default function Signup() {
                     )}
                     <Input
                       type={signupMethod === 'email' ? 'email' : 'tel'}
-                      placeholder={signupMethod === 'email' ? 'Enter your email' : 'Enter your phone number'}
+                      placeholder={signupMethod === 'email' ? t('auth.email', 'Enter your email') : t('auth.phone', 'Enter your phone number')}
                       value={signupMethod === 'email' ? formData.email : formData.phone}
                       onChange={(e) => handleInputChange(signupMethod, e.target.value)}
                       className="pl-10 h-12"
@@ -311,12 +313,12 @@ export default function Signup() {
 
                 {/* Password Input */}
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Password</label>
+                  <label className="text-sm font-medium">{t('auth.password', 'Password')}</label>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                       type={showPassword ? 'text' : 'password'}
-                      placeholder="Create a strong password"
+                      placeholder={t('auth.password', 'Create a strong password')}
                       value={formData.password}
                       onChange={(e) => handleInputChange('password', e.target.value)}
                       className="pl-10 pr-10 h-12"
@@ -371,12 +373,12 @@ export default function Signup() {
 
                 {/* Confirm Password Input */}
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Confirm Password</label>
+                  <label className="text-sm font-medium">{t('auth.password', 'Confirm Password')}</label>
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
                       type={showConfirmPassword ? 'text' : 'password'}
-                      placeholder="Confirm your password"
+                      placeholder={t('auth.password', 'Confirm your password')}
                       value={formData.confirmPassword}
                       onChange={(e) => handleInputChange('confirmPassword', e.target.value)}
                       className="pl-10 pr-10 h-12"
@@ -432,10 +434,10 @@ export default function Signup() {
                   {isLoading ? (
                     <div className="flex items-center gap-2">
                       <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Creating account...
+                      {t('common.loading', 'Creating account...')}
                     </div>
                   ) : (
-                    'Create Account'
+                    t('auth.create_account', 'Create Account')
                   )}
                 </Button>
               </form>
@@ -473,12 +475,12 @@ export default function Signup() {
               {/* Login Link */}
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
-                  Already have an account?{' '}
+                  {t('auth.already_have_account', 'Already have an account?')}{' '}
                   <Link 
                     to={ROUTE_PATHS.LOGIN} 
                     className="font-medium text-primary hover:underline"
                   >
-                    Sign in
+                    {t('auth.login', 'Sign in')}
                   </Link>
                 </p>
               </div>

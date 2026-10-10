@@ -15,7 +15,7 @@ function readSettings(): Record<string, unknown> {
  * Settings → Display's select writes and `main.tsx` applies on load, so the
  * two stay in agreement (picking here replaces an "auto" choice).
  */
-export function ThemeToggle({ className, showLabel = false }: { className?: string; showLabel?: boolean }) {
+export function ThemeToggle({ className, showLabel = false, labelClassName }: { className?: string; showLabel?: boolean; labelClassName?: string }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
 
   // Follow a change made elsewhere (Settings) while this is on screen.
@@ -47,7 +47,7 @@ export function ThemeToggle({ className, showLabel = false }: { className?: stri
       className={cn('inline-flex items-center gap-3 rounded-full p-2 transition-colors hover:bg-muted', className)}
     >
       {dark ? <Sun className="size-5" /> : <Moon className="size-5" />}
-      {showLabel && <span>{dark ? 'Light mode' : 'Dark mode'}</span>}
+      {showLabel && <span className={labelClassName}>{dark ? 'Light mode' : 'Dark mode'}</span>}
     </button>
   );
 }

@@ -10,6 +10,7 @@ import {
   unmuteUserApi,
 } from '@/lib/api/blocks';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useBlocks } from '@/contexts/BlocksContext';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
@@ -207,7 +208,8 @@ function SettingSelect({ label, settingKey, options, defaultValue }: any) {
 
 export default function Settings() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, updateProfile } = useAuth();
+  const { language, setLanguage, t, supportedLanguages } = useLanguage();
   const { toast } = useToast();
   
   // Deep-linkable: /settings?section=privacy jumps straight to Blocked accounts
@@ -404,12 +406,13 @@ export default function Settings() {
   }
 
   const categories = [
-    { id: 'account', label: 'Account', icon: SettingsIcon },
-    { id: 'privacy', label: 'Privacy', icon: Shield },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
-    { id: 'content', label: 'Content', icon: Eye },
-    { id: 'blocked', label: 'Blocked', icon: Users },
-    { id: 'about', label: 'About', icon: Globe },
+    { id: 'account', label: t('settings.account', 'Account'), icon: SettingsIcon },
+    { id: 'language', label: t('settings.language', 'Language'), icon: Globe },
+    { id: 'privacy', label: t('settings.privacy_safety', 'Privacy & Safety'), icon: Shield },
+    { id: 'notifications', label: t('settings.notification_prefs', 'Notification Preferences'), icon: Bell },
+    { id: 'content', label: t('settings.content_prefs', 'Content Preferences'), icon: Eye },
+    { id: 'blocked', label: t('settings.blocked_muted', 'Blocked & Muted'), icon: Users },
+    { id: 'about', label: t('settings.about', 'About'), icon: Shield },
   ];
 
   const editBtnStyle = {
@@ -422,6 +425,46 @@ export default function Settings() {
     fontWeight: 500,
     cursor: 'pointer',
   };
+
+  const renderLanguageSection = () => (
+    <div className="py-4 border-b border-border">
+      <div className="font-semibold text-foreground text-lg mb-1">{t('settings.language', 'Language')}</div>
+      <div className="text-sm text-muted-foreground mb-4">{t('settings.select_language', 'Select your preferred language')}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+        {supportedLanguages.map((langOpt) => {
+          const isSelected = language === langOpt.code;
+          return (
+            <button
+              key={langOpt.code}
+              type="button"
+              onClick={async () => {
+                setLanguage(langOpt.code);
+                try {
+                  if (user) {
+                    await updateProfile({ language: langOpt.code } as any);
+                  }
+                } catch {
+                  // ignore
+                }
+                toast({ title: t('settings.language_saved', 'Language updated successfully') });
+              }}
+              className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-all ${
+                isSelected
+                  ? 'border-primary bg-primary/10 font-bold text-primary shadow-sm ring-1 ring-primary'
+                  : 'border-border hover:bg-muted/50 text-foreground'
+              }`}
+            >
+              <div>
+                <div className="text-base leading-normal">{langOpt.nativeLabel}</div>
+                <div className="text-xs text-muted-foreground">{langOpt.englishLabel}</div>
+              </div>
+              {isSelected && <span className="text-primary font-bold text-lg">✓</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -443,7 +486,7 @@ export default function Settings() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div>
-            <h1 className="text-xl font-bold">Settings & Privacy</h1>
+            <h1 className="text-xl font-bold">{t('settings.title', 'Settings & Privacy')}</h1>
           </div>
         </div>
       </div>
@@ -467,7 +510,7 @@ export default function Settings() {
                   }`}
                 >
                   <Icon className="w-5 h-5" />
-                  <span className="text-sm lg:text-base">{cat.label}</span>
+                  <span className="text-sm lg:text-base leading-normal">{cat.label}</span>
                 </button>
               );
             })}
@@ -477,13 +520,27 @@ export default function Settings() {
         {/* Content - Right Panel */}
         <div className="settings-content flex-1 p-4 lg:p-8">
           
+          {/* CATEGORY: LANGUAGE */}
+          {activeCategory === 'language' && (
+            <div>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>{t('settings.language', 'Language')}</h2>
+              <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
+                {t('settings.select_language', 'Select your preferred language')}
+              </p>
+              {renderLanguageSection()}
+            </div>
+          )}
+
           {/* CATEGORY 1: ACCOUNT */}
           {activeCategory === 'account' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>Account</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>{t('settings.account', 'Account')}</h2>
               <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
                 Manage your account information and login details.
               </p>
+
+              {/* Language inside Account as well */}
+              {renderLanguageSection()}
 
               {/* Username - Cannot be edited */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
@@ -623,7 +680,7 @@ export default function Settings() {
                     cursor: 'pointer',
                   }}
                 >
-                  Deactivate your account
+                  {t('settings.deactivate_account', 'Deactivate account')}
                 </button>
                 <button
                   onClick={() => setLifecycleModal('delete')}
@@ -638,7 +695,7 @@ export default function Settings() {
                     cursor: 'pointer',
                   }}
                 >
-                  Delete your account
+                  {t('settings.delete_account', 'Delete account')}
                 </button>
               </div>
             </div>
@@ -647,7 +704,7 @@ export default function Settings() {
           {/* CATEGORY 2: PRIVACY */}
           {activeCategory === 'privacy' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Privacy & Safety</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.privacy_safety', 'Privacy & Safety')}</h2>
               
               <PrivateAccountToggle />
 
@@ -672,7 +729,7 @@ export default function Settings() {
           {/* CATEGORY 3: NOTIFICATIONS */}
           {activeCategory === 'notifications' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Notification Preferences</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.notification_prefs', 'Notification Preferences')}</h2>
               
               <SettingToggle
                 label="Push notifications"
@@ -728,7 +785,7 @@ export default function Settings() {
           {/* CATEGORY 4: CONTENT */}
           {activeCategory === 'content' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Content Preferences</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.content_prefs', 'Content Preferences')}</h2>
               
               {/* Interests */}
               <div style={{ marginBottom: 32 }}>
@@ -844,7 +901,7 @@ export default function Settings() {
           {/* CATEGORY 5: BLOCKED */}
           {activeCategory === 'blocked' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Blocked & Muted</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.blocked_muted', 'Blocked & Muted')}</h2>
               
               {/* Blocked Users */}
               <div style={{ marginBottom: 32 }}>
@@ -975,7 +1032,7 @@ export default function Settings() {
           {/* CATEGORY 6: ABOUT */}
           {activeCategory === 'about' && (
             <div>
-              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>About</h2>
+              <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.about', 'About')}</h2>
               
               <div style={{ textAlign: 'center', padding: '32px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{width:64,height:64,borderRadius:'50%',overflow:'hidden',margin:'0 auto 8px'}}>
@@ -989,8 +1046,8 @@ export default function Settings() {
                 { label: 'Terms of Service', action: () => window.open('https://about.lokips.com', '_blank') },
                 { label: 'Privacy Policy', action: () => window.open('https://about.lokips.com', '_blank') },
                 { label: 'Community Guidelines', action: () => window.open('https://about.lokips.com', '_blank') },
-                { label: 'Help Centre', path: '/help' },
-                { label: 'Contact Support', path: '/contact-support' },
+                { label: t('nav.help_centre', 'Help Centre'), path: '/help' },
+                { label: t('help.contact_support', 'Contact Support'), path: '/contact-support' },
               ].map(item => (
                 <button
                   key={item.label}
@@ -1031,7 +1088,7 @@ export default function Settings() {
                     cursor: 'pointer',
                   }}
                 >
-                  Log out @{currentUser.username}
+                  {t('settings.log_out', 'Log out')} @{currentUser.username}
                 </button>
               </div>
             </div>

@@ -5,6 +5,7 @@ import {
   type EmailVerifyConfirmResponse,
 } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface EmailVerificationProps {
   email: string;
@@ -25,6 +26,7 @@ interface EmailVerificationProps {
 }
 
 export function EmailVerificationStep({ email, onVerified, onBack, onUsernameTaken }: EmailVerificationProps) {
+  const { t } = useLanguage();
   const [code, setCode] = useState(['', '', '', '', '', '']);
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -171,10 +173,10 @@ export function EmailVerificationStep({ email, onVerified, onBack, onUsernameTak
       </div>
       
       <h2 style={{ fontSize: 22, fontWeight: 800, color: '#0F1419', marginBottom: 4 }}>
-        Verify your email
+        {t('auth.verify', 'Verify your email')}
       </h2>
       <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
-        We sent a 6-digit code to <strong>{maskedEmail}</strong>
+        {t('auth.enter_otp', 'We sent a 6-digit code to')} <strong>{maskedEmail}</strong>
       </p>
       
       {/* 6-digit code input boxes */}
@@ -218,21 +220,21 @@ export function EmailVerificationStep({ email, onVerified, onBack, onUsernameTak
       
       {/* Verifying spinner */}
       {isVerifying && (
-        <p style={{ fontSize: 14, color: '#1D9BF0', marginBottom: 12 }}>Verifying...</p>
+        <p style={{ fontSize: 14, color: '#1D9BF0', marginBottom: 12 }}>{t('common.loading', 'Verifying...')}</p>
       )}
       
       {/* Resend code */}
       <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
-        Didn't receive the code?{' '}
+        {t('auth.didnt_receive_code', "Didn't receive the code?")}{' '}
         {canResend ? (
           <button onClick={resendCode} style={{
             background: 'none', border: 'none', color: '#1D9BF0',
             fontWeight: 600, cursor: 'pointer', fontSize: 14,
           }}>
-            Resend code
+            {t('auth.resend_otp', 'Resend code')}
           </button>
         ) : (
-          <span>Resend in {resendTimer}s</span>
+          <span>{t('auth.resend_in', 'Resend in')} {resendTimer}s</span>
         )}
       </p>
       
@@ -241,7 +243,7 @@ export function EmailVerificationStep({ email, onVerified, onBack, onUsernameTak
         background: 'none', border: 'none', color: '#536471',
         fontSize: 14, cursor: 'pointer',
       }}>
-        ← Go back
+        ← {t('common.back', 'Go back')}
       </button>
     </div>
   );

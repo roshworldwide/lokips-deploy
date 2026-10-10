@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
 import {
   likePost,
   unlikePost,
@@ -181,17 +182,22 @@ export function UniversalPostActionsProvider({ children }: { children: React.Rea
     [counts, viewer],
   );
 
+  /**
+   * Gate every engagement action (like / repost / save) behind a session.
+   *
+   * Since the feed is public, a signed-out reader reaches these buttons by
+   * design — so this prompts for an account instead of the old destructive
+   * toast, which told them they'd failed without offering a way forward.
+   * Dispatched as an event because this provider sits above
+   * `AuthGateProvider` in `App.tsx` and so can't use the hook.
+   */
   const requireUser = useCallback((): boolean => {
     if (!user) {
-      toast({
-        title: 'Sign in required',
-        description: 'You need to be signed in to interact with posts.',
-        variant: 'destructive',
-      });
+      requestAuthPrompt('like, repost and save posts');
       return false;
     }
     return true;
-  }, [user, toast]);
+  }, [user]);
 
   // Toggle helpers ────────────────────────────────────────────────────────────
 

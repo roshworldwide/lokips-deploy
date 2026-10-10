@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, ArrowRight, Loader2, Plus, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { ApiError, apiErrorMessage } from '@/lib/apiClient';
 import { fetchSlugAvailable } from '@/lib/api/opinions';
@@ -152,10 +153,11 @@ function ScreenBar({
 
 function NewTopicButton({ variant }: { variant?: 'outline' }) {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   return (
     <Button variant={variant} className="shrink-0 rounded-full" onClick={() => navigate('/opinions/new-topic')}>
       <Plus />
-      New topic
+      {t('opinions.new_topic', 'New topic')}
     </Button>
   );
 }
@@ -163,6 +165,7 @@ function NewTopicButton({ variant }: { variant?: 'outline' }) {
 /** Home / My Opinions bar: the Social page's pill tabs, the viewer's opinion ID, "New topic". */
 function OpinionsBar({ active }: { active: 'home' | 'mine' }) {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const viewer = useOpinions((s) => s.viewer);
   const tab = (screen: 'home' | 'mine', label: string, to: string) => (
     <button
@@ -177,15 +180,15 @@ function OpinionsBar({ active }: { active: 'home' | 'mine' }) {
     </button>
   );
   return (
-    <ScreenBar title="Opinions" subtitle="Anonymous, under your opinion ID">
+    <ScreenBar title="Opinions" subtitle={t('opinions.anonymous_subtitle', 'Anonymous, under your opinion ID')}>
       <nav aria-label="Opinions" className="ml-4 flex items-center gap-1">
-        {tab('home', 'Topics', '/opinions')}
-        {tab('mine', 'My opinions', '/opinions/my-opinions')}
+        {tab('home', t('opinions.rooms', 'Topics'), '/opinions')}
+        {tab('mine', t('opinions.my_opinions', 'My opinions'), '/opinions/my-opinions')}
       </nav>
       <div className="ml-auto flex items-center gap-4">
         {viewer ? (
           <span className="whitespace-nowrap text-sm text-muted-foreground">
-            Posting as <span className="font-semibold text-foreground">{viewer.opinionId}</span>
+            {t('opinions.posting_as', 'Posting as')} <span className="font-semibold text-foreground">{viewer.opinionId}</span>
           </span>
         ) : null}
         <NewTopicButton />
@@ -248,10 +251,11 @@ function LoadMore({ onLoad }: { onLoad: () => Promise<void> }) {
       .catch((e) => showToast(`Couldn't load more. ${apiErrorMessage(e)}`))
       .finally(() => setLoading(false));
   };
+  const { t } = useLanguage();
   return (
     <Button variant="ghost" className="rounded-full text-primary" disabled={loading} onClick={load}>
       {loading ? <Loader2 className="animate-spin" /> : null}
-      Show more
+      {t('feed.show_more', 'Show more')}
     </Button>
   );
 }
@@ -591,6 +595,7 @@ const FIELD = 'rounded-lg border bg-background transition-colors';
 
 function CreateTopicPage() {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const createTopic = useOpinions((s) => s.createTopic);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [slug, setSlug] = useState('');
@@ -667,8 +672,8 @@ function CreateTopicPage() {
     <>
       <ScreenBar
         onBack={() => navigate('/opinions')}
-        title="Create a topic"
-        subtitle="Topics start with L. and can't be renamed. Choose wisely."
+        title={t('opinions.create_topic', 'Create a topic')}
+        subtitle={t('opinions.create_topic_subtitle', "Topics start with L. and can't be renamed. Choose wisely.")}
       />
       <form
         className="max-w-2xl p-6"
@@ -679,12 +684,12 @@ function CreateTopicPage() {
       >
         <div className="space-y-6 rounded-2xl border border-border bg-card p-6">
           <div>
-            <p className="text-sm font-semibold">Topic logo</p>
+            <p className="text-sm font-semibold">{t('opinions.topic_logo', 'Topic logo')}</p>
             <div className="mt-2 flex items-center gap-4">
               <TopicMark name={slug ? `L.${slug}` : 'L'} logo={logo} big />
               <div>
                 <Button type="button" variant="outline" className="rounded-full" onClick={() => fileRef.current?.click()}>
-                  {logo ? 'Change logo' : 'Upload logo'}
+                  {logo ? t('opinions.change_logo', 'Change logo') : t('opinions.upload_logo', 'Upload logo')}
                 </Button>
                 <p className={`mt-1.5 text-xs ${logoError ? 'text-destructive' : 'text-muted-foreground'}`}>
                   {logoError || 'PNG or JPG only.'}
@@ -702,7 +707,7 @@ function CreateTopicPage() {
 
           <div>
             <label className="text-sm font-semibold" htmlFor="topic-name">
-              Topic name
+              {t('opinions.topic_name', 'Topic name')}
             </label>
             <div
               className={`mt-2 flex items-center ${FIELD} ${nameError ? 'border-destructive' : 'border-input focus-within:border-primary'}`}
@@ -756,11 +761,11 @@ function CreateTopicPage() {
           ) : null}
           <div className="flex justify-end gap-2 border-t border-border pt-5">
             <Button type="button" variant="ghost" className="rounded-full" onClick={() => navigate('/opinions')}>
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </Button>
             <Button type="submit" className="rounded-full px-6" disabled={!nameOk || !descOk || saving}>
               {saving ? <Loader2 className="animate-spin" /> : null}
-              {saving ? 'Creating…' : 'Create topic'}
+              {saving ? t('opinions.creating', 'Creating…') : t('opinions.create_topic', 'Create topic')}
             </Button>
           </div>
         </div>

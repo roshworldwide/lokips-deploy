@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2 } from 'lucide-react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { ROUTE_PATHS, Post } from '@/lib/index';
 import { cn } from '@/lib/utils';
@@ -34,6 +35,7 @@ const CLIPS_GRID = 21;
 
 const SearchPage: React.FC = () => {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedQuery = useDebounce(searchQuery, 300);
   const [isSearching, setIsSearching] = useState(false);
@@ -61,9 +63,9 @@ const SearchPage: React.FC = () => {
 
   // Tab configuration
   const tabs = [
-    { id: 'trending', label: 'Trending' },
-    { id: 'news', label: 'News' },
-    { id: 'clips', label: 'Clips' },
+    { id: 'trending', label: t('search.trending', 'Trending') },
+    { id: 'news', label: t('search.news', 'News') },
+    { id: 'clips', label: t('search.clips', 'Clips') },
   ];
 
   const openHashtag = (tag: string) => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(`#${tag}`)}`);
@@ -369,7 +371,10 @@ const SearchPage: React.FC = () => {
                   }
                   <input
                     type="text"
-                    placeholder="Search people, topics, AI tools"
+                    // The FrostGlass mock's copy. Its own key: `search.search_lokips`
+                    // already says "Search Lokips" in English, and an existing key's
+                    // English wins over the fallback here.
+                    placeholder={t('search.search_people_topics_tools', 'Search people, topics, AI tools')}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="h-10 w-full pl-[42px] text-[15px] text-[#0F1419] placeholder:text-[#536471] bg-[#EFF3F4] dark:bg-muted dark:text-foreground dark:placeholder:text-muted-foreground rounded-full border-0 focus:ring-2 focus:ring-[#1D9BF0] focus:outline-none"

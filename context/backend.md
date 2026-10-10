@@ -136,7 +136,10 @@ version ≤ the DB's highest, so a branch migration deployed to production
 (`052_user_language`, feat/public-feed-anon-browsing) made prod skip `main`'s
 `052_search_hero_cards`, and 053 then crash-looped boot (2026-10-10; 053 now
 re-runs 052's idempotent body). Before numbering a migration, check
-`git ls-tree` on the other branches and what production has applied.
+`git ls-tree` on the other branches and what production has applied. When
+that branch merged into `main` (2026-10-10) its file became
+`054_user_language` — idempotent `ADD COLUMN IF NOT EXISTS`, so production
+(which already has the column) just records 54, and fresh DBs get it after 053.
 
 **`CREATE TABLE IF NOT EXISTS` keeps a stale table.** Production RDS had an
 `opinion_votes` from an earlier hand-built Opinions design (`value`/`voted_at`)

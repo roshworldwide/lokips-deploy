@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "//": "BLOCKED on this machine: a cmd.exe AutoRun hook (HKCU\\Software\\Microsoft\\Command Processor\\AutoRun -> C:\\Users\\Admin\\zeus.bat) ends in `pause`. Every dev-server launch is wrapped in cmd.exe, so AutoRun fires, blocks on the keypress, and vite never boots. Removing that registry value fixes it: Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Command Processor' -Name AutoRun. (npm itself is unaffected -- it spawns cmd.exe /d, and /d skips AutoRun.) Deps are hoisted to lokips-official/node_modules; the app lives in web/.",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "web", "run", "dev"],
+      "port": 8080,
+      "autoPort": true
+    }
+  ]
+}

@@ -31,10 +31,17 @@ Start with `monorepo.md`, then read the file for whatever you're touching.
 It is an orientation map, not a reference manual — long-form detail belongs in
 `docs/`, and the code is always the authority.
 
-`backend.md` is the one deliberate exception (~220 lines): it carries the async-DB
-trap, the provider matrix, and the security model, each of which causes real
-damage when missed. If another file wants to grow past the limit, that's a signal
-the detail belongs in `docs/` — not a precedent.
+**That target is currently missed, and says so honestly** (counts at
+2026-10-07): `backend.md` 437, `web.md` 331, `ios.md` 331, `monorepo.md` 227,
+`android.md` 218. Those five carry traps that cost real debugging time when
+missed — the async-DB facade, the legacy-CSS `!important` rules, the provider
+matrix, the security model. An earlier version of this file called `backend.md`
+the one exception at ~220 lines; that stopped being true as the apps grew.
+
+Treat the number as pressure, not permission: when a file drifts further past
+it, the fix is to move long-form detail into `docs/` and leave a pointer, not to
+add another paragraph. Before adding a section, ask what it lets a reader *skip
+reading* — if the answer is nothing, it belongs in `docs/`.
 
 **Write down the "why" and the traps, not the obvious.** Anyone can run `ls`.
 What they can't see is that `WORK_ENABLED` defaults off, that the DB facade is

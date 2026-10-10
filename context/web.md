@@ -1,6 +1,6 @@
 # Web app — `web/`
 
-**Last verified:** 2026-09-27 · React 18 + Vite 5 + TypeScript + Tailwind v4 + shadcn/ui
+**Last verified:** 2026-10-07 · React 18 + Vite 5 + TypeScript + Tailwind v4 + shadcn/ui
 
 The primary Lokips client. A single-page app, ~277 files / ~76k lines, deployed
 to Vercel. Talks only to `/api/v1`; it has no server of its own (but see
@@ -31,7 +31,7 @@ loudly rather than silently calling localhost.
 | `src/App.tsx` | Router, provider stack, auth guards — the whole app's spine |
 | `src/pages/` | 42 page components |
 | `src/components/` | ~103 components; subdirs `ui/` (shadcn), `composer/`, `feed/` |
-| `src/contexts/` | 9 React contexts — the real state layer |
+| `src/contexts/` | 10 React contexts — the real state layer |
 | `src/lib/api/` | 21 typed API modules, one per backend area |
 | `src/lib/` | `apiClient.ts` + ~50 helpers |
 | `src/hooks/` | 19 hooks |
@@ -40,17 +40,50 @@ loudly rather than silently calling localhost.
 ## Routing
 
 `BrowserRouter` — **not** HashRouter, whatever the root `README.md` says
-(`src/App.tsx:249`). Real paths, so the server must rewrite all routes to
+(`src/App.tsx:266`). Real paths, so the server must rewrite all routes to
 `index.html`; `vercel.json` handles that.
 
 Every route is `React.lazy`-loaded **except** `Social`, which is eager because
 it's the landing page. Guards, all in `App.tsx`:
 
-- `AuthGuard` (`:86`) — redirects anonymous users to `/auth`, stashing the
+- `AuthGuard` — redirects anonymous users to `/auth`, stashing the
   intended path in `sessionStorage['lokips_redirect_after_login']`
-- `ProtectedRoute` (`:112`) — requires a session
-- `SubscriberRoute` (`:125`) — tier gate (Portfolio/Bureaucrat) on `/dashboard`
+- `ProtectedRoute` — requires a session
+- `SubscriberRoute` — tier gate (Portfolio/Bureaucrat) on `/dashboard`
   and `/revenue-analytics`
+
+**The feed is public (2026-10-07).** `/` and `/social` render `Social` with no
+guard: `PUBLIC_PATHS` in `App.tsx` lists them, and `AuthGuard` skips its
+redirect for anything in that set. This works because the backend's feed routes
+already run on `optionalUser` ([monorepo.md](monorepo.md)) and
+`PostDistributionContext` calls `refreshPosts()` unconditionally on mount — only
+`checkNewPosts` is gated on `isAuthenticated`, so a signed-out reader gets the
+feed but never the "N new posts" pill.
+
+> **Adding a path to `PUBLIC_PATHS` is not enough to make a page public.** The
+> route opens, but every action on that page still assumes a `user`. Audit the
+> page for composers, follow buttons and anything calling an authed endpoint,
+> and route each one through `requireAuth` first. Two lists must agree:
+> `PUBLIC_PATHS` in `App.tsx` and `isPublicNavPath` in `XLayout.tsx`.
+
+**Gating signed-out actions** — `contexts/AuthGateContext.tsx`. `requireAuth(reason?)`
+returns `true` when there's a session and `false` after opening
+`components/AuthPromptDialog.tsx` when there isn't, so it reads as a guard
+clause: `if (!requireAuth('like posts')) return;`. The `reason` completes "You
+need an account to …". Gated so far: the sidebar/bottom nav and "More",
+Services, the mobile drawer (both the phone top-bar avatar and the desktop
+logo open it), the create FAB, the right-sidebar search and Follow, the inline
+composer's expand, opening a post from the feed, and like/repost/save via
+`UniversalPostActionsContext.requireUser` — which now prompts instead of firing
+a destructive "Sign in required" toast.
+`AuthGateProvider` sits **inside** `BrowserRouter` because its dialog
+navigates, which puts it *below* the context stack — so the contexts above it
+cannot use the hook and call the exported `requestAuthPrompt(reason)` instead,
+which dispatches a `lokips-auth-required` window event the provider listens for
+(same trick as `lokips-unauthorized`). The dialog is built from Radix
+primitives at `z-[1010]`/`z-[1011]`, not `ui/dialog`'s `DialogContent` — see
+Gotchas for why, and note its class names deliberately avoid the `overlay`,
+`modal` and `dialog` substrings the legacy CSS rewrites.
 
 **Opinions** took Saved's slot in the nav; Saved moved under **More**. It is
 one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
@@ -140,7 +173,7 @@ which the edge middleware also had to work around.
 
 There is **no Redux and effectively no Zustand** — `zustand` is imported in
 exactly one file, the Opinions store (`src/components/opinions/store.ts`). `@tanstack/react-query` is
-configured in `App.tsx:200` (`staleTime` 5 min, `retry` 1) but the major
+configured in `App.tsx:216` (`staleTime` 5 min, `retry` 1) but the major
 surfaces don't use it. **Context is the state layer.** Know this before
 reaching for a new pattern.
 
@@ -152,6 +185,7 @@ reaching for a new pattern.
 | `ReplyContext`, `ReplyNotificationContext` | Reply threads and reply notifications |
 | `RefreshContext` | Pull-to-refresh + tools pagination (50/page) |
 | `UserInteractionsContext`, `BlocksContext`, `ToolInteractionsContext` | Interaction tracking, block list, tool engagement |
+| `AuthGateContext` | The signed-out gate: `requireAuth` + the sign-in prompt (see Routing) |
 
 > **Post state is split across two contexts.** `PostDistributionContext` holds
 > the posts; `UniversalPostActionsContext` holds their engagement counters. Both
@@ -221,12 +255,15 @@ likes and impressions — and only slots near the one on screen mount a `<video>
 
 ## Tests
 
-All Vitest (`npx vitest run`, 23 files as of 2026-10-03): helpers (`apiClient`,
+All Vitest (`npx vitest run`, 24 files / 134 tests as of 2026-10-07): helpers (`apiClient`,
 `api/{auth,analytics,mediaAnalysis}`, `useAuth`, `payments`, `timezone`,
 `storageUtils`, `feedShuffle`, `feedOrder`, `reelList`, `mediaAspect`,
 `mediaMeasure`, `multiAccountStore`, `composer/attachments`,
 `usePullToRefresh`), the feed (`contexts/PostDistributionContext`,
-`hooks/useFeedFreshness`, `feed/NewPostsPill`), Opinions (`opinions/store`,
+`hooks/useFeedFreshness`, `feed/NewPostsPill`), the signed-out gate
+(`contexts/AuthGateContext` — pass-through when signed in, prompt when not, the
+no-op while auth hydrates, the stashed redirect, and `requestAuthPrompt`),
+Opinions (`opinions/store`,
 `opinions/OpinionsUI`) and pages (`EnhancedDashboard`, `SearchPage` — which
 also covers the search results' tabs). `vitest.config.ts` compiles JSX with the
 automatic runtime, like the app; without it every component render failed with
@@ -249,15 +286,25 @@ Push-only nudge types are hidden and retired (`PUSH_ONLY`). The collaboration
 / copyright branches at the top of `NotificationItem` are legacy
 localStorage rows, left as they were.
 
+## Theme
+
+Dark mode is the `dark` class on `<html>`, chosen by
+`localStorage.lokips_settings.theme` (light / dark / auto) and applied in
+`main.tsx` before first paint. Settings → Display has the select;
+`components/ThemeToggle.tsx` is the one-tap switch (desktop sidebar under
+Publish, and the tablet top bar), open to signed-out visitors too. Picking
+there writes the same key, replacing "auto". Many older pages still hardcode
+light hex colours, so dark mode is uneven outside the token-based screens.
+
 ## SEO
 
-Every app route is behind `ProtectedRoute`, so what Google renders for
-`lokips.com/` is the signed-out **`Auth.tsx`** page. That page therefore
-carries the homepage SEO (2026-10-10): `<SEO canonical="https://lokips.com/">`
-(so `/auth` consolidates into `/`), the brand as its `h1` (tags changed level
-only — the classes keep the look), one line of product copy and real
-`<a href>` footer links (About / Terms / Privacy → `about.lokips.com`, App
-Store, Google Play). `index.html` has the keyword title/description,
+`/` and `/social` are the **public feed** (PUBLIC_PATHS, merged from
+feat/public-feed-anon-browsing 2026-10-10), so what Google renders for
+`lokips.com/` is real posts. `Social.tsx` carries the homepage SEO (title,
+description, `canonical="https://lokips.com/"`). `Auth.tsx` (`/auth`) has
+its own sign-up title, the brand as its `h1` (tags changed level only — the
+classes keep the look), one line of product copy and real `<a href>` footer
+links (About / Terms / Privacy → `about.lokips.com`, App Store, Google Play). `index.html` has the keyword title/description,
 Organization (+ `sameAs` stores) / WebSite / MobileApplication JSON-LD, and
 **static crawlable text inside `#root`** for crawlers that don't run JS —
 `createRoot` replaces it on mount; keep it true to the product. Profiles, posts

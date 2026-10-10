@@ -42,6 +42,7 @@ import { UniversalShareModal } from '@/components/UniversalShareModal';
 import { VerifiedBadge, ShareProfileMenu, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { trackProfileView } from '@/pages/EnhancedDashboard';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
 import { useBlocks } from '@/contexts/BlocksContext';
 import { apiErrorMessage } from '@/lib/apiClient';
@@ -64,6 +65,7 @@ export default function Profile() {
   const searchParams = new URLSearchParams(location.search);
   const defaultTab = searchParams.get('tab') || 'posts';
   const { user: currentUser, isOwner, updateProfile } = useAuth();
+  const { t } = useLanguage();
   const { toast } = useToast();
   const {
     getAllLikedItems,
@@ -379,7 +381,7 @@ export default function Profile() {
                 className="rounded-full gap-2"
                 onClick={() => navigate('/edit-profile', { replace: true })}
               >
-                <Edit3 className="w-4 h-4" /> Edit Profile
+                <Edit3 className="w-4 h-4" /> {t('profile.edit_profile', 'Edit Profile')}
               </Button>
             ) : (
               <>
@@ -391,10 +393,10 @@ export default function Profile() {
                   onClick={handleFollow}
                   disabled={followPending}
                 >
-                  {followPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isFollowing ? 'Following' : 'Follow'}
+                  {followPending ? <Loader2 className="w-4 h-4 animate-spin" /> : isFollowing ? t('nav.following', 'Following') : t('nav.follow', 'Follow')}
                 </Button>
                 <Button variant="outline" className="rounded-full" onClick={() => navigate(`${ROUTE_PATHS.MESSAGES}?user=${profileUser.id}&name=${encodeURIComponent(profileUser.name)}&username=${profileUser.username}&avatar=${encodeURIComponent(profileUser.avatar || '')}`)}>
-                  <Mail className="w-4 h-4 mr-2" /> Message
+                  <Mail className="w-4 h-4 mr-2" /> {t('nav.messages', 'Message')}
                 </Button>
               </>
             )}
@@ -587,7 +589,7 @@ export default function Profile() {
               </a>
             )}
             <span className="flex items-center gap-1.5">
-              Joined {formatJoinedDate(profileUser.joinedDate || (profileUser as any).createdAt)}
+              {t('profile.joined', 'Joined')} {formatJoinedDate(profileUser.joinedDate || (profileUser as any).createdAt)}
             </span>
           </div>
 
@@ -597,14 +599,14 @@ export default function Profile() {
               className="flex gap-1.5 hover:underline cursor-pointer"
             >
               <span className="font-bold">{formatCompactNumber(followersCount)}</span>
-              <span className="text-muted-foreground">Followers</span>
+              <span className="text-muted-foreground">{t('profile.followers', 'Followers')}</span>
             </button>
             <button
               onClick={() => navigate(`/profile/${profileUser.username}/followers-following?tab=following`)}
               className="flex gap-1.5 hover:underline cursor-pointer"
             >
               <span className="font-bold">{formatCompactNumber(profileUser.following ?? 0)}</span>
-              <span className="text-muted-foreground">Following</span>
+              <span className="text-muted-foreground">{t('profile.following', 'Following')}</span>
             </button>
           </div>
         </div>
@@ -619,21 +621,21 @@ export default function Profile() {
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
             >
               <MessageSquare className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">Posts</span>
+              <span className="text-sm md:text-base">{t('profile.posts', 'Posts')}</span>
             </TabsTrigger>
             <TabsTrigger 
               value="tools" 
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
             >
               <Layers className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">Projects</span>
+              <span className="text-sm md:text-base">{t('profile.projects', 'Projects')}</span>
             </TabsTrigger>
             <TabsTrigger 
               value="reposts" 
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
             >
               <Repeat2 className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">Reposts</span>
+              <span className="text-sm md:text-base">{t('profile.reposts', 'Reposts')}</span>
             </TabsTrigger>
 
             <TabsTrigger 
@@ -651,7 +653,7 @@ export default function Profile() {
                 className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
               >
                 <Building2 className="w-4 h-4 mr-1 md:mr-2" />
-                <span className="text-sm md:text-base">About Us</span>
+                <span className="text-sm md:text-base">{t('profile.about_us', 'About Us')}</span>
               </TabsTrigger>
             )}
           </TabsList>

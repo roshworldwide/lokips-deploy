@@ -21,7 +21,8 @@ import { ReplyProvider } from "@/contexts/ReplyContext";
 import { UniversalPostActionsProvider } from "@/contexts/UniversalPostActionsContext";
 import { BlocksProvider } from "@/contexts/BlocksContext";
 import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
-// Core/first-paint pages stay eager; everything else is code-split via React.lazy.
+import { LanguageProvider } from "@/contexts/LanguageContext";
+import { AuthGateProvider } from "@/contexts/AuthGateContext";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
@@ -80,6 +81,23 @@ const PageFallback = () => (
     <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
   </div>
 );
+/**
+ * Routes a signed-out visitor may browse.
+ *
+ * The Social feed is deliberately public so people can see what Lokips is
+ * before committing to an account. The backend already supports this — `GET
+ * /feed`, `/feed/new` and `/feed/trending` run on `optionalUser`, so they serve
+ * anonymous callers (see `backend/src/auth/middleware.ts`).
+ *
+ * This list is the ONLY thing that opens a route up. Everything absent from it
+ * stays behind `ProtectedRoute`, and every gated *action* inside the feed goes
+ * through `requireAuth` from `contexts/AuthGateContext`. Adding a path here
+ * also means auditing that page for actions that assume a `user`.
+ */
+const PUBLIC_PATHS = new Set<string>([ROUTE_PATHS.HOME, ROUTE_PATHS.SOCIAL]);
+
+const isPublicPath = (pathname: string): boolean => PUBLIC_PATHS.has(pathname);
+
 // Auth Guard - Checks for valid session on app load
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
@@ -94,7 +112,7 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
                        location.pathname.includes('/login') ||
                        location.pathname.includes('/signup');
 
-    if (!user && !isAuthPage) {
+    if (!user && !isAuthPage && !isPublicPath(location.pathname)) {
       // Save the intended destination so we can redirect back after login
       const destination = location.pathname + location.search;
       if (destination && destination !== '/' && destination !== '/auth') {
@@ -232,6 +250,7 @@ const App = () => {
 
       
       <QueryClientProvider client={queryClient}>
+      <LanguageProvider>
       <TooltipProvider>
         <NotificationProvider>
           <RealTimeProvider>
@@ -245,6 +264,9 @@ const App = () => {
                   <Toaster />
                 <Sonner position="top-right" expand={false} richColors />
                 <BrowserRouter>
+                  {/* AuthGateProvider lives INSIDE the router: its prompt dialog
+                      navigates to /auth, so it needs a router context. */}
+                  <AuthGateProvider>
                   {/* Phone verification temporarily disabled (gate + nudge banner). */}
                   {/* <PhoneVerificationBlock /> */}
                   <PushPermissionBanner />
@@ -266,8 +288,10 @@ const App = () => {
             <Route path="*" element={
               <XLayout>
                 <Routes>
-                  <Route path={ROUTE_PATHS.HOME} element={<ProtectedRoute><Social /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.SOCIAL} element={<ProtectedRoute><Social /></ProtectedRoute>} />
+                  {/* PUBLIC: the feed is readable without an account (see PUBLIC_PATHS).
+                      Actions inside it are gated by `requireAuth`, not by the route. */}
+                  <Route path={ROUTE_PATHS.HOME} element={<Social />} />
+                  <Route path={ROUTE_PATHS.SOCIAL} element={<Social />} />
                   <Route path={ROUTE_PATHS.VIDEOS} element={<ProtectedRoute><Videos /></ProtectedRoute>} />
                   {/* One page, four screens (home / thread / my-opinions / new-topic) — see pages/Opinions.tsx. */}
                   <Route path={`${ROUTE_PATHS.OPINIONS}/*`} element={<ProtectedRoute><Opinions /></ProtectedRoute>} />
@@ -334,6 +358,7 @@ const App = () => {
           </Routes>
                     </Suspense>
                   </AuthGuard>
+                  </AuthGateProvider>
                 </BrowserRouter>
                     </ToolInteractionsProvider>
                     </BlocksProvider>
@@ -345,6 +370,7 @@ const App = () => {
           </RealTimeProvider>
         </NotificationProvider>
       </TooltipProvider>
+      </LanguageProvider>
     </QueryClientProvider>
     </>
   );

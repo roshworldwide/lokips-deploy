@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useToast } from '@/hooks/use-toast';
 import { INDUSTRIES } from '@/data/industries';
 import { COMPANIES, EXPERIENCE_RANGES } from '@/data/companies';
@@ -16,6 +17,7 @@ interface EditProfileProps {
 
 export function EditProfile({ onBack }: EditProfileProps) {
   const { user, updateProfile } = useAuth();
+  const { t } = useLanguage();
   const { toast } = useToast();
   const isCompany = (user as any)?.type === 'company' || (user as any)?.accountType === 'company';
   
@@ -278,10 +280,10 @@ export function EditProfile({ onBack }: EditProfileProps) {
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <h2 className="text-xl font-bold">Edit profile</h2>
+        <h2 className="text-xl font-bold">{t('profile.edit_profile', 'Edit profile')}</h2>
         <Button onClick={handleSave} className="px-6" disabled={uploading}>
           {uploading ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null}
-          Save
+          {t('common.save', 'Save')}
         </Button>
       </div>
 
@@ -371,7 +373,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
             {/* Name */}
             <div className="space-y-2">
-              <Label htmlFor="name">Name</Label>
+              <Label htmlFor="name">{t('profile.name', 'Name')}</Label>
               <Input
                 id="name"
                 value={formData.name}
@@ -386,7 +388,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
             {/* Bio */}
             <div className="space-y-2">
-              <Label htmlFor="bio">Bio</Label>
+              <Label htmlFor="bio">{t('profile.bio', 'Bio')}</Label>
               <Textarea
                 id="bio"
                 value={formData.bio}
@@ -402,7 +404,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
             {/* Location */}
             <div className="space-y-2">
-              <Label htmlFor="location">Location</Label>
+              <Label htmlFor="location">{t('profile.location', 'Location')}</Label>
               <Input
                 id="location"
                 value={formData.location}
@@ -414,7 +416,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
             {/* Website */}
             <div className="space-y-2">
-              <Label htmlFor="website">Website</Label>
+              <Label htmlFor="website">{t('profile.website', 'Website')}</Label>
               <Input
                 id="website"
                 value={formData.website}

@@ -36,6 +36,14 @@ sub-projects that don't share a compiler.
 - **Auth:** JWT, `Authorization: Bearer <token>`, 60-day expiry. The token
   embeds a session id (`sid`) checked against the `sessions` table on every
   request, so logout revokes server-side and immediately.
+- **Not every endpoint needs a token.** `backend/src/auth/middleware.ts` has
+  two preHandlers: `requireUser` (401s without a live session) and
+  `optionalUser` (populates `req.user` when a valid token is present, shrugs
+  otherwise). ~41 routes run on `optionalUser` — including `GET /feed`,
+  `/feed/new`, `/feed/trending`, `/posts/:id` and `/posts/:id/replies` — so the
+  read surface of the social product is already anonymous-capable. Reach for
+  `tryCurrentUserId` (not `currentUserId`, which throws) inside those handlers.
+  The web app leans on this for its public feed; see [web.md](web.md).
 - **Token storage:** web → `localStorage['lokips_token']`; iOS → Keychain;
   Android → `TokenStore`. Each client clears it on 401.
 - **Serialization:** the backend owns the JSON shape
