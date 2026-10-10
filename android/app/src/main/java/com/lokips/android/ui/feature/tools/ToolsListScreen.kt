@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.iconClickable
 import com.lokips.android.ui.components.LokipsIcons
 import android.content.Intent
 import android.net.Uri
@@ -821,7 +822,7 @@ private fun ToolsTopBar(onOpenDrawer: () -> Unit, onPublish: () -> Unit) {
         )
         Icon(
             Icons.Filled.Add, "Publish a tool", tint = colors.blue,
-            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).clickable { onPublish() },
+            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).iconClickable { onPublish() },
         )
     }
 }
@@ -897,23 +898,23 @@ private fun SearchRow(
                 if (query.isNotEmpty()) {
                     Icon(
                         Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                        modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+                        modifier = Modifier.size(18.dp).iconClickable { onQueryChange("") },
                     )
                 }
                 Icon(
                     Icons.Filled.Add, "Add media to search", tint = colors.ink,
-                    modifier = Modifier.size(18.dp).clickable { onAddMedia() },
+                    modifier = Modifier.size(18.dp).iconClickable { onAddMedia() },
                 )
                 Icon(
                     Icons.Filled.Mic, "Voice search", tint = colors.ink,
-                    modifier = Modifier.size(18.dp).clickable { onVoice() },
+                    modifier = Modifier.size(18.dp).iconClickable { onVoice() },
                 )
             }
 
             Box {
                 Icon(
                     Icons.Outlined.FilterList, "Filter", tint = if (category.isNotEmpty()) colors.blue else colors.muted,
-                    modifier = Modifier.size(40.dp).clickable { showFilterMenu = true }.padding(9.dp),
+                    modifier = Modifier.size(40.dp).iconClickable { showFilterMenu = true }.padding(9.dp),
                 )
                 DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
                     // Non-clickable "Categories" header (web filter popup header).
@@ -1110,7 +1111,7 @@ internal fun AIToolCard(
             Spacer(Modifier.weight(1f))
             Icon(
                 LokipsIcons.Share, "Share", tint = colors.muted,
-                modifier = Modifier.size(15.dp).clickable { onShare() },
+                modifier = Modifier.size(15.dp).iconClickable { onShare() },
             )
         }
     }

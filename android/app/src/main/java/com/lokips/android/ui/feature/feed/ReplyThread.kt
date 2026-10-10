@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.iconClickable
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -569,7 +570,7 @@ internal fun ReplyToolbarIcon(
         tint = if (enabled) LokipsTheme.colors.blue else LokipsTheme.colors.muted,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled) { onClick() }
+            .iconClickable(enabled = enabled) { onClick() }
             .padding(6.dp)
             .size(18.dp),
     )
@@ -625,7 +626,7 @@ internal fun ReplyDraftPreviews(draft: ReplyDraftAttachments, modifier: Modifier
                     Icons.Filled.Close, "Remove snippet", tint = colors.muted,
                     modifier = Modifier
                         .size(14.dp)
-                        .clickable { draft.codeSnippets = draft.codeSnippets.filterIndexed { i, _ -> i != index } },
+                        .iconClickable { draft.codeSnippets = draft.codeSnippets.filterIndexed { i, _ -> i != index } },
                 )
             }
         }

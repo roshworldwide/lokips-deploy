@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.settings
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -302,7 +303,7 @@ internal fun MutedWordsSection(
                             Icons.Filled.Close,
                             "Remove $word",
                             tint = colors.muted,
-                            modifier = Modifier.size(12.dp).clickable { onRemove(word) },
+                            modifier = Modifier.size(12.dp).iconClickable { onRemove(word) },
                         )
                     }
                 }

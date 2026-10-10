@@ -1,5 +1,6 @@
 package com.lokips.android.ui.app
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -104,7 +105,7 @@ fun NavDrawer(
             ) {
                 Text("Lokips", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Icon(Icons.Filled.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp).clickable { onClose() })
+                    Icon(Icons.Filled.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp).iconClickable { onClose() })
                 }
             }
             HorizontalDivider(color = colors.border)
@@ -198,7 +199,7 @@ private fun ProfileSection(
                 Icons.Outlined.MoreHoriz,
                 contentDescription = "Account options",
                 tint = colors.ink,
-                modifier = Modifier.size(16.dp).clickable { showAccountMenu = !showAccountMenu },
+                modifier = Modifier.size(16.dp).iconClickable { showAccountMenu = !showAccountMenu },
             )
         }
 

@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.companies
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -139,7 +140,7 @@ private fun CompaniesTopBar(onOpenDrawer: () -> Unit, onCreateCompany: () -> Uni
         )
         Icon(
             Icons.Outlined.AddBox, "Create company", tint = colors.blue,
-            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).clickable { onCreateCompany() },
+            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).iconClickable { onCreateCompany() },
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.iconClickable
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -264,7 +265,7 @@ internal fun PublishToolContent(
                     )
                     Icon(
                         Icons.Filled.Close, "Dismiss", tint = colors.error,
-                        modifier = Modifier.size(18.dp).clickable { onDismissError() },
+                        modifier = Modifier.size(18.dp).iconClickable { onDismissError() },
                     )
                 }
             }

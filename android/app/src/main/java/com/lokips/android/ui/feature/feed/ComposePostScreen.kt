@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -258,7 +259,7 @@ internal fun ComposePostContent(
                         Icons.Filled.Close,
                         "Remove thread post",
                         tint = colors.muted,
-                        modifier = Modifier.size(16.dp).clickable { onRemoveThreadPost(index) },
+                        modifier = Modifier.size(16.dp).iconClickable { onRemoveThreadPost(index) },
                     )
                 }
             }
@@ -377,7 +378,7 @@ internal fun ComposePostContent(
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove schedule", tint = colors.blue,
-                        modifier = Modifier.size(14.dp).clickable { onClearSchedule() },
+                        modifier = Modifier.size(14.dp).iconClickable { onClearSchedule() },
                     )
                 }
             }
@@ -388,7 +389,7 @@ internal fun ComposePostContent(
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove location", tint = colors.blue,
-                        modifier = Modifier.size(14.dp).clickable { onClearLocation() },
+                        modifier = Modifier.size(14.dp).iconClickable { onClearLocation() },
                     )
                 }
             }
@@ -474,7 +475,7 @@ private fun ToolbarIcon(icon: ImageVector, onClick: () -> Unit) {
         tint = LokipsTheme.colors.blue,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .clickable { onClick() }
+            .iconClickable { onClick() }
             .padding(8.dp)
             .size(20.dp),
     )
@@ -512,7 +513,7 @@ private fun PollEditor(
                         Icons.Filled.Close,
                         "Remove option ${index + 1}",
                         tint = colors.muted,
-                        modifier = Modifier.size(18.dp).clickable { onRemoveOption(index) },
+                        modifier = Modifier.size(18.dp).iconClickable { onRemoveOption(index) },
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -9,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -378,7 +378,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
             tint = colors.muted,
             modifier = Modifier
                 .size(28.dp)
-                .clickable(remember { MutableInteractionSource() }, null) { open = true }
+                .iconClickable { open = true }
                 .padding(4.dp),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -637,79 +637,21 @@ private fun BodyText(
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
-    val segments = remember(post.content) { parseContentSegments(post.content) }
-
-    if (segments.any { it.isCode }) {
-        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            segments.forEach { seg ->
-                if (seg.isCode) {
-                    CodeBlock(seg)
-                } else if (seg.text.isNotBlank()) {
-                    HashtagText(content = seg.text, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-    } else {
-        val isLong = post.content.length > 260
-        val shown = if (isLong && !showFullText) post.content.take(260) + "…" else post.content
-        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            HashtagText(content = shown, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = Modifier.fillMaxWidth())
-            if (isLong) {
-                Text(
-                    if (showFullText) "Show less" else "Show more",
-                    style = LokipsType.sans(15, FontWeight.Medium),
-                    color = colors.blue,
-                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                        if (showFullText) onShowLess() else onShowMore()
-                    },
-                )
-            }
+    // Truncates like web Cards.tsx, fences included; HashtagText draws ```code```
+    // blocks, and a fence cut here stays plain text.
+    val isLong = post.content.length > 260
+    val shown = if (isLong && !showFullText) post.content.take(260) + "…" else post.content
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HashtagText(content = shown, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = Modifier.fillMaxWidth())
+        if (isLong) {
+            Text(
+                if (showFullText) "Show less" else "Show more",
+                style = LokipsType.sans(15, FontWeight.Medium),
+                color = colors.blue,
+                modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                    if (showFullText) onShowLess() else onShowMore()
+                },
+            )
         }
     }
-}
-
-@Composable
-private fun CodeBlock(segment: ContentSegment) {
-    val colors = LokipsTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.hover)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (segment.language.isNotEmpty()) {
-            Text(segment.language.uppercase(), style = LokipsType.sans(10, FontWeight.SemiBold), color = colors.muted)
-        }
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            Text(segment.text, style = LokipsType.mono(13), color = colors.ink)
-        }
-    }
-}
-
-private data class ContentSegment(val text: String, val isCode: Boolean, val language: String)
-
-/** Splits ```fenced``` code blocks out of the body — port of iOS parseContentSegments. */
-private fun parseContentSegments(content: String): List<ContentSegment> {
-    if (!content.contains("```")) return listOf(ContentSegment(content, false, ""))
-    val segments = mutableListOf<ContentSegment>()
-    content.split("```").forEachIndexed { i, part ->
-        if (i % 2 == 0) {
-            segments.add(ContentSegment(part, false, ""))
-        } else {
-            var code = part
-            var lang = ""
-            val nl = part.indexOf('\n')
-            if (nl >= 0) {
-                val first = part.substring(0, nl).trim()
-                if (first.length <= 16 && !first.contains(" ")) {
-                    lang = first
-                    code = part.substring(nl + 1)
-                }
-            }
-            segments.add(ContentSegment(code.trim('\n'), true, lang))
-        }
-    }
-    return segments
 }

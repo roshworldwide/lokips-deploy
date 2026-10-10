@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.search
 
+import com.lokips.android.ui.components.iconClickable
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -607,7 +608,7 @@ private fun SearchTopBar(onOpenDrawer: () -> Unit) {
     ) {
         Icon(
             Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).iconClickable { onOpenDrawer() },
         )
         Text(
             "Search",
@@ -667,12 +668,12 @@ private fun SearchField(
         if (query.isEmpty()) {
             Icon(
                 Icons.Filled.Mic, "Voice search", tint = colors.muted,
-                modifier = Modifier.size(20.dp).clickable(remember { MutableInteractionSource() }, null) { onVoice() },
+                modifier = Modifier.size(20.dp).iconClickable { onVoice() },
             )
         } else {
             Icon(
                 Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                modifier = Modifier.size(20.dp).clickable(remember { MutableInteractionSource() }, null) { onClear() },
+                modifier = Modifier.size(20.dp).iconClickable { onClear() },
             )
         }
     }

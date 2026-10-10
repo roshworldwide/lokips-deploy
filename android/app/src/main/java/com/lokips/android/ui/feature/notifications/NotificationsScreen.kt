@@ -1,8 +1,8 @@
 package com.lokips.android.ui.feature.notifications
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,44 +13,49 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Mail
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import coil3.compose.AsyncImage
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.LokipsNotification
@@ -60,34 +65,39 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.NotificationRepository
 import com.lokips.android.store.NotificationStore
-import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
+import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.feature.search.cssText
+import com.lokips.android.ui.feature.search.hairline
+import com.lokips.android.ui.theme.LokipsColors
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Notifications list with horizontal underline filter tabs — port of iOS
- * `NotificationsView`. Tap → mark-read + route to the relevant post / profile.
- * Section, so the top bar carries a hamburger.
+ * Notifications, drawn like X's tab (port of web `pages/Notifications.tsx`):
+ * title + settings gear, All | Mentions, then one row per group of
+ * notifications ("A and 2 others liked your post"). Tap → mark the whole
+ * group read + route to the post / profile. Section, so the header carries
+ * the drawer avatar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(
     onOpenDrawer: () -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMessages: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -97,7 +107,6 @@ fun NotificationsScreen(
     NotificationsContent(
         ui = ui,
         onOpenDrawer = onOpenDrawer,
-        onMarkAllRead = { viewModel.markAllRead() },
         onSelectFilter = { viewModel.selectFilter(it) },
         onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages) },
         onSeen = { viewModel.markSeen(it) },
@@ -105,79 +114,62 @@ fun NotificationsScreen(
         onAccept = { viewModel.respond(it, accept = true) },
         onDecline = { viewModel.respond(it, accept = false) },
         onLoadMore = { viewModel.loadMore() },
+        onOpenSettings = onOpenSettings,
     )
 }
 
 /**
  * Stateless body of [NotificationsScreen] — takes the resolved [ui] state and
  * plain callbacks so it renders identically without a Hilt/VM host (used by the
- * headless Roborazzi render). Behaviour and layout are unchanged from the
- * original screen.
+ * headless Roborazzi render).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotificationsContent(
     ui: NotificationsViewModel.UiState,
     onOpenDrawer: () -> Unit,
-    onMarkAllRead: () -> Unit,
+    // Unused: X (and web) dropped "Mark all read" — seen-on-view clears rows.
+    // Kept only because NotificationsScreenshotTest still passes it.
+    @Suppress("UNUSED_PARAMETER") onMarkAllRead: () -> Unit = {},
     onSelectFilter: (NotificationFilter) -> Unit,
-    onNotificationClick: (LokipsNotification) -> Unit,
+    /** The tapped row's whole group, newest first. */
+    onNotificationClick: (List<LokipsNotification>) -> Unit,
     onSeen: (List<String>) -> Unit = {},
     onOpenProfile: (String) -> Unit,
     onAccept: (User) -> Unit,
     onDecline: (User) -> Unit,
     onLoadMore: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
-    val unreadCount = ui.items.count { !it.isRead }
+    val groups = remember(ui.items) { groupNotifications(ui.items) }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(colors.background),
     ) {
-        TopAppBar(
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Notifications", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
-                    if (unreadCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .background(colors.blue, com.lokips.android.ui.theme.LokipsShapes.pill)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "$unreadCount",
-                                style = LokipsType.sans(12, FontWeight.Bold),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                }
-            },
-            navigationIcon = {
-                IconButton(onClick = onOpenDrawer) {
-                    DrawerAvatar(size = 26.dp)
-                }
-            },
-            actions = {
-                if (unreadCount > 0) {
-                    Text(
-                        "Mark all read",
-                        style = LokipsType.sans(15, FontWeight.SemiBold),
-                        color = colors.blue,
-                        modifier = Modifier
-                            .clickable { onMarkAllRead() }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onOpenDrawer) {
+                DrawerAvatar(size = 26.dp)
+            }
+            Text(
+                "Notifications",
+                style = cssText(20, 24f, FontWeight.Bold),
+                color = colors.ink,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Outlined.Settings, "Notification settings", tint = colors.ink, modifier = Modifier.size(22.dp))
+            }
+        }
 
-        FilterTabs(selected = ui.filter, onSelect = onSelectFilter)
-        HorizontalDivider(color = colors.border)
+        Tabs(selected = ui.filter, onSelect = onSelectFilter)
+        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         ui.error?.let { err ->
             Box(
@@ -192,7 +184,7 @@ internal fun NotificationsContent(
                     color = colors.like,
                 )
             }
-            HorizontalDivider(color = colors.border)
+            HorizontalDivider(thickness = 1.dp, color = colors.hairline)
         }
 
         when {
@@ -209,16 +201,20 @@ internal fun NotificationsContent(
                 )
 
             else -> {
-                // Seen-on-view: whatever notification rows are actually on
-                // screen get marked read after a short dwell — scrolling
-                // through the page clears the unread highlights, no tap needed.
-                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                // Seen-on-view: whatever rows are actually on screen get marked
+                // read after a short dwell — every unread id folded into a
+                // visible group, no tap needed. Row keys are the group's newest id.
+                val listState = rememberLazyListState()
+                val latestGroups by rememberUpdatedState(groups)
                 LaunchedEffect(listState) {
                     snapshotFlow {
                         listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
                     }
                         .debounce(700)
-                        .collect { visible -> if (visible.isNotEmpty()) onSeen(visible) }
+                        .collect { visible ->
+                            val ids = latestGroups.filter { it.first().id in visible }.flatMap { g -> g.map { it.id } }
+                            if (ids.isNotEmpty()) onSeen(ids)
+                        }
                 }
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 if (ui.showRequests) {
@@ -243,16 +239,15 @@ internal fun NotificationsContent(
                             onDecline = { onDecline(req) },
                         )
                     }
-                    item { HorizontalDivider(color = colors.border) }
+                    item { HorizontalDivider(thickness = 1.dp, color = colors.hairline) }
                 }
 
-                items(ui.items, key = { it.id }) { note ->
-                    NotificationRow(
-                        note = note,
-                        onClick = { onNotificationClick(note) },
-                    )
-                    if (note.id == ui.items.lastOrNull()?.id) {
-                        LaunchedEffect(note.id) { onLoadMore() }
+                items(groups, key = { it.first().id }) { group ->
+                    NotificationRow(group = group, onClick = { onNotificationClick(group) })
+                    if (group === groups.lastOrNull()) {
+                        // Keyed on the last loaded item, not the group: a page
+                        // the last group absorbs whole must still ask for more.
+                        LaunchedEffect(ui.items.last().id) { onLoadMore() }
                     }
                 }
                 if (ui.isLoadingMore) {
@@ -278,36 +273,33 @@ internal fun NotificationsContent(
     }
 }
 
+/** All | Mentions — equal halves, a short rounded blue bar under the active one. */
 @Composable
-private fun FilterTabs(selected: NotificationFilter, onSelect: (NotificationFilter) -> Unit) {
+private fun Tabs(selected: NotificationFilter, onSelect: (NotificationFilter) -> Unit) {
     val colors = LokipsTheme.colors
-    Row(
-        modifier = Modifier
-            .height(44.dp)
-            .horizontalScroll(rememberScrollState())
-            .padding(top = 8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        NotificationFilter.entries.forEach { f ->
-            val isSelected = selected == f
-            Column(
-                modifier = Modifier
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(f) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(Modifier.fillMaxWidth()) {
+        listOf(NotificationFilter.ALL, NotificationFilter.COMMENTS).forEach { f ->
+            val active = selected == f
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .clickable { onSelect(f) },
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     f.label,
-                    style = LokipsType.sans(15, if (isSelected) FontWeight.Bold else FontWeight.Normal),
-                    color = if (isSelected) colors.ink else colors.muted,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    style = cssText(15, 20f, if (active) FontWeight.Bold else FontWeight.Medium),
+                    color = if (active) colors.ink else colors.muted,
                 )
-                Box(
-                    Modifier
-                        .height(3.dp)
-                        .fillMaxWidth()
-                        .background(if (isSelected) colors.blue else Color.Transparent, com.lokips.android.ui.theme.LokipsShapes.pill),
-                )
+                if (active) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .size(width = 56.dp, height = 4.dp)
+                            .background(colors.blue, LokipsShapes.pill),
+                    )
+                }
             }
         }
     }
@@ -344,90 +336,155 @@ private fun PendingRequestRow(
         } else {
             Icon(
                 Icons.Filled.Check, "Accept", tint = colors.blue,
-                modifier = Modifier.size(26.dp).clickable(remember { MutableInteractionSource() }, null) { onAccept() },
+                modifier = Modifier.size(26.dp).iconClickable { onAccept() },
             )
             Icon(
                 Icons.Filled.Close, "Decline", tint = colors.muted,
-                modifier = Modifier.size(26.dp).clickable(remember { MutableInteractionSource() }, null) { onDecline() },
+                modifier = Modifier.size(26.dp).iconClickable { onDecline() },
             )
         }
     }
 }
 
+/**
+ * One X-style row for a group (newest first): type icon, "**Name** and N
+ * others liked your post · Oct 6", a muted two-line preview, and the post's
+ * photo on the right when it has one.
+ */
 @Composable
-private fun NotificationRow(note: LokipsNotification, onClick: () -> Unit) {
+private fun NotificationRow(group: List<LokipsNotification>, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
-    val tint = tintFor(note.type, colors)
+    val note = group.first()
+    val (icon, tint) = typeIcon(note.type, colors)
+    val others = group.distinctBy { it.actorId }.size - 1
+    val action = actionText(note, group.size)
+    val line = buildAnnotatedString {
+        if (action != null) {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(note.actorName) }
+            if (others > 0) append(" and $others other${if (others > 1) "s" else ""}")
+            append(" $action")
+        } else {
+            append(note.summary)
+        }
+        withStyle(SpanStyle(color = colors.muted)) { append(" · ${shortTime(note.createdAt)}") }
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .background(if (note.isRead) Color.Transparent else colors.blue.copy(alpha = 0.05f)),
+            .background(if (group.any { !it.isRead }) colors.blue.copy(alpha = 0.05f) else Color.Transparent)
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier.size(36.dp).background(tint.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(iconFor(note.type), null, tint = tint, modifier = Modifier.size(16.dp))
+            Box(Modifier.width(32.dp).padding(top = 2.dp), contentAlignment = Alignment.TopEnd) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val avatar = note.payload?.userAvatar
-                    val actorName = note.payload?.userName
-                    if (avatar != null && actorName != null) {
-                        UserAvatar(name = actorName, imageUrl = avatar, size = 22.dp)
-                    }
+            Column(Modifier.weight(1f)) {
+                Text(line, style = cssText(15, 20f), color = colors.ink)
+                note.preview?.takeIf { it.isNotBlank() }?.let { preview ->
                     Text(
-                        note.summary,
-                        style = LokipsType.sans(14, if (note.isRead) FontWeight.Normal else FontWeight.SemiBold),
-                        color = colors.ink,
+                        preview,
+                        style = cssText(15, 20f),
+                        color = colors.muted,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                note.preview?.takeIf { it.isNotEmpty() }?.let { preview ->
-                    Text(preview, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)
-                }
-                Text(RelativeTime.short(note.createdAt), style = LokipsType.sans(12), color = colors.muted)
             }
-            if (!note.isRead) {
-                Box(Modifier.size(8.dp).background(colors.blue, CircleShape))
+            note.payload?.postImage?.takeIf { it.isNotBlank() }?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.hover),
+                )
             }
         }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 64.dp))
+        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
     }
 }
 
-/** Maps the notification type to a Material icon (iOS uses SF Symbols via `iconName`). */
-private fun iconFor(type: NotificationType): ImageVector = when (type) {
-    NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> Icons.Filled.PersonAdd
-    NotificationType.FOLLOW_REQUEST -> Icons.Filled.PersonSearch
-    NotificationType.LIKE, NotificationType.TOOL_LIKE -> Icons.Filled.Favorite
-    NotificationType.REPOST -> Icons.Filled.Cached
-    NotificationType.REPLY -> LokipsIcons.Reply
-    NotificationType.MESSAGE -> Icons.Filled.Mail
+/** Web `TYPE_ICON`: the glyph and its colour per type. */
+private fun typeIcon(type: NotificationType, colors: LokipsColors): Pair<ImageVector, Color> = when (type) {
+    NotificationType.LIKE, NotificationType.TOOL_LIKE -> Icons.Filled.Favorite to colors.like
+    NotificationType.REPOST -> LokipsIcons.Repost to colors.success
+    NotificationType.FOLLOW,
+    NotificationType.FOLLOW_REQUEST,
+    NotificationType.FOLLOW_ACCEPTED -> Icons.Filled.Person to colors.blue
+    NotificationType.REPLY -> LokipsIcons.Reply to colors.blue
+    NotificationType.MESSAGE -> Icons.Outlined.Mail to colors.blue
     NotificationType.COLLABORATION_REQUEST,
     NotificationType.COLLABORATION_ACCEPTED,
-    NotificationType.COLLABORATION_INVITE -> Icons.Filled.Group
-    else -> Icons.Filled.Notifications
+    NotificationType.COLLABORATION_INVITE -> Icons.Filled.Group to colors.success
+    NotificationType.TOOL_VERSION_REJECTED -> Icons.Filled.Notifications to colors.error
+    else -> Icons.Filled.Notifications to colors.blue
 }
 
-private fun tintFor(type: NotificationType, colors: com.lokips.android.ui.theme.LokipsColors): Color = when (type) {
-    NotificationType.LIKE, NotificationType.TOOL_LIKE -> colors.like
-    NotificationType.REPOST -> colors.success
-    NotificationType.REPLY -> colors.blue
-    NotificationType.MESSAGE -> colors.blue
-    NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> colors.blue
-    NotificationType.FOLLOW_REQUEST -> colors.blue
-    NotificationType.COLLABORATION_REQUEST,
-    NotificationType.COLLABORATION_ACCEPTED,
-    NotificationType.COLLABORATION_INVITE -> colors.success
-    NotificationType.TOOL_VERSION_REJECTED -> colors.error
-    else -> colors.blue
+/**
+ * Web `actionText`: what follows the bold name. Other types fall back to
+ * [LokipsNotification.summary] minus the leading actor; null when the summary
+ * has no actor ("Your update to X was approved") — the row shows it whole.
+ */
+private fun actionText(note: LokipsNotification, count: Int): String? = when (note.type) {
+    NotificationType.LIKE -> "liked your post"
+    NotificationType.REPOST -> "reposted your post"
+    NotificationType.TOOL_LIKE -> "liked your tool"
+    NotificationType.FOLLOW -> "followed you"
+    NotificationType.FOLLOW_REQUEST -> "wants to follow you"
+    NotificationType.FOLLOW_ACCEPTED -> "accepted your follow request"
+    NotificationType.REPLY -> "replied to your post"
+    NotificationType.MESSAGE -> if (count > 1) "sent you $count messages" else "sent you a message"
+    else -> note.summary.takeIf { it.startsWith(note.actorName) }?.removePrefix(note.actorName)?.trim()
+}
+
+private const val GROUP_WINDOW_MS = 24 * 60 * 60 * 1000L
+
+private fun groupKey(n: LokipsNotification): String? = when (n.type) {
+    NotificationType.LIKE, NotificationType.REPOST -> n.postId?.let { "${n.type}:$it" }
+    NotificationType.TOOL_LIKE -> n.toolId?.let { "tool_like:$it" }
+    NotificationType.FOLLOW -> "follow"
+    NotificationType.MESSAGE -> n.conversationId?.let { "message:$it" }
+    else -> null
+}
+
+/**
+ * Web `groupNotifications`: one row per (type, target) within a day of the
+ * group's newest item — "A and 2 others liked your post", "Bapu sent you 5
+ * messages". Input and output are newest first; a group sits where its newest
+ * item was.
+ */
+internal fun groupNotifications(list: List<LokipsNotification>): List<List<LokipsNotification>> {
+    val groups = mutableListOf<MutableList<LokipsNotification>>()
+    val open = HashMap<String, MutableList<LokipsNotification>>()
+    for (n in list) {
+        val key = groupKey(n)
+        val g = key?.let { open[it] }
+        if (g != null && g[0].createdAt - n.createdAt < GROUP_WINDOW_MS) {
+            g += n
+            continue
+        }
+        val fresh = mutableListOf(n)
+        groups += fresh
+        if (key != null) open[key] = fresh
+    }
+    return groups
+}
+
+/** Web `shortTime` (X's date): "now", "5m", "3h", then "Oct 6" (+ year when not this year). */
+internal fun shortTime(unixMs: Long, now: Long = System.currentTimeMillis()): String {
+    val seconds = (now - unixMs) / 1000
+    return when {
+        seconds < 60 -> "now"
+        seconds < 3_600 -> "${seconds / 60}m"
+        seconds < 86_400 -> "${seconds / 3_600}h"
+        else -> RelativeTime.absolute(unixMs)
+    }
 }
 
 @HiltViewModel
@@ -509,16 +566,9 @@ class NotificationsViewModel @Inject constructor(
         }
     }
 
-    fun markAllRead() {
-        viewModelScope.launch {
-            notificationStore.markAllRead()
-            refresh()
-        }
-    }
-
     /**
-     * Seen-on-view: ids currently visible on screen. Marks them read locally
-     * (rows stay, styled as read) and tells the server in one bulk call.
+     * Seen-on-view (and taps): marks the given ids read locally (rows stay,
+     * styled as read) and tells the server in bulk calls.
      */
     fun markSeen(ids: List<String>) {
         val unseen = ids.filter { id -> _ui.value.items.any { it.id == id && !it.isRead } }
@@ -528,23 +578,21 @@ class NotificationsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             repeat(unseen.size) { notificationStore.decrementUnread() }
-            runCatching { notificationRepository.markSeen(unseen) }
+            // The backend takes at most 100 ids per call; a big group can hold more.
+            runCatching { unseen.chunked(100).forEach { notificationRepository.markSeen(it) } }
                 .onFailure { notificationStore.refresh() }
         }
     }
 
+    /** A tap reads every notification folded into the row, then routes on the newest. */
     fun handleTap(
-        note: LokipsNotification,
+        group: List<LokipsNotification>,
         onOpenPost: (String) -> Unit,
         onOpenProfile: (String) -> Unit,
         onOpenMessages: () -> Unit,
     ) {
-        if (!note.isRead) {
-            _ui.update { state ->
-                state.copy(items = state.items.map { if (it.id == note.id) it.copy(isRead = true) else it })
-            }
-            viewModelScope.launch { notificationStore.markRead(note.id) }
-        }
+        val note = group.firstOrNull() ?: return
+        markSeen(group.map { it.id })
         when (note.type) {
             NotificationType.LIKE, NotificationType.REPOST, NotificationType.REPLY, NotificationType.TOOL_LIKE ->
                 note.postId?.let(onOpenPost)

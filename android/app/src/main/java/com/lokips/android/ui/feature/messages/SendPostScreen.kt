@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.iconClickable
 import com.lokips.android.ui.components.LokipsIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -170,7 +171,7 @@ fun SendPostScreen(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Back",
                 tint = colors.ink,
-                modifier = Modifier.size(24.dp).clickable { onBack() },
+                modifier = Modifier.size(24.dp).iconClickable { onBack() },
             )
             Spacer(Modifier.size(12.dp))
             Text(
@@ -419,7 +420,7 @@ private fun SearchField(
                         Icons.Filled.Close,
                         contentDescription = "Clear search",
                         tint = colors.muted,
-                        modifier = Modifier.clickable { onClear() },
+                        modifier = Modifier.iconClickable { onClear() },
                     )
                 }
             },

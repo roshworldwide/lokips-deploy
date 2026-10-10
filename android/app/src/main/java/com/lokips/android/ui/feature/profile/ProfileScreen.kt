@@ -4,28 +4,28 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -72,10 +73,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +104,8 @@ import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.feature.opinions.TopicCard
 import com.lokips.android.ui.feature.opinions.rememberCopyLink
+import com.lokips.android.ui.feature.search.cssText
+import com.lokips.android.ui.feature.search.hairline
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
@@ -254,29 +260,36 @@ internal fun ProfileContent(
     val locked = (user?.isLocked == true || user?.isPrivate == true) && !isSelf && !ui.isFollowing
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
+        // X-style solid header (web Profile.tsx): back, then the name over "N posts".
         TopAppBar(
-            title = { Text(user?.name ?: "Profile", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, maxLines = 1) },
-            navigationIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    when {
-                        onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-                        onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
-                    }
-                    // Total posts (reposts included), beside the back button — mirrors
-                    // iOS `postCountToolbar`. Only renders once the server sends a total;
-                    // showing posts-loaded-so-far would misread as the full count.
-                    user?.postsCount?.let { count ->
-                        Text(
-                            "${CompactNumber.format(count)} posts",
-                            style = LokipsType.sans(13, FontWeight.Medium),
-                            color = colors.muted,
-                        )
+            title = {
+                Column {
+                    Text(
+                        user?.name ?: "Profile",
+                        style = cssText(20, 24f, FontWeight.Bold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (user != null && !user.hasBlockedYou) {
+                        postCountLabel(user.postsCount, posts.size, ui.postsHasMore)?.let {
+                            Text(it, style = cssText(13, 16f), color = colors.muted, maxLines = 1)
+                        }
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+            navigationIcon = {
+                when {
+                    onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+                    onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = colors.background,
+                scrolledContainerColor = colors.background,
+            ),
         )
-        HorizontalDivider(color = colors.border)
+        HorizontalDivider(color = colors.hairline)
 
         when {
             ui.notFound -> EmptyStateView(
@@ -384,7 +397,7 @@ internal fun ProfileContent(
                                         Icons.Outlined.MailOutline, "No posts yet.",
                                         actionLabel = if (isSelf) "Create your first post" else null,
                                         onAction = if (isSelf) onCreatePost else null,
-                                        modifier = Modifier.padding(top = 24.dp),
+                                        modifier = Modifier.padding(start = ScreenPadding, top = 24.dp, end = ScreenPadding),
                                     )
                                 }
                             } else {
@@ -410,7 +423,7 @@ internal fun ProfileContent(
                         ProfileTab.PROJECTS -> projectsTab(ui.projects, isSelf, ui.isFollowing, user.username, onOpenManageProjects, onOpenPublishTool, onFollow = onFollow)
                         ProfileTab.REPOSTS -> {
                             if (reposts.isEmpty()) {
-                                item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet.", message = "Posts they reposted will show up here.", modifier = Modifier.padding(top = 32.dp)) }
+                                item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet.", message = "Posts they reposted will show up here.", modifier = Modifier.padding(start = ScreenPadding, top = 32.dp, end = ScreenPadding)) }
                             } else {
                                 items(reposts, key = { it.id }) { post ->
                                     PostCardView(
@@ -426,7 +439,7 @@ internal fun ProfileContent(
                         }
                         ProfileTab.LTOPICS -> {
                             if (ui.ltopics.isEmpty()) {
-                                item { EmptyStateView(Icons.Outlined.ChatBubbleOutline, "No L.Topics yet.", message = "L.Topics they start will show up here.", modifier = Modifier.padding(top = 32.dp)) }
+                                item { EmptyStateView(Icons.Outlined.ChatBubbleOutline, "No L.Topics yet.", message = "L.Topics they start will show up here.", modifier = Modifier.padding(start = ScreenPadding, top = 32.dp, end = ScreenPadding)) }
                             } else {
                                 items(ui.ltopics, key = { it.id }) { topic ->
                                     // Same card as the Opinions home, by design.
@@ -570,125 +583,146 @@ internal fun ProfileHeader(
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     Column {
-        // Banner + overlapping avatar
-        Box(Modifier.fillMaxWidth().height(140.dp)) {
+        // Banner at web/X's 3:1.
+        Box(Modifier.fillMaxWidth().aspectRatio(3f)) {
             if (!user.banner.isNullOrBlank()) {
                 AsyncImage(user.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
-            Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                // Tap the photo to see it large, as instagram.com does — only
-                // when there IS a photo; the initial-letter fallback stays inert.
-                val avatarUrl = user.avatar?.takeIf { it.isNotBlank() }
-                var viewingAvatar by remember { mutableStateOf(false) }
-                Box(
-                    Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)
-                        .clickable(enabled = avatarUrl != null, onClickLabel = "View profile photo") { viewingAvatar = true },
-                ) {
-                    UserAvatar(user.name, user.avatar, size = 80.dp)
-                }
-                if (viewingAvatar && avatarUrl != null) {
-                    ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false }, circular = true)
-                }
-            }
         }
 
-        // Action row (right-aligned)
-        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = SectionGap), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
-            if (isSelf) {
-                Pill("Edit Profile", filled = false, onClick = onOpenEdit)
-            } else {
-                Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(9.dp))
-                Spacer(Modifier.size(8.dp))
-                Pill(if (isFollowing) "Following" else "Follow", filled = !isFollowing, enabled = !followPending, onClick = onFollow)
+        // Avatar (start) + actions (end). The avatar is lifted half its height
+        // over the banner and reports only its lower half to the layout, so the
+        // name block below starts under it with no dead space.
+        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
+            // Tap the photo to see it large, as instagram.com does — only
+            // when there IS a photo; the initial-letter fallback stays inert.
+            val avatarUrl = user.avatar?.takeIf { it.isNotBlank() }
+            var viewingAvatar by remember { mutableStateOf(false) }
+            Box(
+                Modifier
+                    .layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        val lift = p.height / 2
+                        layout(p.width, p.height - lift) { p.place(0, -lift) }
+                    }
+                    .clip(CircleShape).border(4.dp, colors.background, CircleShape)
+                    .clickable(enabled = avatarUrl != null, onClickLabel = "View profile photo") { viewingAvatar = true },
+            ) {
+                UserAvatar(user.name, user.avatar, size = 80.dp)
             }
-            Spacer(Modifier.size(8.dp))
-            var showMenu by remember { mutableStateOf(false) }
-            Box {
-                Icon(Icons.Filled.MoreHoriz, "More options", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { showMenu = true }.padding(9.dp))
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Share Profile") },
-                        onClick = {
-                            showMenu = false
-                            // "Join me on Lokips" + profile link only (client spec 2026-08-14).
-                            ShareLinks.send(context, ShareLinks.profileMessage(user.username), "Share Profile")
-                        },
-                    )
-                    // "Professional Details" used to sit here, pushing a screen of
-                    // its own. Those sections now live inside Edit Profile
-                    // (2026-08-16), so the menu is just Share + Block again.
+            if (viewingAvatar && avatarUrl != null) {
+                ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false }, circular = true)
+            }
 
-                    // Block ↔ Unblock — only on someone else's profile. The
-                    // label follows the LIVE state so a blocked user can always
-                    // be unblocked from the same menu, instantly.
-                    if (!isSelf) {
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.padding(top = SectionGap), verticalAlignment = Alignment.CenterVertically) {
+                if (isSelf) {
+                    Pill("Edit Profile", filled = false, onClick = onOpenEdit)
+                } else {
+                    Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(9.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Pill(if (isFollowing) "Following" else "Follow", filled = !isFollowing, enabled = !followPending, onClick = onFollow)
+                }
+                Spacer(Modifier.size(8.dp))
+                var showMenu by remember { mutableStateOf(false) }
+                Box {
+                    Icon(Icons.Filled.MoreHoriz, "More options", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { showMenu = true }.padding(9.dp))
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text(if (blockedByMe) "Unblock @${user.username}" else "Block @${user.username}", color = colors.error) },
+                            text = { Text("Share Profile") },
                             onClick = {
                                 showMenu = false
-                                if (blockedByMe) onUnblock() else onBlock()
+                                // "Join me on Lokips" + profile link only (client spec 2026-08-14).
+                                ShareLinks.send(context, ShareLinks.profileMessage(user.username), "Share Profile")
                             },
                         )
+                        // "Professional Details" used to sit here, pushing a screen of
+                        // its own. Those sections now live inside Edit Profile
+                        // (2026-08-16), so the menu is just Share + Block again.
+
+                        // Block ↔ Unblock — only on someone else's profile. The
+                        // label follows the LIVE state so a blocked user can always
+                        // be unblocked from the same menu, instantly.
+                        if (!isSelf) {
+                            DropdownMenuItem(
+                                text = { Text(if (blockedByMe) "Unblock @${user.username}" else "Block @${user.username}", color = colors.error) },
+                                onClick = {
+                                    showMenu = false
+                                    if (blockedByMe) onUnblock() else onBlock()
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(user.name, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
-                if (user.type == UserType.COMPANY) {
-                    Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(PillShape).background(colors.hover).padding(horizontal = 8.dp, vertical = 3.dp))
-                }
-                SubscriptionBadge(user.subscriptionTier, size = 24.dp)
-                if (user.isVerified) {
-                    VerifiedBadge(user.type, size = 18.dp)
-                } else if (isSelf) {
-                    // Reads "Verify" (web parity) rather than "Coming Soon" — the
-                    // pill names the action, and the dialog is what explains that
-                    // it isn't live yet. Blue outline marks it as the one tappable
-                    // thing in this row; verification never hits the backend.
-                    var showVerifyComingSoon by remember { mutableStateOf(false) }
+        // Name block → bio → company info → meta → counts, 12dp apart (web space-y-3).
+        Column(
+            Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = SectionGap),
+            verticalArrangement = Arrangement.spacedBy(SectionGap),
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // fill = false: a long name wraps instead of pushing the badges off.
                     Text(
-                        "Verify",
-                        style = LokipsType.sans(12, FontWeight.SemiBold),
-                        color = colors.blue,
-                        modifier = Modifier
-                            .clip(PillShape)
-                            .border(1.dp, colors.blue, PillShape)
-                            .clickable { showVerifyComingSoon = true }
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        user.name,
+                        style = cssText(20, 24f, FontWeight.ExtraBold),
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (showVerifyComingSoon) {
-                        AlertDialog(
-                            onDismissRequest = { showVerifyComingSoon = false },
-                            title = { Text("Verification is coming soon", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-                            text = {
-                                Text(
-                                    "We're still building the verified badge, so there's nothing to apply for just yet. " +
-                                        "Keep your profile and professional details up to date — we'll let you know here the moment it opens up.",
-                                    style = LokipsType.sans(15),
-                                    color = colors.muted,
-                                )
-                            },
-                            confirmButton = {
-                                TextButton(onClick = { showVerifyComingSoon = false }) { Text("Got it", color = colors.blue) }
-                            },
-                            containerColor = colors.surface,
+                    if (user.type == UserType.COMPANY) {
+                        Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(PillShape).background(colors.hover).padding(horizontal = 8.dp, vertical = 3.dp))
+                    }
+                    SubscriptionBadge(user.subscriptionTier, size = 24.dp)
+                    if (user.isVerified) {
+                        VerifiedBadge(user.type, size = 18.dp)
+                    } else if (isSelf) {
+                        // Reads "Verify" (web parity) rather than "Coming Soon" — the
+                        // pill names the action, and the dialog is what explains that
+                        // it isn't live yet. Blue outline marks it as the one tappable
+                        // thing in this row; verification never hits the backend.
+                        var showVerifyComingSoon by remember { mutableStateOf(false) }
+                        Text(
+                            "Verify",
+                            style = LokipsType.sans(12, FontWeight.SemiBold),
+                            color = colors.blue,
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .border(1.dp, colors.blue, PillShape)
+                                .clickable { showVerifyComingSoon = true }
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                         )
+                        if (showVerifyComingSoon) {
+                            AlertDialog(
+                                onDismissRequest = { showVerifyComingSoon = false },
+                                title = { Text("Verification is coming soon", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+                                text = {
+                                    Text(
+                                        "We're still building the verified badge, so there's nothing to apply for just yet. " +
+                                            "Keep your profile and professional details up to date — we'll let you know here the moment it opens up.",
+                                        style = LokipsType.sans(15),
+                                        color = colors.muted,
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showVerifyComingSoon = false }) { Text("Got it", color = colors.blue) }
+                                },
+                                containerColor = colors.surface,
+                            )
+                        }
                     }
                 }
+                Text("@${user.username}", style = cssText(15, 20f), color = colors.muted)
+                if (user.type == UserType.COMPANY && !user.tagline.isNullOrEmpty()) {
+                    Text(user.tagline!!, style = LokipsType.sans(16, FontWeight.Medium), color = colors.ink, modifier = Modifier.padding(top = 8.dp))
+                }
             }
-            Text("@${user.username}", style = LokipsType.sans(15), color = colors.muted)
 
-            if (user.type == UserType.COMPANY && !user.tagline.isNullOrEmpty()) {
-                Text(user.tagline!!, style = LokipsType.sans(16, FontWeight.Medium), color = colors.ink, modifier = Modifier.padding(top = 6.dp))
-            }
             if (user.bio.isNotEmpty()) {
-                Text(user.bio, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.padding(top = 8.dp))
+                Text(user.bio, style = cssText(15, 20f), color = colors.ink)
             }
 
             if (user.type == UserType.COMPANY) {
@@ -699,14 +733,13 @@ internal fun ProfileHeader(
             // hue the system font picks, which broke the muted grey of this row.
             // Tinted vectors sit on the theme's `muted` token in both schemes.
             FlowRow(
-                modifier = Modifier.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                user.location?.takeIf { it.isNotEmpty() }?.let { MetaItem(Icons.Outlined.LocationOn, it) }
                 user.currentRole?.takeIf { it.isNotEmpty() }?.let {
                     MetaItem(Icons.Outlined.WorkOutline, it + (user.professionalCompany?.let { c -> " at $c" } ?: ""))
                 }
-                user.location?.takeIf { it.isNotEmpty() }?.let { MetaItem(Icons.Outlined.LocationOn, it) }
                 user.website?.takeIf { it.isNotEmpty() }?.let {
                     MetaItem(
                         Icons.Outlined.Link,
@@ -714,22 +747,27 @@ internal fun ProfileHeader(
                         tint = colors.blue,
                     )
                 }
-                Text(
-                    "Joined ${RelativeTime.monthYear(user.createdAt)}",
-                    style = LokipsType.sans(14),
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                MetaItem(Icons.Outlined.CalendarMonth, "Joined ${RelativeTime.monthYear(user.createdAt)}")
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(top = SectionGap)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 CountStat(followersCount, "Followers") { onOpenFollowers(user.username) }
                 CountStat(user.following, "Following") { onOpenFollowing(user.username) }
             }
-
         }
     }
+}
+
+/**
+ * Header subtitle: "1 post", "12 posts", "20+ posts". The server total wins
+ * (reposts included, iOS `postCountToolbar`); without one, the loaded count
+ * with "+" while more pages exist (web Profile.tsx). Null while still unknown.
+ */
+internal fun postCountLabel(total: Int?, loaded: Int, hasMore: Boolean): String? {
+    if (total == null && loaded == 0 && hasMore) return null
+    val n = total ?: loaded
+    val plus = total == null && hasMore
+    return "${CompactNumber.format(n)}${if (plus) "+" else ""} ${if (n == 1 && !plus) "post" else "posts"}"
 }
 
 @Composable
@@ -744,7 +782,7 @@ private fun CompanyInformation(user: User) {
     }
     if (rows.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().padding(top = SectionGap).profileCard(colors).padding(ScreenPadding),
+        Modifier.fillMaxWidth().profileCard(colors).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("COMPANY INFORMATION", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
@@ -757,17 +795,12 @@ private fun CompanyInformation(user: User) {
     }
 }
 
-@Composable
-private fun meta(text: String) {
-    Text(text, style = LokipsType.sans(14), color = LokipsTheme.colors.muted)
-}
-
-/** Icon + label pair for the header's role / location / link / joined row. */
+/** Icon + label pair for the header's location / role / link / joined row. */
 @Composable
 private fun MetaItem(icon: ImageVector, text: String, tint: Color = LokipsTheme.colors.muted) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
-        Text(text, style = LokipsType.sans(14), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(text, style = cssText(15, 20f), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -775,13 +808,13 @@ private fun MetaItem(icon: ImageVector, text: String, tint: Color = LokipsTheme.
 private fun CountStat(count: Int, label: String, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
     Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         // Clip before clickable so the ripple follows the rounded hit area
         // instead of flashing a hard rectangle over the bio above it.
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onClick() }.padding(vertical = 2.dp),
     ) {
-        Text("$count", style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink)
-        Text(label, style = LokipsType.sans(14), color = colors.muted)
+        Text(CompactNumber.format(count), style = cssText(15, 20f, FontWeight.Bold), color = colors.ink)
+        Text(label, style = cssText(15, 20f), color = colors.muted)
     }
 }
 
@@ -814,8 +847,8 @@ private fun Pill(text: String, filled: Boolean, enabled: Boolean = true, onClick
 @Composable
 private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect: (ProfileTab) -> Unit) {
     val colors = LokipsTheme.colors
-    Column(Modifier.fillMaxWidth().padding(top = SectionGap)) {
-        Row(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth()) {
+        TabStrip {
             tabs.forEach { tab ->
                 val isSel = tab == selected
                 val label = when (tab) {
@@ -825,32 +858,52 @@ private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect
                     ProfileTab.LTOPICS -> "L.Topics"
                     ProfileTab.ABOUT -> "About Us"
                 }
-                Column(
-                    modifier = Modifier.weight(1f).clickable { onSelect(tab) }.padding(top = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // IntrinsicSize.Max collapses this inner column to the label's
-                    // own width, so the underline hugs the word instead of running
-                    // the full width of the cell.
-                    Column(
-                        modifier = Modifier.width(IntrinsicSize.Max),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            label,
-                            style = LokipsType.sans(14, if (isSel) FontWeight.Bold else FontWeight.Medium),
-                            color = if (isSel) colors.ink else colors.muted,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth().height(3.dp).clip(PillShape).background(if (isSel) colors.blue else Color.Transparent))
-                    }
+                // Text-only cell (web: 15px, py-3.5 px-4); the active one gets a
+                // 3dp blue bar across the whole cell.
+                Column(Modifier.clickable { onSelect(tab) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        label,
+                        style = cssText(15, 20f, if (isSel) FontWeight.Bold else FontWeight.Medium),
+                        color = if (isSel) colors.ink else colors.muted,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(if (isSel) colors.blue else Color.Transparent))
                 }
             }
         }
         // Grounds the tab strip against the feed below it — without this the
         // underline floated over the first post card with nothing to sit on.
-        HorizontalDivider(color = colors.border)
+        HorizontalDivider(color = colors.hairline)
+    }
+}
+
+/**
+ * Lays tab cells out at equal widths (web `flex-1`) while each label fits its
+ * share. Otherwise every cell takes its natural width plus an even split of
+ * any slack, and once even that overflows (a company's five tabs on a narrow
+ * phone) the strip scrolls.
+ */
+@Composable
+private fun TabStrip(content: @Composable () -> Unit) {
+    // fillMaxWidth before horizontalScroll: minWidth stays the viewport, maxWidth goes unbounded.
+    Layout(content, Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) { measurables, constraints ->
+        val viewport = constraints.minWidth
+        val n = measurables.size
+        val natural = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val widths = if (natural.all { it * n <= viewport }) {
+            MutableList(n) { viewport / n }
+        } else {
+            val extra = (viewport - natural.sum()).coerceAtLeast(0) / n
+            natural.map { it + extra }.toMutableList()
+        }
+        // Integer division leaves a few px; the last cell takes them so the strip ends flush.
+        widths[n - 1] += (viewport - widths.sum()).coerceAtLeast(0)
+        val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i])) }
+        layout(widths.sum(), placeables.maxOf { it.height }) {
+            var x = 0
+            placeables.forEach { it.place(x, 0); x += it.width }
+        }
     }
 }
 

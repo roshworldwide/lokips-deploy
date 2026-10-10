@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -206,7 +207,7 @@ internal fun MediaChip(kind: PostMediaType, name: String, sizeBytes: Long, onRem
         }
         Icon(
             Icons.Filled.Close, "Remove attachment", tint = colors.muted,
-            modifier = Modifier.size(14.dp).clickable(onClick = onRemove),
+            modifier = Modifier.size(14.dp).iconClickable(onClick = onRemove),
         )
     }
 }

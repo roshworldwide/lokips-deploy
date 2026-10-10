@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.opinions
 
+import com.lokips.android.ui.components.iconClickable
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -178,7 +179,7 @@ private fun OpinionMenu(isMine: Boolean, onDelete: () -> Unit, onReport: () -> U
             tint = colors.muted,
             modifier = Modifier
                 .size(28.dp)
-                .clickable(remember { MutableInteractionSource() }, null) { open = true }
+                .iconClickable { open = true }
                 .padding(4.dp),
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

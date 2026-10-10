@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -193,7 +194,7 @@ private fun InboxTopBar(onOpenDrawer: () -> Unit, onNewMessage: () -> Unit) {
         Text("Messages", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.align(Alignment.Center))
         Icon(
             Icons.Filled.Edit, "New message", tint = colors.blue,
-            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).clickable { onNewMessage() },
+            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).iconClickable { onNewMessage() },
         )
     }
 }
@@ -228,7 +229,7 @@ private fun SearchBar(value: String, onValueChange: (String) -> Unit, onClear: (
         if (value.isNotEmpty()) {
             Icon(
                 Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                modifier = Modifier.size(18.dp).clickable(remember { MutableInteractionSource() }, null) { onClear() },
+                modifier = Modifier.size(18.dp).iconClickable { onClear() },
             )
         }
     }

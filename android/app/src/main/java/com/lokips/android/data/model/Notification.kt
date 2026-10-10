@@ -32,6 +32,8 @@ data class LokipsNotification(
         val userHandle: String? = null,
         val userAvatar: String? = null,
         val postPreview: String? = null,
+        /** The post's first photo, on post rows — the list's thumbnail. */
+        val postImage: String? = null,
         val messagePreview: String? = null,
         /** The reply's own text, on `reply` rows. */
         val commentText: String? = null,
@@ -40,14 +42,17 @@ data class LokipsNotification(
         val requestId: String? = null,
     )
 
+    /** Who acted. The server fills these from the live account (GET /notifications). */
+    val actorName: String
+        get() = payload?.userName?.takeIf { it.isNotBlank() } ?: payload?.userHandle ?: "Someone"
+
     /**
      * Short human-readable summary line ("alice liked your post").
      * Used in the list row and in push banner copy.
      */
     val summary: String
         get() {
-            // The server fills these from the live account (GET /notifications).
-            val actor = payload?.userName?.takeIf { it.isNotBlank() } ?: payload?.userHandle ?: "Someone"
+            val actor = actorName
             val tool = payload?.toolName
             return when (type) {
                 NotificationType.FOLLOW -> "$actor followed you"
@@ -130,8 +135,8 @@ enum class NotificationFilter {
             ALL -> "All"
             INTERACTIONS -> "Likes & Reposts"
             // Enum name + wire value stay `comments` (backend filter param);
-            // only the chip LABEL changes — these are post replies.
-            COMMENTS -> "Replies"
+            // the tab reads "Mentions" as on web/X — replies and @mentions.
+            COMMENTS -> "Mentions"
             FOLLOWS -> "Followers"
             MESSAGES -> "Messages"
         }

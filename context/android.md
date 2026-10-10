@@ -194,6 +194,31 @@ ViewModel marks hidden unread rows seen (`retireTransient`) so the bell clears.
 Before 2026-10-10 only 9 types were modelled and the rest rendered as "You have
 a new notification". A `reply` row's preview is `payload.commentText`.
 
+Looks like web/X since 2026-10-10 (`NotificationsScreen.kt`): header with the
+drawer avatar, title and a settings gear (`SettingsRoute(section =
+"notifications")`), **All | Mentions** tabs (Mentions = `COMMENTS`), rows of
+type icon · "**Name** and N others … · Oct 6" · 2-line muted preview · the
+post's photo (`payload.postImage`, from the backend). `groupNotifications` /
+`shortTime` mirror web `lib/notifications.ts` (`GroupNotificationsTest`); a tap
+or seen-on-view marks every id in the group (bulk `/read`, batches of 100).
+
+## Post text, profile, chat (web parity, 2026-10-10)
+
+- `core/common/PostText.kt` `splitFences` mirrors web `lib/postText.ts`
+  (`PostTextTest`); `HashtagText` renders ```lang blocks as code blocks, so
+  feed cards and post detail both get them. `PostCardView.BodyText` cuts at
+  260 chars like web (an unclosed fence stays text).
+- `ProfileScreen.kt`: name + post count in the top bar (`postCountLabel`,
+  tested), 3:1 banner, round 80dp avatar over it, equal-width text tabs with a
+  blue bar (`TabStrip`), hairline dividers.
+- `ConversationScreen.kt`: runs (same sender < 5 min, same day — `sameRun` /
+  `runEdges` / `dayLabel`, `ConversationRunsTest`): one tail, one meta line,
+  avatar once; reply quote inside the bubble; Today/Yesterday separators; the
+  composer in a rounded `hover` container.
+- **Tappable icons use `Modifier.iconClickable`** (`ui/components/IconClickable.kt`):
+  a circular unbounded ripple centred on the icon, no layout change. Don't put
+  `.clickable { }` (square ripple) or `indication = null` on a bare `Icon`.
+
 ## Theme
 
 `LokipsTheme(darkTheme = ThemeMode.dark ?: isSystemInDarkTheme())` in

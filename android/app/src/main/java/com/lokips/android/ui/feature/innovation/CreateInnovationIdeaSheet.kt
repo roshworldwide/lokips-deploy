@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.innovation
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,7 +132,7 @@ fun CreateInnovationIdeaSheet(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(50))
-                            .clickable { showEmoji = true }
+                            .iconClickable { showEmoji = true }
                             .padding(6.dp),
                     )
                     DropdownMenu(expanded = showEmoji, onDismissRequest = { showEmoji = false }) {

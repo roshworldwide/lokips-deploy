@@ -405,6 +405,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
+                    onOpenSettings = { nav.navigate(SettingsRoute(section = "notifications")) },
                 )
             }
             composable<SearchRoute> { e ->

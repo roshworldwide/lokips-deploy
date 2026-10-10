@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -159,7 +160,7 @@ internal fun HashtagFeedContent(
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink,
-                modifier = Modifier.size(24.dp).clickable(remember { MutableInteractionSource() }, null) { onBack() },
+                modifier = Modifier.size(24.dp).iconClickable { onBack() },
             )
             Row(
                 modifier = Modifier

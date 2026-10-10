@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.innovation
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -208,7 +209,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         if (query.isNotEmpty()) {
             Icon(
                 Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+                modifier = Modifier.size(18.dp).iconClickable { onQueryChange("") },
             )
         }
     }
@@ -294,7 +295,7 @@ private fun IdeaRow(
             if (idea.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
             if (idea.isSaved) "Saved" else "Save",
             tint = if (idea.isSaved) colors.blue else colors.muted,
-            modifier = Modifier.size(34.dp).clickable { onToggleSave() }.padding(8.dp),
+            modifier = Modifier.size(34.dp).iconClickable { onToggleSave() }.padding(8.dp),
         )
     }
 }

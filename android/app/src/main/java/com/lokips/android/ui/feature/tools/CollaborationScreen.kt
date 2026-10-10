@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.tools
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -336,7 +337,7 @@ private fun CollaboratorCard(
                 }
             }
             if (isOwner) {
-                Icon(Icons.Filled.MoreVert, "Options", tint = colors.muted, modifier = Modifier.clickable { onComingSoon() })
+                Icon(Icons.Filled.MoreVert, "Options", tint = colors.muted, modifier = Modifier.iconClickable { onComingSoon() })
             }
         }
 

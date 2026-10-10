@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -152,7 +153,7 @@ internal fun NewMessageContent(
             if (ui.query.isNotEmpty()) {
                 Icon(
                     Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                    modifier = Modifier.size(18.dp).clickable(remember { MutableInteractionSource() }, null) { onClearQuery() },
+                    modifier = Modifier.size(18.dp).iconClickable { onClearQuery() },
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.iconClickable
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,11 +9,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Done
@@ -41,10 +46,10 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,7 +71,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -81,10 +89,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,7 +113,7 @@ import com.lokips.android.ui.components.ImageViewer
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.theme.InterFamily
+import com.lokips.android.ui.feature.search.cssText
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -119,18 +128,21 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.min
 
 /**
- * Thread view + composer — port of iOS `ConversationView`. Bubbles right for own
- * (blue) / left for other (hover surface), with the other's avatar at the start
- * of each sender streak. Long-press → reply; the photo icon attaches an image.
- * Re-fetches every 6s while open. Pushed → back-arrow top bar.
+ * Thread view + composer — port of web `Messages.tsx` `ChatView`. Bubbles right
+ * for own (blue) / left for other (hover surface), grouped into runs (same
+ * sender, < 5 min apart): one tail, one time/ticks line and the other's avatar
+ * once, on the run's last bubble. Swipe → reply; long-press → action sheet; the
+ * photo icon attaches an image. Re-fetches every 6s while open.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,21 +257,22 @@ internal fun ConversationContent(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.clickable(enabled = ui.otherHandle != null, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         ui.otherHandle?.let(onOpenProfile)
                     },
                 ) {
-                    UserAvatar(name = ui.otherName ?: "?", imageUrl = ui.otherAvatar, size = 34.dp)
-                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    UserAvatar(name = ui.otherName ?: "?", imageUrl = ui.otherAvatar, size = 40.dp)
+                    Column {
                         Text(
                             ui.otherName ?: "Conversation",
-                            style = LokipsType.sans(16, FontWeight.SemiBold),
+                            style = cssText(15, 20f, FontWeight.Bold),
                             color = colors.ink,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         ui.otherHandle?.let {
-                            Text("@$it", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                            Text("@$it", style = cssText(13, 16f), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -424,11 +437,11 @@ private fun MessagesList(
                 )
             }
 
+        // Spacing lives on each row (2dp inside a run, 12dp after it), not here.
         else -> LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         ) {
             if (ui.hasOlder) {
                 item(key = "load-older") {
@@ -441,13 +454,16 @@ private fun MessagesList(
                     item(key = "date-${message.id}") { DateSeparator(message.createdAt) }
                 }
                 item(key = message.id) {
+                    val (first, last) = runEdges(ui.messages, index)
                     MessageBubble(
                         message = message,
-                        previous = previous,
+                        first = first,
+                        last = last,
                         viewerId = viewerId,
                         otherName = ui.otherName,
+                        otherAvatar = ui.otherAvatar,
                         otherDeliveredAt = ui.otherDeliveredAt,
-                        quotedFor = { id -> ui.messages.firstOrNull { it.id == id } },
+                        quoted = message.replyTo?.let { id -> ui.messages.firstOrNull { it.id == id } },
                         onReply = onReply,
                         onLongPress = onLongPress,
                         onOpenSharedPost = onOpenSharedPost,
@@ -480,20 +496,16 @@ private fun LoadOlderButton(loading: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Plain centred day label; with the 12dp after a run above it, 16dp each side. */
 @Composable
 private fun DateSeparator(ts: Long) {
-    val colors = LokipsTheme.colors
-    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), Alignment.Center) {
-        Text(
-            dateLabel(ts),
-            style = LokipsType.sans(12, FontWeight.SemiBold),
-            color = colors.muted,
-            modifier = Modifier
-                .clip(com.lokips.android.ui.theme.LokipsShapes.pill)
-                .background(colors.hover)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        )
-    }
+    Text(
+        dayLabel(ts),
+        style = cssText(13, 16f, FontWeight.Medium),
+        color = LokipsTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
+    )
 }
 
 /**
@@ -587,11 +599,15 @@ private fun SharedPostCard(post: Message.SharedPost?, onOpen: (Message.SharedPos
 @Composable
 private fun MessageBubble(
     message: Message,
-    previous: Message?,
+    /** First / last bubble of its run ([runEdges]): corners, avatar, meta line. */
+    first: Boolean,
+    last: Boolean,
     viewerId: String,
     otherName: String?,
+    otherAvatar: String?,
     otherDeliveredAt: Long,
-    quotedFor: (String) -> Message?,
+    /** The message this one replies to, when it's loaded. */
+    quoted: Message?,
     onReply: (Message) -> Unit,
     onLongPress: (Message) -> Unit,
     /**
@@ -603,78 +619,153 @@ private fun MessageBubble(
     /** Tapping a photo opens it full screen ([ImageViewer]). */
     onOpenImage: (String) -> Unit,
 ) {
-    val colors = LokipsTheme.colors
     val isMine = message.isMine(viewerId)
-    val isStreakStart = previous?.senderId != message.senderId
+    val isShare = !message.deletedForEveryone && message.sharedPostId != null
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        if (!isMine) {
-            if (isStreakStart) {
-                UserAvatar(name = otherName ?: "?", imageUrl = null, size = 28.dp)
-            } else {
-                Spacer(Modifier.size(28.dp))
+    Column(Modifier.fillMaxWidth().padding(bottom = if (last) 12.dp else 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (isMine) Alignment.End else Alignment.Start),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            // The other's avatar once per run, beside its last bubble.
+            if (!isMine) {
+                if (last) {
+                    UserAvatar(name = otherName ?: "?", imageUrl = otherAvatar, size = 28.dp)
+                } else {
+                    Spacer(Modifier.size(28.dp))
+                }
             }
-            Spacer(Modifier.width(6.dp))
-        } else {
-            Spacer(Modifier.width(32.dp))
+
+            // WhatsApp gestures: drag the bubble sideways to reply to that exact
+            // message; press and hold 1.5s for the action sheet.
+            var dragX by remember(message.id) { mutableFloatStateOf(0f) }
+            // 40dp ≈ WhatsApp's travel — 56dp proved too far on small screens
+            // ("can't swipe to reply" report).
+            val swipeTriggerPx = with(LocalDensity.current) { 40.dp.toPx() }
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 280.dp)
+                    .offset { IntOffset(dragX.roundToInt(), 0) }
+                    .pointerInput(message.id) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (abs(dragX) >= swipeTriggerPx) onReply(message)
+                                dragX = 0f
+                            },
+                            onDragCancel = { dragX = 0f },
+                        ) { _, delta ->
+                            dragX = (dragX + delta).coerceIn(-90f, 90f)
+                        }
+                    }
+                    .pointerInput(message.id) {
+                        detectTapGestures(
+                            onLongPress = { onLongPress(message) },
+                        )
+                    },
+                horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // §3 inbox share card. The sender's note is a normal bubble ABOVE
+                // the card rather than a caption attached to it.
+                if (!isShare || message.body.isNotEmpty() || quoted != null) {
+                    BubbleBody(
+                        message = message,
+                        isMine = isMine,
+                        first = first,
+                        last = last,
+                        quoted = quoted,
+                        viewerId = viewerId,
+                        otherName = otherName,
+                        onOpenImage = onOpenImage,
+                    )
+                }
+                if (isShare) SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
+            }
         }
 
-        // WhatsApp gestures: drag the bubble sideways to reply to that exact
-        // message; press and hold 1.5s for the action sheet.
-        var dragX by remember(message.id) { mutableFloatStateOf(0f) }
-        // 40dp ≈ WhatsApp's travel — 56dp proved too far on small screens
-        // ("can't swipe to reply" report).
-        val swipeTriggerPx = with(LocalDensity.current) { 40.dp.toPx() }
-        Column(
-            modifier = Modifier
-                .widthIn(max = 280.dp)
-                .offset { IntOffset(dragX.roundToInt(), 0) }
-                .pointerInput(message.id) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (abs(dragX) >= swipeTriggerPx) onReply(message)
-                            dragX = 0f
-                        },
-                        onDragCancel = { dragX = 0f },
-                    ) { _, delta ->
-                        dragX = (dragX + delta).coerceIn(-90f, 90f)
-                    }
-                }
-                .pointerInput(message.id) {
-                    detectTapGestures(
-                        onLongPress = { onLongPress(message) },
-                    )
-                },
-            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            message.replyTo?.let { replyId ->
-                quotedFor(replyId)?.let { quoted ->
-                    QuotedReplyChip(quoted = quoted, viewerId = viewerId, otherName = otherName)
-                }
+        if (last) {
+            MessageMetaRow(
+                message = message,
+                isMine = isMine,
+                otherDeliveredAt = otherDeliveredAt,
+                modifier = Modifier
+                    .align(if (isMine) Alignment.End else Alignment.Start)
+                    // Theirs lines up with the bubble: 28dp avatar + 8dp gap.
+                    .padding(start = if (isMine) 0.dp else 36.dp, top = 4.dp),
+            )
+        }
+    }
+}
+
+/**
+ * One bubble: reply quote, photo, document, then the text. Mine blue / theirs
+ * hover; a tombstone is outlined, italic and muted.
+ */
+@Composable
+private fun BubbleBody(
+    message: Message,
+    isMine: Boolean,
+    first: Boolean,
+    last: Boolean,
+    quoted: Message?,
+    viewerId: String,
+    otherName: String?,
+    onOpenImage: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val deleted = message.deletedForEveryone
+    // A document's file also lives in mediaUrl — only a real photo renders (and
+    // opens) as an image.
+    val photoUrl = message.mediaUrl?.takeIf { message.document == null && !deleted }
+    val pending = message.id.startsWith("tmp-") && !message.sendFailed
+    val shape = bubbleShape(isMine, first, last)
+    val content = when {
+        deleted -> colors.muted
+        isMine -> colors.onBrand
+        else -> colors.ink
+    }
+    val bodyStyle = cssText(15, 20f)
+
+    Column(
+        modifier = Modifier
+            // A photo bubble has a fixed width the image fills; a text bubble
+            // hugs its widest line so the quote block spans the whole bubble.
+            .then(if (photoUrl != null) Modifier.width(240.dp) else Modifier.width(IntrinsicSize.Max))
+            .alpha(if (pending) 0.6f else 1f)
+            .clip(shape)
+            .then(
+                if (deleted) Modifier.border(1.dp, colors.border, shape)
+                else Modifier.background(if (isMine) colors.blue else colors.hover),
+            )
+            .padding(if (photoUrl != null) PaddingValues(4.dp) else PaddingValues(horizontal = 14.dp, vertical = 8.dp)),
+    ) {
+        if (deleted) {
+            Text("This message was deleted", style = bodyStyle.copy(fontStyle = FontStyle.Italic), color = content)
+        } else {
+            quoted?.let {
+                ReplyQuote(
+                    quoted = it,
+                    label = if (it.senderId == viewerId) "You" else (otherName ?: "Them"),
+                    isMine = isMine,
+                    content = content,
+                    modifier = Modifier.padding(
+                        start = if (photoUrl != null) 4.dp else 0.dp,
+                        end = if (photoUrl != null) 4.dp else 0.dp,
+                        top = if (photoUrl != null) 4.dp else 0.dp,
+                        bottom = 6.dp,
+                    ),
+                )
             }
 
-            // §3 inbox share card. Above any note, because the spec renders the
-            // sender's note as a normal bubble above the card rather than as a
-            // caption attached to it — the body is emitted further down.
-            if (!message.deletedForEveryone && message.sharedPostId != null) {
-                SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
-            }
-
-            // A document's file also lives in mediaUrl — only a real photo
-            // renders (and opens) as an image.
-            message.mediaUrl?.takeIf { message.document == null }?.let { url ->
+            photoUrl?.let { url ->
                 AsyncImage(
                     model = url,
                     contentDescription = "Photo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .widthIn(max = 240.dp)
-                        .heightIn(max = 260.dp)
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 320.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.hover)
                         .clickable { onOpenImage(url) },
@@ -684,91 +775,112 @@ private fun MessageBubble(
             message.document?.let { doc ->
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (message.body.isNotEmpty()) 6.dp else 0.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (isMine) colors.blue.copy(alpha = 0.12f) else colors.hover)
-                        .padding(10.dp),
+                        .background(insetFill(isMine))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(Icons.Filled.Description, null, tint = colors.blue, modifier = Modifier.size(20.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(doc.name, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                        Text(formatBytes(doc.size), style = LokipsType.sans(11), color = colors.muted)
+                    Icon(Icons.Filled.Description, null, tint = content, modifier = Modifier.size(24.dp))
+                    Column {
+                        Text(
+                            doc.name,
+                            style = cssText(14, 20f, FontWeight.SemiBold),
+                            color = content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(formatBytes(doc.size), style = cssText(12, 16f), color = content.copy(alpha = 0.7f))
                     }
                 }
             }
 
-            if (message.deletedForEveryone) {
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.hover)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        "This message was deleted",
-                        style = LokipsType.sans(14),
-                        color = colors.muted,
-                    )
-                    Text(bubbleTime(message.createdAt), style = LokipsType.sans(11), color = colors.muted)
-                }
-            } else if (message.body.isNotEmpty()) {
-                // WhatsApp-style bubble: body text with the meta row (sent time
-                // + status ticks for my messages) tucked into the lower-right.
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (isMine) colors.blue else colors.hover)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        message.body,
-                        style = LokipsType.sans(15),
-                        color = if (isMine) Color.White else colors.ink,
-                        modifier = Modifier.align(Alignment.Start),
-                    )
-                    MessageMetaRow(message, isMine, otherDeliveredAt)
-                }
-            } else {
-                // Media/document-only message — meta row sits under the content.
-                MessageMetaRow(message, isMine, otherDeliveredAt)
+            if (message.body.isNotEmpty()) {
+                Text(
+                    message.body,
+                    style = bodyStyle,
+                    color = content,
+                    modifier = if (photoUrl != null) Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp) else Modifier,
+                )
             }
         }
+    }
+}
 
-        if (!isMine) Spacer(Modifier.width(32.dp))
+/** Web's run corners: 20 on the outside, 6 where a run's bubbles meet, 4 on its tail. */
+private fun bubbleShape(isMine: Boolean, first: Boolean, last: Boolean): RoundedCornerShape {
+    val joined = if (first) 20.dp else 6.dp
+    val tail = if (last) 4.dp else 6.dp
+    return if (isMine) {
+        RoundedCornerShape(topStart = 20.dp, topEnd = joined, bottomEnd = tail, bottomStart = 20.dp)
+    } else {
+        RoundedCornerShape(topStart = joined, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = tail)
+    }
+}
+
+/** Tint behind the quote and document blocks inside a bubble. */
+@Composable
+private fun insetFill(isMine: Boolean): Color {
+    val colors = LokipsTheme.colors
+    return when {
+        isMine -> colors.onBrand.copy(alpha = 0.15f)
+        colors.isDark -> colors.ink.copy(alpha = 0.10f)
+        else -> colors.ink.copy(alpha = 0.05f)
+    }
+}
+
+/** The replied-to message inside a bubble: 3dp start bar, sender, two lines. */
+@Composable
+private fun ReplyQuote(quoted: Message, label: String, isMine: Boolean, content: Color, modifier: Modifier) {
+    val bar = if (isMine) LokipsTheme.colors.onBrand.copy(alpha = 0.7f) else LokipsTheme.colors.blue
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(insetFill(isMine))
+            .drawBehind { drawRect(bar, size = Size(3.dp.toPx(), size.height)) }
+            .padding(start = 13.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        Text(label, style = cssText(13, 18f, FontWeight.SemiBold), color = content, maxLines = 1)
+        Text(
+            quoteText(quoted),
+            style = cssText(13, 18f),
+            color = content.copy(alpha = 0.9f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 /**
- * Sent time ("h:mm AM/PM") plus, for the viewer's own messages, WhatsApp-style
- * status ticks: one grey = sent, two grey = delivered (the recipient's app has
- * fetched it), two blue = read (they opened the chat).
+ * Under a run's last bubble: sent time ("h:mm AM/PM") plus, for the viewer's
+ * own messages, a spinner while sending, then ticks — one = sent, two grey =
+ * delivered (the recipient's app has fetched it), two blue = read (they opened
+ * the chat). A failed send shows "Failed to send" instead.
  */
 @Composable
-private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: Long) {
+private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: Long, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
-    val onBubble = if (isMine) Color.White.copy(alpha = 0.85f) else colors.muted
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(bubbleTime(message.createdAt), style = LokipsType.sans(11), color = onBubble)
-        if (isMine) {
-            if (message.sendFailed) {
-                // Delivery failed (e.g. blocked): red "!" instead of ticks.
-                Text("!", style = LokipsType.sans(12, FontWeight.Bold), color = Color(0xFFF4212E))
-                Text("Failed", style = LokipsType.sans(11, FontWeight.SemiBold), color = Color(0xFFF4212E))
-            } else {
-                val isPending = message.id.startsWith("tmp-")
-                val (icon, tint, label) = when {
-                    message.readAt != null ->
-                        Triple(Icons.Filled.DoneAll, Color(0xFF7FFFEF), "Read")
-                    !isPending && message.createdAt <= otherDeliveredAt ->
-                        Triple(Icons.Filled.DoneAll, onBubble, "Delivered")
-                    else ->
-                        Triple(Icons.Filled.Done, onBubble, "Sent")
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (message.sendFailed) {
+            // Delivery failed (e.g. blocked): no ticks.
+            Text("Failed to send", style = cssText(12, 16f, FontWeight.SemiBold), color = colors.error)
+            Icon(Icons.Outlined.ErrorOutline, null, tint = colors.error, modifier = Modifier.size(12.dp))
+        } else {
+            Text(bubbleTime(message.createdAt), style = cssText(12, 16f), color = colors.muted)
+            if (isMine && !message.deletedForEveryone) {
+                if (message.id.startsWith("tmp-")) {
+                    CircularProgressIndicator(color = colors.muted, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                } else {
+                    val (icon, tint, label) = when {
+                        message.readAt != null -> Triple(Icons.Filled.DoneAll, colors.blue, "Read")
+                        message.createdAt <= otherDeliveredAt -> Triple(Icons.Filled.DoneAll, colors.muted, "Delivered")
+                        else -> Triple(Icons.Filled.Done, colors.muted, "Sent")
+                    }
+                    Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
                 }
-                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -779,25 +891,6 @@ private fun bubbleTime(epochMs: Long): String =
     java.time.Instant.ofEpochMilli(epochMs)
         .atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
-
-@Composable
-private fun QuotedReplyChip(quoted: Message, viewerId: String, otherName: String?) {
-    val colors = LokipsTheme.colors
-    Row(
-        modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.width(2.dp).heightIn(min = 24.dp).background(colors.blue))
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                if (quoted.senderId == viewerId) "You" else (otherName ?: "Them"),
-                style = LokipsType.sans(11, FontWeight.SemiBold),
-                color = colors.muted,
-            )
-            Text(quoted.preview, style = LokipsType.sans(12), color = colors.muted, maxLines = 2)
-        }
-    }
-}
 
 @Composable
 private fun ReplyChip(ui: ConversationViewModel.UiState, viewerId: String, onCancel: () -> Unit) {
@@ -822,11 +915,16 @@ private fun ReplyChip(ui: ConversationViewModel.UiState, viewerId: String, onCan
         }
         Icon(
             Icons.Filled.Cancel, "Cancel reply", tint = colors.muted,
-            modifier = Modifier.size(20.dp).clickable(remember { MutableInteractionSource() }, null) { onCancel() },
+            modifier = Modifier.size(20.dp).iconClickable { onCancel() },
         )
     }
 }
 
+/**
+ * Web composer: one rounded hover-tinted field holding the photo button, the
+ * text and the send button (blue once there's something to send). The picked
+ * photo's thumbnail sits above it while it uploads.
+ */
 @Composable
 private fun Composer(
     ui: ConversationViewModel.UiState,
@@ -836,10 +934,12 @@ private fun Composer(
     onSend: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    Column(Modifier.fillMaxWidth().background(colors.surface)) {
+    // Page background, not surface: in dark mode surface == hover and the
+    // field would vanish into it.
+    Column(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (ui.attachedImageUri != null) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
@@ -855,7 +955,7 @@ private fun Composer(
                             .align(Alignment.TopEnd)
                             .size(20.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
+                            .background(colors.background)
                             .clickable(remember { MutableInteractionSource() }, null) { onRemoveImage() },
                     )
                 }
@@ -865,44 +965,39 @@ private fun Composer(
             }
         }
 
+        val canSend = ui.canSend && !ui.isSending
+        val textStyle = cssText(15, 20f)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.hover)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                Icons.Filled.Image, "Attach photo", tint = colors.blue,
-                modifier = Modifier.size(36.dp).padding(6.dp).clickable(remember { MutableInteractionSource() }, null) { onPickImage() },
-            )
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.hover)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
+            IconButton(onClick = onPickImage, enabled = !ui.uploadingAttachment, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Image, "Send a photo", tint = colors.blue, modifier = Modifier.size(20.dp))
+            }
+            Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 if (ui.draft.isEmpty()) {
-                    Text("Message", style = LokipsType.sans(15), color = colors.muted)
+                    Text("Start a new message", style = textStyle, color = colors.muted, maxLines = 1)
                 }
                 BasicTextField(
                     value = ui.draft,
                     onValueChange = onDraftChange,
-                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+                    textStyle = textStyle.copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.blue),
-                    maxLines = 4,
+                    maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            val canSend = ui.canSend && !ui.isSending
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(if (canSend) colors.blue else colors.border)
-                    .clickable(enabled = canSend) { onSend() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Send, "Send", tint = Color.White, modifier = Modifier.size(18.dp))
+            IconButton(onClick = onSend, enabled = canSend, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Send, "Send",
+                    tint = if (canSend) colors.blue else colors.muted.copy(alpha = 0.6f),
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
@@ -915,16 +1010,49 @@ private fun shouldShowDate(message: Message, previous: Message?): Boolean {
     return localDate(message.createdAt) != localDate(previous.createdAt)
 }
 
-private fun localDate(unixMs: Long) =
-    Instant.ofEpochMilli(unixMs).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun localDate(unixMs: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+    Instant.ofEpochMilli(unixMs).atZone(zone).toLocalDate()
 
-private fun dateLabel(ts: Long): String {
-    val date = localDate(ts)
-    val today = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(ZoneId.systemDefault()).toLocalDate()
-    return when (date) {
-        today -> "Today"
-        today.minusDays(1) -> "Yesterday"
+private fun dayLabel(ts: Long): String = dayLabel(localDate(ts), localDate(System.currentTimeMillis()))
+
+/** Web `dayLabel`: "Today", "Yesterday", a weekday within the week, else "Oct 3" (+ year when not this year). */
+internal fun dayLabel(date: LocalDate, today: LocalDate): String {
+    val days = ChronoUnit.DAYS.between(date, today)
+    return when {
+        days == 0L -> "Today"
+        days == 1L -> "Yesterday"
+        days in 2L..6L -> DateTimeFormatter.ofPattern("EEEE", Locale.US).format(date)
+        date.year == today.year -> DateTimeFormatter.ofPattern("MMM d", Locale.US).format(date)
         else -> DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US).format(date)
+    }
+}
+
+internal const val RUN_GAP_MS = 5 * 60 * 1000L
+
+/**
+ * Web `sameRun`: same sender, under 5 minutes apart. Also the same local day,
+ * because a date separator between two messages breaks the run on web too.
+ */
+internal fun sameRun(a: Message?, b: Message?, zone: ZoneId = ZoneId.systemDefault()): Boolean =
+    a != null && b != null && a.senderId == b.senderId &&
+        abs(b.createdAt - a.createdAt) < RUN_GAP_MS &&
+        localDate(a.createdAt, zone) == localDate(b.createdAt, zone)
+
+/** (first, last) of the run holding `messages[index]`. A failed send always ends its run so "Failed to send" shows. */
+internal fun runEdges(messages: List<Message>, index: Int, zone: ZoneId = ZoneId.systemDefault()): Pair<Boolean, Boolean> {
+    val message = messages[index]
+    val first = !sameRun(messages.getOrNull(index - 1), message, zone)
+    val last = message.sendFailed || !sameRun(message, messages.getOrNull(index + 1), zone)
+    return first to last
+}
+
+/** The quoted line in a reply: the text, else what the message carries. A document's file rides in mediaUrl, so it's checked first. */
+internal fun quoteText(m: Message): String = m.body.ifEmpty {
+    when {
+        m.document != null -> m.document.name
+        m.mediaUrl != null -> "Photo"
+        m.sharedPostId != null -> "Shared a post"
+        else -> "Message"
     }
 }
 

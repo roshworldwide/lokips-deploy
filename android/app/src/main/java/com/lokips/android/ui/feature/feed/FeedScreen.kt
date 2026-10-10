@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -517,7 +518,7 @@ private fun FeedTopBar(onOpenDrawer: () -> Unit, unread: Int, onOpenNotification
         Box(Modifier.align(Alignment.CenterEnd)) {
             Icon(
                 Icons.Outlined.Notifications, "Notifications", tint = colors.ink,
-                modifier = Modifier.size(24.dp).clickable { onOpenNotifications() },
+                modifier = Modifier.size(24.dp).iconClickable { onOpenNotifications() },
             )
             if (unread > 0) {
                 Text(
@@ -548,7 +549,7 @@ private fun HomeTabBar(onOpenWebNetwork: () -> Unit, onOpenSearch: () -> Unit) {
         }
         Icon(
             Icons.Outlined.Search, "Search", tint = colors.muted,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(22.dp).clickable { onOpenSearch() },
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(22.dp).iconClickable { onOpenSearch() },
         )
     }
 }
