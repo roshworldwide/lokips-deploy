@@ -468,7 +468,7 @@ export function XLayout({ children }: XLayoutProps) {
                           initial={{ opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: 10 }}
-                          className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-2xl overflow-hidden z-50"
+                          className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-[0_0_12px_rgba(101,119,134,0.18),0_0_2px_rgba(101,119,134,0.15)] overflow-hidden z-50"
                         >
                           <button
                             onClick={() => {
