@@ -1,5 +1,6 @@
 import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
+import { m052 } from './052_search_hero_cards.js';
 
 /**
  * Migration 053 — the hashtag categorizer's phase 2 is xAI Grok, not Gemini.
@@ -18,6 +19,13 @@ export const m053: Migration = {
   version: 53,
   name: 'topic_categories_grok',
   async up(db: Db): Promise<void> {
+    // Production's schema_version already held a 52 — `052_user_language`
+    // from feat/public-feed-anon-browsing — when 052_search_hero_cards
+    // arrived, so 052 was skipped there and this crashed boot with
+    // `relation "topic_categories" does not exist` (2026-10-10). 052's body is
+    // idempotent (IF NOT EXISTS / OR REPLACE): run it first so the tables
+    // exist wherever this runs.
+    await m052.up(db);
     await db.exec(`
       DELETE FROM topic_categories WHERE source = 'phase2_gemini';
       ALTER TABLE topic_categories DROP CONSTRAINT IF EXISTS topic_categories_source_check;
