@@ -395,7 +395,7 @@ export function XLayout({ children }: XLayoutProps) {
           <div className="flex flex-col h-full p-4 overflow-y-auto scrollbar-hide">
             
             {/* Logo */}
-            <div className="mb-8 mt-2 relative">
+            <div className="mb-5 mt-1 relative">
               <button
                 onClick={() => {
                   // Same drawer as the phone top bar — nothing in it works
@@ -414,7 +414,7 @@ export function XLayout({ children }: XLayoutProps) {
             </div>
 
             {/* Navigation */}
-            <nav className="flex-1 space-y-2">
+            <nav className="flex-1 space-y-1">
               {navigationItems.map((item) => {
                 const isSocialItem = item.label === 'Social';
                 const isAINetworkItem = item.label === 'Web Network';
@@ -434,13 +434,13 @@ export function XLayout({ children }: XLayoutProps) {
                       to="/services"
                       onClick={(e) => { gateNavClick(e, '/services', 'Services'); }}
                       className={({ isActive }) =>
-                        `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
+                        `flex items-center gap-4 px-4 py-2.5 rounded-full transition-all hover:bg-accent/50 ${
                           isActive ? 'font-bold bg-accent' : 'font-medium'
                         }`
                       }
                     >
                       <item.icon className="w-6 h-6 shrink-0" />
-                      <span className="text-xl leading-normal">{t('nav.services', 'Services')}</span>
+                      <span className="text-xl leading-6">{t('nav.services', 'Services')}</span>
                     </NavLink>
                   );
                 }
@@ -456,10 +456,10 @@ export function XLayout({ children }: XLayoutProps) {
                           if (!requireAuth('use those features')) return;
                           setShowMoreMenu(!showMoreMenu);
                         }}
-                        className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
+                        className="flex items-center gap-4 px-4 py-2.5 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[44px]"
                       >
                         <item.icon className="w-6 h-6 shrink-0" />
-                        <span className="text-xl leading-normal">{t('nav.more', 'More')}</span>
+                        <span className="text-xl leading-6">{t('nav.more', 'More')}</span>
                       </button>
                       
                       {/* More Menu Dropdown */}
@@ -475,50 +475,50 @@ export function XLayout({ children }: XLayoutProps) {
                               navigate(ROUTE_PATHS.SAVED);
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                            className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
                           >
                             <Bookmark className="w-6 h-6 shrink-0" />
-                            <span className="text-xl leading-normal">{t('nav.saved', 'Saved')}</span>
+                            <span className="text-xl leading-6">{t('nav.saved', 'Saved')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/ads-office');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                            className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
                           >
                             <Sparkles className="w-6 h-6 shrink-0" />
-                            <span className="text-xl leading-normal">{t('nav.ads_office', 'Ads Office')}</span>
+                            <span className="text-xl leading-6">{t('nav.ads_office', 'Ads Office')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/dashboard');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                            className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
                           >
                             <IndianRupee className="w-6 h-6 shrink-0" />
-                            <span className="text-xl leading-normal">{t('nav.dashboard', 'Dashboard')}</span>
+                            <span className="text-xl leading-6">{t('nav.dashboard', 'Dashboard')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/help');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                            className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
                           >
                             <HelpCircle className="w-6 h-6 shrink-0" />
-                            <span className="text-xl leading-normal">{t('nav.help_centre', 'Help Centre')}</span>
+                            <span className="text-xl leading-6">{t('nav.help_centre', 'Help Centre')}</span>
                           </button>
                           <button
                             onClick={() => {
                               navigate('/revenue-analytics');
                               setShowMoreMenu(false);
                             }}
-                            className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[48px]"
+                            className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
                           >
                             <BarChart3 className="w-6 h-6 shrink-0" />
-                            <span className="text-xl leading-normal">{t('nav.revenue_analytics', 'Revenue Analytics')}</span>
+                            <span className="text-xl leading-6">{t('nav.revenue_analytics', 'Revenue Analytics')}</span>
                           </button>
                         </motion.div>
                       )}
@@ -531,7 +531,7 @@ export function XLayout({ children }: XLayoutProps) {
                     key={itemPath}
                     to={itemPath}
                     className={({ isActive }) =>
-                      `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
+                      `flex items-center gap-4 px-4 py-2.5 rounded-full transition-all hover:bg-accent/50 ${
                         isActive ? 'font-bold bg-accent' : 'font-medium'
                       }`
                     }
@@ -562,7 +562,7 @@ export function XLayout({ children }: XLayoutProps) {
                         </div>
                       )}
                     </div>
-                    <span className="text-xl leading-normal">
+                    <span className="text-xl leading-6">
                       {item.label === 'Web Network' ? 'Web Network' : t(item.translationKey || '', item.label)}
                     </span>
                     {isRefreshing && (
@@ -576,18 +576,18 @@ export function XLayout({ children }: XLayoutProps) {
               
               <button
                 onClick={() => setShowPublishOptions(true)}
-                className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[48px]"
+                className="flex items-center gap-4 px-4 py-2.5 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[44px]"
               >
                 <PlusCircle className="w-6 h-6 shrink-0" />
                 <span className="linkedin-body-lg leading-normal">{t('nav.publish', 'Publish')}</span>
               </button>
 
               {/* Light / dark — open to everyone, signed in or not. */}
-              <ThemeToggle showLabel labelClassName="linkedin-body-lg leading-normal" className="w-full gap-4 px-4 py-3 text-left font-medium hover:bg-accent/50 min-h-[48px] [&>svg]:size-6" />
+              <ThemeToggle showLabel labelClassName="linkedin-body-lg leading-normal" className="w-full gap-4 px-4 py-2.5 text-left font-medium hover:bg-accent/50 min-h-[44px] [&>svg]:size-6" />
             </nav>
 
             {/* User Profile Section */}
-            <div className="mt-auto pt-4 border-t border-border">
+            <div className="sticky bottom-0 mt-auto pt-3 border-t border-border bg-background">
               {user ? (
                 <div className="relative" ref={profileOptionsRef}>
                   <div className="flex items-center gap-3 p-3 rounded-full hover:bg-accent/50 transition-colors w-full">
