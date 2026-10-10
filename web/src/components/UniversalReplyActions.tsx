@@ -1,4 +1,5 @@
 import React from 'react';
+import { Halo } from '@/components/UniversalPostActions';
 import { Heart, MessageSquare, Repeat2, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useReplies, Reply } from '@/contexts/ReplyContext';
@@ -12,12 +13,12 @@ interface UniversalReplyActionsProps {
   className?: string;
 }
 
-export function UniversalReplyActions({ 
-  reply, 
+export function UniversalReplyActions({
+  reply,
   postId,
   onShare,
   size = 'sm',
-  className 
+  className
 }: UniversalReplyActionsProps) {
   const {
     toggleReplyLike,
@@ -42,11 +43,11 @@ export function UniversalReplyActions({
   return (
     <div className={cn('flex items-center gap-4 text-muted-foreground', className)}>
       {/* Like Button */}
-      <Button 
-        variant="ghost" 
-        size="sm" 
+      <Button
+        variant="ghost"
+        size="sm"
         className={cn(
-          'h-6 px-2 hover:text-red-500 hover:bg-red-500/10',
+          'group h-auto min-w-0 gap-0.5 px-0 py-0 hover:bg-transparent hover:text-red-500',
           liked ? 'text-red-500' : ''
         )}
         onClick={(e) => {
@@ -54,22 +55,23 @@ export function UniversalReplyActions({
           toggleReplyLike(postId, reply.id);
         }}
       >
-        <Heart className={cn(
-          iconSizes[size], 
-          'mr-1',
-          liked ? 'fill-current text-red-500' : ''
-        )} />
+        <Halo small tone="group-hover:bg-red-500/10">
+          <Heart className={cn(
+            iconSizes[size],
+            liked ? 'fill-current text-red-500' : ''
+          )} />
+        </Halo>
         <span className={cn(textSizes[size], liked ? 'text-red-500' : '')}>
           {reply.likes}
         </span>
       </Button>
-      
+
       {/* Repost Button */}
-      <Button 
-        variant="ghost" 
-        size="sm" 
+      <Button
+        variant="ghost"
+        size="sm"
         className={cn(
-          'h-6 px-2 hover:text-pink-500 hover:bg-pink-500/10',
+          'group h-auto min-w-0 gap-0.5 px-0 py-0 hover:bg-transparent hover:text-pink-500',
           reposted ? 'text-pink-500' : ''
         )}
         onClick={(e) => {
@@ -77,27 +79,30 @@ export function UniversalReplyActions({
           toggleReplyRepost(postId, reply.id);
         }}
       >
-        <Repeat2 className={cn(
-          iconSizes[size], 
-          'mr-1',
-          reposted ? 'fill-current text-pink-500' : ''
-        )} />
+        <Halo small tone="group-hover:bg-pink-500/10">
+          <Repeat2 className={cn(
+            iconSizes[size],
+            reposted ? 'fill-current text-pink-500' : ''
+          )} />
+        </Halo>
         <span className={cn(textSizes[size], reposted ? 'text-pink-500' : '')}>
           {reply.reposts}
         </span>
       </Button>
-      
+
       {/* Share Button */}
-      <Button 
-        variant="ghost" 
-        size="sm" 
-        className="h-6 px-2 hover:text-blue-500 hover:bg-blue-500/10"
+      <Button
+        variant="ghost"
+        size="sm"
+        className="group h-auto min-w-0 gap-0.5 px-0 py-0 hover:bg-transparent hover:text-blue-500"
         onClick={(e) => {
           e.stopPropagation();
           onShare(reply);
         }}
       >
-        <Share2 className={cn(iconSizes[size])} />
+        <Halo small tone="group-hover:bg-blue-500/10">
+          <Share2 className={cn(iconSizes[size])} />
+        </Halo>
       </Button>
     </div>
   );

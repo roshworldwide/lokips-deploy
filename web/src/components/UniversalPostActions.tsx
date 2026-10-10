@@ -22,10 +22,20 @@ interface UniversalPostActionsProps {
   impressionsCount?: number; // NEW: Impressions count
 }
 
-export function UniversalPostActions({ 
-  post, 
-  onComment, 
-  showCounts = true, 
+
+/** The round hover state of one action icon, centred on the icon (X-style). */
+export function Halo({ tone, small, children }: { tone: string; small: boolean; children: React.ReactNode }) {
+  return (
+    <span className={cn('flex shrink-0 items-center justify-center rounded-full transition-colors', small ? 'size-8' : 'size-9', tone)}>
+      {children}
+    </span>
+  );
+}
+
+export function UniversalPostActions({
+  post,
+  onComment,
+  showCounts = true,
   size = 'md',
   variant = 'default',
   className,
@@ -85,26 +95,27 @@ export function UniversalPostActions({
     lg: 'text-base'
   };
 
-  const buttonClass = variant === 'minimal' 
-    ? 'h-8 px-2 hover:bg-muted/50' 
-    : 'h-10 px-3 hover:bg-muted/50';
+  // The button itself has no hover fill: the round halo around the icon is the
+  // hover state, centred on the icon, and the count sits beside it.
+  const buttonClass = 'group h-auto min-w-0 gap-0.5 px-0 py-0 hover:bg-transparent';
+
 
   // Handle like - support both mouse and touch events
   const handleLike = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    
+
     if (!user) {
       console.log('❌ User not logged in');
       return;
     }
 
-    console.log('🔄 Universal handleLike clicked:', { 
-      postId: post.id, 
-      currentState: interaction.isLiked, 
-      currentCount: interaction.likesCount 
+    console.log('🔄 Universal handleLike clicked:', {
+      postId: post.id,
+      currentState: interaction.isLiked,
+      currentCount: interaction.likesCount
     });
-    
+
     toggleLike(post.id, interaction.likesCount, post); // Pass post data
   };
 
@@ -112,18 +123,18 @@ export function UniversalPostActions({
   const handleRepost = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    
+
     if (!user) {
       console.log('❌ User not logged in');
       return;
     }
 
-    console.log('🔄 Universal handleRepost clicked:', { 
-      postId: post.id, 
-      currentState: interaction.isReposted, 
-      currentCount: interaction.repostsCount 
+    console.log('🔄 Universal handleRepost clicked:', {
+      postId: post.id,
+      currentState: interaction.isReposted,
+      currentCount: interaction.repostsCount
     });
-    
+
     toggleRepost(post.id, interaction.repostsCount);
   };
 
@@ -131,7 +142,7 @@ export function UniversalPostActions({
   const handleSave = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    
+
     if (!user) {
       console.log('❌ User not logged in');
       return;
@@ -139,9 +150,9 @@ export function UniversalPostActions({
 
     console.log('🔄 handleSave → about to call toggleSave for:', post.id);
     console.log('🔄 Post data:', { id: post.id, authorName: post.authorName, content: post.content?.substring(0, 50) });
-    
+
     toggleSave(post.id, post); // Pass complete post data
-    
+
     console.log('🔄 handleSave → toggleSave called');
   };
 
@@ -202,11 +213,13 @@ export function UniversalPostActions({
         <Button
           variant="ghost"
           size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0')}
+          className={cn(buttonClass, 'justify-start hover:text-[#1D9BF0]')}
           onClick={handleComment}
           onTouchEnd={handleComment}
         >
-          <ReplyIcon className={cn(iconSizes[size], 'stroke-2 flex-shrink-0')} />
+          <Halo small={variant === 'minimal'} tone="group-hover:bg-[#1D9BF0]/10">
+            <ReplyIcon className={cn(iconSizes[size], 'stroke-2 flex-shrink-0')} />
+          </Halo>
           {showCounts && (
             <span className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}>
               {formatCompactNumber(Math.max(getReplyCount(post.id), interaction.repliesCount))}
@@ -216,25 +229,24 @@ export function UniversalPostActions({
 
         {/* Repost Button - Only show if showRepost is true */}
         {showRepost && (
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className={cn(
-              buttonClass,
-              'justify-start gap-1 px-0'
-            )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(buttonClass, 'justify-start hover:text-[#00BA7C]')}
             style={{
               color: interaction.isReposted ? '#00BA7C' : undefined
             }}
             onClick={handleRepost}
             onTouchEnd={handleRepost}
           >
-            <Repeat2 
-              className={cn(iconSizes[size], 'flex-shrink-0')} 
-              style={{ color: interaction.isReposted ? '#00BA7C' : undefined }}
-            />
+            <Halo small={variant === 'minimal'} tone="group-hover:bg-[#00BA7C]/10">
+              <Repeat2
+                className={cn(iconSizes[size], 'flex-shrink-0')}
+                style={{ color: interaction.isReposted ? '#00BA7C' : undefined }}
+              />
+            </Halo>
             {showCounts && (
-              <span 
+              <span
                 className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}
                 style={{ color: interaction.isReposted ? '#00BA7C' : undefined }}
               >
@@ -247,28 +259,27 @@ export function UniversalPostActions({
         {/* Like Button */}
 
         {/* Like Button */}
-        <Button 
-          variant="ghost" 
-          size="sm" 
-          className={cn(
-            buttonClass,
-            'justify-start gap-1 px-0'
-          )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(buttonClass, 'justify-start hover:text-[#F91880]')}
           style={{
             color: interaction.isLiked ? '#F91880' : undefined
           }}
           onClick={handleLike}
           onTouchEnd={handleLike}
         >
-          <Heart 
-            className={cn(iconSizes[size], 'flex-shrink-0')} 
-            style={{ 
-              color: interaction.isLiked ? '#F91880' : undefined,
-              fill: interaction.isLiked ? '#F91880' : 'none'
-            }}
-          />
+          <Halo small={variant === 'minimal'} tone="group-hover:bg-[#F91880]/10">
+            <Heart
+              className={cn(iconSizes[size], 'flex-shrink-0')}
+              style={{
+                color: interaction.isLiked ? '#F91880' : undefined,
+                fill: interaction.isLiked ? '#F91880' : 'none'
+              }}
+            />
+          </Halo>
           {showCounts && (
-            <span 
+            <span
               className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}
               style={{ color: interaction.isLiked ? '#F91880' : undefined }}
             >
@@ -279,17 +290,19 @@ export function UniversalPostActions({
 
         {/* Share Button */}
         <div className="relative">
-          <Button 
+          <Button
             ref={shareButtonRef}
-            variant="ghost" 
-            size="sm" 
-            className={cn(buttonClass, 'justify-start gap-1 px-0')}
+            variant="ghost"
+            size="sm"
+            className={cn(buttonClass, 'justify-center hover:text-[#1D9BF0]')}
             onClick={handleShare}
             onTouchEnd={handleShare}
           >
-            <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
+            <Halo small={variant === 'minimal'} tone="group-hover:bg-[#1D9BF0]/10">
+              <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
+            </Halo>
           </Button>
-          
+
           {/* Share Dropdown */}
           <ShareDropdown
             isOpen={showShareDropdown}
@@ -309,26 +322,28 @@ export function UniversalPostActions({
 
         {/* Save Button */}
         {variant === 'default' && (
-          <Button 
-            variant="ghost" 
-            size="sm" 
+          <Button
+            variant="ghost"
+            size="sm"
             className={cn(
               buttonClass,
-              'justify-center px-0',
+              'justify-center hover:text-[#1D9BF0]',
               interaction.isSaved ? 'text-blue-500' : ''
             )}
             onClick={handleSave}
             onTouchEnd={handleSave}
           >
-            <Bookmark className={cn(
-              iconSizes[size], 
-              'flex-shrink-0',
-              interaction.isSaved ? 'text-blue-500 fill-current' : ''
-            )} />
+            <Halo small={false} tone="group-hover:bg-[#1D9BF0]/10">
+              <Bookmark className={cn(
+                iconSizes[size],
+                'flex-shrink-0',
+                interaction.isSaved ? 'text-blue-500 fill-current' : ''
+              )} />
+            </Halo>
           </Button>
         )}
       </div>
-    
+
       {/* Reply Modal */}
       <XReplyModal
         isOpen={showReplyModal}

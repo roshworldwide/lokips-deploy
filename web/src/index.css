@@ -337,6 +337,17 @@
       z-index: 60;
     }
   }
+
+  /* Icon-only buttons and links: the icon sits dead centre of the hit box and
+     of the hover background. The global 44px min-size further down stretches
+     a `p-2` icon button past its icon, and Tailwind's `svg { display: block }`
+     then left the icon at the left edge (~4px off). In the base layer, so a
+     component's own display/justify utilities still win. */
+  :is(button, a, [role='button']):has(> svg:only-child) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 @layer components {
