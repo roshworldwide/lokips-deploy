@@ -317,8 +317,12 @@ and tools reach crawlers through the edge meta documents ([edge.md](edge.md)).
 
 - **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile
   `LogoDropdownMenu.tsx` — and neither reads `navigationConfig.ts`. Change both.
-  Its items use the sidebar rows' classes (`gap-4 font-medium`, `w-6` icon,
-  `text-xl`) so the dropdown reads as part of the sidebar.
+- **Desktop sidebar (2026-10-10):** every row is one size (`text-[17px]`, `size-6`
+  icon, `py-2.5`); items flagged `desktopInMore` in `navigationConfig.ts`
+  (Services, Settings & Privacy) are skipped in the column and listed in the
+  sectioned More menu instead — the mobile drawer still lists them. Publish is
+  the full-width blue button under the nav; the light/dark switch is the icon
+  beside the logo. The unread badge is brand blue.
 - **`@testing-library/dom` is not in `package.json`**: `@testing-library/react`
   16 needs it as a peer, which `npm install` (npm 7+) adds on its own.
   `tsconfig.app.json` excludes `*.test.ts(x)`, so `npm run typecheck`/`build`
