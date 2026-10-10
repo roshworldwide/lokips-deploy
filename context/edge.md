@@ -40,9 +40,13 @@ returns immediately for ~99.9% of traffic.
 
 ### 2. Phone redirect
 
-`lib/mobile/device.ts` detects phone User-Agents and redirects them toward the
-native app rather than the desktop web UI. Escape hatch: `?desktop=1` once,
-remembered in a cookie. API paths and subresources are exempt.
+`lib/mobile/device.ts` detects phone User-Agents and 302s them **straight to the
+store**: iPhone → App Store, Android (and any other phone) → Google Play
+(`phoneDestination`, also used by the client fallback `src/lib/mobileGate.ts`).
+Tablets aren't gated. Escape hatch: `?desktop=1` once, remembered in a cookie.
+API paths and subresources are exempt. Until 2026-10-10 Android went to the
+downloads page — that site is retired (see [downloads.md](downloads.md)); don't
+point anything at it again.
 
 ## Gotchas
 

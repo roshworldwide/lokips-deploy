@@ -2,6 +2,14 @@
 
 **Last verified:** 2026-09-27 · Static HTML/CSS/JS, no build step, 17 files
 
+> **Retired 2026-10-10 — kept, not live.** The `downloads.lokips.com` DNS
+> record was removed and nothing links here any more: phones on lokips.com go
+> straight to the App Store / Google Play ([edge.md](edge.md)). The code stays
+> in the repo on purpose (product decision: decouple, don't delete) — the Vercel
+> project `downloads-lokips-com` still exists but has no domain. Everything
+> below describes how it worked; re-linking it means restoring the DNS record
+> and pointing `phoneDestination` back here.
+
 Hosts the Android APK and links out to the app stores. Deployed to Vercel from
 this directory (`vercel.json`). No `package.json`, no bundler — `index.html` +
 `styles.css` + `app.js` + `config.js`, served as-is.
