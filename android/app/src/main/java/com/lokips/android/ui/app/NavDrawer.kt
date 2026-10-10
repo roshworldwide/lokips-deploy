@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CurrencyRupee
 import androidx.compose.material.icons.outlined.Diamond
@@ -70,6 +72,7 @@ import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.ThemeMode
 import com.lokips.android.ui.theme.LokipsType
 
 /**
@@ -136,6 +139,13 @@ fun NavDrawer(
             }
 
             HorizontalDivider(color = colors.border)
+            // Light/dark switch (ui/theme/ThemeMode) — remembered across launches.
+            val themeContext = androidx.compose.ui.platform.LocalContext.current
+            DrawerRow(
+                if (colors.isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                if (colors.isDark) "Light mode" else "Dark mode",
+                labelSize = 16,
+            ) { ThemeMode.set(themeContext, !colors.isDark) }
             DrawerRow(Icons.Outlined.Settings, "Settings & Privacy", labelSize = 16) { onNavigate(SettingsRoute()) }
             HorizontalDivider(color = colors.border)
             Row(

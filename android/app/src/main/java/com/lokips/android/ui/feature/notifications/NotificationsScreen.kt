@@ -410,8 +410,10 @@ private fun iconFor(type: NotificationType): ImageVector = when (type) {
     NotificationType.REPOST -> Icons.Filled.Cached
     NotificationType.REPLY -> LokipsIcons.Reply
     NotificationType.MESSAGE -> Icons.Filled.Mail
-    NotificationType.COLLABORATION_REQUEST -> Icons.Filled.Group
-    NotificationType.UNKNOWN -> Icons.Filled.Notifications
+    NotificationType.COLLABORATION_REQUEST,
+    NotificationType.COLLABORATION_ACCEPTED,
+    NotificationType.COLLABORATION_INVITE -> Icons.Filled.Group
+    else -> Icons.Filled.Notifications
 }
 
 private fun tintFor(type: NotificationType, colors: com.lokips.android.ui.theme.LokipsColors): Color = when (type) {
@@ -421,8 +423,11 @@ private fun tintFor(type: NotificationType, colors: com.lokips.android.ui.theme.
     NotificationType.MESSAGE -> colors.blue
     NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> colors.blue
     NotificationType.FOLLOW_REQUEST -> colors.blue
-    NotificationType.COLLABORATION_REQUEST -> colors.success
-    NotificationType.UNKNOWN -> colors.muted
+    NotificationType.COLLABORATION_REQUEST,
+    NotificationType.COLLABORATION_ACCEPTED,
+    NotificationType.COLLABORATION_INVITE -> colors.success
+    NotificationType.TOOL_VERSION_REJECTED -> colors.error
+    else -> colors.blue
 }
 
 @HiltViewModel
@@ -461,7 +466,8 @@ class NotificationsViewModel @Inject constructor(
             val filter = _ui.value.filter
             try {
                 val page = notificationRepository.list(filter = filter, cursor = null, limit = 20)
-                _ui.update { it.copy(items = page.items, nextCursor = page.nextCursor, error = null) }
+                retireTransient(page.items)
+                _ui.update { it.copy(items = page.items.filter { n -> n.type.persistsInApp }, nextCursor = page.nextCursor, error = null) }
             } catch (e: ApiError) {
                 _ui.update { it.copy(error = e) }
             } finally {
@@ -479,12 +485,27 @@ class NotificationsViewModel @Inject constructor(
             _ui.update { it.copy(isLoadingMore = true) }
             try {
                 val page = notificationRepository.list(filter = _ui.value.filter, cursor = cursor, limit = 20)
-                _ui.update { it.copy(items = it.items + page.items, nextCursor = page.nextCursor) }
+                retireTransient(page.items)
+                _ui.update { it.copy(items = it.items + page.items.filter { n -> n.type.persistsInApp }, nextCursor = page.nextCursor) }
             } catch (_: ApiError) {
                 // best-effort
             } finally {
                 _ui.update { it.copy(isLoadingMore = false) }
             }
+        }
+    }
+
+    /**
+     * Push-only rows are hidden from the list but still unread server-side —
+     * left alone, the bell keeps a badge nobody can clear. The push itself was
+     * the delivery, so retire them on sight (iOS `retireTransient`).
+     */
+    private fun retireTransient(items: List<LokipsNotification>) {
+        val ids = items.filter { !it.type.persistsInApp && !it.isRead }.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { notificationRepository.markSeen(ids) }
+            notificationStore.refresh()
         }
     }
 
@@ -530,8 +551,7 @@ class NotificationsViewModel @Inject constructor(
             NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
                 note.payload?.userHandle?.let(onOpenProfile)
             NotificationType.MESSAGE -> onOpenMessages()
-            NotificationType.COLLABORATION_REQUEST -> Unit  // Tools (Phase 3)
-            NotificationType.UNKNOWN -> Unit
+            else -> Unit // tools / account rows have no screen to open yet
         }
     }
 

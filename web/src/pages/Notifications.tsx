@@ -4,7 +4,7 @@ import { Bell, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { NotificationItem } from '@/components/NotificationItem';
-import { Notification, toLegacy } from '@/lib/notifications';
+import { Notification, groupNotifications, toLegacy } from '@/lib/notifications';
 import {
   ApiNotification,
   NotificationFilter,
@@ -27,6 +27,13 @@ import {
 import { Check, X } from 'lucide-react';
 
 const PAGE_LIMIT = 20;
+
+/**
+ * Campaign / cron nudges (backend lib/campaigns.ts, lib/notifCrons.ts) are
+ * push-only: they were delivered as the push and don't belong in the list —
+ * same rule as iOS `persistsInApp` and Android `NotificationType.persistsInApp`.
+ */
+const PUSH_ONLY = new Set(['campaign', 'post_low_reach', 'collab_pending', 'video_follow_dispatched']);
 
 const FILTERS: { id: NotificationFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -150,6 +157,16 @@ export default function Notifications() {
     void loadFirstPage(filter);
   }, [filter, loadFirstPage]);
 
+  // Hidden push-only rows still count as unread server-side; retire them on
+  // sight so the bell can clear.
+  useEffect(() => {
+    const ids = items.filter((n) => PUSH_ONLY.has(n.type) && !n.isRead).map((n) => n.id);
+    if (!ids.length) return;
+    setItems((prev) => prev.map((n) => (ids.includes(n.id) ? { ...n, isRead: true } : n)));
+    decrementUnreadCount(ids.length);
+    markNotificationsSeen(ids).catch(() => { void refreshUnreadCount(); });
+  }, [items]);
+
   // Refresh the bell on mount so the badge matches what we just rendered.
   useEffect(() => {
     void refreshUnreadCount();
@@ -187,8 +204,9 @@ export default function Notifications() {
     markNotificationsSeen(unseen).catch(() => { void refreshUnreadCount(); });
   }, []);
 
-  const registerSeen = useCallback((el: HTMLDivElement | null, id: string, isRead: boolean) => {
-    if (!el || isRead) return;
+  // A grouped row carries all of its unread ids.
+  const registerSeen = useCallback((el: HTMLDivElement | null, unreadIds: string[]) => {
+    if (!el || !unreadIds.length) return;
     if (!seenObserverRef.current) {
       seenObserverRef.current = new IntersectionObserver(
         (entries) => {
@@ -197,7 +215,7 @@ export default function Notifications() {
             if (entry.intersectionRatio >= 0.6) {
               const nid = (entry.target as HTMLElement).dataset.nid;
               if (nid) {
-                pendingSeenRef.current.add(nid);
+                for (const id of nid.split(',')) pendingSeenRef.current.add(id);
                 seenObserverRef.current?.unobserve(entry.target);
                 queued = true;
               }
@@ -211,7 +229,7 @@ export default function Notifications() {
         { threshold: [0.6] },
       );
     }
-    el.dataset.nid = id;
+    el.dataset.nid = unreadIds.join(',');
     seenObserverRef.current.observe(el);
   }, [flushSeen]);
 
@@ -234,18 +252,17 @@ export default function Notifications() {
     return () => io.disconnect();
   }, [hasMore, loadNextPage]);
 
-  async function handleClick(legacy: Notification) {
-    // Optimistic UI: flip the row + decrement the bell instantly.
-    const wasUnread = !legacy.isRead;
-    setItems((prev) => prev.map((n) => (n.id === legacy.id ? { ...n, isRead: true } : n)));
-    if (wasUnread) decrementUnreadCount(1);
-
-    if (wasUnread) {
+  async function handleClick(legacy: Notification, groupIds: string[] = [legacy.id]) {
+    // Optimistic UI: flip the row (every notification folded into it) + the bell.
+    const unread = items.filter((n) => groupIds.includes(n.id) && !n.isRead).map((n) => n.id);
+    if (unread.length) {
+      setItems((prev) => prev.map((n) => (unread.includes(n.id) ? { ...n, isRead: true } : n)));
+      decrementUnreadCount(unread.length);
       try {
-        await markNotificationRead(legacy.id);
+        await markNotificationsSeen(unread);
       } catch {
         // Roll back on failure so the badge and row stay in sync.
-        setItems((prev) => prev.map((n) => (n.id === legacy.id ? { ...n, isRead: false } : n)));
+        setItems((prev) => prev.map((n) => (unread.includes(n.id) ? { ...n, isRead: false } : n)));
         void refreshUnreadCount();
       }
     }
@@ -265,7 +282,8 @@ export default function Notifications() {
         if (legacy.userHandle) navigate(`/profile/${legacy.userHandle}`);
         break;
       case 'message':
-        navigate('/messages');
+        // Straight into that chat (Messages opens ?user=<id>), not just the inbox.
+        navigate(legacy.userId ? `/messages?user=${encodeURIComponent(legacy.userId)}` : '/messages');
         break;
     }
   }
@@ -402,13 +420,18 @@ export default function Notifications() {
           </div>
         ) : (
           <>
-            {items
-              .filter((n) => n.type !== 'follow_request')
-              .map((n) => (
-                <div key={n.id} ref={(el) => registerSeen(el, n.id, n.isRead)}>
-                  <NotificationItem notification={toLegacy(n)} onClick={handleClick} />
+            {groupNotifications(items.filter((n) => n.type !== 'follow_request' && !PUSH_ONLY.has(n.type))).map((g) => {
+              const ids = g.map((n) => n.id);
+              return (
+                <div key={g[0].id} ref={(el) => registerSeen(el, g.filter((n) => !n.isRead).map((n) => n.id))}>
+                  <NotificationItem
+                    notification={toLegacy(g[0])}
+                    others={g.slice(1).map(toLegacy)}
+                    onClick={(legacy) => void handleClick(legacy, ids)}
+                  />
                 </div>
-              ))}
+              );
+            })}
             <div ref={sentinelRef} />
             {loadingMore && (
               <div className="py-6 flex justify-center">

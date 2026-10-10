@@ -5,13 +5,14 @@ import { useToast } from '@/hooks/use-toast';
 import { toast } from 'sonner';
 import { SEO } from '@/components/SEO';
 import { SharedPostCard } from '@/components/SharedPostCard';
-import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, CheckCheck, CornerUpLeft, FileText, Image as ImageIcon, Loader2, MoreHorizontal, SendHorizontal, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
 import { useDebounce } from '@/hooks/useDebounce';
 import { ApiConversation, ConversationLastMessage, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
 import { ImageViewer } from '@/components/ImageViewer';
-import { searchUsers } from '@/lib/api/users';
+import { searchUsers, uploadFile } from '@/lib/api/users';
 import {
   blockUserApi,
   fetchBlockedUsers,
@@ -39,7 +40,7 @@ const sheetBtn: React.CSSProperties = {
   textAlign: 'left',
   fontSize: 16,
   fontWeight: 600,
-  color: '#0F1419',
+  color: 'inherit',
   cursor: 'pointer',
   borderRadius: 12,
 };
@@ -53,14 +54,13 @@ function otherOf(participants: ConversationParticipant[], myId: string) {
  *   read      → two blue ticks (recipient opened the chat)
  *   delivered → two ticks (recipient's app fetched the message)
  *   sent      → one tick (accepted by the server)
- * Sits next to the time in the bubble's lower-right corner.
+ * Sits next to the time under the last bubble of a run.
  */
 function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | null; deliveredAt: number; createdAt: number }) {
   const size = { width: 15, height: 15, flexShrink: 0 } as const;
   if (readAt != null) {
-    // Blue that stays visible on the sender's blue bubble — WhatsApp's read-blue
-    // on a light chip; here the bubble is #1D9BF0, so use a light cyan.
-    return <CheckCheck style={{ ...size, color: '#7FFFEF' }} aria-label="Read" />;
+    // Under the bubble, on the page: the brand blue reads as "seen".
+    return <CheckCheck style={{ ...size, color: '#1D9BF0' }} aria-label="Read" />;
   }
   if (deliveredAt >= createdAt) {
     return <CheckCheck style={{ ...size, opacity: 0.85 }} aria-label="Delivered" />;
@@ -93,13 +93,41 @@ function fmtTime(ts: number | undefined | null): string {
   return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** "Today", "Yesterday", a weekday this week, else "Oct 3" (+ year when not this year). */
+function dayLabel(ts: number): string {
+  const d = new Date(ts);
+  const now = new Date();
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days > 1 && days < 7) return d.toLocaleDateString('en-US', { weekday: 'long' });
+  return d.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
+}
+
+/** Same sender, under 5 minutes apart — drawn as one run of bubbles. */
+const RUN_GAP_MS = 5 * 60 * 1000;
+function sameRun(a: ChatMessage | undefined, b: ChatMessage | undefined): boolean {
+  return !!a && !!b && a.senderId === b.senderId && Math.abs(b.createdAt - a.createdAt) < RUN_GAP_MS;
+}
+
+function ChatAvatar({ src, name, size }: { src: string | null | undefined; name: string; size: number }) {
+  return (
+    <div
+      className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#1D9BF0] font-semibold text-white"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
+    >
+      {src ? <img src={src} alt="" className="size-full object-cover" /> : (name || '?')[0].toUpperCase()}
+    </div>
+  );
+}
+
 function groupByDate(msgs: ChatMessage[]) {
   const groups: Array<{ type: 'date'; date: string } | { type: 'message'; msg: ChatMessage }> = [];
   let lastDate = '';
   for (const msg of msgs) {
-    const d = new Date(msg.createdAt).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
-    });
+    const d = dayLabel(msg.createdAt);
     if (d !== lastDate) { groups.push({ type: 'date', date: d }); lastDate = d; }
     groups.push({ type: 'message', msg });
   }
@@ -671,35 +699,59 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void handleSend(); }
   }
 
+  // Photo messages: pick → POST /uploads → send with mediaUrl (and any typed
+  // caption). The backend already accepts body-less media messages.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  async function handlePhoto(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Only photos can be sent here');
+      return;
+    }
+    setUploading(true);
+    try {
+      const mediaUrl = await uploadFile(file);
+      const caption = inputText.trim();
+      setInputText('');
+      setReplyTo(null);
+      await sendMessage(
+        { body: caption, replyTo: replyTo?.id, mediaUrl },
+        myId,
+        (err) => uiToast({ title: 'Send failed', description: err, variant: 'destructive' }),
+      );
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
   const grouped = groupByDate(messages);
+  const msgAt = (i: number) => {
+    const item = grouped[i];
+    return item && item.type === 'message' ? item.msg : undefined;
+  };
+  const timeOf = (m: ChatMessage) => new Date(m.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const quoteText = (m: ChatMessage) => m.body || (m.mediaUrl ? 'Photo' : m.sharedPostId ? 'Shared a post' : 'Message');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: '#fff' }}>
+    <div className="flex h-full flex-col bg-background text-foreground">
       {/* Header */}
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid #EFF3F4', display: 'flex', alignItems: 'center', gap: 12 }}>
-        <button onClick={onBack} className="lg:hidden" style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419', padding: 4 }}>←</button>
+      <div className="flex items-center gap-3 border-b border-border px-4 py-2.5">
+        <button onClick={onBack} aria-label="Back" className="-ml-2 rounded-full p-2 hover:bg-muted lg:hidden">
+          <ArrowLeft className="size-5" />
+        </button>
         <button
           type="button"
           onClick={() => other.username && navigate(`/profile/${other.username}`)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 12,
-            background: 'none', border: 'none', padding: 0, cursor: other.username ? 'pointer' : 'default',
-            textAlign: 'left',
-          }}
+          className={cn('flex min-w-0 flex-1 items-center gap-3 text-left', other.username ? 'cursor-pointer' : 'cursor-default')}
         >
-          <div style={{
-            width: 40, height: 40, borderRadius: '50%', background: '#1D9BF0',
-            color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 600, fontSize: 16, overflow: 'hidden', flexShrink: 0,
-          }}>
-            {other.avatar
-              ? <img src={other.avatar} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
-              : (other.name || '?')[0].toUpperCase()
-            }
-          </div>
-          <div>
-            <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
-            <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
+          <ChatAvatar src={other.avatar} name={other.name} size={40} />
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-bold leading-5">{other.name}</div>
+            {other.username && <div className="truncate text-[13px] leading-4 text-muted-foreground">@{other.username}</div>}
           </div>
         </button>
 
@@ -713,42 +765,36 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
       </div>
 
       {/* Messages area */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
-        {/* Load older button */}
+      <div className="flex-1 overflow-y-auto px-4 py-4">
         {hasOlder && (
-          <div style={{ textAlign: 'center', marginBottom: 12 }}>
+          <div className="mb-3 text-center">
             <button
               onClick={loadOlderMessages}
               disabled={loadingOlder}
-              style={{
-                padding: '6px 18px', borderRadius: 9999, fontSize: 13, fontWeight: 600,
-                background: '#EFF3F4', border: 'none', cursor: 'pointer', color: '#536471',
-                display: 'inline-flex', alignItems: 'center', gap: 6,
-              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-muted px-4 py-1.5 text-[13px] font-semibold text-muted-foreground hover:text-foreground"
             >
-              {loadingOlder && <Loader2 className="animate-spin" style={{ width: 14, height: 14 }} />}
+              {loadingOlder && <Loader2 className="size-3.5 animate-spin" />}
               Load older messages
             </button>
           </div>
         )}
 
         {loading && messages.length === 0 ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
-            <Loader2 className="animate-spin" style={{ color: '#1D9BF0', width: 24, height: 24 }} />
+          <div className="flex justify-center p-10">
+            <Loader2 className="size-6 animate-spin text-[#1D9BF0]" />
           </div>
         ) : messages.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-            <div style={{ fontSize: 48, marginBottom: 16 }}>✉️</div>
-            <div style={{ fontSize: 16, fontWeight: 600, color: '#0F1419', marginBottom: 8 }}>
-              Start a conversation with {other.name}
-            </div>
-            <div style={{ fontSize: 14, color: '#536471' }}>Messages are private between you two.</div>
+          <div className="flex flex-col items-center px-5 py-14 text-center">
+            <ChatAvatar src={other.avatar} name={other.name} size={64} />
+            <div className="mt-3 text-[17px] font-bold">{other.name}</div>
+            {other.username && <div className="text-[15px] text-muted-foreground">@{other.username}</div>}
+            <div className="mt-4 text-sm text-muted-foreground">Say hi — messages are private between you two.</div>
           </div>
         ) : grouped.map((item, i) => {
           if (item.type === 'date') {
             return (
-              <div key={`date-${i}`} style={{ textAlign: 'center', margin: '20px 0' }}>
-                <span style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 12, background: '#EFF3F4', fontSize: 13, color: '#536471' }}>{item.date}</span>
+              <div key={`date-${i}`} className="my-4 text-center text-[13px] font-medium text-muted-foreground">
+                {item.date}
               </div>
             );
           }
@@ -758,101 +804,131 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
           const isSending = msg._status === 'sending';
           const isFailed = msg._status === 'error';
           const isDeleted = !!msg.deletedForEveryone;
+          // A run = consecutive messages from one sender within 5 minutes. It
+          // reads as one block: tight spacing, one tail, one timestamp, and the
+          // other person's avatar once, at the bottom.
+          const first = !sameRun(msgAt(i - 1), msg);
+          const last = !sameRun(msg, msgAt(i + 1)) || isFailed;
+          const meta = last && (
+            <div className={cn('mt-1 flex items-center gap-1 text-[12px] text-muted-foreground', isMe ? 'justify-end' : 'justify-start pl-9')}>
+              {isFailed ? (
+                <span className="flex items-center gap-1 font-semibold text-[#F4212E]">
+                  Failed to send <AlertCircle className="size-3" />
+                </span>
+              ) : (
+                <>
+                  {timeOf(msg)}
+                  {isMe && !isDeleted && (isSending
+                    ? <Loader2 className="size-3 animate-spin" />
+                    : <MessageTicks readAt={msg.readAt} deliveredAt={otherDeliveredAt} createdAt={msg.createdAt} />)}
+                </>
+              )}
+            </div>
+          );
+
           if (!isDeleted && msg.sharedPostId) {
             return (
-              <div
-                key={msg.id}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', gap: 6, marginBottom: 12 }}
-              >
-                {msg.body && (
-                  <div style={{ maxWidth: '75%', padding: '8px 14px', borderRadius: 18, background: '#EFF3F4', color: '#0F1419', fontSize: 15, wordBreak: 'break-word' }}>
-                    {msg.body}
-                  </div>
-                )}
-                <SharedPostCard post={msg.sharedPost} />
-                <div style={{ fontSize: 11, color: '#536471' }}>
-                  {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+              <div key={msg.id} className={last ? 'mb-3' : 'mb-0.5'}>
+                <div className={cn('flex flex-col gap-1.5', isMe ? 'items-end' : 'items-start pl-9')}>
+                  {msg.body && (
+                    <div className={cn('max-w-[75%] break-words rounded-[20px] px-3.5 py-2 text-[15px] leading-5', isMe ? 'bg-[#1D9BF0] text-white' : 'bg-muted text-foreground')}>
+                      {msg.body}
+                    </div>
+                  )}
+                  <SharedPostCard post={msg.sharedPost} />
                 </div>
+                {meta}
               </div>
             );
           }
+
+          const hasPhoto = !!msg.mediaUrl && !msg.document && !isDeleted;
+          const radius = isMe
+            ? `20px ${first ? 20 : 6}px ${last ? 4 : 6}px 20px`
+            : `${first ? 20 : 6}px 20px 20px ${last ? 4 : 6}px`;
           return (
-            <div
-              key={msg.id}
-              style={{ display: 'flex', justifyContent: isMe ? 'flex-end' : 'flex-start', marginBottom: 12 }}
-            >
-              <div
-                {...(isDeleted ? {} : bubbleGestures(msg))}
-                style={{
-                  maxWidth: '75%', padding: '10px 14px',
-                  borderRadius: isMe ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-                  background: isDeleted ? 'transparent' : isMe ? '#1D9BF0' : '#EFF3F4',
-                  border: isDeleted ? '1px solid #CFD9DE' : undefined,
-                  color: isDeleted ? '#536471' : isMe ? '#fff' : '#0F1419',
-                  fontSize: 15, lineHeight: 1.4, wordBreak: 'break-word',
-                  opacity: isSending ? 0.6 : 1,
-                  fontStyle: isDeleted ? 'italic' : undefined,
-                  transform: swipeId === msg.id ? `translateX(${swipeDx}px)` : undefined,
-                  transition: swipeId === msg.id ? 'none' : 'transform 0.18s ease-out, opacity 0.2s',
-                  touchAction: 'pan-y',
-                  userSelect: 'none',
-                  WebkitUserSelect: 'none',
-                }}
-              >
-                {isDeleted && <div>This message was deleted</div>}
-                {!isDeleted && repliedMsg && (
-                  <div style={{
-                    padding: '6px 10px', borderRadius: 8,
-                    background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)',
-                    marginBottom: 8, fontSize: 13, opacity: 0.8,
-                  }}>
-                    {repliedMsg.body.substring(0, 50)}…
-                  </div>
-                )}
-                {/* A document's file also rides in mediaUrl (Android's
-                    messagePreviewLabel checks it first for that reason) — it
-                    is not a photo. A tap opens the viewer; see `photoTap`. */}
-                {msg.mediaUrl && !msg.document && (
-                  <img
-                    src={msg.mediaUrl}
-                    alt="Photo"
-                    data-chat-photo
-                    style={{ width: '100%', borderRadius: 12, marginBottom: 8, cursor: 'zoom-in' }}
-                  />
-                )}
-                {msg.document && (
-                  <div style={{
-                    display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 8,
-                    background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)', marginBottom: 8,
-                  }}>
-                    <span style={{ fontSize: 24 }}>📄</span>
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>{msg.document.name}</div>
-                      <div style={{ fontSize: 12, opacity: 0.7 }}>{(msg.document.size / 1024).toFixed(0)} KB</div>
-                    </div>
-                  </div>
-                )}
-                {msg.body && <div style={{ marginBottom: 4 }}>{msg.body}</div>}
-                {/* Lower-right meta row: sent time (with AM/PM) then, for my
-                    messages, WhatsApp-style ticks — ✓ sent, ✓✓ delivered,
-                    ✓✓ blue once the recipient opens the chat, or a red "!"
-                    when delivery failed (e.g. the recipient blocked me). */}
-                <div style={{ fontSize: 11, opacity: 0.85, textAlign: 'right', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-                  {isFailed ? (
-                    <span style={{ color: '#F4212E', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
-                      Failed
-                      <AlertCircle style={{ width: 12, height: 12 }} />
-                    </span>
-                  ) : (
+            <div key={msg.id} className={last ? 'mb-3' : 'mb-0.5'}>
+              <div className={cn('group flex items-end gap-2', isMe && 'flex-row-reverse')}>
+                {!isMe && (last ? <ChatAvatar src={other.avatar} name={other.name} size={28} /> : <div className="w-7 shrink-0" />)}
+                <div
+                  {...(isDeleted ? {} : bubbleGestures(msg))}
+                  title={timeOf(msg)}
+                  className={cn(
+                    'max-w-[75%] overflow-hidden break-words text-[15px] leading-5',
+                    hasPhoto ? 'p-1' : 'px-3.5 py-2',
+                    isDeleted
+                      ? 'border border-border bg-transparent italic text-muted-foreground'
+                      : isMe ? 'bg-[#1D9BF0] text-white' : 'bg-muted text-foreground',
+                  )}
+                  style={{
+                    borderRadius: radius,
+                    opacity: isSending ? 0.6 : 1,
+                    transform: swipeId === msg.id ? `translateX(${swipeDx}px)` : undefined,
+                    transition: swipeId === msg.id ? 'none' : 'transform 0.18s ease-out, opacity 0.2s',
+                    touchAction: 'pan-y',
+                    userSelect: 'none',
+                    WebkitUserSelect: 'none',
+                  }}
+                >
+                  {isDeleted ? 'This message was deleted' : (
                     <>
-                      {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                      {isMe && !isDeleted && (isSending
-                        ? <Loader2 className="animate-spin" style={{ width: 11, height: 11 }} />
-                        : <MessageTicks readAt={msg.readAt} deliveredAt={otherDeliveredAt} createdAt={msg.createdAt} />)}
+                      {repliedMsg && (
+                        <div className={cn(
+                          'mb-1.5 rounded-xl border-l-[3px] px-2.5 py-1.5 text-[13px] leading-[18px]',
+                          isMe ? 'border-white/70 bg-white/15' : 'border-[#1D9BF0] bg-black/5 dark:bg-white/10',
+                          hasPhoto && 'mx-1 mt-1',
+                        )}>
+                          <div className="font-semibold">{repliedMsg.senderId === myId ? 'You' : other.name}</div>
+                          <div className="line-clamp-2 opacity-90">{quoteText(repliedMsg)}</div>
+                        </div>
+                      )}
+                      {/* A document's file also rides in mediaUrl (Android's
+                          messagePreviewLabel checks it first for that reason) — it
+                          is not a photo. A tap opens the viewer; see `photoTap`. */}
+                      {hasPhoto && (
+                        <img
+                          src={msg.mediaUrl!}
+                          alt="Photo"
+                          data-chat-photo
+                          className="block max-h-80 w-full cursor-zoom-in rounded-2xl object-cover"
+                        />
+                      )}
+                      {msg.document && (
+                        <div className={cn('mb-1.5 flex items-center gap-3 rounded-xl px-3 py-2.5', isMe ? 'bg-white/15' : 'bg-black/5 dark:bg-white/10')}>
+                          <FileText className="size-6 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold">{msg.document.name}</div>
+                            <div className="text-xs opacity-70">{(msg.document.size / 1024).toFixed(0)} KB</div>
+                          </div>
+                        </div>
+                      )}
+                      {msg.body && <div className={hasPhoto ? 'px-2.5 pb-1 pt-1.5' : undefined}>{msg.body}</div>}
                     </>
                   )}
                 </div>
+                {/* Hover actions for mouse users; touch keeps swipe-to-reply and long-press. */}
+                {!isDeleted && !isSending && (
+                  <div className="flex shrink-0 items-center gap-0.5 self-center opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:hidden">
+                    <button
+                      type="button"
+                      aria-label="Reply"
+                      onClick={() => { setReplyTo(msg); inputRef.current?.focus(); }}
+                      className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-[#1D9BF0]"
+                    >
+                      <CornerUpLeft className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="More"
+                      onClick={() => setActionMsg(msg)}
+                      className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-[#1D9BF0]"
+                    >
+                      <MoreHorizontal className="size-4" />
+                    </button>
+                  </div>
+                )}
               </div>
+              {meta}
             </div>
           );
         })}
@@ -861,36 +937,50 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 
       <ImageViewer src={viewerSrc} onClose={() => setViewerSrc(null)} />
 
-      {/* Long-press action sheet (WhatsApp-style) */}
+      {/* Long-press / "More" action sheet */}
       {actionMsg && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
           onClick={() => setActionMsg(null)}
         >
           <div
-            style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: '16px 16px 0 0', padding: 8, boxShadow: '0 -4px 24px rgba(0,0,0,0.18)' }}
+            className="bg-background text-foreground"
+            style={{ width: '100%', maxWidth: 480, borderRadius: '16px 16px 0 0', padding: 8, boxShadow: '0 -4px 24px rgba(0,0,0,0.18)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <button
               style={sheetBtn}
+              className="hover:bg-muted"
               onClick={() => {
-                const text = actionMsg.body ?? '';
-                void navigator.clipboard?.writeText(text).catch(() => {});
+                setReplyTo(actionMsg);
                 setActionMsg(null);
-                toast.success('Copied');
+                inputRef.current?.focus();
               }}
             >
-              Copy
+              Reply
             </button>
-            <button style={sheetBtn} onClick={() => void runDelete('me')}>
+            {actionMsg.body && (
+              <button
+                style={sheetBtn}
+                className="hover:bg-muted"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(actionMsg.body ?? '').catch(() => {});
+                  setActionMsg(null);
+                  toast.success('Copied');
+                }}
+              >
+                Copy
+              </button>
+            )}
+            <button style={sheetBtn} className="hover:bg-muted" onClick={() => void runDelete('me')}>
               Delete for me
             </button>
             {actionMsg.senderId === myId && (
-              <button style={{ ...sheetBtn, color: '#F4212E' }} onClick={() => void runDelete('everyone')}>
+              <button style={{ ...sheetBtn, color: '#F4212E' }} className="hover:bg-muted" onClick={() => void runDelete('everyone')}>
                 Delete for everyone
               </button>
             )}
-            <button style={{ ...sheetBtn, color: '#536471' }} onClick={() => setActionMsg(null)}>
+            <button style={sheetBtn} className="text-muted-foreground hover:bg-muted" onClick={() => setActionMsg(null)}>
               Cancel
             </button>
           </div>
@@ -899,47 +989,57 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 
       {/* Reply preview */}
       {replyTo && (
-        <div style={{ padding: '8px 16px', background: '#F7F9F9', borderTop: '1px solid #EFF3F4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 12, color: '#536471', marginBottom: 2 }}>
+        <div className="flex items-center gap-3 border-t border-border px-4 py-2">
+          <CornerUpLeft className="size-4 shrink-0 text-[#1D9BF0]" />
+          <div className="min-w-0 flex-1 border-l-[3px] border-[#1D9BF0] pl-2.5">
+            <div className="text-[12px] font-semibold text-[#1D9BF0]">
               Replying to {replyTo.senderId === myId ? 'yourself' : other.name}
             </div>
-            <div style={{ fontSize: 14, color: '#0F1419' }}>{replyTo.body.substring(0, 60)}…</div>
+            <div className="truncate text-[14px]">{quoteText(replyTo)}</div>
           </div>
-          <button onClick={() => setReplyTo(null)} style={{ background: 'none', border: 'none', fontSize: 16, cursor: 'pointer', color: '#536471' }}>✕</button>
+          <button aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="rounded-full p-1.5 text-muted-foreground hover:bg-muted">
+            <X className="size-4" />
+          </button>
         </div>
       )}
 
-      {/* Input area */}
-      <div style={{ padding: '12px 16px', borderTop: '1px solid #EFF3F4', display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-        <textarea
-          ref={inputRef}
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Type a message..."
-          rows={1}
-          style={{
-            flex: 1, resize: 'none', border: '1px solid #EFF3F4', borderRadius: 20,
-            padding: '8px 14px', fontSize: 15, outline: 'none', maxHeight: 120,
-            overflowY: 'auto', lineHeight: 1.4, background: '#EFF3F4',
-          }}
-          onInput={(e: React.FormEvent<HTMLTextAreaElement>) => {
-            const el = e.currentTarget;
-            el.style.height = 'auto';
-            el.style.height = Math.min(el.scrollHeight, 120) + 'px';
-          }}
-        />
-        <button
-          onClick={() => void handleSend()}
-          disabled={!inputText.trim()}
-          style={{
-            width: 36, height: 36, borderRadius: '50%', border: 'none',
-            background: inputText.trim() ? '#1D9BF0' : '#CFD9DE',
-            color: '#fff', fontSize: 16, cursor: inputText.trim() ? 'pointer' : 'not-allowed',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-          }}
-        >➤</button>
+      {/* Composer */}
+      <div className="border-t border-border px-3 py-2.5">
+        <div className="flex items-end gap-1 rounded-2xl bg-muted px-1.5 py-1">
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void handlePhoto(e.target.files?.[0])} />
+          <button
+            type="button"
+            aria-label="Send a photo"
+            disabled={uploading}
+            onClick={() => fileRef.current?.click()}
+            className="rounded-full p-2 text-[#1D9BF0] hover:bg-[#1D9BF0]/10 disabled:opacity-50"
+          >
+            {uploading ? <Loader2 className="size-5 animate-spin" /> : <ImageIcon className="size-5" />}
+          </button>
+          <textarea
+            ref={inputRef}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Start a new message"
+            rows={1}
+            className="max-h-[120px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-5 outline-none placeholder:text-muted-foreground"
+            onInput={(e: React.FormEvent<HTMLTextAreaElement>) => {
+              const el = e.currentTarget;
+              el.style.height = 'auto';
+              el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Send"
+            onClick={() => void handleSend()}
+            disabled={!inputText.trim()}
+            className="rounded-full p-2 text-[#1D9BF0] hover:bg-[#1D9BF0]/10 disabled:text-muted-foreground disabled:opacity-60 disabled:hover:bg-transparent"
+          >
+            <SendHorizontal className="size-5" />
+          </button>
+        </div>
       </div>
     </div>
   );

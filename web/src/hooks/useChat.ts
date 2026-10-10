@@ -169,18 +169,18 @@ export function useChat(conversationId: string | null) {
   // ── Optimistic send ─────────────────────────────────────────────────────────
   const sendMessage = useCallback(
     async (
-      payload: { body: string; replyTo?: string },
+      payload: { body: string; replyTo?: string; mediaUrl?: string },
       senderId: string,
       onError: (msg: string) => void,
     ): Promise<void> => {
-      if (!conversationId || !payload.body.trim()) return;
+      if (!conversationId || (!payload.body.trim() && !payload.mediaUrl)) return;
       const localId = `local_${Date.now()}_${Math.random()}`;
       const optimistic: ChatMessage = {
         id: localId,
         conversationId,
         senderId,
         body: payload.body,
-        mediaUrl: null,
+        mediaUrl: payload.mediaUrl ?? null,
         document: null,
         replyTo: payload.replyTo ?? null,
         createdAt: Date.now(),
@@ -191,7 +191,7 @@ export function useChat(conversationId: string | null) {
       setMessages((prev) => [...prev, optimistic]);
 
       try {
-        const real = await sendMessageApi(conversationId, { body: payload.body, replyTo: payload.replyTo });
+        const real = await sendMessageApi(conversationId, { body: payload.body, replyTo: payload.replyTo, mediaUrl: payload.mediaUrl });
         // Replace the optimistic entry with the confirmed server message.
         setMessages((prev) =>
           prev.map((m) => (m._localId === localId ? { ...real } : m)),

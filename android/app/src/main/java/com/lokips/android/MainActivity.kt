@@ -1,10 +1,14 @@
 package com.lokips.android
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.lokips.android.core.navigation.LokipsDeepLinks
 import com.lokips.android.core.payments.RazorpayCheckout
@@ -12,6 +16,7 @@ import com.lokips.android.core.push.DeepLinkBus
 import com.lokips.android.core.push.NotificationPublisher
 import com.lokips.android.ui.app.LokipsApp
 import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.ThemeMode
 import com.razorpay.Checkout
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
@@ -40,9 +45,20 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
         // Warms the SDK's assets so the first sheet doesn't open on a spinner.
         // Harmless (and a no-op network-wise) when no purchase is ever made.
         runCatching { Checkout.preload(applicationContext) }
+        ThemeMode.load(this)
         enableEdgeToEdge()
         setContent {
-            LokipsTheme {
+            // The drawer's light/dark toggle wins; never toggled = follow the system.
+            val dark = ThemeMode.dark ?: isSystemInDarkTheme()
+            // Status-bar icons follow the app's theme, not only the system's —
+            // otherwise a light app on a dark phone gets white icons on white.
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                    else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                )
+            }
+            LokipsTheme(darkTheme = dark) {
                 LokipsApp()
             }
         }

@@ -38,9 +38,10 @@ enum class PostMediaType {
 /**
  * Notification kind. Backend writes one row per event in `notifications.type`.
  *
- * [UNKNOWN] catches any backend type the app doesn't model yet (e.g. `tool_version`).
- * The app's Json is configured with `coerceInputValues = true`, so any field of
- * type [NotificationType] must default to [UNKNOWN] — that makes unknown server
+ * Every type the backend writes is modelled (same set as iOS `NotificationType`).
+ * [UNKNOWN] catches a type added server-side later; the app's Json is
+ * configured with `coerceInputValues = true`, so any field of type
+ * [NotificationType] must default to [UNKNOWN] — that makes unknown server
  * values fall back here instead of throwing.
  */
 @Serializable
@@ -53,8 +54,30 @@ enum class NotificationType {
     @SerialName("reply") REPLY,
     @SerialName("message") MESSAGE,
     @SerialName("collaboration_request") COLLABORATION_REQUEST,
+    @SerialName("collaboration_accepted") COLLABORATION_ACCEPTED,
+    @SerialName("collaboration_invite") COLLABORATION_INVITE,
     @SerialName("tool_like") TOOL_LIKE,
+    @SerialName("tool_version") TOOL_VERSION,
+    @SerialName("tool_version_approved") TOOL_VERSION_APPROVED,
+    @SerialName("tool_version_rejected") TOOL_VERSION_REJECTED,
+    @SerialName("resume_parse_failed") RESUME_PARSE_FAILED,
+    @SerialName("subscription_cancelled") SUBSCRIPTION_CANCELLED,
+    // Push-only nudges (lib/campaigns.ts, lib/notifCrons.ts) — see [persistsInApp].
+    @SerialName("campaign") CAMPAIGN,
+    @SerialName("post_low_reach") POST_LOW_REACH,
+    @SerialName("collab_pending") COLLAB_PENDING,
+    @SerialName("video_follow_dispatched") VIDEO_FOLLOW_DISPATCHED,
     @SerialName("unknown") UNKNOWN,
+    ;
+
+    /**
+     * Does this belong in the in-app Notifications list? Something a person did
+     * stays; campaign/cron nudges were already shown once as a push banner and
+     * must not linger. [UNKNOWN] is hidden too — before this, every type the app
+     * didn't model rendered as "You have a new notification" (iOS `persistsInApp`).
+     */
+    val persistsInApp: Boolean
+        get() = this !in setOf(CAMPAIGN, POST_LOW_REACH, COLLAB_PENDING, VIDEO_FOLLOW_DISPATCHED, UNKNOWN)
 }
 
 /** Ad campaign type / placement. */

@@ -184,6 +184,23 @@ follow the mock too. Dark mode keeps the theme tokens and dims the sky.
   The badge dot pulses for "live" / "breaking", except under
   `LocalInspectionMode` (screenshots).
 
+## Notifications
+
+`NotificationType` models every type the backend writes (same set as iOS);
+`persistsInApp` hides the push-only nudges and `UNKNOWN` from the list, and the
+ViewModel marks hidden unread rows seen (`retireTransient`) so the bell clears.
+Before 2026-10-10 only 9 types were modelled and the rest rendered as "You have
+a new notification". A `reply` row's preview is `payload.commentText`.
+
+## Theme
+
+`LokipsTheme(darkTheme = ThemeMode.dark ?: isSystemInDarkTheme())` in
+`MainActivity`: the nav drawer's "Dark mode / Light mode" row
+(`ui/theme/ThemeMode`, SharedPreferences `lokips_ui`) overrides the system
+once used (2026-10-10); `MainActivity` re-applies `enableEdgeToEdge` with a
+matching status-bar style so the icons stay readable. Opinions screens are
+light-only by design and ignore it.
+
 ## Messages
 
 Inbox rows and reply chips share ONE label rule, `messagePreviewLabel` in
