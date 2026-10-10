@@ -57,20 +57,21 @@ func heroBadgeFill(_ name: String) -> Color {
     }
 }
 
-/// The card's chip row: its hashtags first (the topic a tap opens — admins put
-/// "#Delhi #JantarMantar" there and often leave `chips` empty), then the
-/// admin's extra chips. De-duplicated ignoring case, at most 4. Same rule as
-/// web/Android `cardTags`.
+/// The card's chip row: the admin's `chips` (handoff §9, the mock's "Education ·
+/// Reuters"); when a card has none — admins often type only the topic,
+/// "#Delhi #JantarMantar" — its hashtags stand in. De-duplicated ignoring
+/// case, at most 4. (Web/Android `cardTags` put the hashtags first, then the
+/// chips; the mock shows the chips alone.)
 func cardTags(_ card: HeroCard) -> [String] {
+    let chips = card.chips.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     let hashtags = (card.hashtag ?? "")
         .split(whereSeparator: { $0 == "," || $0.isWhitespace })
         .map { $0.drop(while: { $0 == "#" }) }
         .filter { !$0.isEmpty }
         .map { "#\($0)" }
     var seen = Set<String>()
-    return (hashtags + card.chips)
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    return (chips.isEmpty ? hashtags : chips)
+        .filter { seen.insert($0.lowercased()).inserted }
         .prefix(4)
         .map { $0 }
 }

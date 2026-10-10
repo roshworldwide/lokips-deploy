@@ -49,9 +49,10 @@ final class SearchHeroCardTests: XCTestCase {
         XCTAssertTrue(try article("https://a.com").isArticle)
     }
 
-    /// The chip row: the card's hashtags first (admins type "#Delhi #JantarMantar"
-    /// and often leave `chips` empty), then its chips; no case-duplicates, at most 4.
-    func test_cardTagsPutTheHashtagsFirst() throws {
+    /// The chip row: the admin's chips (as the mock draws them); a card without
+    /// any shows its hashtags instead (admins often type only "#Delhi
+    /// #JantarMantar"). No case-duplicates, at most 4.
+    func test_cardChipsAreTheAdminsChipsElseTheHashtags() throws {
         let multi = try card("""
         { "id": 7, "kind": "topic_broadcast", "badge_label": "Live", "headline": "March to Jantar Mantar",
           "hashtag": "#Delhi #JantarMantar", "chips": [], "post_count": 19, "cta_label": "View →" }
@@ -64,7 +65,13 @@ final class SearchHeroCardTests: XCTestCase {
           "hashtag": "#PaperLeak, Delhi", "chips": ["#delhi", "Politics", "CBSE", "Students", "Extra"],
           "post_count": 0, "cta_label": "View →" }
         """)
-        XCTAssertEqual(cardTags(mixed), ["#PaperLeak", "#Delhi", "Politics", "CBSE"])
+        XCTAssertEqual(cardTags(mixed), ["#delhi", "Politics", "CBSE", "Students"])
+
+        let dupes = try card("""
+        { "id": 10, "kind": "topic_broadcast", "badge_label": "Live", "headline": "x",
+          "hashtag": "#Delhi #delhi #JantarMantar", "chips": ["  "], "post_count": 0, "cta_label": "View →" }
+        """)
+        XCTAssertEqual(cardTags(dupes), ["#Delhi", "#JantarMantar"])
 
         let article = try card("""
         { "id": 9, "kind": "external_article", "badge_label": "Mint · 3h", "headline": "Nifty",

@@ -1697,9 +1697,9 @@ final class NavBarVerifyTour: XCTestCase {
         // Kickers are drawn uppercase ("LIVE · DELHI", "1 · POLITICS").
         XCTAssertTrue(text(ignoringCase: "Live · Delhi").exists, "the hero's badge is missing")
         XCTAssertTrue(app.staticTexts["19.2K posts on Lokips"].firstMatch.exists, "the hero's count is missing")
-        // The chips: the card's hashtags first, then the admin's chips — as many
-        // whole ones as fit beside the button ("Politics" doesn't, on a 6.3" phone).
-        for chip in ["#PaperLeak2026", "#Delhi"] {
+        // The admin's chips, as many whole ones as fit beside the button
+        // ("Politics" doesn't, on a 6.3" phone).
+        for chip in ["#PaperLeak", "#Delhi"] {
             XCTAssertTrue(app.staticTexts[chip].firstMatch.exists, "the hero has no \(chip) chip")
         }
         XCTAssertTrue(app.staticTexts["Rising in India"].firstMatch.exists, "no Rising in India header")
@@ -1735,6 +1735,9 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.staticTexts["Nifty ends 220 pts down; Infosys & TCS lead the selloff in IT basket."].firstMatch.exists,
                       "no News hero 2")
         XCTAssertTrue(text(ignoringCase: "Markets").exists, "News hero 2's badge is missing")
+        for chip in ["Education", "Reuters", "Finance", "Mint"] {
+            XCTAssertTrue(app.staticTexts[chip].firstMatch.exists, "a News hero has no \(chip) chip")
+        }
         XCTAssertTrue(app.staticTexts["More stories"].firstMatch.exists, "no More stories header")
         XCTAssertTrue(text(ignoringCase: "The Hindu · 3h").exists, "the first story's source is missing")
         sleep(1)

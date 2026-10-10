@@ -31,7 +31,7 @@ psql -U postgres -h localhost "$DB" -qc "
    WHERE content ~ '#(PaperLeak2026|INDvsAUS|GPT6|ZeptoIPO|Diwali2026)'"
 
 card() { curl -sf -X POST $API/admin/hero-cards -H "$J" -H "Authorization: Bearer $ADMIN_TOKEN" -d "$1" >/dev/null; }
-card '{"slot":"trending_hero","kind":"topic_broadcast","badge_label":"Live · Delhi","badge_color":"blue","headline":"Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained.","hashtag":"#PaperLeak2026 #Delhi","chips":["Politics"],"post_count":19200,"cta_label":"View →"}'
+card '{"slot":"trending_hero","kind":"topic_broadcast","badge_label":"Live · Delhi","badge_color":"blue","headline":"Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained.","hashtag":"#PaperLeak2026 #Delhi","chips":["#PaperLeak","#Delhi","Politics"],"post_count":19200,"cta_label":"View →"}'
 card '{"slot":"news_hero_1","kind":"topic_broadcast","badge_label":"Breaking","badge_color":"blue","headline":"CBSE cancels Class 12 physics exam nationwide after paper leak claims.","hashtag":"#PaperLeak2026","chips":["Education","Reuters"],"post_count":42,"cta_label":"Read Now →"}'
 card '{"slot":"news_hero_2","kind":"external_article","badge_label":"Markets","badge_color":"dark","headline":"Nifty ends 220 pts down; Infosys & TCS lead the selloff in IT basket.","article_url":"https://www.livemint.com/market","article_source":"Mint","chips":["Finance","Mint"],"post_count":87,"cta_label":"Read Now →"}'
 card '{"slot":"news_feature_1","kind":"external_article","badge_label":"The Hindu · 3h","headline":"India–Myanmar defence dialogue in Guwahati.","article_url":"https://www.thehindu.com/","article_source":"The Hindu","post_count":28,"cta_label":"Read →"}'

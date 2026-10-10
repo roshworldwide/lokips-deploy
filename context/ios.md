@@ -267,8 +267,9 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
   under the tabs, fading into the page), `SearchHeroCard` (18pt corners, 1.5pt
   #7DD3FC border, blue shadow; badge pill #0284C7 / #0C4A6E / #DC2626 with a
   white dot that pulses for "live"/"breaking"; 18pt bold headline, 2 lines;
-  `cardTags` chips — the card's hashtags first, then its chips, as many WHOLE
-  ones as fit beside the #1D9BF0 CTA), `SearchTrendRow` / `SearchFeatureRow`
+  `cardTags` chips — the admin's `chips`, or the card's hashtags when it has
+  none (web/Android put the hashtags first; the mock shows chips alone), as
+  many WHOLE ones as fit beside the #1D9BF0 CTA), `SearchTrendRow` / `SearchFeatureRow`
   (12pt uppercase kickers with 0.1em tracking, #EFF3F4 full-bleed hairlines,
   48×24 sparkline), `SearchSectionHeader`. Search bar (40pt pill, "Search
   people, topics, AI tools") and text-only tabs (17pt, ink when selected, a
