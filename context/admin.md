@@ -47,10 +47,11 @@ Vercel: project **`lokips-admin`** (team `lokips`, created 2026-10-10,
 detected as TanStack Start), deployed with the CLI like `web/` —
 `vercel deploy --prod` from this directory (see [deploy.md](deploy.md) for the
 commit-author rule). Live at `https://lokips-admin.vercel.app`;
-`admin.lokips.com` is attached but needs `A admin.lokips.com 76.76.21.21` at
-lokips.com's (third-party) DNS. The only env var is
-`VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — **the `/api/v1` is
-required** (the handoff's text omits it; the panel appends `/admin/...`).
+`admin.lokips.com` is live (DNS `A admin.lokips.com 76.76.21.21` at lokips.com's
+third-party DNS). The only env var is `VITE_LOKIPS_API_URL`; `src/api.ts`
+appends `/api/v1` when it's missing, because the handoff's example
+(`https://api.lokips.com`) omits it and on 2026-10-10 someone set exactly that,
+404ing every call ("route GET /admin/me not found").
 `VITE_*` is baked in at build time: redeploy after changing it. `vercel link`
 appends `.vercel` and `.env*` to this `.gitignore` — drop that; `.env*` would
 hide `.env.example`. The handoff says commercial use needs Vercel **Pro**.

@@ -717,10 +717,13 @@ export default function Auth() {
       </div>;
   }
   return <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#0F1419] items-center justify-center p-4 relative">
+      {/* This page IS lokips.com/ for a signed-out visitor (and for Google,
+          which renders it), so it carries the homepage's title and canonical. */}
       <SEO
-        title="Web Network Social Platform"
-        description="Connect with innovators, discover cutting-edge tools, websites, and projects on the Web Network."
-        keywords="lokips, ai tools, social network, web network, innovators, marketplace"
+        title="Creator Social Network, Opinions & AI Tools"
+        description="Lokips is the social network for creators: post and follow, share anonymous opinions on trending topics, watch clips and discover AI tools. Free on web, Android and iOS."
+        keywords="lokips, social network, creators, opinions, clips, ai tools, india"
+        canonical="https://lokips.com/"
       />
       {/* Company Account Button - Top Right */}
       <button 
@@ -738,14 +741,15 @@ export default function Auth() {
           <img src="/lokips-logo.jpg" alt="Lokips" style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.2)', transformOrigin: 'center', display: 'block' }} />
         </div>
         
-        {/* Company Name */}
-        <p className="text-xl font-semibold mb-8 text-[#0F1419]">Lokips</p>
-        
+        {/* Company Name — the page's h1 (the brand is what people search for);
+            the tags below changed level only, the classes keep the look. */}
+        <h1 className="text-xl font-semibold mb-8 text-[#0F1419]">Lokips</h1>
+
         {/* Tagline */}
-        <h1 className="text-4xl sm:text-5xl font-extrabold leading-tight mb-4 tracking-tight text-[#0F1419]">It Starts Here</h1>
-        
+        <h2 className="text-4xl sm:text-5xl font-extrabold leading-tight mb-4 tracking-tight text-[#0F1419]">It Starts Here</h2>
+
         {/* Subtitle */}
-        <h2 className="text-2xl font-bold mb-8 text-[#0F1419]">Join Now.</h2>
+        <p className="text-2xl font-bold mb-8 text-[#0F1419]">Join Now.</p>
         
         <div className="w-full flex flex-col items-center">
           {/* Google Sign Up */}
@@ -843,12 +847,19 @@ export default function Auth() {
       </div>
       
       {/* Footer */}
-      <div className="w-full flex flex-wrap justify-center gap-x-4 gap-y-2 p-4 text-[13px] text-[#536471] mt-auto">
-        <span className="hover:underline cursor-pointer" onClick={() => window.open('https://about.lokips.com', '_blank')}>About</span>
-        <span className="hover:underline cursor-pointer" onClick={() => window.open('https://about.lokips.com', '_blank')}>Terms of Service</span>
-        <span className="hover:underline cursor-pointer" onClick={() => window.open('https://about.lokips.com', '_blank')}>Privacy Policy</span>
-        <span>© 2026 Lokips</span>
-      </div>
+      {/* Real <a href> links (crawlers don't follow onClick), and one line
+          saying what Lokips is — the only product text on this page. */}
+      <footer className="w-full p-4 text-[13px] text-[#536471] mt-auto text-center">
+        <p className="mb-2">Lokips is the social network for creators: posts, anonymous opinions, clips and an AI tools marketplace.</p>
+        <nav className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+          <a className="hover:underline" href="https://about.lokips.com/" target="_blank" rel="noopener">About</a>
+          <a className="hover:underline" href="https://about.lokips.com/terms" target="_blank" rel="noopener">Terms of Service</a>
+          <a className="hover:underline" href="https://about.lokips.com/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+          <a className="hover:underline" href="https://apps.apple.com/in/app/lokips/id6795841896" target="_blank" rel="noopener">App Store</a>
+          <a className="hover:underline" href="https://play.google.com/store/apps/details?id=com.lokips.app" target="_blank" rel="noopener">Google Play</a>
+          <span>© 2026 Lokips</span>
+        </nav>
+      </footer>
       {/* SIGN IN MODAL */}
       {showLoginModal && <Modal onClose={handleCloseModal}>
           <div className="max-w-[300px] mx-auto w-full flex flex-col h-full">

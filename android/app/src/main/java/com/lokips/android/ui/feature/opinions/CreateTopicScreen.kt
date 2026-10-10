@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -107,15 +112,15 @@ class CreateTopicViewModel @Inject constructor(
 /**
  * "Create a Topic" (iOS `CreateTopicView`): the logo (tap to pick), the
  * `L.` name and the description in hairline fields, and a full-width blue
- * "Create Topic" at the end. Light-only, like iOS. Only the creator can
- * delete a topic later, from its thread.
+ * "Create Topic" at the end. Only the creator can delete a topic later,
+ * from its thread.
  */
 @Composable
 fun CreateTopicScreen(
     onBack: () -> Unit,
     onCreated: () -> Unit,
     vm: CreateTopicViewModel = hiltViewModel(),
-) = OpinionsLight {
+) {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val context = LocalContext.current
@@ -156,7 +161,13 @@ fun CreateTopicScreen(
     }
     val field = RoundedCornerShape(12.dp)
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    // enableEdgeToEdge() makes adjustResize a no-op, so the form pads for the keyboard itself (as PostDetailScreen does).
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+    ) {
         OpinionsBar(leading = { BackButton(onBack) }, title = { BarTitle("Create a Topic") })
 
         Column(
@@ -240,7 +251,7 @@ fun CreateTopicScreen(
                     .fillMaxWidth()
                     .height(48.dp)
                     .clip(LokipsShapes.pill)
-                    .background(if (canCreate || ui.saving) colors.blue else colors.blue.copy(alpha = 0.4f))
+                    .background(if (canCreate || ui.saving) colors.blue else colors.blueDisabled)
                     .clickable(enabled = canCreate, role = Role.Button) {
                         vm.create(slug, description, logo) { msg -> toast.show(msg) }
                     },

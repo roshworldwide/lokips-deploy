@@ -6,7 +6,7 @@ import { optionalUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseQuery } from '../lib/validate.js';
 import { decoratePosts, publishedSql, authorActiveSql, VIDEO_SQL, THREAD_HEAD_SQL } from './posts.routes.js';
 import { decorateTool, type ToolRow } from './tools.routes.js';
-import { publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
+import { extractHashtags, publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 
 const SearchQuery = z
   .object({
@@ -21,7 +21,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const q = parseQuery(req, SearchQuery);
     const term = q.q.replace(/[%_]/g, '');
     const like = `%${term}%`;
-    const tag = term.startsWith('#') ? term.slice(1).toLowerCase() : term.toLowerCase();
+    // Every #tag in the query ("#Delhi #JantarMantar" — a curated Search card
+    // can carry several, and its tap searches them all), lowercased like
+    // post_hashtags; a plain word is its own tag.
+    const found = extractHashtags(term);
+    const tags = found.length ? found : [term.replace(/^#+/, '').toLowerCase()];
     const db = getDb();
     const viewer = tryCurrentUserId(req);
     const out: Record<string, unknown> = {};
@@ -61,13 +65,13 @@ const routes: FastifyPluginAsync = async (app) => {
       const rows = (await db
         .prepare(
           `SELECT p.* FROM posts p
-             JOIN post_hashtags h ON h.post_id = p.id
-            WHERE h.tag = ? AND p.deleted_at IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
+            WHERE EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))
+              AND p.deleted_at IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
             ORDER BY p.created_at DESC LIMIT ?`,
         )
-        .all(tag, q.limit)) as PostRow[];
+        .all(tags, q.limit)) as PostRow[];
       out.hashtagPosts = await decoratePosts(rows, viewer);
-      out.hashtag = tag;
+      out.hashtag = tags.join(' #');
     }
     if (q.type === 'all' || q.type === 'clips') {
       // Clips (Blank 65): video posts whose caption has the query as a
@@ -77,11 +81,11 @@ const routes: FastifyPluginAsync = async (app) => {
           `SELECT p.* FROM posts p
             WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
               AND ${THREAD_HEAD_SQL} AND ${VIDEO_SQL}
-              AND (p.content ILIKE ? OR EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ?))
+              AND (p.content ILIKE ? OR EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[])))
             ORDER BY p.impressions_count DESC, p.created_at DESC, p.id DESC
             LIMIT ?`,
         )
-        .all(like, tag, q.limit)) as PostRow[];
+        .all(like, tags, q.limit)) as PostRow[];
       out.clips = await decoratePosts(rows, viewer);
     }
     if (q.type === 'all' || q.type === 'tools') {

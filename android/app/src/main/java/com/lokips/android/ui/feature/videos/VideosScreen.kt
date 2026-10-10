@@ -335,14 +335,14 @@ private fun ReelPage(
                 onToggleLike,
             )
             RailButton(
-                Icons.Outlined.Repeat,
+                LokipsIcons.Repost,
                 CompactNumber.format(reel.reposts),
                 if (reel.reposted) LokipsTheme.colors.success else Color.White,
                 if (reel.reposted) "Undo repost" else "Repost clip",
                 onToggleRepost,
             )
             RailButton(LokipsIcons.Reply, CompactNumber.format(reel.comments), Color.White, "Replies", onComments)
-            RailButton(Icons.Outlined.Share, null, Color.White, "Share clip", onShare)
+            RailButton(LokipsIcons.Share, null, Color.White, "Share clip", onShare)
             RailButton(
                 if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Color.White,
                 if (muted) "Unmute clip" else "Mute clip",

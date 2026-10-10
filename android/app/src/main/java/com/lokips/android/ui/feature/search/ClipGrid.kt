@@ -99,11 +99,11 @@ private fun ClipTile(post: Post, onClick: () -> Unit) {
         // Clip badge, with a soft drop shadow so it reads on a white frame.
         Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 7.dp)) {
             Icon(
-                LokipsIcons.Clapperboard, null,
+                LokipsIcons.CirclePlay, null,
                 tint = Color.Black.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp).offset(x = 0.5.dp, y = 1.dp),
             )
-            Icon(LokipsIcons.Clapperboard, null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(LokipsIcons.CirclePlay, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
 
         // View count over a dark gradient, bottom-left.

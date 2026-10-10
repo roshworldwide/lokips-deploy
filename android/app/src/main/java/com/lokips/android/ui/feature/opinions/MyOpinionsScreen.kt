@@ -151,7 +151,7 @@ fun MyOpinionsScreen(
     )
 }
 
-/** Stateless body of [MyOpinionsScreen] — renderable headlessly (screenshot tests) with a mock state. Light-only, like iOS. */
+/** Stateless body of [MyOpinionsScreen] — renderable headlessly (screenshot tests) with a mock state. */
 @Composable
 internal fun MyOpinionsContent(
     ui: MyOpinionsViewModel.UiState,
@@ -163,7 +163,7 @@ internal fun MyOpinionsContent(
     onDelete: (Opinion) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit = {},
-) = OpinionsLight {
+) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         OpinionsBar(

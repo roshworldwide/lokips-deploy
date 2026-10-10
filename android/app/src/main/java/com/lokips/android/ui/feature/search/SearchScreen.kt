@@ -35,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -50,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +74,6 @@ import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
 import com.lokips.android.ui.app.LocalFeedStore
-import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
@@ -273,7 +270,7 @@ internal fun SearchContent(
         }
 
         TabBar(selected = ui.tab, onSelect = onSelectTab)
-        HorizontalDivider(color = colors.border)
+        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
 
         when (ui.tab) {
             SearchTab.TRENDING -> TrendingTab(
@@ -635,29 +632,31 @@ private fun SearchField(
     onVoice: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // The FrostGlass mock's bar (HeroCards.kt): 40dp pill, 18dp icon, 15sp placeholder.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+            .height(40.dp)
             .clip(LokipsShapes.pill)
             .background(colors.hover)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(start = 16.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (isSearching) {
-            CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+            CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
         } else {
-            Icon(Icons.Filled.Search, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.Search, null, tint = colors.muted, modifier = Modifier.size(18.dp))
         }
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) {
-                Text("Search for people, topics, or AI tools...", style = LokipsType.sans(16), color = colors.muted)
+                Text("Search people, topics, AI tools", style = LokipsType.sans(15), color = colors.muted, maxLines = 1)
             }
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                textStyle = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = colors.ink),
+                textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
                 cursorBrush = SolidColor(colors.blue),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -679,56 +678,37 @@ private fun SearchField(
     }
 }
 
-/** Trending | News | Clips — icon + label with an underline, like web's X-style tabs. */
+/** Trending | News | Clips — the FrostGlass mock's tabs: equal thirds, bold ink when selected, a fixed 60dp underline. */
 @Composable
 private fun TabBar(selected: SearchTab, onSelect: (SearchTab) -> Unit) {
     val colors = LokipsTheme.colors
-    Row(Modifier.fillMaxWidth().height(44.dp)) {
+    Row(Modifier.fillMaxWidth().height(48.dp)) {
         SearchTab.entries.forEach { tab ->
             val isSelected = selected == tab
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
                     .clickable(remember { MutableInteractionSource() }, null) { onSelect(tab) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        tab.icon,
-                        null,
-                        tint = if (isSelected) colors.blue else colors.muted,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        tab.label,
-                        style = LokipsType.sans(14, if (isSelected) FontWeight.Bold else FontWeight.Medium),
-                        color = if (isSelected) colors.blue else colors.muted,
+                Text(
+                    tab.label,
+                    style = LokipsType.sans(17, if (isSelected) FontWeight.Bold else FontWeight.SemiBold),
+                    color = if (isSelected) colors.ink else colors.muted,
+                )
+                if (isSelected) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .size(width = 60.dp, height = 3.dp)
+                            .background(colors.blue, LokipsShapes.pill),
                     )
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .padding(horizontal = 24.dp)
-                        .background(if (isSelected) colors.blue else Color.Transparent, LokipsShapes.pill),
-                )
             }
         }
     }
 }
-
-private val SearchTab.icon: ImageVector
-    get() = when (this) {
-        SearchTab.TRENDING -> Icons.AutoMirrored.Filled.TrendingUp
-        SearchTab.NEWS -> Icons.Filled.Newspaper
-        SearchTab.CLIPS -> LokipsIcons.Clapperboard
-    }
 
 // ─────────────────────────────── TRENDING ───────────────────────────────
 
@@ -760,33 +740,14 @@ private fun TrendingTab(
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
             if (hero != null) {
-                item(key = "card-hero") { HeroCardStack(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
+                item(key = "card-hero") { HeroBand(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
             }
             if (topics.isNotEmpty()) item(key = "header-rising") { SearchSectionHeader("Rising in India") }
             items(topics.size, key = { "tag-${topics[it].tag}" }) { index ->
-                TrendingRow(rank = index + 1, topic = topics[index], onOpenHashtag = onOpenHashtag)
+                val topic = topics[index]
+                TrendRow(rank = index + 1, topic = topic) { onOpenHashtag(topic.tag.removePrefix("#")) }
             }
         }
-    }
-}
-
-@Composable
-private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String) -> Unit) {
-    val colors = LokipsTheme.colors
-    Column {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onOpenHashtag(topic.tag.removePrefix("#")) }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            // "1 · Politics"; an older server's list has no categories.
-            Text("$rank · ${topic.category ?: "Trending"}", style = LokipsType.sans(12), color = colors.muted)
-            Text("#${topic.tag.removePrefix("#")}", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
-            Text(postsOnLokips(topic.count), style = LokipsType.sans(13), color = colors.muted)
-        }
-        HorizontalDivider(color = colors.border)
     }
 }
 
@@ -832,7 +793,7 @@ private fun NewsTab(
 
         else -> LazyColumn(Modifier.fillMaxSize()) {
             if (cards.heroes.isNotEmpty()) {
-                item(key = "card-heroes") { HeroCardStack(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
+                item(key = "card-heroes") { HeroBand(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
             }
             if (cards.features.isNotEmpty()) {
                 item(key = "header-more") { SearchSectionHeader("More stories") }

@@ -42,6 +42,8 @@ export interface TrendingRow {
   hashtag: string;
   post_count: number;
   category: string;
+  /** Posts per day for the last 7 days, oldest first; absent on an older server. */
+  spark?: number[];
 }
 
 /**

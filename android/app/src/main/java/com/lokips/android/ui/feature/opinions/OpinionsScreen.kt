@@ -199,7 +199,7 @@ fun OpinionsScreen(
     }
 }
 
-/** Stateless body of [OpinionsScreen] — Roborazzi-renderable with a mock state. Light-only, like iOS. */
+/** Stateless body of [OpinionsScreen] — Roborazzi-renderable with a mock state. */
 @Composable
 internal fun OpinionsContent(
     ui: OpinionsViewModel.UiState,
@@ -214,7 +214,7 @@ internal fun OpinionsContent(
     onSeen: (String) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit = {},
-) = OpinionsLight {
+) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -223,7 +223,7 @@ internal fun OpinionsContent(
                 leading = { IconButton(onClick = onOpenDrawer) { DrawerAvatar() } },
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Opinions", style = LokipsType.sans(22, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        Text("Opinions", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                         Text(
                             "Opinions are anonymous, under your opinion ID.",
                             style = LokipsType.sans(12),

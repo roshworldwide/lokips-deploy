@@ -59,4 +59,14 @@ describe('search clips', () => {
     await getDb().prepare('UPDATE posts SET impressions_count = 500 WHERE id = ?').run(popular.id);
     expect((await search('sunrise')).clips!.map((p) => p.id)).toEqual([popular.id, quiet.id]);
   });
+
+  it("a multi-hashtag query (a curated card's '#Delhi #JantarMantar') finds posts with ANY of them, any case", async () => {
+    const a = await post('Crowds in #delhi tonight', false);
+    const b = await post('Live from #JantarMantar', false);
+    await post('nothing to see #elsewhere', false);
+    const r = (await app.inject({ method: 'GET', url: `${BASE}/search?q=${encodeURIComponent('#Delhi #Jantarmantar')}&type=all` })).json() as {
+      hashtagPosts: Post[];
+    };
+    expect(new Set(r.hashtagPosts.map((p) => p.id))).toEqual(new Set([a.id, b.id]));
+  });
 });

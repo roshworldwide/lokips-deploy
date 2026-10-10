@@ -9,7 +9,7 @@ including resources), with the most tests of any client — **66 test files**.
 |---|---|---|
 | `applicationId` | `com.lokips.app` | `app/build.gradle.kts:47` |
 | `namespace` | `com.lokips.android` | `:32` |
-| `versionName` | `2.0.28` | `:51` |
+| `versionName` | `2.0.30` | `:51` |
 | `compileSdk` / `targetSdk` | 36 | `:33`, `:49` |
 | `minSdk` | 24 (Android 7.0) | `:48` |
 
@@ -81,6 +81,16 @@ uses the same lucide shapes. `LokipsIcons.Reply` (a rounded-rectangle bubble)
 is the reply icon everywhere — post and reply action bars, reels, reply
 notifications, DM "Replying to" — matching web's `ReplyIcon`.
 
+Since 2026-10-06 `SocialBottomBar` (now `internal`, with a `SocialTab`
+`selected`) also sits under the **Inbox** and the **Opinions home**, wired by
+`WithSocialBar` in `MainScaffold`: Home pops back to Social, the other tabs
+`popUpTo<SocialRoute>` so sections don't stack. Icons are all `LokipsIcons`:
+`Share` (box + up arrow), `Repost` (two chasing arrows) and `Megaphone` (Ads
+Office) replaced Material `Share`/`Repeat`/`WorkspacePremium`/`Campaign`; the
+clip badge uses `CirclePlay` (the nav's Clips icon; Search's tabs have no icons since 2026-10-10), not
+the old `Clapperboard`. Post bodies collapse behind "Show more" past **260**
+characters (was 140; web `Cards.tsx` and iOS `PostCardView.swift` match).
+
 The drawer (`ui/app/NavDrawer.kt`) is the primary nav. Its "More" dropdown
 uses the drawer rows' type (Inter 20 Medium, 24dp icons), and every
 `DropdownMenu` in the app is white/dark-surface because `LokipsTheme` sets
@@ -89,23 +99,25 @@ lavender (fixed 2026-10-04).
 
 **Opinions** (`ui/feature/opinions/`) took Saved's row; Saved moved into the
 More dropdown. Its behaviour and copy come from the Opinions prototype
-(`OpinionsApp.tsx`, a Grok workspace); since 2026-10-04 its **look is the iOS
-reference's** (`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`),
-replacing the 2026-10-03 "app's own look". It is **light-only** like iOS: each
-screen body wraps itself in `OpinionsLight` (`LokipsTheme(darkTheme = false)`);
-`TopicCard` and `OpinionCard` don't, so on the profile and in Saved they follow
-the page (the status/nav-bar strips are MainScaffold's and still follow the
-system). Home (`OpinionsScreen`), the thread (`LTopicDetailScreen`, routed by
+(`OpinionsApp.tsx`, a Grok workspace). Its **cards are the iOS reference's**
+(`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`, 2026-10-04) but its
+**chrome is the Android app's** (also 2026-10-04): it follows the system theme
+like every other screen — the light-only `OpinionsLight` wrapper is gone, and
+`line` is `hover` in light, `border` in dark (dark `hover` is invisible on
+black). Home (`OpinionsScreen`), the thread (`LTopicDetailScreen`, routed by
 slug via `LTopicRoute`), `MyOpinionsScreen` and `CreateTopicScreen` use
-`OpinionsBar`, an iOS inline bar (leading item, centred title, trailing items,
-`line` hairline): drawer avatar + "My Opinions" capsule on home, blue "‹ Back"
-elsewhere. `LTopicCard.kt` mirrors the Swift pieces — `TopicMark`, `BtMark`
+`OpinionsBar`, the app's 48dp centred bar (leading item, centred 17sp title,
+trailing items, `border` hairline): drawer avatar + "My Opinions" capsule on
+home, the app's ink `ArrowBack` `IconButton` elsewhere. Share is the feed's
+`Icons.Outlined.Share`. `CreateTopicScreen` pads for the IME itself (see the
+edge-to-edge gotcha below). `LTopicCard.kt` mirrors the Swift pieces — `TopicMark`, `BtMark`
 (FNV-1a over iOS's 5 colours, since Swift's `hashValue` isn't stable),
 `BlackPill`, `OutlinePill` — and SwiftUI styles map to Inter sp (.headline 17
 semibold, .body 17, .subheadline 15, .caption 12). Blank 65 C holds: votes are
 **outline triangles** (`VoteIcons`, SF Symbols' `arrowtriangle.*`; the thread
 bar's decorative pair is filled), 12dp apart with the views 24dp after; the
-compose sheet pins topic, "Writing in …" and `OpinionIdentityLine` (the draft's
+compose sheet (a `surface` card; its bar is ComposePostScreen's — ✕, title,
+blue "Post" pill, `blueDisabled` until there's text) pins topic, "Writing in …" and `OpinionIdentityLine` (the draft's
 `BtMark`, "You'll appear as <opinion ID>" / "Anonymous to others, always.", the
 session's `opinionId` standing in until `GET /opinions/me` answers) above the
 outlined editor, which takes focus on open.
@@ -135,16 +147,22 @@ The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
 existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.
 
+**2026-10-07 fixes:** `ConversationScreen`'s `LazyListState` is born at the last item (no visible scroll-down on open); the Inbox's loading/empty states are `weight(1f)` so the bar stays pinned; `TopicCard` shrinks long names (up to 3 lines) and shows a small `@handle`; the feed's `PostMediaGallery` keeps the poster under the live `PlayerView` (transparent shutter) so scrolling never shows black.
+
 ## Search
 
 Browse tabs stay Trending | News | Clips (`ui/feature/search/SearchScreen.kt`).
 Since 2026-10-10 the first two carry the **admin-curated cards** published from
-the Lokips Admin panel (composables in `HeroCards.kt`). The handoff's
-"FrostGlass" mock sets content and tap rules only; the **look is the app's**
-(2026-10-10, user: blend into the current UI) — `lokipsCard` surface, theme
-tokens only (badge: blue → `blue`, dark → `ink`, red → `error`), chips like the
-results' tab pills, the CTA like Search's Follow pill, rows like the Trending
-rows. No hardcoded colours; don't bring the sky band back.
+the Lokips Admin panel (composables in `HeroCards.kt`). They are drawn to the
+handoff's "Lokips FrostGlass PhoneFormat" mock **pixel for pixel in light
+mode** (user, 2026-10-10 — reversing the same day's "blend into the current
+UI"), with the same numbers as web `SearchHeroCards.tsx`: the sky band, the
+mock's badge/sky hexes, uppercase kickers (`cssText` sets CSS-style line
+heights), a 7-day sparkline per Trending row (`TrendingTopic.spark`, drawn by
+`sparkPoints` — `HeroCardsTest` pins it to web's cases), `#EFF3F4` hairlines
+(`LokipsColors.hairline`). The search field ("Search people, topics, AI
+tools", 40dp) and `TabBar` (17sp labels, no icons, a fixed 60dp underline)
+follow the mock too. Dark mode keeps the theme tokens and dims the sky.
 
 - **Trending** reads `GET /trending` → `{ hero, list }`: the hero card (if one
   is live), then "Rising in India" — `/trending/topics`'
@@ -181,6 +199,11 @@ deliberately non-defaulted — a `= {}` default is how the card shipped dead.
 `Dialog`; back or tap closes; no pinch-zoom): DM photos use it, and the profile
 avatar uses its `circular` variant (only when there is a photo).
 
+`ConversationScreen` polls every 6s. Its auto-scroll must target the LAST LIST
+ITEM (messages + date separators + "load older"), not `messages.size - 1` — that
+stopped short, so a polled-in message sat below the fold until you left and
+returned (fixed 2026-10-06).
+
 ## Auth & networking
 
 **Signup → email code.** `SignupScreen` (3 steps) hands over to the root
@@ -213,7 +236,7 @@ artifacts.
 
 ## Gotchas
 
-- **The Android app is ahead of iOS** (`2.0.28` vs `1.0.14`) and the downloads
+- **The Android app is ahead of iOS** (`2.0.30` vs `1.0.14`) and the downloads
   page advertises `1.0.19`. Three independent version lines — see
   [downloads.md](downloads.md) when shipping an APK.
 - **Response-shape changes break shipped installs.** Same constraint as iOS:

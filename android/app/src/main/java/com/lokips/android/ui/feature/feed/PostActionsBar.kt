@@ -59,7 +59,7 @@ fun PostActionsBar(
         Action(LokipsIcons.Reply, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
 
         Action(
-            icon = Icons.Filled.Repeat,
+            icon = LokipsIcons.Repost,
             count = post.reposts,
             tint = if (post.isReposted) colors.success else colors.muted,
             iconSize = iconSize, countSize = countSize,
@@ -74,7 +74,7 @@ fun PostActionsBar(
             contentDescription = "Like",
         ) { store.toggleLike(post.id) }
 
-        Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
+        Action(LokipsIcons.Share, null, colors.muted, iconSize, countSize, "Share") {
             // Plain link only — the Lokips logo/preview comes from the link's
             // Open Graph unfurl, not extra app-side text (client spec 2026-08-14).
             ShareLinks.send(context, ShareLinks.post(post.id))

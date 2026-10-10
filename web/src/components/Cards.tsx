@@ -411,7 +411,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
               alt={safeTool.name}
               className={
                 safeTool.imageUrl.includes('google.com/s2/favicons')
-                  ? 'w-full h-full object-contain p-6 sm:p-8'
+                  ? 'w-full !h-full object-contain p-2'
                   : 'w-full h-full object-cover'
               }
               loading="lazy"
@@ -419,7 +419,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                 const img = e.currentTarget;
                 if (!img.src.endsWith('/placeholder.svg')) {
                   img.src = '/placeholder.svg';
-                  img.className = 'w-full h-full object-contain p-6 sm:p-8 opacity-50';
+                  img.className = 'w-full h-full !h-full object-contain p-2 opacity-50';
                 }
               }}
             />
@@ -1078,9 +1078,9 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
         <CardContent className="px-3 py-0 pb-3">
           {/* Post Content with Character Limit */}
           <div className="linkedin-body-lg text-foreground whitespace-pre-wrap">
-            {post.content.length > 140 && !showFullContent ? (
+            {post.content.length > 260 && !showFullContent ? (
               <>
-                {renderContentWithHashtags(post.content.substring(0, 140), navigate)}...
+                {renderContentWithHashtags(post.content.substring(0, 260), navigate)}...
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1094,7 +1094,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
             ) : (
               <>
                 {renderContentWithHashtags(post.content, navigate)}
-                {post.content.length > 140 && showFullContent && (
+                {post.content.length > 260 && showFullContent && (
                   <button
                     onClick={() => setShowFullContent(false)}
                     className="text-primary hover:underline ml-2 font-medium"

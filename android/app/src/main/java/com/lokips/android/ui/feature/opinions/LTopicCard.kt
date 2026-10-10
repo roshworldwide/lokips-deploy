@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.opinions
 
+import com.lokips.android.ui.components.LokipsIcons
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
@@ -21,14 +22,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBackIos
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -61,30 +63,26 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /*
- * Opinions building blocks, drawn as the iOS reference draws them
- * (`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`, client 2026-10-04:
- * "design of opinion is different from what was sent and in iOS"). This
- * replaces the 2026-10-03 "app's own look". Behaviour is unchanged.
+ * Opinions building blocks. The cards keep the iOS reference's layout
+ * (`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`, client 2026-10-04);
+ * the chrome around them is the Android app's own (2026-10-04): it follows the
+ * system theme, backs out with the arrow every other screen uses, shares with
+ * the feed's share glyph, and the compose sheet closes with ✕ and posts with
+ * the composer's blue pill.
  *
- * Colours are iOS's `LokipsColor`, which is the light token set: ink, muted,
- * blue, danger (`error`), line (`hover`, #EFF3F4) and wash. SwiftUI text
- * styles map to sp at the default Dynamic Type size: .title2 22, .title3 20,
- * .headline 17 semibold, .body 17, .subheadline 15, .caption 12, .caption2 11.
+ * SwiftUI text styles map to sp at the default Dynamic Type size: .title2 22,
+ * .title3 20, .headline 17 semibold, .body 17, .subheadline 15, .caption 12,
+ * .caption2 11.
  */
 
-/** iOS `LokipsColor.line` (#EFF3F4) — the light `hover` token; card and bar hairlines. */
-internal val LokipsColors.line: Color get() = hover
+/**
+ * iOS `LokipsColor.line` (#EFF3F4, the light `hover`) — card hairlines and
+ * field outlines. Dark `hover` is nearly the page's black, so dark uses `border`.
+ */
+internal val LokipsColors.line: Color get() = if (isDark) border else hover
 
 /** iOS `LokipsColor.wash` — tint behind a focused opinion (a shared link, or "My Opinions" → thread). */
 internal val LokipsColors.blueWash: Color get() = if (isDark) blue.copy(alpha = 0.14f) else Color(0xFFE8F5FD)
-
-/**
- * Opinions is light-only, as on iOS (MainTabView forces the window light while
- * it's up). The screens wrap themselves in this; [TopicCard] and [OpinionCard]
- * don't, so on the profile and in Saved they follow the page they sit on.
- */
-@Composable
-internal fun OpinionsLight(content: @Composable () -> Unit) = LokipsTheme(darkTheme = false, content = content)
 
 /**
  * Topics deleted in this process. The profile's L.Topics tab loads once per
@@ -241,9 +239,10 @@ internal fun OutlinePill(text: String, onClick: () -> Unit) {
 }
 
 /**
- * An iOS inline navigation bar: leading item, a centred title, trailing items,
- * and the `line` hairline under it. Like UIKit, the title is centred on the
- * bar when it fits and slides over when one side is wider.
+ * The app's centred top bar (Inbox, Web Network, Companies): leading item, a
+ * centred title, trailing items, a 48dp row and the `border` hairline under
+ * it. The title is centred on the bar when it fits and slides over when one
+ * side is wider.
  */
 @Composable
 internal fun OpinionsBar(
@@ -257,7 +256,7 @@ internal fun OpinionsBar(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { trailing() }
             Box { title() }
         },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
     ) { measurables, c ->
         val loose = c.copy(minWidth = 0, minHeight = 0)
         val lead = measurables[0].measure(loose)
@@ -272,41 +271,19 @@ internal fun OpinionsBar(
             t.place(x, (h - t.height) / 2)
         }
     }
-    HorizontalDivider(color = LokipsTheme.colors.line)
+    HorizontalDivider(color = LokipsTheme.colors.border)
 }
 
-/** The bar's centred title — iOS `.navigationTitle` inline: headline, ink, one line. */
+/** The bar's centred title — the app's bar title: 17 semibold, ink, one line. */
 @Composable
 internal fun BarTitle(text: String) {
     Text(text, style = LokipsType.sans(17, FontWeight.SemiBold), color = LokipsTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** iOS's back button: blue chevron and "Back" (the screen before has no title of its own). */
+/** The app's back button (Post, Messages, Payouts…): an ink arrow in a 48dp touch target. */
 @Composable
 internal fun BackButton(onBack: () -> Unit) {
-    val blue = LokipsTheme.colors.blue
-    Row(
-        Modifier.clip(LokipsShapes.pill).clickable(onClickLabel = "Back", role = Role.Button, onClick = onBack).padding(horizontal = 6.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBackIos, null, tint = blue, modifier = Modifier.size(18.dp))
-        Text("Back", style = LokipsType.sans(17), color = blue)
-    }
-}
-
-/** A text button in a bar — iOS toolbar "Cancel" / "Post opinion". */
-@Composable
-internal fun BarTextButton(text: String, enabled: Boolean = true, bold: Boolean = false, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Text(
-        text,
-        style = LokipsType.sans(17, if (bold) FontWeight.SemiBold else FontWeight.Normal),
-        color = if (enabled) colors.blue else colors.muted.copy(alpha = 0.5f),
-        modifier = Modifier
-            .clip(LokipsShapes.pill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-    )
+    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = LokipsTheme.colors.ink) }
 }
 
 /** iOS's plain muted empty-state line ("No L.Topics yet.") — body size, centred. */
@@ -353,9 +330,9 @@ private fun GlyphButton(icon: ImageVector, label: String, tint: Color, onClick: 
     )
 }
 
-/** `square.and.arrow.up` — copies the link (ShareLinks), as web does. */
+/** The feed's share glyph — copies the link (ShareLinks), as web does. */
 @Composable
-internal fun ShareButton(tint: Color, onClick: () -> Unit) = GlyphButton(Icons.Outlined.IosShare, "Share", tint, onClick)
+internal fun ShareButton(tint: Color, onClick: () -> Unit) = GlyphButton(LokipsIcons.Share, "Share", tint, onClick)
 
 /** `bookmark` / `bookmark.fill` — blue once saved, [tint] otherwise. */
 @Composable
@@ -408,20 +385,25 @@ fun TopicCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TopicMark(topic.name, topic.logo)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(topic.name, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.blue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // Long names shrink to fit instead of hiding behind an ellipsis.
+                        val nameSp = when { topic.name.length <= 20 -> 17; topic.name.length <= 32 -> 15; topic.name.length <= 48 -> 13; else -> 12 }
+                        Text(topic.name, style = LokipsType.sans(nameSp, FontWeight.SemiBold), color = colors.blue, maxLines = 3)
                         Text(
                             "${opinionsLabel(topic.opinionCount)} · ${topicCreatedLabel(topic.createdAt)}",
-                            style = LokipsType.sans(15),
+                            style = LokipsType.sans(12),
                             color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (topic.creatorHandle.isNotEmpty()) {
                         Text(
-                            "by (@${topic.creatorHandle})",
-                            style = LokipsType.sans(15, FontWeight.Bold),
+                            "@${topic.creatorHandle}",
+                            style = LokipsType.sans(11),
                             color = colors.blue,
                             maxLines = 1,
-                            modifier = Modifier.padding(start = 8.dp).clickable(noRipple, null) { onOpenCreator(topic.creatorHandle) },
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 80.dp).padding(start = 4.dp).clickable(noRipple, null) { onOpenCreator(topic.creatorHandle) },
                         )
                     }
                 }

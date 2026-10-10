@@ -30,6 +30,18 @@ via `lib/og/bots.ts`, fetches the real entity from the backend
 Real browsers are never touched — `isBot()` is a synchronous, no-I/O check that
 returns immediately for ~99.9% of traffic.
 
+**SEO (2026-10-10).** Search engines and AI search crawlers (DuckDuckBot,
+Baiduspider, Yandex*, PetalBot, OAI-SearchBot, PerplexityBot, ClaudeBot, …) are
+in `bots.ts` too — a match is also what keeps a crawler's *phone* UA (Googlebot
+Smartphone) from being 302'd to an app store, which would hide the site from
+mobile-first indexing. The meta document now carries `robots`, schema.org
+JSON-LD (`ProfilePage` / `SocialMediaPosting` / `SoftwareApplication`) marked
+**registration-walled** (`isAccessibleForFree: false` on `.lk-gated` —
+humans must sign in to see the same content, so this is what keeps it from
+reading as cloaking), an h1 without the "| Lokips" suffix, and a link home. An
+entity that doesn't resolve still gets a preview card but `noindex` (no soft
+404s). JSON-LD escapes `<` — the description is user text.
+
 > **There is deliberately no `matcher` config.** Vercel compiles `matcher`
 > through path-to-regexp, which doesn't reliably handle the `/@:rest*` shape
 > (a literal `@` glued straight onto a param with no `/`) — the same matcher

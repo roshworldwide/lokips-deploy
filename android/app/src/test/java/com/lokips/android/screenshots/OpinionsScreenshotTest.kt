@@ -35,8 +35,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Headless renders of the Opinions screens for side-by-side review with the iOS
- * reference (`OpinionsViews.swift`). Opinions is light-only like iOS, so the
- * `_dark` captures (a dark app theme around it) must still come out light.
+ * reference (`OpinionsViews.swift`). Since 2026-10-04 Opinions follows the app
+ * theme, so the `_dark` captures come out dark.
  */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)

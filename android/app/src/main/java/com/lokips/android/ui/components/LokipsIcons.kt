@@ -28,15 +28,23 @@ object LokipsIcons {
     /** Play triangle in a circle — Clips (the bottom bar and the drawer). */
     val CirclePlay: ImageVector by lazy { stroked("CirclePlay", CIRCLE, "M10 8l6 4-6 4z") }
 
-    /** Clapperboard — the Search "Clips" tab and the clip badge on grid tiles (web's lucide `Clapperboard`). */
-    val Clapperboard: ImageVector by lazy {
+    /** Open box with an arrow rising out of it — Share (lucide `Share`, the iOS share glyph). */
+    val Share: ImageVector by lazy {
+        stroked("Share", "M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8", "m16 6-4-4-4 4", "M12 2v13")
+    }
+
+    /** Two chasing arrows — Repost (lucide `Repeat2`). */
+    val Repost: ImageVector by lazy {
         stroked(
-            "Clapperboard",
-            "M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z",
-            "m6.2 5.3 3.1 3.9",
-            "m12.4 3.4 3.1 4",
-            "M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+            "Repost",
+            "m2 9 3-3 3 3", "M13 18H7a2 2 0 0 1-2-2V6",
+            "m22 15-3 3-3-3", "M11 6h6a2 2 0 0 1 2 2v10",
         )
+    }
+
+    /** Megaphone — Ads Office (lucide `Megaphone`). */
+    val Megaphone: ImageVector by lazy {
+        stroked("Megaphone", "m3 11 18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6")
     }
 
     /** Up and down arrows in a circle — Opinions. */

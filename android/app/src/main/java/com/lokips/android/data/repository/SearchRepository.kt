@@ -56,7 +56,7 @@ class SearchRepository @Inject constructor(
     suspend fun trending(): TrendingPage =
         try {
             val r = apiCall(json) { api.searchTrending() }
-            TrendingPage(r.hero, r.list.map { TrendingTopic(it.hashtag.removePrefix("#"), it.postCount, it.category) })
+            TrendingPage(r.hero, r.list.map { TrendingTopic(it.hashtag.removePrefix("#"), it.postCount, it.category, it.spark) })
         } catch (_: ApiError) {
             TrendingPage(null, trendingTopics())
         }

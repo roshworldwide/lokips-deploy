@@ -25,12 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,12 +43,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -236,10 +240,10 @@ fun ComposeOpinionDialog(
 
 /**
  * The sheet inside [ComposeOpinionDialog]'s window — split out so it renders
- * headlessly. iOS's layout: "Cancel" / "Write your opinion" / "Post opinion"
- * in the bar, then the topic, "Writing in …" and who you'll appear as, all
- * pinned above the scrolling editor so the keyboard never covers them. The
- * editor is outlined (blue while focused), has a placeholder and a blue
+ * headlessly. The bar is the post composer's: ✕, "Write your opinion", and the
+ * blue "Post" pill. Under it the topic, "Writing in …" and who you'll appear
+ * as, all pinned above the scrolling editor so the keyboard never covers them.
+ * The editor is outlined (blue while focused), has a placeholder and a blue
  * caret, and takes focus when the sheet opens.
  */
 @Composable
@@ -251,7 +255,7 @@ internal fun ComposeOpinionSheet(
     onPost: (text: String, avatarSeed: String) -> Unit,
     modifier: Modifier = Modifier,
     initialText: String = "",
-) = OpinionsLight {
+) {
     val colors = LokipsTheme.colors
     var text by remember { mutableStateOf(initialText) }
     var truncated by remember { mutableStateOf(false) }
@@ -270,16 +274,28 @@ internal fun ComposeOpinionSheet(
         modifier
             .fillMaxWidth()
             .padding(8.dp)
-            .background(colors.background, LokipsShapes.card),
+            // `surface`, like the app's other dialogs: white in light, and in dark it stands off the scrim.
+            .background(colors.surface, LokipsShapes.card),
     ) {
         OpinionsBar(
-            leading = { BarTextButton("Cancel", onClick = onDismiss) },
+            leading = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = colors.ink) } },
             title = { BarTitle("Write your opinion") },
             trailing = {
-                if (posting) {
-                    CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.padding(horizontal = 12.dp).size(20.dp))
-                } else {
-                    BarTextButton("Post opinion", enabled = canPost, bold = true) { onPost(text, avatarSeed) }
+                // ComposePostScreen's "Post" pill: blue, the disabled blue until there's text, a spinner while posting.
+                Box(
+                    Modifier
+                        .padding(end = 8.dp)
+                        .clip(LokipsShapes.pill)
+                        .background(if (canPost || posting) colors.blue else colors.blueDisabled)
+                        .clickable(enabled = canPost && !posting, role = Role.Button) { onPost(text, avatarSeed) }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (posting) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    } else {
+                        Text("Post", style = LokipsType.sans(14, FontWeight.SemiBold), color = Color.White)
+                    }
                 }
             },
         )

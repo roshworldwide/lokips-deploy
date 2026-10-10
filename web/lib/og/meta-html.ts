@@ -16,8 +16,28 @@ function escapeHtml(s: string): string {
  * the request ever reaches the React app; a human opening the same URL never
  * receives this (see lib/og/bots.ts).
  */
-export function renderMetaHtml(entity: OgEntity, canonicalUrl: string, imageUrl: string): string {
+/**
+ * schema.org data for the page. People must sign in to see a profile, post or
+ * tool on Lokips, so the body is marked as registration-walled
+ * (`isAccessibleForFree: false` on `.lk-gated`) — Google's documented way to
+ * show crawlers gated content without it counting as cloaking.
+ */
+function jsonLd(entity: OgEntity, url: string, image: string): string {
+  const gated = { isAccessibleForFree: false, hasPart: { '@type': 'WebPageElement', isAccessibleForFree: false, cssSelector: '.lk-gated' } };
+  const data =
+    entity.kind === 'profile'
+      ? { '@type': 'ProfilePage', url, ...gated, mainEntity: { '@type': 'Person', name: entity.title, description: entity.description, image, alternateName: entity.badge } }
+      : entity.kind === 'post'
+        ? { '@type': 'SocialMediaPosting', url, headline: entity.title, text: entity.description, image, ...gated }
+        : { '@type': 'SoftwareApplication', url, name: entity.title, description: entity.description, image, applicationCategory: 'WebApplication', ...gated };
+  // `<` escaped so user text can never close the <script> early.
+  return JSON.stringify({ '@context': 'https://schema.org', ...data }).replace(/</g, '\\u003c');
+}
+
+/** `notFound`: the entity didn't resolve — still a preview card, but never indexed (no soft 404s). */
+export function renderMetaHtml(entity: OgEntity, canonicalUrl: string, imageUrl: string, notFound = false): string {
   const title = escapeHtml(`${entity.title} | Lokips`);
+  const heading = escapeHtml(entity.title);
   const description = escapeHtml(entity.description);
   const url = escapeHtml(canonicalUrl);
   const image = escapeHtml(imageUrl);
@@ -29,7 +49,9 @@ export function renderMetaHtml(entity: OgEntity, canonicalUrl: string, imageUrl:
 <meta charset="UTF-8" />
 <title>${title}</title>
 <meta name="description" content="${description}" />
+<meta name="robots" content="${notFound ? 'noindex, follow' : 'index, follow, max-image-preview:large'}" />
 <link rel="canonical" href="${url}" />
+<script type="application/ld+json">${jsonLd(entity, canonicalUrl, imageUrl)}</script>
 
 <meta property="og:title" content="${title}" />
 <meta property="og:description" content="${description}" />
@@ -46,9 +68,9 @@ export function renderMetaHtml(entity: OgEntity, canonicalUrl: string, imageUrl:
 <meta name="twitter:image" content="${image}" />
 </head>
 <body>
-<h1>${title}</h1>
-<p>${description}</p>
-<p><a href="${url}">Open on Lokips</a></p>
+<h1>${heading}</h1>
+<div class="lk-gated"><p>${description}</p></div>
+<p><a href="${url}">Open on Lokips</a> · <a href="https://lokips.com/">Lokips — the social network for creators</a></p>
 </body>
 </html>
 `;

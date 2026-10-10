@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, TrendingUp, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2, Clapperboard } from 'lucide-react';
+import { Search, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2 } from 'lucide-react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { ROUTE_PATHS, Post } from '@/lib/index';
@@ -11,7 +11,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { searchAll } from '@/lib/api/search';
 import { adaptApiPost, fetchFeed, fetchNewsPosts } from '@/lib/api/posts';
 import { fetchSearchNews, fetchSearchTrending, type HeroCard, type TrendingRow } from '@/lib/api/trending';
-import { HeroStack, SearchFeatureRow, SearchHeroCard, openSearchCard, postsOnLokips } from '@/components/SearchHeroCards';
+import { HeroBand, SearchFeatureRow, SearchHeroCard, SearchSectionTitle, SearchTrendRow, openSearchCard } from '@/components/SearchHeroCards';
 import { adaptApiUser } from '@/hooks/useAuth';
 import { PostCard } from '@/components/Cards';
 import { ClipGrid, apiPostVideoUrl } from '@/components/feed/ClipGrid';
@@ -61,9 +61,9 @@ const SearchPage: React.FC = () => {
 
   // Tab configuration
   const tabs = [
-    { id: 'trending', label: 'Trending', icon: TrendingUp },
-    { id: 'news', label: 'News', icon: Newspaper },
-    { id: 'clips', label: 'Clips', icon: Clapperboard },
+    { id: 'trending', label: 'Trending' },
+    { id: 'news', label: 'News' },
+    { id: 'clips', label: 'Clips' },
   ];
 
   const openHashtag = (tag: string) => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(`#${tag}`)}`);
@@ -236,9 +236,9 @@ const SearchPage: React.FC = () => {
         return (
           <div>
             {trendingHero && (
-              <HeroStack>
+              <HeroBand>
                 <SearchHeroCard card={trendingHero} onOpen={() => openSearchCard(trendingHero, openHashtag)} />
-              </HeroStack>
+              </HeroBand>
             )}
             {trendingLoading ? (
               <div className="flex justify-center py-12">
@@ -250,22 +250,16 @@ const SearchPage: React.FC = () => {
                 <p className="text-xs mt-1">Trending topics appear as people post</p>
               </div>
             ) : (
-              <div className="space-y-1">
-                <h2 className="px-4 pt-3 pb-1 text-lg font-bold">Rising in India</h2>
+              <section>
+                <SearchSectionTitle>Rising in India</SearchSectionTitle>
                 {trendingTopics.map((topic) => (
-                  <button
+                  <SearchTrendRow
                     key={topic.hashtag}
-                    onClick={() => openHashtag(topic.hashtag.replace(/^#+/, ''))}
-                    className="w-full p-4 hover:bg-muted/50 rounded-lg transition-colors text-left"
-                  >
-                    <p className="text-sm text-muted-foreground mb-1">
-                      {topic.rank} · {topic.category}
-                    </p>
-                    <h3 className="font-bold text-lg">{topic.hashtag}</h3>
-                    <p className="text-sm text-muted-foreground">{postsOnLokips(topic.post_count)}</p>
-                  </button>
+                    row={topic}
+                    onOpen={() => openHashtag(topic.hashtag.replace(/^#+/, ''))}
+                  />
                 ))}
-              </div>
+              </section>
             )}
           </div>
         );
@@ -274,20 +268,18 @@ const SearchPage: React.FC = () => {
         return (
           <div>
             {newsCards.heroes.length > 0 && (
-              <HeroStack>
+              <HeroBand>
                 {newsCards.heroes.map((card) => (
                   <SearchHeroCard key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
                 ))}
-              </HeroStack>
+              </HeroBand>
             )}
             {newsCards.features.length > 0 && (
-              <section className="border-b border-border">
-                <h2 className="px-4 pt-3 pb-1 text-lg font-bold">More stories</h2>
-                <div className="divide-y divide-border">
-                  {newsCards.features.map((card) => (
-                    <SearchFeatureRow key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
-                  ))}
-                </div>
+              <section>
+                <SearchSectionTitle>More stories</SearchSectionTitle>
+                {newsCards.features.map((card) => (
+                  <SearchFeatureRow key={card.id} card={card} onOpen={() => openSearchCard(card, openHashtag)} />
+                ))}
               </section>
             )}
             {newsPosts.length === 0 && newsLoading ? (
@@ -338,9 +330,7 @@ const SearchPage: React.FC = () => {
             <p className="text-xs mt-1">Videos people post show up here as clips</p>
           </div>
         ) : (
-          <div className="-mx-4">
-            <ClipGrid posts={clips} />
-          </div>
+          <ClipGrid posts={clips} />
         );
 
       default:
@@ -366,23 +356,25 @@ const SearchPage: React.FC = () => {
       <div className="flex max-w-7xl mx-auto">
         {/* Main Content */}
         <div className="flex-1 lg:max-w-2xl lg:border-r lg:border-border">
-          <div className="p-4 space-y-6 mt-[64px] sm:mt-0">
+          {/* Search bar, tabs and the tab's sections follow the FrostGlass mock
+              (see SearchHeroCards.tsx); tabs and sections run edge to edge. */}
+          <div className="pt-4 pb-4 mt-[64px] sm:mt-0">
             {/* Search Bar with Real-time Results */}
-            <div className="relative search-container">
+            <div className="relative search-container mx-4">
               <form onSubmit={handleSearch}>
                 <div className="relative">
                   {isSearching
-                    ? <Loader2 className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-primary animate-spin z-10" />
-                    : <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted-foreground z-10" />
+                    ? <Loader2 className="absolute left-4 top-1/2 -translate-y-1/2 size-[18px] text-[#1D9BF0] animate-spin z-10" />
+                    : <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-[18px] text-[#536471] dark:text-muted-foreground z-10" />
                   }
                   <input
                     type="text"
-                    placeholder="Search for people, topics, or AI tools..."
+                    placeholder="Search people, topics, AI tools"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 py-3 bg-muted rounded-full border-0 focus:ring-2 focus:ring-primary focus:outline-none"
+                    className="h-10 w-full pl-[42px] text-[15px] text-[#0F1419] placeholder:text-[#536471] bg-[#EFF3F4] dark:bg-muted dark:text-foreground dark:placeholder:text-muted-foreground rounded-full border-0 focus:ring-2 focus:ring-[#1D9BF0] focus:outline-none"
                     style={{
-                      paddingRight: isSupported ? '56px' : '16px',
+                      paddingRight: isSupported ? '48px' : '16px',
                     }}
                   />
                   
@@ -401,7 +393,7 @@ const SearchPage: React.FC = () => {
                         startListening();
                       }
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center transition-all z-20 hover:bg-muted/80"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-all z-20 hover:bg-muted/80"
                     style={{
                       backgroundColor: isListening ? '#FF0000' : 'transparent',
                     }}
@@ -535,31 +527,25 @@ const SearchPage: React.FC = () => {
               )}
             </div>
 
-            {/* X.com Style Tab Navigation */}
-            <div className="border-b border-border">
-              <div className="flex overflow-x-auto scrollbar-hide">
-                {tabs.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveTab(tab.id as SearchTab)}
-                      className={cn(
-                        "flex items-center gap-2 px-8 py-4 text-sm font-medium transition-colors relative whitespace-nowrap",
-                        activeTab === tab.id
-                          ? "text-primary"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {tab.label}
-                      {activeTab === tab.id && (
-                        <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Tabs: equal thirds, bold ink when selected, a fixed 60px underline */}
+            <div className="mt-3 flex border-b border-[#EFF3F4] dark:border-border">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as SearchTab)}
+                  className={cn(
+                    "relative flex h-12 flex-1 items-center justify-center text-[17px] transition-colors whitespace-nowrap",
+                    activeTab === tab.id
+                      ? "font-bold text-[#0F1419] dark:text-foreground"
+                      : "font-semibold text-[#536471] hover:text-[#0F1419] dark:text-muted-foreground dark:hover:text-foreground"
+                  )}
+                >
+                  {tab.label}
+                  {activeTab === tab.id && (
+                    <span className="absolute bottom-0 left-1/2 h-[3px] w-[60px] -translate-x-1/2 rounded-full bg-[#1D9BF0]" />
+                  )}
+                </button>
+              ))}
             </div>
 
             {/* Tab Content */}
