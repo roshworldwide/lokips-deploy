@@ -2,7 +2,7 @@
 
 **Last verified:** 2026-09-27 · Native SwiftUI, iOS 17+, 197 Swift files / ~40k lines
 
-A shipped native app — not a wrapper around the web SPA. Version `1.0.18`
+A shipped native app — not a wrapper around the web SPA. Version `1.0.19`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
@@ -240,16 +240,17 @@ check Saved → Opinions by screenshot luminance);
 to its end and checks against the server that only on-screen rows were
 counted.
 
-## Search — admin cards (Admin Dev Handoff step 7, 2026-10-10)
+## Search — admin cards (Admin Dev Handoff §9, FrostGlass, 2026-10-11)
 
 Before a query Search is still Trending | News | Clips (Blank 65 — the
-handoff's design shows People; Clips stays). The two first tabs now carry the
+handoff's design shows People; Clips stays). The two first tabs carry the
 cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
 
 - **Trending** loads `GET /trending` (`SearchService.trending()`): the hero
-  (if any), then "Rising in India" — `"{rank} · {category}"`, `#tag`, "N
-  posts on Lokips" (`CompactNumber`). If the route
-  fails it falls back to `/trending/topics` (no hero; rows read "· Trending"),
+  (if any), then "Rising in India" — `"{rank} · {category}"`, `#Tag` (as
+  people write it, from the server), "N posts on Lokips" (`CompactNumber`)
+  and the row's 7-day `spark` as a sparkline. If the route fails it falls
+  back to `/trending/topics` (no hero; rows read "· Trending", no sparkline),
   so an older server still shows the list.
 - **News** loads `GET /news` (`newsCards()`) alongside `/posts/news`: the two
   heroes → "More stories" (the three article rows) → the #news posts,
@@ -257,21 +258,37 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
 - Both bodies are **snake_case** (they mirror the admin panel's contract,
   unlike the rest of /api/v1) — `HeroCard`, `TrendingRow`, `SearchTrending`,
   `SearchNewsCards` in `Models/SearchResults.swift` decode with CodingKeys,
-  leniently (unknown `badge_color` → blue, missing chips → []).
-- Views: `Features/Search/SearchHeroCards.swift` (`SearchHeroCard`,
-  `SearchHeroStack`, `SearchFeatureRow`). **The look is the app's, not the
-  handoff's "FrostGlass" mock** (2026-10-10, user: blend into the current UI):
-  `lokipsCard()`, `lokipsHover` chips, the `lokipsBlue` capsule CTA, the
-  pre-existing trending-row type; `badge_color` maps to the palette
-  (`heroBadgeFill`: blue → `lokipsBlue`, dark → `lokipsInk`, red →
-  `lokipsError`). The badge dot pulses only for a label containing
-  "live"/"breaking" (not under Reduce Motion).
-- A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag feed;
-  `external_article` → `SFSafariViewController` via `Utilities/InAppBrowser`
-  (also the Razorpay checkout's presenter now), **only** for an http(s) URL —
-  `HeroCard.safeArticleURL` re-checks what the server already enforced.
-  `SearchSessionCache` keeps both responses for its 30 s like the rest.
-  Tests: `LokipsiOSTests/SearchHeroCardTests`.
+  leniently (unknown `badge_color` → blue, missing chips → [], no `spark` → nil).
+- **The look is the handoff's "Lokips FrostGlass PhoneFormat" mock** in light
+  mode (user, 2026-10-11 — web and Android went the same way on 2026-10-10,
+  reversing the earlier "blend into the app" call), the same numbers as web
+  `SearchHeroCards.tsx` / Android `HeroCards.kt`:
+  `Features/Search/SearchHeroCards.swift` — `HeroBand` (the #E0F2FE sky wash
+  under the tabs, fading into the page), `SearchHeroCard` (18pt corners, 1.5pt
+  #7DD3FC border, blue shadow; badge pill #0284C7 / #0C4A6E / #DC2626 with a
+  white dot that pulses for "live"/"breaking"; 18pt bold headline, 2 lines;
+  `cardTags` chips — the card's hashtags first, then its chips, as many WHOLE
+  ones as fit beside the #1D9BF0 CTA), `SearchTrendRow` / `SearchFeatureRow`
+  (12pt uppercase kickers with 0.1em tracking, #EFF3F4 full-bleed hairlines,
+  48×24 sparkline), `SearchSectionHeader`. Search bar (40pt pill, "Search
+  people, topics, AI tools") and text-only tabs (17pt, ink when selected, a
+  60×3 underline) follow the mock in `SearchView` and `SearchResultsScreen`.
+  Dark mode keeps the theme and dims the sky (Android's values).
+- **The mock's CSS px are used as points.** Its HTML is laid out about 460px
+  wide, so a phone screenshot of it shows everything at ~80–88%; on a 6.1–6.3"
+  iPhone the app is that much larger and a long headline wraps sooner. A
+  denser look would need scaling the sections, not changing the numbers.
+- A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag results for
+  the WHOLE `hashtag` ("#Delhi #JantarMantar" finds either — `SearchService`
+  keeps the query's #s; until 2026-10-11 it dropped the first one, so only the
+  last tag was searched); `external_article` → `SFSafariViewController` via
+  `Utilities/InAppBrowser` (also the Razorpay checkout's presenter), **only**
+  for an http(s) URL — `HeroCard.safeArticleURL` re-checks what the server
+  already enforced. `SearchSessionCache` keeps both responses for its 30 s.
+- Tests: `LokipsiOSTests/SearchHeroCardTests` (decoding, `cardTags`,
+  `sparkPoints`, URLs); `NavBarVerifyTour.test_searchAdminCards` against a
+  local backend seeded with `tools/seed_search_cards.sh` (the mock's own
+  content; `TEST_RUNNER_NAVTOUR_THEME=dark` for dark).
 
 ## Gotchas
 
@@ -280,7 +297,7 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
 - **Response-shape changes in the backend break this app in the field.** It's a
   binary on user devices; you cannot redeploy it alongside the web app. Add
   fields, don't rename or remove them. See [monorepo.md](monorepo.md).
-- Version `1.0.18` here vs Android `2.0.29` — the two clients version
+- Version `1.0.19` here vs Android `2.0.29` — the two clients version
   independently and have diverged. Don't infer one from the other.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review

@@ -348,13 +348,15 @@ struct SearchResultsScreen: View {
         }
     }
 
+    /// The same bar as SearchView's (the FrostGlass mock's 40pt pill).
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.lokipsMuted)
-                .frame(width: 20, height: 20)
-            TextField("Search for people, topics, or AI tools...", text: $draft)
-                .font(LokipsFont.sans(16))
+                .frame(width: 18, height: 18)
+            TextField("Search people, topics, AI tools", text: $draft)
+                .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsInk)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -375,12 +377,14 @@ struct SearchResultsScreen: View {
                 .accessibilityLabel("Clear")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .frame(height: 40)
         .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private func runSearch() {

@@ -10,9 +10,12 @@ struct SearchService {
     func search(_ query: String, scope: SearchScope = .all, limit: Int = 20) async throws -> SearchResults {
         let q = query.trimmingCharacters(in: .whitespaces)
         let isHashtag = q.hasPrefix("#")
-        let effectiveQuery = isHashtag ? String(q.dropFirst()) : q
         // Clips match a #tag or the bare word alike, so they keep their scope.
         let effectiveScope: SearchScope = isHashtag && scope != .clips ? .hashtags : scope
+        // A #tag query goes with its #s: the server reads every #tag in it
+        // ("#Delhi #JantarMantar", a curated card's topic). Dropping the first
+        // # left that tag out (every server reads a leading # too).
+        let effectiveQuery = q
 
         return try await client.request(
             Endpoint(

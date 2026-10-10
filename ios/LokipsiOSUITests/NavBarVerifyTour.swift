@@ -379,7 +379,7 @@ final class NavBarVerifyTour: XCTestCase {
         // 04 — Search (the header's magnifying glass): bar gone; results carry
         // no Clubs section.
         app.buttons["feed-header-search"].firstMatch.tap()
-        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
+        let search = app.textFields["Search people, topics, AI tools"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8), "Search screen didn't open")
         assertBarHidden("Search")
         noMoreController("Search")
@@ -674,7 +674,7 @@ final class NavBarVerifyTour: XCTestCase {
     func test_followList_fromSearch() async throws {
         try await launchSignedIn()
         app.buttons["feed-header-search"].firstMatch.tap()
-        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
+        let search = app.textFields["Search people, topics, AI tools"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8), "Search screen didn't open")
         search.tap()
         search.typeText("priya\n")
@@ -692,7 +692,7 @@ final class NavBarVerifyTour: XCTestCase {
     // Needs the clips too: `tools/seed_clips.sh` after seed_navbar_tour.sh
     // (40 videos captioned "Clip N: … #cricket", every third "… #beach").
 
-    private let searchPlaceholder = "Search for people, topics, or AI tools..."
+    private let searchPlaceholder = "Search people, topics, AI tools"
 
     private func openSearch(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         app.buttons["feed-header-search"].firstMatch.tap()
@@ -1664,5 +1664,89 @@ final class NavBarVerifyTour: XCTestCase {
         shot("b71-video-3-back")
         XCTAssertFalse(samples.isEmpty, "the video card wasn't back on screen")
         XCTAssertEqual(blackSamples, 0, "the video card went blank black while its clip loaded")
+    }
+
+    // MARK: - Search admin cards (Admin Dev Handoff, FrostGlass mock)
+    // Seeds: seed_navbar_tour.sh + seed_search_cards.sh (the mock's content:
+    // hashtag posts over 7 days, the six cards published through
+    // /admin/hero-cards with a local ADMIN_TOKENS), then a backend restart so
+    // the categorizer has run.
+
+    private func text(ignoringCase label: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
+    }
+
+    /// Trending: the admin's hero, then "Rising in India" in the mock's order
+    /// with categories; the hero opens its hashtags. News: both heroes, "More
+    /// stories", then the #news posts; an article opens in the in-app browser.
+    /// Screenshots in light (and TEST_RUNNER_NAVTOUR_THEME=dark) for the mock.
+    func test_searchAdminCards() async throws {
+        if let theme = ProcessInfo.processInfo.environment["NAVTOUR_THEME"] {
+            app.launchArguments += ["-lokips_theme", theme]
+        }
+        let suffix = ProcessInfo.processInfo.environment["NAVTOUR_THEME"].map { "-\($0)" } ?? ""
+        try await launchSignedIn()
+        _ = openSearch()
+        tab("Trending")?.tap()
+        let hero = app.staticTexts["Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained."].firstMatch
+        XCTAssertTrue(hero.waitForExistence(timeout: 15), "no Trending hero")
+        // Kickers are drawn uppercase ("LIVE · DELHI", "1 · POLITICS").
+        XCTAssertTrue(text(ignoringCase: "Live · Delhi").exists, "the hero's badge is missing")
+        XCTAssertTrue(app.staticTexts["19.2K posts on Lokips"].firstMatch.exists, "the hero's count is missing")
+        // The chips: the card's hashtags first, then the admin's chips — as many
+        // whole ones as fit beside the button ("Politics" doesn't, on a 6.3" phone).
+        for chip in ["#PaperLeak2026", "#Delhi"] {
+            XCTAssertTrue(app.staticTexts[chip].firstMatch.exists, "the hero has no \(chip) chip")
+        }
+        XCTAssertTrue(app.staticTexts["Rising in India"].firstMatch.exists, "no Rising in India header")
+        // Rows show each tag as people write it ("#PaperLeak2026", not the stored "#paperleak2026").
+        for (rank, category, tag) in [(1, "Politics", "#PaperLeak2026"), (2, "Sports", "#INDvsAUS"),
+                                      (3, "Tech", "#GPT6"), (4, "Startups", "#ZeptoIPO")] {
+            XCTAssertTrue(text(ignoringCase: "\(rank) · \(category)").waitForExistence(timeout: 5),
+                          "row \(rank) isn't \(category)")
+            XCTAssertTrue(app.staticTexts[tag].firstMatch.exists, "row \(rank) isn't \(tag)")
+        }
+        sleep(1)
+        shot("search-cards-1-trending\(suffix)")
+        app.swipeUp(); sleep(1)
+        shot("search-cards-2-trending-list\(suffix)")
+        app.swipeDown(); app.swipeDown(); sleep(1)
+
+        hero.tap()
+        let post = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Students outside CBSE HQ'")).firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 15), "the hero didn't open #PaperLeak2026 #Delhi")
+        sleep(1)
+        shot("search-cards-3-hero-opened-hashtag\(suffix)")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+
+        XCTAssertNotNil(tab("News"), "no News tab")
+        tab("News")?.tap()
+        let newsHero = app.staticTexts["CBSE cancels Class 12 physics exam nationwide after paper leak claims."].firstMatch
+        XCTAssertTrue(newsHero.waitForExistence(timeout: 15), "no News hero 1")
+        XCTAssertTrue(app.staticTexts["Nifty ends 220 pts down; Infosys & TCS lead the selloff in IT basket."].firstMatch.exists,
+                      "no News hero 2")
+        XCTAssertTrue(text(ignoringCase: "Markets").exists, "News hero 2's badge is missing")
+        XCTAssertTrue(app.staticTexts["More stories"].firstMatch.exists, "no More stories header")
+        XCTAssertTrue(text(ignoringCase: "The Hindu · 3h").exists, "the first story's source is missing")
+        sleep(1)
+        shot("search-cards-4-news\(suffix)")
+        app.swipeUp(); sleep(1)
+        shot("search-cards-5-news-posts\(suffix)")
+        app.swipeDown(); app.swipeDown(); sleep(1)
+
+        let article = app.staticTexts["India–Myanmar defence dialogue in Guwahati."].firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 5), "no The Hindu row")
+        article.tap()
+        // SFSafariViewController: "Done" before iOS 26, an X ("Close") since.
+        let close = app.buttons.matching(NSPredicate(format: "label IN {'Done', 'Close'}")).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "the article didn't open in the in-app browser")
+        sleep(3)
+        shot("search-cards-6-article-open\(suffix)")
+        // A plain .tap() on the browser's button doesn't always land (a remote
+        // view); tap its centre.
+        close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(2)
+        XCTAssertTrue(article.waitForExistence(timeout: 5), "closing the article didn't return to News")
     }
 }

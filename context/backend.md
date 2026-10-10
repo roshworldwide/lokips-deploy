@@ -351,7 +351,11 @@ Admins publish the featured cards on Search's Trending and News tabs from
   `trending.routes.ts`; `list` = the `trendingTags()` ranking + `category`,
   `'General'` until categorised, + `spark` — the tag's posts per day for the
   last 7 days, oldest first, same liveness filter (`tagSparks`; additive
-  2026-10-10, drawn as each row's sparkline)) and `GET /news` → `{ heroes, features }` in
+  2026-10-10, drawn as each row's sparkline); `hashtag` is the tag as people
+  write it — the commonest spelling in its posts over those 7 days, a
+  capitalised one winning a tie (`tagDisplayForms`, 2026-10-11: "#PaperLeak2026"
+  as the FrostGlass mock shows, not `post_hashtags`' "#paperleak2026"). Display
+  only — every lookup lowercases) and `GET /news` → `{ heroes, features }` in
   slot order. The News tab's user posts are still `GET /posts/news`.
 
 > **This contract is snake_case and its errors are `{ error: '<code>',

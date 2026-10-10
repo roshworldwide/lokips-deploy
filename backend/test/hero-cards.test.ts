@@ -145,7 +145,7 @@ describe('curated Search cards (admin handoff)', () => {
       .prepare(`INSERT INTO topic_categories (hashtag, category, confidence, source) VALUES ('indvsaus', 'Sports', 1, 'manual')`)
       .run();
     const list = (await app.inject({ method: 'GET', url: `${BASE}/trending` })).json().list as { hashtag: string; category: string; rank: number }[];
-    expect(list.find((r) => r.hashtag === '#indvsaus')).toEqual(expect.objectContaining({ category: 'Sports', post_count: 1 }));
+    expect(list.find((r) => r.hashtag === '#INDvsAUS')).toEqual(expect.objectContaining({ category: 'Sports', post_count: 1 }));
     expect(list.find((r) => r.hashtag === '#vibes')?.category).toBe('General');
     expect(list.map((r) => r.rank)).toEqual(list.map((_, i) => i + 1));
   });
@@ -156,5 +156,24 @@ describe('curated Search cards (admin handoff)', () => {
     await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'second #sparktest' } });
     const list = (await app.inject({ method: 'GET', url: `${BASE}/trending` })).json().list as { hashtag: string; spark: number[] }[];
     expect(list.find((r) => r.hashtag === '#sparktest')?.spark).toEqual([0, 0, 0, 0, 0, 0, 2]);
+  });
+
+  it('a Trending row shows its tag as people write it, the commonest spelling', async () => {
+    const a = await signup(app);
+    for (const content of ['protest grows #PaperLeak2026', 'again #PaperLeak2026!', 'lower #paperleak2026', 'not #PaperLeak2026x']) {
+      await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content } });
+    }
+    // One of each spelling: the capitalised one wins the tie.
+    for (const content of ['tie #casetie', 'tie #CaseTie']) {
+      await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content } });
+    }
+    const list = (await app.inject({ method: 'GET', url: `${BASE}/trending` })).json().list as { hashtag: string; post_count: number }[];
+    expect(list.find((r) => r.hashtag.toLowerCase() === '#paperleak2026')).toEqual(
+      expect.objectContaining({ hashtag: '#PaperLeak2026', post_count: 3 }),
+    );
+    expect(list.find((r) => r.hashtag.toLowerCase() === '#casetie')?.hashtag).toBe('#CaseTie');
+    // Opening it still finds the posts: lookups lowercase.
+    const found = (await app.inject({ method: 'GET', url: `${BASE}/search?q=${encodeURIComponent('#PaperLeak2026')}&type=hashtags` })).json();
+    expect(found.hashtagPosts).toHaveLength(3);
   });
 });

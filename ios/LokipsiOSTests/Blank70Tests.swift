@@ -39,15 +39,13 @@ final class Blank70Tests: XCTestCase {
     }
 
     // MARK: 3 — the Clips icon on Search
+    // Since the FrostGlass Search (2026-10-11) the tabs are text only, as the
+    // mock draws them; the Clips grid's tiles keep the app's Clips icon.
 
-    func testSearchClipsTabUsesTheAppsClipsIcon() throws {
-        let clips = SearchView.BrowseTab.clips
-        XCTAssertTrue(clips.iconIsAsset)
-        XCTAssertEqual(clips.icon, "NavVideos", "the lower nav bar's and sidebar's Clips icon")
-        let image = try XCTUnwrap(UIImage(named: clips.icon))
-        XCTAssertEqual(image.renderingMode, .alwaysTemplate, "it takes the tab's tint")
-        XCTAssertFalse(SearchView.BrowseTab.trending.iconIsAsset)
-        XCTAssertFalse(SearchView.BrowseTab.news.iconIsAsset)
+    func testSearchClipsUseTheAppsClipsIcon() throws {
+        XCTAssertEqual(SearchView.BrowseTab.allCases.map(\.rawValue), ["Trending", "News", "Clips"])
+        let image = try XCTUnwrap(UIImage(named: "NavVideos"), "the lower nav bar's and sidebar's Clips icon")
+        XCTAssertEqual(image.renderingMode, .alwaysTemplate, "it takes the tile badge's tint")
     }
 
     // MARK: 6 — live chat
