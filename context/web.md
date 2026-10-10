@@ -222,7 +222,9 @@ uppercase kickers, a 7-day sparkline per Trending row (`spark` from
 `GET /trending`, `sparkPoints`), full-bleed `#EFF3F4` hairlines. The search bar
 ("Search people, topics, AI tools", 40px) and the tab bar (17px labels, no
 icons, a fixed 60px underline) follow the same mock; Search's content now runs
-edge to edge (no `p-4` wrapper). The mock's hex values are literal on purpose,
+edge to edge (no `p-4` wrapper). A card's chip row is `cardTags`: its hashtag field's tags first, then the
+admin's chips, de-duped ignoring case, max 4 (admins often fill only the
+hashtag). The mock's hex values are literal on purpose,
 with `dark:` fallbacks; Android `HeroCards.kt` uses the same numbers. The mock's
 "People" tab stays Clips. The JSON is snake_case on purpose (the
 admin panel's contract, see [admin.md](admin.md)). A topic card opens

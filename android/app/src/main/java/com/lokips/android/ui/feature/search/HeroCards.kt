@@ -88,6 +88,20 @@ internal fun cssText(size: Int, lineHeight: Float, weight: FontWeight = FontWeig
 /** "1 · POLITICS", "LIVE · DELHI", "THE HINDU · 3H" — callers uppercase the text. */
 private val Kicker = cssText(12, 16f, FontWeight.SemiBold, tracking = 0.1f)
 
+/**
+ * The card's chip row: its hashtags first (the topic a tap opens — admins put
+ * "#Delhi #JantarMantar" there and often leave `chips` empty), then the
+ * admin's extra chips. De-duplicated ignoring case, at most 4. Same rule as
+ * web `cardTags`.
+ */
+internal fun cardTags(card: HeroCard): List<String> {
+    val hashtags = (card.hashtag ?: "").split(Regex("[\\s,]+"))
+        .map { it.trimStart('#') }
+        .filter { it.isNotBlank() }
+        .map { "#$it" }
+    return (hashtags + card.chips).map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.take(4)
+}
+
 /** "19.2K posts on Lokips" — the count line on cards and Trending rows. */
 internal fun postsOnLokips(count: Int): String =
     "${CompactNumber.format(count)} ${if (count == 1) "post" else "posts"} on Lokips"
@@ -165,7 +179,7 @@ internal fun HeroCardView(card: HeroCard, onOpen: () -> Unit) {
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                card.chips.take(4).forEach { chip ->
+                cardTags(card).forEach { chip ->
                     Box(
                         Modifier
                             .height(24.dp)

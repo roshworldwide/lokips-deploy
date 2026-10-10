@@ -51,6 +51,24 @@ export function openSearchCard(card: HeroCard, openHashtag: (tag: string) => voi
   if (tag) openHashtag(tag);
 }
 
+/**
+ * The card's chip row: its hashtags first (the topic a tap opens — admins put
+ * "#Delhi #JantarMantar" there and often leave `chips` empty), then the
+ * admin's extra chips. De-duplicated ignoring case, at most 4.
+ */
+export function cardTags(card: Pick<HeroCard, 'hashtag' | 'chips'>): string[] {
+  const hashtags = (card.hashtag ?? '')
+    .split(/[\s,]+/)
+    .map((t) => t.replace(/^#+/, ''))
+    .filter(Boolean)
+    .map((t) => `#${t}`);
+  const seen = new Set<string>();
+  return [...hashtags, ...card.chips]
+    .map((c) => c.trim())
+    .filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()))
+    .slice(0, 4);
+}
+
 export const postsOnLokips = (n: number) => `${formatCompactNumber(n)} post${n === 1 ? '' : 's'} on Lokips`;
 
 /** The sky wash under the tab bar that the hero cards sit on, fading to the page. */
@@ -87,7 +105,7 @@ export const SearchHeroCard: React.FC<{ card: HeroCard; onOpen: () => void }> = 
     <h3 className={cn('mt-[11px] line-clamp-2 text-[18px] font-bold leading-[1.2]', INK)}>{card.headline}</h3>
     <div className={cn('mt-[11px] flex items-center gap-2 border-t pt-[11px]', LINE)}>
       <div className="flex max-h-6 min-w-0 flex-wrap gap-2 overflow-hidden">
-        {card.chips.slice(0, 4).map((chip) => (
+        {cardTags(card).map((chip) => (
           <span
             key={chip}
             className="inline-flex h-6 items-center whitespace-nowrap rounded-full bg-[#E0F2FE] px-[11px] text-[14px] font-semibold text-[#0284C7] dark:bg-sky-950 dark:text-sky-300"

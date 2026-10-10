@@ -178,6 +178,8 @@ follow the mock too. Dark mode keeps the theme tokens and dims the sky.
   Trending row; `external_article` → a Custom Tab (`androidx.browser`, already
   a dependency), only if `HeroCard.webUrl` — the article URL re-checked for
   http(s), as defence in depth — is non-null.
+- A card's chips are `cardTags` (its hashtags, then `chips`; de-duped, max 4)
+  — same rule as web.
 - `SearchCache` holds the curated cards for **60 s** (`CARDS_TTL_MS`, the
   server's own cache) rather than the 5-minute section TTL, so a published or
   taken-down card shows within a minute; switching to Trending / News re-checks.
