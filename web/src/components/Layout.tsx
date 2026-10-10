@@ -164,7 +164,7 @@ export function Layout({ children }: LayoutProps) {
                 </div>
               ) : (
                 <Link
-                  to="/login"
+                  to="/auth?action=login"
                   className="text-sm font-semibold bg-secondary text-secondary-foreground px-5 py-2 rounded-full hover:bg-accent transition-colors"
                 >
                   Sign In

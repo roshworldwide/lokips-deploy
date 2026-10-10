@@ -587,8 +587,10 @@ export function XLayout({ children }: XLayoutProps) {
             </nav>
 
             {/* User Profile Section */}
+            {/* Signed out there is no profile block — the top-right Log in / Sign up
+                and the sign-in prompt both go to /auth. */}
+            {user ? (
             <div className="sticky bottom-0 mt-auto pt-3 border-t border-border bg-background">
-              {user ? (
                 <div className="relative" ref={profileOptionsRef}>
                   <div className="flex items-center gap-3 p-3 rounded-full hover:bg-accent/50 transition-colors w-full">
                     {/* Profile Avatar and Name - Clickable to go to profile */}
@@ -699,25 +701,8 @@ export function XLayout({ children }: XLayoutProps) {
                     </motion.div>
                   )}
                 </div>
-              ) : (
-                <div className="space-y-2">
-                  <Button
-                    onClick={() => navigate('/login')}
-                    variant="outline"
-                    className="w-full rounded-full"
-                  >
-                    <LogIn className="w-4 h-4 mr-2" />
-                    {t('auth.login', 'Log in')}
-                  </Button>
-                  <Button
-                    onClick={() => navigate('/signup')}
-                    className="w-full rounded-full"
-                  >
-                    {t('auth.signup', 'Sign up')}
-                  </Button>
-                </div>
-              )}
             </div>
+            ) : null}
           </div>
         </div>
 

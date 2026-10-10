@@ -311,7 +311,10 @@ Organization (+ `sameAs` stores) / WebSite / MobileApplication JSON-LD, and
 **static crawlable text inside `#root`** for crawlers that don't run JS —
 `createRoot` replaces it on mount; keep it true to the product. Profiles, posts
 and tools reach crawlers through the edge meta documents ([edge.md](edge.md)).
-`public/sitemap.xml` lists `/`, `/login`, `/signup` only (no entity sitemap yet).
+`public/sitemap.xml` lists `/` only (no entity sitemap yet). Sign-in/up is only
+`/auth` (`?action=login|signup`); `/login`, `/signup`, `/auth/login` and
+`/auth/signup` redirect there (2026-10-10 — the separate Login/Signup pages
+were deleted).
 
 ## Gotchas
 

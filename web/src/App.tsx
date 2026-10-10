@@ -45,8 +45,6 @@ function FollowersAlias() {
 import { AtHandleRedirect, UsernameRedirect } from "@/components/HandleRedirects";
 
 import Auth from "@/pages/Auth";
-import Login from "@/pages/Login";
-import Signup from "@/pages/Signup";
 const FollowersFollowing = lazy(() => import("@/pages/FollowersFollowing"));
 const Messages = lazy(() => import("@/pages/Messages"));
 const Publish = lazy(() => import("@/pages/Publish"));
@@ -277,10 +275,12 @@ const App = () => {
                     <Routes>
             {/* Public Routes - No Layout */}
             <Route path="/auth" element={<Auth />} />
-            <Route path="/auth/signup" element={<Navigate to="/signup" replace />} />
-            <Route path="/auth/login" element={<Navigate to="/login" replace />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
+            {/* Sign-in and sign-up live only on /auth (its ?action= opens the
+                right step); every older address lands there. */}
+            <Route path="/auth/signup" element={<Navigate to="/auth?action=signup" replace />} />
+            <Route path="/auth/login" element={<Navigate to="/auth?action=login" replace />} />
+            <Route path="/login" element={<Navigate to="/auth?action=login" replace />} />
+            <Route path="/signup" element={<Navigate to="/auth?action=signup" replace />} />
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="/create-company" element={<CreateCompany />} />
             

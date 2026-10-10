@@ -30,8 +30,6 @@ export const ROUTE_PATHS = {
   SEARCH_RESULTS: '/search/results',
   HELP_CENTRE: '/help',
   CONTACT_SUPPORT: '/contact-support',
-  LOGIN: '/login',
-  SIGNUP: '/signup',
   AUTH: '/auth', // ✅ Added for consistency
   MOBILE_CREATE_POST: '/mobile/create-post', // ✅ Mobile-only full-page post creation
   EDIT_PROFILE: '/edit-profile',
