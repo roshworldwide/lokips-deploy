@@ -5,6 +5,8 @@ import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { SendPostDialog } from '@/components/SendPostDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useLanguage } from '@/contexts/LanguageContext';
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
+import { getAuthToken } from '@/lib/apiClient';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
 import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
 import { measureAspect, objectFitFor, type MediaShape } from '@/lib/mediaAspect';
@@ -231,7 +233,11 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
   const handleLike = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    if (!currentUser?.id) return;
+    // Clips are public, so prompt rather than no-op on the tap.
+    if (!currentUser?.id) {
+      requestAuthPrompt('like clips');
+      return;
+    }
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
@@ -262,7 +268,10 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
   const handleRepost = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    if (!currentUser?.id) return;
+    if (!currentUser?.id) {
+      requestAuthPrompt('repost clips');
+      return;
+    }
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
@@ -292,6 +301,11 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
   const [sendOpen, setSendOpen] = useState(false);
   const handleShare = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    // Sending a clip needs a recipient list, which is per-account.
+    if (!getAuthToken()) {
+      requestAuthPrompt('share clips');
+      return;
+    }
     setSendOpen(true);
   }, []);
   
@@ -1015,7 +1029,10 @@ export default function Videos() {
 
   // Follow/unfollow user
   function toggleFollow(userId: string) {
-    if (!user) return;
+    if (!user) {
+      requestAuthPrompt('follow people');
+      return;
+    }
     
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
     const followingList = currentUser.followingList || [];

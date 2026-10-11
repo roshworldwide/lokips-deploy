@@ -39,11 +39,24 @@ sub-projects that don't share a compiler.
 - **Not every endpoint needs a token.** `backend/src/auth/middleware.ts` has
   two preHandlers: `requireUser` (401s without a live session) and
   `optionalUser` (populates `req.user` when a valid token is present, shrugs
-  otherwise). ~41 routes run on `optionalUser` — including `GET /feed`,
-  `/feed/new`, `/feed/trending`, `/posts/:id` and `/posts/:id/replies` — so the
-  read surface of the social product is already anonymous-capable. Reach for
-  `tryCurrentUserId` (not `currentUserId`, which throws) inside those handlers.
-  The web app leans on this for its public feed; see [web.md](web.md).
+  otherwise). ~43 routes run on `optionalUser` — `GET /feed`, `/feed/new`,
+  `/feed/trending`, `/posts/:id`, `/posts/:id/replies`, `/posts/by-user/:id`,
+  `/posts/by-hashtag/:tag`, `/search`, `/tools`, `/tools/:id`,
+  `/users/:username`, `/users/:id/followers|following`, `/trending`, and since
+  2026-10-11 `/opinions/topics` and `/opinions/topics/:idOrSlug` — so the whole
+  read surface of the product is anonymous-capable. Reach for
+  `tryCurrentUserId` (not `currentUserId`, which throws) inside those handlers,
+  and widen the serializer's `viewerId` to `string | null`. The web app leans on
+  this for its public browsing; see [web.md](web.md).
+
+  Two Opinions reads stay on `requireUser` even though the page is public, and
+  it's worth reading why before "finishing the job": `GET /opinions/me` and
+  `/opinions/saved` are per-account by definition, and `POST /opinions/views`
+  keys its dedupe on `(kind, target_id, user_id)` — which in Postgres never
+  collides for a NULL user, so an anonymous viewer would insert a log row and
+  bump the counter on every scroll-past. That's unbounded growth plus a free
+  view-inflation lever. Counting anonymous views needs a different key (an
+  IP/device hash) and a retention policy, not a preHandler swap.
 - **Token storage:** web → `localStorage['lokips_token']`; iOS → Keychain;
   Android → `TokenStore`. Each client clears it on 401.
 - **Serialization:** the backend owns the JSON shape

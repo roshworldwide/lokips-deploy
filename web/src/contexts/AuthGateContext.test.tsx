@@ -8,6 +8,7 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 
 import { AuthGateProvider, useAuthGate, requestAuthPrompt } from './AuthGateContext';
+import { resetTrials, trialUsed } from '@/lib/anonTrial';
 
 /** Renders a button whose click runs the gate, and reports what it returned. */
 function Harness({ reason }: { reason?: string }) {
@@ -89,5 +90,71 @@ describe('the signed-out gate', () => {
     await waitFor(() => screen.getByText('Join Lokips to continue'));
     fireEvent.click(screen.getByRole('button', { name: 'Keep browsing' }));
     await waitFor(() => expect(screen.queryByText('Join Lokips to continue')).toBeNull());
+  });
+});
+
+/** Renders a button that spends one Web Network search allowance per click. */
+function TrialHarness() {
+  const { requireAuthAfterTrial } = useAuthGate();
+  return (
+    <button
+      onClick={() => {
+        (window as any).__allowed = requireAuthAfterTrial('webNetworkSearch', 'keep searching');
+      }}
+    >
+      do it
+    </button>
+  );
+}
+
+const mountTrial = () =>
+  render(
+    <MemoryRouter initialEntries={['/ai-network']}>
+      <AuthGateProvider>
+        <TrialHarness />
+      </AuthGateProvider>
+    </MemoryRouter>,
+  );
+
+describe('the one-free-use gate (Web Network)', () => {
+  beforeEach(() => {
+    auth.user = null;
+    auth.isLoading = false;
+    (window as any).__allowed = undefined;
+    sessionStorage.clear();
+    localStorage.clear();
+    resetTrials();
+  });
+
+  it('gives a signed-out visitor one use, then prompts', async () => {
+    mountTrial();
+
+    tap();
+    expect(allowed()).toBe(true);
+    expect(screen.queryByText('Join Lokips to continue')).toBeNull();
+
+    tap();
+    expect(allowed()).toBe(false);
+    await waitFor(() => expect(screen.getByText(/You need an account to keep searching/)).toBeTruthy());
+  });
+
+  it('never spends an allowance for a signed-in user', () => {
+    auth.user = { id: 'me' };
+    mountTrial();
+    tap();
+    tap();
+    tap();
+    expect(allowed()).toBe(true);
+    // Nothing was recorded, so a later sign-out still has its free look.
+    expect(trialUsed('webNetworkSearch')).toBe(0);
+  });
+
+  it('swallows the tap while auth hydrates, without burning the allowance', () => {
+    auth.isLoading = true;
+    mountTrial();
+    tap();
+    expect(allowed()).toBe(false);
+    expect(screen.queryByText('Join Lokips to continue')).toBeNull();
+    expect(trialUsed('webNetworkSearch')).toBe(0);
   });
 });

@@ -1,10 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 // The thread loads, votes and deletes go through these; nothing reaches the network.
 vi.mock('@/lib/api/opinions', async (orig) => {
   const actual = await orig<typeof import('@/lib/api/opinions')>();
   return { ...actual, fetchLTopic: vi.fn(), voteOpinion: vi.fn(), deleteOpinion: vi.fn(), deleteLTopic: vi.fn() };
 });
+
+// Every case below is a signed-in action. Since 2026-10-11 reading Opinions is
+// public and the store gates its WRITES on the saved token (`gateWrite`), so a
+// token has to be present or each vote/delete is swallowed in favour of a
+// sign-in prompt.
+beforeAll(() => localStorage.setItem('lokips_token', 'test-token'));
 
 import { deleteLTopic, deleteOpinion, fetchLTopic, voteOpinion, type ApiLTopic, type ApiOpinion } from '@/lib/api/opinions';
 import { useOpinions } from './store';

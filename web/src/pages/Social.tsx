@@ -157,16 +157,9 @@ export default function Social() {
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
     const isOnboarding = currentUser && (!currentUser.interests || currentUser.interests.length === 0);
 
-    // A deep link opens the post detail without ever passing through
-    // `onPostClick`, so it needs the same gate — otherwise `?post=<id>` is a
-    // way around it. Clearing the param stops the prompt re-firing as the feed
-    // re-renders.
-    if (postId && !user) {
-      requireAuth('open posts and reply');
-      setSearchParams({});
-      return;
-    }
-
+    // No gate here any more: a `?post=<id>` deep link is as public as the
+    // post itself (2026-10-11). Replying to it is not, but that gate lives on
+    // the reply box.
     if (postId && allPosts.length > 0 && !isOnboarding) {
       const post = allPosts.find(p => p.id === postId);
       if (post) {
@@ -192,7 +185,7 @@ export default function Social() {
         setSearchParams({});
       }
     }
-  }, [searchParams, allPosts, setSearchParams, user, requireAuth]);
+  }, [searchParams, allPosts, setSearchParams]);
   
   // Handle scroll restoration using the XLayout scroll container
   useEffect(() => {
@@ -865,9 +858,9 @@ export default function Social() {
                   <PostCard
                     post={post}
                     onPostClick={() => {
-                      // Reading the feed is public; opening a post is not —
-                      // the detail view carries replies and the full action bar.
-                      if (!requireAuth('open posts and reply')) return;
+                      // Reading a post is public too (2026-10-11): the detail
+                      // view's actions each gate themselves, and `GET
+                      // /posts/:id` + `/posts/:id/replies` serve anonymously.
                       const scrollContainer = document.getElementById('main-scroll-container');
                       const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
                       sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());

@@ -51,6 +51,7 @@ import { IMAGES } from '@/assets/images';
 import { CollaborationRequestModal } from '@/components/CollaborationRequestModal';
 import { CommentThread } from '@/components/CommentThread';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { useRefresh } from '@/contexts/RefreshContext';
 import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
 import { ToolComments } from '@/components/ToolComments';
@@ -220,6 +221,8 @@ export default function ToolDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
+  // The tool page is public (2026-10-11); collaborating on one is not.
+  const { requireAuth } = useAuthGate();
   const { tools: allTools } = useRefresh(); // Get all tools (demo + user-published + refresh)
   const { isToolLiked, isToolSaved, likeTool, unlikeTool, saveTool, unsaveTool } = useUserInteractions();
 
@@ -448,10 +451,9 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       alert('Please select a file');
       return;
     }
-    if (!currentUser) {
-      alert('Please log in to upload files');
-      return;
-    }
+    // Prompt rather than alert() — the visitor can sign in without
+    // losing the page.
+    if (!requireAuth('submit a file to a tool')) return;
 
     try {
       // 1) upload the file to /uploads, 2) create a pending version submission.
@@ -1163,7 +1165,10 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               <Button 
                                 variant="outline" 
                                 size="sm"
-                                onClick={() => setShowCollaborationModal(true)}
+                                onClick={() => {
+                                  if (!requireAuth('collaborate on tools')) return;
+                                  setShowCollaborationModal(true);
+                                }}
                               >
                                 <UserPlus className="w-4 h-4 mr-2" />
                                 Invite Collaboration
@@ -1195,6 +1200,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                 size="sm"
                                 onClick={() => {
                                   if (collaborationRequested) return;
+                                  if (!requireAuth('collaborate on tools')) return;
                                   setShowCollaborationModal(true);
                                 }}
                                 disabled={collaborationRequested}

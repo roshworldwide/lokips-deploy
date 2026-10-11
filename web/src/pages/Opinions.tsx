@@ -7,6 +7,8 @@ import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { ApiError, apiErrorMessage } from '@/lib/apiClient';
 import { fetchSlugAvailable } from '@/lib/api/opinions';
 import { ROUTE_PATHS } from '@/lib/index';
+import { useAuthGate } from '@/contexts/AuthGateContext';
+import { AuthRequiredPanel } from '@/components/AuthRequiredPanel';
 import {
   ComposeModal,
   CreatorHandle,
@@ -87,8 +89,10 @@ function OpinionsScreens() {
   const route = useMemo(() => resolveOpinionPath(location.pathname), [location.pathname]);
   const mineLoaded = useOpinions((s) => s.mineLoaded);
   const loadMine = useOpinions((s) => s.loadMine);
+  const { isAuthenticated } = useAuthGate();
 
-  // The viewer's opinion ID ("Posting as …") comes with My Opinions.
+  // The viewer's opinion ID ("Posting as …") comes with My Opinions. `loadMine`
+  // no-ops without a session, so this is safe for a signed-out visitor.
   useEffect(() => {
     if (!mineLoaded) loadMine().catch(() => {});
   }, [mineLoaded, loadMine]);
@@ -106,8 +110,16 @@ function OpinionsScreens() {
       <div className="pb-16">
         {route.screen === 'home' ? <HomeView /> : null}
         {route.screen === 'thread' ? <ThreadView key={route.slug} slug={route.slug} focusId={route.opinionId} /> : null}
-        {route.screen === 'mine' ? <MineView /> : null}
-        {route.screen === 'create' ? <CreateTopicPage /> : null}
+        {/* Reading Opinions is public, but these two screens are about the
+            viewer's own account, so they prompt instead of rendering empty.
+            `/opinions/*` is one route, so the gate has to be here rather than
+            in `publicRoutes.ts`, which works on whole paths. */}
+        {route.screen === 'mine' ? (
+          isAuthenticated ? <MineView /> : <AuthRequiredPanel reason="see your own opinions" />
+        ) : null}
+        {route.screen === 'create' ? (
+          isAuthenticated ? <CreateTopicPage /> : <AuthRequiredPanel reason="create an L.Topic" />
+        ) : null}
       </div>
       <ComposeModal />
       <OpinionsToast />
@@ -154,8 +166,19 @@ function ScreenBar({
 function NewTopicButton({ variant }: { variant?: 'outline' }) {
   const navigate = useNavigate();
   const { t } = useLanguage();
+  const { requireAuth } = useAuthGate();
   return (
-    <Button variant={variant} className="shrink-0 rounded-full" onClick={() => navigate('/opinions/new-topic')}>
+    <Button
+      variant={variant}
+      className="shrink-0 rounded-full"
+      // Prompt here rather than letting the create screen do it: the form
+      // can't be filled in without an account, so asking first is kinder
+      // than navigating to a page that immediately covers itself.
+      onClick={() => {
+        if (!requireAuth('create an L.Topic')) return;
+        navigate('/opinions/new-topic');
+      }}
+    >
       <Plus />
       {t('opinions.new_topic', 'New topic')}
     </Button>

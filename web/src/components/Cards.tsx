@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { updateTool, recordToolView } from '@/lib/api/tools';
 import { logImpression } from '@/lib/api/posts';
 import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { UniversalShareModal } from './UniversalShareModal';
 import { ReportPostModal } from './ReportPostModal';
 import { CommentModal } from './CommentModal';
@@ -161,9 +162,27 @@ import { cn } from '@/lib/utils';
 /**
  * AIToolCard - Used in Web Network and Profile to showcase AI Tools/Models
  */
-export function AIToolCard({ tool }: { tool: AITool }) {
+export function AIToolCard({
+  tool,
+  anonOpen = 'gated',
+}: {
+  tool: AITool;
+  /**
+   * What happens when a SIGNED-OUT visitor opens this card.
+   *
+   * - `'gated'` (default) — prompt immediately. Every listing: the Web Network
+   *   browse grid, a profile's tools, Saved.
+   * - `'trial'` — allow one tool, then prompt (`lib/anonTrial.ts`). Only the
+   *   Web Network search results pass this, which is the deal: a stranger may
+   *   run one search and follow one of its results.
+   *
+   * Signed-in users are unaffected either way.
+   */
+  anonOpen?: 'gated' | 'trial';
+}) {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
+  const { requireAuth, requireAuthAfterTrial } = useAuthGate();
   const {
     isToolLiked,
     isToolSaved,
@@ -298,23 +317,41 @@ export function AIToolCard({ tool }: { tool: AITool }) {
     ? safeTool.tagline.slice(0, TAGLINE_LIMIT) + '...'
     : safeTool.tagline;
     
+  /**
+   * Opening a tool, gated for signed-out visitors.
+   *
+   * `anonOpen` decides which gate applies (see the prop's docs): on the Web
+   * Network search results a stranger gets one free tool, everywhere else the
+   * prompt comes straight away.
+   */
+  const openTool = (): boolean => {
+    const allowed =
+      anonOpen === 'trial'
+        ? requireAuthAfterTrial('toolOpen', 'open more tools')
+        : requireAuth('open tools');
+    if (!allowed) return false;
+    navigate(`/tool/${safeTool.id}`);
+    return true;
+  };
+
   // Handle card click to navigate to tool details
   const handleCardClick = (e: React.MouseEvent) => {
     // Don't navigate if clicking on interactive elements
     const target = e.target as HTMLElement;
-    const isInteractiveElement = target.closest('button') || 
-                                target.closest('a') || 
+    const isInteractiveElement = target.closest('button') ||
+                                target.closest('a') ||
                                 target.closest('[role="button"]');
-    
+
     if (!isInteractiveElement) {
-      navigate(`/tool/${safeTool.id}`);
+      openTool();
     }
   };
-  
+
   // Handle share functionality
   const handleShare = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!requireAuth('share tools')) return;
     console.log('📲 Share button clicked for tool:', safeTool.name);
     setShowShareModal(true);
   };
@@ -468,7 +505,8 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  navigate(`/tool/${safeTool.id}`);
+                  // Comments live on the tool page, so this is an open.
+                  openTool();
                 }}
               >
                 <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5 group-hover:bg-primary/10 rounded-full p-0.5" />

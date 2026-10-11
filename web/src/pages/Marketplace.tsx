@@ -34,6 +34,7 @@ import { AITool, ROUTE_PATHS } from '@/lib/index';
 import { demoAITools } from '@/data/index';
 import { IMAGES } from '@/assets/images';
 import { useRefresh } from '@/contexts/RefreshContext';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { AIToolCard } from '@/components/Cards';
 import { SEO } from '@/components/SEO';
 import { RefreshableContent } from '@/components/RefreshableContent';
@@ -92,6 +93,7 @@ function autoGrowSearch(el: HTMLTextAreaElement) {
 
 export default function Marketplace() {
   const navigate = useNavigate();
+  const { requireAuthAfterTrial } = useAuthGate();
   const { tools, refreshAITools, isAIRefreshing, loadMoreAITools, hasMoreAITools, isLoadingMoreAITools } = useRefresh();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -374,10 +376,12 @@ export default function Marketplace() {
     else autoGrowSearch(el);
   }, [searchSubmitted]);
 
-  // ✅ Select suggestion
+  // ✅ Select suggestion — runs a search, so it spends the same allowance as
+  // typing one (see submitSearch).
   const selectSuggestion = (suggestion: string) => {
-    setSearchQuery(suggestion);
     setShowSuggestions(false);
+    if (!requireAuthAfterTrial('webNetworkSearch', 'keep searching Web Network')) return;
+    setSearchQuery(suggestion);
     setSearchSubmitted(true); // Trigger search with selected suggestion
     searchInputRef.current?.focus();
   };
@@ -450,9 +454,21 @@ export default function Marketplace() {
     }
   };
 
-  /** Enter / search-icon: media query when a file is attached, text otherwise. */
+  /**
+   * Enter / search-icon: media query when a file is attached, text otherwise.
+   *
+   * A signed-out visitor gets ONE search, then the prompt. The gate sits here
+   * because this is the only way a query is ever run — both the text and the
+   * media path go through it, and both cost a tools query plus an AI insight.
+   * `requireAuthAfterTrial` spends the allowance, so it must be called once
+   * per attempt and only at the attempt.
+   */
   const submitSearch = () => {
     setShowSuggestions(false);
+    const hasQuery = media !== null || searchQuery.trim().length > 0;
+    if (hasQuery && !requireAuthAfterTrial('webNetworkSearch', 'keep searching Web Network')) {
+      return;
+    }
     if (media) {
       void runMediaAnalysis();
       return;
@@ -945,7 +961,7 @@ export default function Marketplace() {
                       </h3>
                       <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
                         {mediaResult.tools.map((t) => (
-                          <AIToolCard key={t.id} tool={adaptMediaTool(t)} />
+                          <AIToolCard anonOpen="trial" key={t.id} tool={adaptMediaTool(t)} />
                         ))}
                       </div>
                     </div>
@@ -1051,7 +1067,7 @@ export default function Marketplace() {
                             {section.category}
                           </h3>
                           <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
-                            {tools.map((tool) => <AIToolCard key={tool.id} tool={tool} />)}
+                            {tools.map((tool) => <AIToolCard anonOpen="trial" key={tool.id} tool={tool} />)}
                           </div>
                         </div>
                       );
@@ -1060,7 +1076,7 @@ export default function Marketplace() {
                       <div>
                         <h3 className="text-base font-bold text-foreground mb-3 px-4">More results</h3>
                         <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
-                          {rest.map((tool) => <AIToolCard key={tool.id} tool={tool} />)}
+                          {rest.map((tool) => <AIToolCard anonOpen="trial" key={tool.id} tool={tool} />)}
                         </div>
                       </div>
                     )}
@@ -1075,11 +1091,11 @@ export default function Marketplace() {
                   <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid px-0 sm:px-0">
                     {/* Show featured result first if exists */}
                     {featuredResult && (
-                      <AIToolCard key={featuredResult.id} tool={featuredResult} />
+                      <AIToolCard anonOpen="trial" key={featuredResult.id} tool={featuredResult} />
                     )}
                     {/* Then show rest of results */}
                     {filteredTools.map((tool) => (
-                      <AIToolCard key={tool.id} tool={tool} />
+                      <AIToolCard anonOpen="trial" key={tool.id} tool={tool} />
                     ))}
                   </div>
                 </div>

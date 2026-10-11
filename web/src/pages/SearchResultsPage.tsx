@@ -4,6 +4,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useAuth } from '@/hooks/useAuth';
+// `requestAuthPrompt`, not `useAuthGate`: SearchPage's tests render this page
+// on its own, without the provider, and the hook throws outside it. The window
+// event works either way.
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { PostCard, AIToolCard } from '@/components/Cards';
 import { Button } from '@/components/ui/button';
@@ -136,7 +140,12 @@ const SearchResultsPage: React.FC = () => {
     }
   };
 
+  // Search is public; following from the People tab is not.
   const handleFollowToggle = (accountId: string) => {
+    if (!user) {
+      requestAuthPrompt('follow people');
+      return;
+    }
     const isFollowing = !!followingMap[accountId];
     // Optimistic flip; revert on API failure.
     setFollowingMap((m) => ({ ...m, [accountId]: !isFollowing }));

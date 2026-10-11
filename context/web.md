@@ -46,36 +46,84 @@ loudly rather than silently calling localhost.
 Every route is `React.lazy`-loaded **except** `Social`, which is eager because
 it's the landing page. Guards, all in `App.tsx`:
 
-- `AuthGuard` — redirects anonymous users to `/auth`, stashing the
-  intended path in `sessionStorage['lokips_redirect_after_login']`
-- `ProtectedRoute` — requires a session
+- `AuthGuard` — stashes the intended path in
+  `sessionStorage['lokips_redirect_after_login']`. It does **not** redirect
+  (it used to); see below.
+- `ProtectedRoute` — needs a session *unless* the path is public
 - `SubscriberRoute` — tier gate (Portfolio/Bureaucrat) on `/dashboard`
   and `/revenue-analytics`
 
-**The feed is public (2026-10-07).** `/` and `/social` render `Social` with no
-guard: `PUBLIC_PATHS` in `App.tsx` lists them, and `AuthGuard` skips its
-redirect for anything in that set. This works because the backend's feed routes
-already run on `optionalUser` ([monorepo.md](monorepo.md)) and
-`PostDistributionContext` calls `refreshPosts()` unconditionally on mount — only
-`checkNewPosts` is gated on `isAuthenticated`, so a signed-out reader gets the
-feed but never the "N new posts" pill.
+**Most of the app is public (2026-10-11; the feed since 2026-10-07).** A
+signed-out visitor can read the feed, Clips, Web Network, a tool page, search
+and its results, Opinions and any L.Topic, a profile and its followers, a post
+and its replies, Executive Room, Services and Help. What stays behind a session
+is only what is *about* an account: Messages, Notifications, Settings, Saved,
+Publish, Manage Projects, Ads Office, the dashboards, Edit Profile.
 
-> **Adding a path to `PUBLIC_PATHS` is not enough to make a page public.** The
-> route opens, but every action on that page still assumes a `user`. Audit the
-> page for composers, follow buttons and anything calling an authed endpoint,
-> and route each one through `requireAuth` first. Two lists must agree:
-> `PUBLIC_PATHS` in `App.tsx` and `isPublicNavPath` in `XLayout.tsx`.
+> **`src/lib/publicRoutes.ts` is the single source of truth.** `isPublicPath`
+> is called by `ProtectedRoute` *and* by the nav-click gates in `XLayout.tsx`
+> and `LogoDropdownMenu.tsx`, so opening a page up is a one-line edit there and
+> the route JSX never changes. This replaced two hand-maintained lists
+> (`PUBLIC_PATHS` in `App.tsx` + `isPublicNavPath` in `XLayout.tsx`) that had to
+> agree and didn't.
+
+> **Opening a route is still only half the job.** The page must survive without
+> a `user`: audit it for composers, follow buttons and per-account reads that
+> would 401, and route each action through `requireAuth`. `/opinions/*` is one
+> route covering four screens, so its per-account screens (My Opinions, New
+> Topic) are gated *inside* `pages/Opinions.tsx` — a whole-path list can't
+> express that.
+
+**A gated page prompts in place; it does not redirect.** `ProtectedRoute`
+renders `components/AuthRequiredPanel.tsx`, which opens the usual dialog and
+**keeps the URL**, so signing in returns the visitor to the page they asked
+for. The old `<Navigate to="/auth">` threw the destination away and dropped
+them on a bare form. `AuthGuard` therefore no longer navigates either — two
+things redirecting would race.
+
+**A 401 while signed out no longer fires `lokips-unauthorized`.** `apiClient`
+checks for a token first (`toApiError`). Without that, any stray per-account
+call from a public page would make `useAuth` clear a cached user and strip the
+saved account row for a visitor who had neither.
+
+**One free use each on Web Network** (`src/lib/anonTrial.ts`). A signed-out
+visitor gets ONE search and ONE tool opened *from the search results*; the
+second attempt prompts. `requireAuthAfterTrial(key, reason)` on `AuthGateContext`
+spends the allowance — it has a side effect, so call it once per attempt and
+never in a render path. Tool cards take `anonOpen`: `'trial'` is passed only by
+the search-results renders in `Marketplace.tsx`; every other listing (the browse
+grid, a profile's tools, Saved) keeps the default `'gated'` and prompts at once.
+It is a **conversion nudge, not access control** — it lives in `localStorage`
+and the backend serves `GET /tools` and `/tools/:id` anonymously regardless.
 
 **Gating signed-out actions** — `contexts/AuthGateContext.tsx`. `requireAuth(reason?)`
 returns `true` when there's a session and `false` after opening
 `components/AuthPromptDialog.tsx` when there isn't, so it reads as a guard
 clause: `if (!requireAuth('like posts')) return;`. The `reason` completes "You
-need an account to …". Gated so far: the sidebar/bottom nav and "More",
-Services, the mobile drawer (both the phone top-bar avatar and the desktop
-logo open it), the create FAB, the right-sidebar search and Follow, the inline
-composer's expand, opening a post from the feed, and like/repost/save via
-`UniversalPostActionsContext.requireUser` — which now prompts instead of firing
-a destructive "Sign in required" toast.
+need an account to …".
+
+Gated so far: the sidebar/bottom nav and "More" rows (via `isPublicPath`, so
+public destinations pass through), the create FAB, the inline composer's
+expand, Follow (in `hooks/useProfileData.ts`, `XLayout` and
+`SearchResultsPage`), like/repost/save via
+`UniversalPostActionsContext.requireUser`, tool like/save via
+`ToolInteractionsContext`, a tool's share / collaborate / version upload,
+Clips' like / repost / share / follow, and every Opinions write plus
+`openCompose` (in `components/opinions/store.ts`).
+**Not** gated any more, because their pages are public: opening a post from the
+feed (including a `?post=<id>` deep link), viewing a profile, the right-sidebar
+search box, and opening the drawer or the "More" menu.
+
+The mobile drawer opens signed out **on purpose** — the web app has no bottom
+bar, so on a phone that drawer *is* the navigation, and gating it left a
+visitor unable to reach Web Network, Opinions or search at all. Its rows gate
+themselves instead.
+
+Two plain modules (`opinions/store.ts`, `ToolInteractionsContext`) check
+`getAuthToken()` rather than a `user` object. That's deliberate: the token is
+exactly what `apiClient` attaches, so the check can't disagree with whether the
+request would be authenticated, and unlike `user` it isn't null while
+`/auth/me` is still hydrating — which would prompt someone who *is* signed in.
 `AuthGateProvider` sits **inside** `BrowserRouter` because its dialog
 navigates, which puts it *below* the context stack — so the contexts above it
 cannot use the hook and call the exported `requestAuthPrompt(reason)` instead,

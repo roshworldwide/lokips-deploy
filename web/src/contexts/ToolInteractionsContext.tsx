@@ -7,6 +7,24 @@ import {
   unsaveTool as unsaveToolApi,
   recordToolView,
 } from '@/lib/api/tools';
+import { getAuthToken } from '@/lib/apiClient';
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
+
+/**
+ * Web Network is browsable signed out, so liking or saving a tool has to ask
+ * for an account rather than optimistically flip a counter and then silently
+ * roll it back on the 401.
+ *
+ * This provider sits ABOVE `AuthGateProvider` in `App.tsx` (the gate has to be
+ * inside the router), so it can't use the hook — `requestAuthPrompt` crosses
+ * that boundary via a window event. Same pattern as
+ * `UniversalPostActionsContext`.
+ */
+function gateToolWrite(reason: string): boolean {
+  if (getAuthToken()) return true;
+  requestAuthPrompt(reason);
+  return false;
+}
 
 /**
  * SERVER-TRUTH engagement state for Web Network tools.
@@ -110,6 +128,7 @@ export function ToolInteractionsProvider({ children }: { children: React.ReactNo
   );
 
   const toggleLike = useCallback(async (toolId: string) => {
+    if (!gateToolWrite('like tools')) return;
     let wasLiked = false;
     setMap((prev) => {
       const cur = prev[toolId] ?? { likes: 0, isLiked: false, saves: 0, isSaved: false, comments: 0, views: 0 };
@@ -139,6 +158,7 @@ export function ToolInteractionsProvider({ children }: { children: React.ReactNo
   }, []);
 
   const toggleSave = useCallback(async (toolId: string) => {
+    if (!gateToolWrite('save tools')) return;
     let wasSaved = false;
     setMap((prev) => {
       const cur = prev[toolId] ?? { likes: 0, isLiked: false, saves: 0, isSaved: false, comments: 0, views: 0 };
