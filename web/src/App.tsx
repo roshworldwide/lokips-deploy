@@ -23,6 +23,8 @@ import { BlocksProvider } from "@/contexts/BlocksContext";
 import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { AuthGateProvider } from "@/contexts/AuthGateContext";
+import { AuthRequiredPanel } from "@/components/AuthRequiredPanel";
+import { isPublicPath, isAuthPath } from "@/lib/publicRoutes";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
@@ -80,54 +82,50 @@ const PageFallback = () => (
   </div>
 );
 /**
- * Routes a signed-out visitor may browse.
+ * Remembers where a signed-out visitor was heading, so `navigateAfterAuth` in
+ * `pages/Auth.tsx` can send them back once they sign in.
  *
- * The Social feed is deliberately public so people can see what Lokips is
- * before committing to an account. The backend already supports this — `GET
- * /feed`, `/feed/new` and `/feed/trending` run on `optionalUser`, so they serve
- * anonymous callers (see `backend/src/auth/middleware.ts`).
- *
- * This list is the ONLY thing that opens a route up. Everything absent from it
- * stays behind `ProtectedRoute`, and every gated *action* inside the feed goes
- * through `requireAuth` from `contexts/AuthGateContext`. Adding a path here
- * also means auditing that page for actions that assume a `user`.
+ * It used to *redirect* them to `/auth` as well. It no longer does: a visitor
+ * can browse almost the whole app signed out (see `lib/publicRoutes.ts`), and
+ * on the pages that do need an account `ProtectedRoute` shows the prompt in
+ * place rather than throwing the URL away. Navigating from here as well would
+ * race that and undo it.
  */
-const PUBLIC_PATHS = new Set<string>([ROUTE_PATHS.HOME, ROUTE_PATHS.SOCIAL]);
-
-const isPublicPath = (pathname: string): boolean => PUBLIC_PATHS.has(pathname);
-
-// Auth Guard - Checks for valid session on app load
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
-  const navigate = useNavigate();
   const location = useLocation();
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
     if (isLoading) return; // wait for auth to hydrate before deciding
-    const isAuthPage = location.pathname.includes('/auth') ||
-                       location.pathname.includes('/onboarding') ||
-                       location.pathname.includes('/create-company') ||
-                       location.pathname.includes('/login') ||
-                       location.pathname.includes('/signup');
+    if (user || isAuthPath(location.pathname) || isPublicPath(location.pathname)) return;
 
-    if (!user && !isAuthPage && !isPublicPath(location.pathname)) {
-      // Save the intended destination so we can redirect back after login
-      const destination = location.pathname + location.search;
-      if (destination && destination !== '/' && destination !== '/auth') {
+    const destination = location.pathname + location.search;
+    if (destination && destination !== '/' && destination !== '/auth') {
+      try {
         sessionStorage.setItem('lokips_redirect_after_login', destination);
+      } catch {
+        /* private mode — they land on /social instead */
       }
-      navigate('/auth', { replace: true });
     }
-  }, [navigate, location.pathname, user, isLoading]);
+  }, [location.pathname, location.search, user, isLoading]);
 
   return <>{children}</>;
 };
 
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+/**
+ * Gate for a page that needs an account.
+ *
+ * Public paths fall straight through, so opening a page up is a one-line edit
+ * to `lib/publicRoutes.ts` — the route JSX below doesn't change. For anything
+ * still gated, a signed-out visitor gets `AuthRequiredPanel` (the prompt, on
+ * this URL) instead of a redirect to `/auth`.
+ */
+const ProtectedRoute = ({ children, reason }: { children: React.ReactNode; reason?: string }) => {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <PageFallback />; // avoid a flash-redirect during hydration
-  if (!user) {
-    return <Navigate to="/auth" replace />;
+  const location = useLocation();
+  if (isLoading) return <PageFallback />; // avoid a flash of the prompt during hydration
+  if (!user && !isPublicPath(location.pathname)) {
+    return <AuthRequiredPanel reason={reason} />;
   }
   return <>{children}</>;
 };
@@ -139,7 +137,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 const SubscriberRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, isLoading } = useAuth();
   if (isLoading) return <PageFallback />;
-  if (!user) return <Navigate to="/auth" replace />;
+  if (!user) return <AuthRequiredPanel reason="see your dashboard" />;
   const tier = (user as { subscriptionTier?: string }).subscriptionTier ?? 'free';
   if (tier === 'free') {
     return (
@@ -288,8 +286,12 @@ const App = () => {
             <Route path="*" element={
               <XLayout>
                 <Routes>
-                  {/* PUBLIC: the feed is readable without an account (see PUBLIC_PATHS).
-                      Actions inside it are gated by `requireAuth`, not by the route. */}
+                  {/* Which of these a signed-out visitor may open is decided by
+                      `lib/publicRoutes.ts`, which `ProtectedRoute` consults —
+                      NOT by the wrapper here. Most of the app is readable
+                      without an account; the per-account pages below pass a
+                      `reason` so the prompt can say what it's for. Actions on a
+                      public page are gated by `requireAuth`, never by the route. */}
                   <Route path={ROUTE_PATHS.HOME} element={<Social />} />
                   <Route path={ROUTE_PATHS.SOCIAL} element={<Social />} />
                   <Route path={ROUTE_PATHS.VIDEOS} element={<ProtectedRoute><Videos /></ProtectedRoute>} />
@@ -297,7 +299,7 @@ const App = () => {
                   <Route path={`${ROUTE_PATHS.OPINIONS}/*`} element={<ProtectedRoute><Opinions /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.AI_NETWORK} element={<ProtectedRoute><Marketplace /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.MARKETPLACE} element={<Navigate to={ROUTE_PATHS.AI_NETWORK} replace />} />
-                  <Route path="/profile" element={<ProtectedRoute><ProfileRedirect /></ProtectedRoute>} />
+                  <Route path="/profile" element={<ProtectedRoute reason="see your own profile"><ProfileRedirect /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.PROFILE} element={<ProtectedRoute><Profile /></ProtectedRoute>} />
                   <Route path="/profile/:username/followers-following" element={<ProtectedRoute><FollowersFollowing /></ProtectedRoute>} />
                   <Route path="/followers/:username" element={<FollowersAlias />} />
@@ -305,32 +307,32 @@ const App = () => {
                       (See src/components/HandleRedirects.tsx for why "/@:username" can't
                       be its own route pattern in React Router v6.) */}
                   <Route path="/u/:username" element={<UsernameRedirect />} />
-                  <Route path={ROUTE_PATHS.MESSAGES} element={<ProtectedRoute><Messages /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.PUBLISH} element={<ProtectedRoute><Publish /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.MANAGE_PROJECTS} element={<ProtectedRoute><ManageProjects /></ProtectedRoute>} />
-                  <Route path="/edit-tool/:id" element={<ProtectedRoute><EditTool /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.MESSAGES} element={<ProtectedRoute reason="read your messages"><Messages /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.PUBLISH} element={<ProtectedRoute reason="publish a tool"><Publish /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.MANAGE_PROJECTS} element={<ProtectedRoute reason="manage your projects"><ManageProjects /></ProtectedRoute>} />
+                  <Route path="/edit-tool/:id" element={<ProtectedRoute reason="edit a tool"><EditTool /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.TOOL_DETAIL} element={<ProtectedRoute><ToolDetail /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.POST_DETAIL} element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
                   {/* X-style: a reply opened as its own thread. */}
                   <Route path="/post/:postId/thread/:replyId" element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.COLLABORATION} element={<ProtectedRoute><CollaborationSection /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.SAVED} element={<ProtectedRoute><Saved /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.SETTINGS} element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.COLLABORATION} element={<ProtectedRoute reason="collaborate on a project"><CollaborationSection /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.SAVED} element={<ProtectedRoute reason="keep saved items"><Saved /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.SETTINGS} element={<ProtectedRoute reason="change your settings"><Settings /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.PREMIUM} element={<ProtectedRoute><Premium /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.FINANCE_OFFICE} element={<ProtectedRoute><Premium /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.ANALYTICS} element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.ANALYTICS} element={<ProtectedRoute reason="see your analytics"><Analytics /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.DASHBOARD} element={<SubscriberRoute><EnhancedDashboard /></SubscriberRoute>} />
-                  <Route path={ROUTE_PATHS.NOTIFICATIONS} element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.NOTIFICATIONS} element={<ProtectedRoute reason="see your notifications"><Notifications /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SEARCH} element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SEARCH_RESULTS} element={<ProtectedRoute><SearchResultsPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.HELP_CENTRE} element={<ProtectedRoute><HelpCentre /></ProtectedRoute>} />
                   <Route path="/contact-support" element={<ProtectedRoute><ContactSupport /></ProtectedRoute>} />
                   <Route path="/search" element={<ProtectedRoute><HashtagSearch /></ProtectedRoute>} />
-                  <Route path="/mobile/create-post" element={<ProtectedRoute><MobileCreatePost /></ProtectedRoute>} />
+                  <Route path="/mobile/create-post" element={<ProtectedRoute reason="post"><MobileCreatePost /></ProtectedRoute>} />
                   <Route path="/innovation" element={<ProtectedRoute><Innovation /></ProtectedRoute>} />
                   <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
-                  <Route path="/ads-office" element={<ProtectedRoute><AdsOffice /></ProtectedRoute>} />
-                  <Route path="/edit-profile" element={<ProtectedRoute><EditProfilePage /></ProtectedRoute>} />
+                  <Route path="/ads-office" element={<ProtectedRoute reason="run ads"><AdsOffice /></ProtectedRoute>} />
+                  <Route path="/edit-profile" element={<ProtectedRoute reason="edit your profile"><EditProfilePage /></ProtectedRoute>} />
                   <Route path="/revenue-analytics" element={<SubscriberRoute><RevenueAnalytics /></SubscriberRoute>} />
 
                   {/* Twitter/Instagram-style short link, e.g. /@arjun.mehta. Dynamic,

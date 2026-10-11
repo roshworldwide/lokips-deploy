@@ -144,7 +144,13 @@ function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
   if (err.response) {
     const status = err.response.status;
     const body = (err.response.data ?? {}) as ServerErrorBody;
-    if (status === 401 && !isCredentialEndpoint(err.config?.url)) {
+    // A 401 with no token to begin with is an anonymous visitor touching
+    // something account-only — now routine, since most of the app is readable
+    // signed out. There is no session to clear and nothing to log out of, and
+    // firing the event would make `useAuth` drop a cached user and strip the
+    // saved account row for a visitor who never had either. Let the caller
+    // handle the ApiError instead.
+    if (status === 401 && !isCredentialEndpoint(err.config?.url) && getAuthToken()) {
       clearAuthState();
       try {
         window.dispatchEvent(new Event('lokips-unauthorized'));

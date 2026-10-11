@@ -4,6 +4,7 @@ import { fetchUserProfile, ProfileResponse } from '@/lib/api/users';
 import { fetchPostsByUser } from '@/lib/api/posts';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import { adaptApiUser } from '@/hooks/useAuth';
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
 
 const PAGE_LIMIT = 20;
 
@@ -164,7 +165,14 @@ export function useProfileData(username: string | undefined, currentUser: User |
 
   // ── Follow / Unfollow ──────────────────────────────────────────────────────
   const handleFollow = useCallback(() => {
-    if (!currentUser || !profileUser || followPending) return;
+    // Profiles are public since 2026-10-11, so a signed-out visitor can reach
+    // the Follow button. Ask for an account rather than returning silently —
+    // a dead button reads as a broken one.
+    if (!currentUser) {
+      requestAuthPrompt('follow people');
+      return;
+    }
+    if (!profileUser || followPending) return;
     const next = !isFollowing;
 
     // Optimistic update.

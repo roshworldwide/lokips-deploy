@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { apiErrorMessage } from '@/lib/apiClient';
+import { apiErrorMessage, getAuthToken } from '@/lib/apiClient';
+import { requestAuthPrompt } from '@/contexts/AuthGateContext';
 import {
   createLTopic,
   deleteLTopic,
@@ -160,6 +161,28 @@ const accountData = () => ({
 /** The one in-flight `ensureViewer` request, shared by every caller. */
 let viewerRequest: Promise<void> | null = null;
 
+/**
+ * Reading Opinions is public since 2026-10-11 (`GET /opinions/topics` and
+ * `/topics/:idOrSlug` run on `optionalUser`), but every write still needs an
+ * account, as do the per-account reads `/opinions/me` and `/opinions/saved`.
+ *
+ * This is a plain module, not a component, so it can't call
+ * `useAuthGate().requireAuth`. `requestAuthPrompt` dispatches the window event
+ * `AuthGateProvider` listens for — the same escape hatch
+ * `UniversalPostActionsContext` uses.
+ *
+ * The token (rather than `ownerId`) is the signal deliberately: it's the exact
+ * thing `apiClient` attaches to the request, so this check can't disagree with
+ * whether the call would actually be authenticated. `ownerId` is also null
+ * while `/auth/me` is still hydrating, which would prompt someone who is in
+ * fact signed in.
+ */
+function gateWrite(reason: string): boolean {
+  if (getAuthToken()) return true;
+  requestAuthPrompt(reason);
+  return false;
+}
+
 export const useOpinions = create<OpinionsState>((set, get) => ({
   ownerId: null,
   ...accountData(),
@@ -181,6 +204,9 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
 
   ensureViewer: () => {
     if (get().viewer) return Promise.resolve();
+    // /opinions/me is per-account: a 401 here would be noise, and the
+    // compose sheet that asks for it is gated anyway.
+    if (!getAuthToken()) return Promise.resolve();
     if (viewerRequest) return viewerRequest;
     const owner = get().ownerId;
     set({ viewerStatus: 'loading' });
@@ -205,6 +231,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   putTopics: (list) => set((s) => ({ topics: { ...s.topics, ...byId(list) } })),
 
   loadSaved: async () => {
+    if (!getAuthToken()) return { topicIds: [], opinionIds: [] };
     const r = await fetchSavedOpinions();
     set((s) => ({ topics: { ...s.topics, ...byId(r.topics) }, opinions: mergeOpinions(s.opinions, r.opinions) }));
     return { topicIds: r.topics.map((t) => t.id), opinionIds: r.opinions.map((o) => o.id) };
@@ -221,6 +248,12 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   loadMine: async (more = false) => {
+    // My Opinions is per-account. Opinions.tsx calls this on mount, so
+    // without this guard a signed-out visitor 401s before seeing a thing.
+    if (!getAuthToken()) {
+      set({ mineIds: [], mineCursor: null, mineLoaded: true });
+      return;
+    }
     const r = await fetchMyOpinions(more ? get().mineCursor ?? undefined : undefined);
     const viewer = viewerFrom(r);
     set((s) => ({
@@ -263,6 +296,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   createTopic: async (slug, description, logo) => {
+    if (!gateWrite('create an L.Topic')) throw new Error('sign in required');
     const topic = await createLTopic({ slug, description, logo });
     set((s) => ({
       topics: { ...s.topics, [topic.id]: topic },
@@ -273,6 +307,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   postOpinion: async (topicId, text, avatarSeed) => {
+    if (!gateWrite('write an opinion')) throw new Error('sign in required');
     const posted = await postOpinion(topicId, text, avatarSeed);
     let opinion = posted;
     set((s) => {
@@ -297,6 +332,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   vote: (id, dir) => {
+    if (!gateWrite('vote on opinions')) return;
     const before = get().opinions[id];
     if (!before) return;
     const next = before.myVote === dir ? null : dir;
@@ -327,6 +363,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   toggleSaveOpinion: (id) => {
+    if (!gateWrite('save opinions')) return;
     const before = get().opinions[id];
     if (!before) return;
     set((s) => ({ opinions: { ...s.opinions, [id]: { ...before, isSaved: !before.isSaved } } }));
@@ -336,6 +373,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   toggleSaveTopic: (id) => {
+    if (!gateWrite('save L.Topics')) return;
     const before = get().topics[id];
     if (!before) return;
     set((s) => ({ topics: { ...s.topics, [id]: { ...before, isSaved: !before.isSaved } } }));
@@ -345,6 +383,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   removeOpinion: async (id) => {
+    if (!gateWrite('delete an opinion')) return;
     const opinion = get().opinions[id];
     if (!opinion) return;
     try {
@@ -374,6 +413,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   removeTopic: async (id) => {
+    if (!gateWrite('delete an L.Topic')) return false;
     try {
       await deleteLTopic(id);
     } catch (e) {
@@ -403,6 +443,7 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   report: (id) => {
+    if (!gateWrite('report an opinion')) return;
     reportOpinion(id, 'inappropriate').then(
       () => set({ toast: 'Reported. Thanks for letting us know.' }),
       (e) => set({ toast: apiErrorMessage(e) }),
@@ -422,7 +463,12 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
     }
   },
 
-  openCompose: (topicId) => set({ composeTopicId: topicId }),
+  // Prompt before the sheet opens rather than after a draft is typed — the
+  // sheet's identity line needs /opinions/me, which a stranger can't read.
+  openCompose: (topicId) => {
+    if (!gateWrite('write an opinion')) return;
+    set({ composeTopicId: topicId });
+  },
   closeCompose: () => set({ composeTopicId: null }),
   showToast: (toast) => set({ toast }),
   clearToast: () => set({ toast: null }),
@@ -444,6 +490,10 @@ function resetViewQueue() {
 }
 
 export function queueView(kind: 'topic' | 'opinion', id: string) {
+  // POST /opinions/views is signed-in only on purpose: its dedupe key is
+  // (kind, target_id, user_id) and a NULL user never hits the cooldown.
+  // Skip the call rather than 401 on every scroll.
+  if (!getAuthToken()) return;
   const key = `${kind}:${id}`;
   if (seen.has(key)) return;
   seen.add(key);

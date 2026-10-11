@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { hiddenUserIds } from '../lib/blocks.js';
-import { currentUserId, requireUser } from '../auth/middleware.js';
+import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Conflict, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
@@ -122,7 +122,7 @@ function opinionSelect(extraCols = '', extraJoin = ''): string {
     FROM opinions o JOIN users u ON u.id = o.user_id ${extraJoin}`;
 }
 
-function serializeTopic(r: TopicRow, viewerId: string) {
+function serializeTopic(r: TopicRow, viewerId: string | null) {
   return {
     id: r.id,
     slug: r.slug,
@@ -140,7 +140,7 @@ function serializeTopic(r: TopicRow, viewerId: string) {
   };
 }
 
-function serializeOpinion(r: OpinionRow, viewerId: string) {
+function serializeOpinion(r: OpinionRow, viewerId: string | null) {
   return {
     id: r.id,
     topicId: r.topic_id,
@@ -169,7 +169,7 @@ function serializeOpinion(r: OpinionRow, viewerId: string) {
   };
 }
 
-async function loadTopic(idOrSlug: string, viewerId: string): Promise<TopicRow> {
+async function loadTopic(idOrSlug: string, viewerId: string | null): Promise<TopicRow> {
   const row = (await getDb()
     .prepare(`${TOPIC_SELECT} WHERE (t.id = ? OR t.slug = ?) AND ${authorActiveSql('t')}`)
     .get(viewerId, idOrSlug, idOrSlug)) as TopicRow | undefined;
@@ -212,8 +212,19 @@ async function recordView(kind: 'topic' | 'opinion', id: string, viewerId: strin
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.get('/topics', { preHandler: requireUser }, async (req) => {
-    const me = currentUserId(req);
+  /**
+   * Public (2026-10-11): the web client lets signed-out visitors browse
+   * Opinions, so this reads anonymously. A null viewer is safe throughout —
+   * `is_saved` compares against `s.user_id = NULL` (never true), `isMine` is
+   * false, and `hiddenUserIds(null)` is empty, so a stranger simply sees no
+   * personal state and no block filtering.
+   *
+   * It does NOT widen what a response carries: `serializeOpinion` still
+   * publishes only `authorOpinionId`, never an account. That invariant is in
+   * `CLAUDE.md` and is unaffected by who is asking.
+   */
+  app.get('/topics', { preHandler: optionalUser }, async (req) => {
+    const me = tryCurrentUserId(req);
     const q = parseQuery(req, ListTopicsQuery);
     const c = decodeCursor(q.cursor);
     const params: unknown[] = [me];
@@ -274,8 +285,9 @@ const routes: FastifyPluginAsync = async (app) => {
     return { topic: serializeTopic(topic!, me) };
   });
 
-  app.get('/topics/:idOrSlug', { preHandler: requireUser }, async (req) => {
-    const me = currentUserId(req);
+  /** Public — see `GET /topics` above for why a null viewer is safe. */
+  app.get('/topics/:idOrSlug', { preHandler: optionalUser }, async (req) => {
+    const me = tryCurrentUserId(req);
     const { idOrSlug } = parseParams(req, TopicParam);
     const q = parseQuery(req, ThreadQuery);
     const topic = await loadTopic(idOrSlug, me);
@@ -430,7 +442,20 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  /** Batched view counting — the clients report what scrolled into view. */
+  /**
+   * Batched view counting — the clients report what scrolled into view.
+   *
+   * Stays signed-in only, even though browsing Opinions no longer is. The
+   * dedupe key is `(kind, target_id, user_id)` and Postgres treats NULLs as
+   * distinct in a unique constraint, so an anonymous viewer would never hit
+   * the `ON CONFLICT` cooldown: every scroll-past would insert a fresh log row
+   * and bump the counter. That is both unbounded table growth and a free
+   * view-inflation lever. Anonymous views simply aren't counted; the clients
+   * skip the call when there's no session (`queueView` in
+   * `web/src/components/opinions/store.ts`). Counting them needs a different
+   * key (an IP/device hash) and a retention policy — a deliberate change, not
+   * a preHandler swap.
+   */
   app.post('/views', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const body = parseBody(req, ViewsBody);

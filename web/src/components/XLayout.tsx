@@ -40,6 +40,7 @@ import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
+import { isPublicPath } from '@/lib/publicRoutes';
 import { useAuth } from '@/hooks/useAuth';
 import { useAuthGate } from '@/contexts/AuthGateContext';
 import { listAccounts, type StoredAccount } from '@/lib/multiAccountStore';
@@ -186,9 +187,8 @@ export function XLayout({ children }: XLayoutProps) {
   // Add swipe gesture for mobile sidebar (X.com style)
   useSwipeGesture({
     onSwipeRight: () => {
-      // Open sidebar on mobile. Signed out there's nothing in it to use, and
-      // an accidental swipe shouldn't throw up a login prompt — so ignore it.
-      if (!user) return;
+      // Open the sidebar on mobile — signed out too, since it's the only
+      // navigation a phone visitor has (see the avatar button).
       setShowLogoMenu(true);
     },
     onSwipeLeft: () => {
@@ -239,8 +239,8 @@ export function XLayout({ children }: XLayoutProps) {
     setSuggestedUsers([]);
   };
 
+  // Profiles are public — no gate. Following one is not (see handleFollow).
   const handleUserClick = (user: UserType) => {
-    if (!requireAuth('view profiles')) return;
     navigate(`/profile/${user.username}`);
   };
   
@@ -296,28 +296,34 @@ export function XLayout({ children }: XLayoutProps) {
   const navigationItems = getNavigationItems(user?.username, (user as any)?.type);
 
   /**
-   * Destinations a signed-out visitor may actually reach. Must stay in step
-   * with `PUBLIC_PATHS` in `App.tsx` — that list is what opens the route; this
-   * one only decides whether the click is worth intercepting.
-   */
-  const isPublicNavPath = (path: string) =>
-    path === ROUTE_PATHS.HOME || path === ROUTE_PATHS.SOCIAL;
-
-  /**
    * Intercept a nav click that needs an account.
    *
-   * Letting it through would also work — `ProtectedRoute` bounces to `/auth` —
-   * but that costs a route change and a re-render before the visitor learns
-   * why. Prompting on the spot is instant and keeps them on the feed if they
-   * dismiss it.
+   * `isPublicPath` is the very function `ProtectedRoute` consults
+   * (`lib/publicRoutes.ts`), so this can no longer drift out of step with what
+   * the router will actually allow. It used to be a second hand-maintained
+   * list, and keeping the two in agreement was a documented trap.
+   *
+   * Letting a gated click through would also work — the page renders the
+   * prompt itself now — but that costs a route change and a re-render before
+   * the visitor learns why. Prompting on the spot is instant and leaves them
+   * where they were if they dismiss it.
    *
    * Returns true when the click was swallowed, so callers can bail early.
    */
   const gateNavClick = (e: React.MouseEvent, path: string, label: string): boolean => {
-    if (isPublicNavPath(path)) return false;
+    if (isPublicPath(path)) return false;
     if (requireAuth(`open ${label}`)) return false;
     e.preventDefault();
     return true;
+  };
+
+  /**
+   * The same gate for a menu row, which navigates imperatively instead of
+   * being an `<a>`. Public destinations go straight through.
+   */
+  const navigateGated = (path: string, label: string) => {
+    if (!isPublicPath(path) && !requireAuth(`open ${label}`)) return;
+    navigate(path);
   };
 
   return (
@@ -334,14 +340,13 @@ export function XLayout({ children }: XLayoutProps) {
       >
         <div className="flex items-center justify-between px-4 h-full">
           {/* Left: user avatar — opens the full navigation drawer.
-              Signed out there is no account to show and every row in that
-              drawer is gated, so it prompts instead of opening an empty one. */}
+              It opens signed out too. The web app has no bottom bar, so on a
+              phone this drawer IS the navigation: gating it would leave a
+              visitor unable to reach Web Network, Opinions or search at all.
+              The account-only rows inside gate themselves. */}
           <button
-            onClick={() => {
-              if (!requireAuth('use the menu')) return;
-              setShowLogoMenu(!showLogoMenu);
-            }}
-            aria-label={user ? 'Open menu' : 'Log in'}
+            onClick={() => setShowLogoMenu(!showLogoMenu)}
+            aria-label="Open menu"
             className="h-10 w-10 -ml-1 flex items-center justify-center rounded-full transition-colors"
           >
             <UserAvatar name={user?.name || 'U'} imageUrl={user?.avatar} size="sm" />
@@ -397,12 +402,7 @@ export function XLayout({ children }: XLayoutProps) {
             {/* Logo */}
             <div className="mb-5 mt-1 relative">
               <button
-                onClick={() => {
-                  // Same drawer as the phone top bar — nothing in it works
-                  // without an account (see the avatar button above).
-                  if (!requireAuth('use the menu')) return;
-                  setShowLogoMenu(!showLogoMenu);
-                }}
+                onClick={() => setShowLogoMenu(!showLogoMenu)}
                 className="flex items-center gap-3 hover:bg-accent/50 rounded-lg p-2 -m-2 transition-colors w-full"
               >
                 <div style={{width:36,height:36,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>
@@ -450,12 +450,7 @@ export function XLayout({ children }: XLayoutProps) {
                   return (
                     <div key="more-menu" className="relative more-menu-container">
                       <button
-                        onClick={() => {
-                          // Every entry under "More" is account-only, so gate
-                          // the menu itself rather than each row inside it.
-                          if (!requireAuth('use those features')) return;
-                          setShowMoreMenu(!showMoreMenu);
-                        }}
+                        onClick={() => setShowMoreMenu(!showMoreMenu)}
                         className="flex items-center gap-4 px-4 py-2.5 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left min-h-[44px]"
                       >
                         <item.icon className="w-6 h-6 shrink-0" />
@@ -472,7 +467,7 @@ export function XLayout({ children }: XLayoutProps) {
                         >
                           <button
                             onClick={() => {
-                              navigate(ROUTE_PATHS.SAVED);
+                              navigateGated(ROUTE_PATHS.SAVED, 'Saved');
                               setShowMoreMenu(false);
                             }}
                             className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
@@ -482,7 +477,7 @@ export function XLayout({ children }: XLayoutProps) {
                           </button>
                           <button
                             onClick={() => {
-                              navigate('/ads-office');
+                              navigateGated('/ads-office', 'Ads Office');
                               setShowMoreMenu(false);
                             }}
                             className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
@@ -492,7 +487,7 @@ export function XLayout({ children }: XLayoutProps) {
                           </button>
                           <button
                             onClick={() => {
-                              navigate('/dashboard');
+                              navigateGated('/dashboard', 'Dashboard');
                               setShowMoreMenu(false);
                             }}
                             className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
@@ -512,7 +507,7 @@ export function XLayout({ children }: XLayoutProps) {
                           </button>
                           <button
                             onClick={() => {
-                              navigate('/revenue-analytics');
+                              navigateGated('/revenue-analytics', 'Revenue Analytics');
                               setShowMoreMenu(false);
                             }}
                             className="flex items-center gap-4 px-4 py-2.5 hover:bg-accent/50 transition-colors font-medium w-full text-left min-h-[44px]"
@@ -741,11 +736,9 @@ export function XLayout({ children }: XLayoutProps) {
 
                   {/* Fixed Search Bar - Never scrolls */}
                   <div className="flex-shrink-0 px-4 py-3 bg-background w-full">
+                    {/* Search is public; results are read-only until you act on one. */}
                     <button
-                      onClick={() => {
-                        if (!requireAuth('search Lokips')) return;
-                        navigate(ROUTE_PATHS.SEARCH);
-                      }}
+                      onClick={() => navigate(ROUTE_PATHS.SEARCH)}
                       className="w-full relative"
                     >
                       <div className="relative">

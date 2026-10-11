@@ -45,6 +45,11 @@ function resetStore(over: Partial<ReturnType<typeof useOpinions.getState>> = {})
 beforeEach(() => {
   vi.mocked(fetchMyOpinions).mockReset();
   auth.user = { id: 'acct-a' };
+  // The store gates writes and the per-account reads (`/opinions/me`) on the
+  // saved token since 2026-10-11, because reading Opinions is public now.
+  // These cases are the signed-in path, so they need a token as well as the
+  // mocked `useAuth`.
+  localStorage.setItem('lokips_token', 'test-token');
   resetStore();
 });
 

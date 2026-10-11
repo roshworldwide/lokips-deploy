@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { AuthPromptDialog } from '@/components/AuthPromptDialog';
+import { consumeTrial, type AnonTrialKey } from '@/lib/anonTrial';
 
 /**
  * The signed-out browsing gate.
@@ -53,6 +54,18 @@ interface AuthGateValue {
    * and opens the sign-in prompt if not.
    */
   requireAuth: (reason?: string) => boolean;
+  /**
+   * Gate an action that a signed-out visitor may do a fixed number of times
+   * before signing in — currently one Web Network search and one tool opened
+   * from the results (`lib/anonTrial.ts`).
+   *
+   * Signed in: always `true`, and no allowance is spent. Signed out: spends one
+   * use and returns `true`, or returns `false` and prompts once spent.
+   *
+   * Because it has a side effect, call it exactly once per attempt and at the
+   * moment of the attempt — not in a render path or a `useMemo`.
+   */
+  requireAuthAfterTrial: (key: AnonTrialKey, reason?: string) => boolean;
   /** Open the prompt unconditionally (for an explicit "Log in" button). */
   promptAuth: (reason?: string) => void;
 }
@@ -92,9 +105,20 @@ export function AuthGateProvider({ children }: { children: React.ReactNode }) {
     [user, isLoading, promptAuth],
   );
 
+  const requireAuthAfterTrial = useCallback(
+    (key: AnonTrialKey, why?: string): boolean => {
+      if (user) return true;
+      if (isLoading) return false; // same reasoning as requireAuth
+      if (consumeTrial(key)) return true;
+      promptAuth(why);
+      return false;
+    },
+    [user, isLoading, promptAuth],
+  );
+
   const value = useMemo<AuthGateValue>(
-    () => ({ isAuthenticated: !!user, requireAuth, promptAuth }),
-    [user, requireAuth, promptAuth],
+    () => ({ isAuthenticated: !!user, requireAuth, requireAuthAfterTrial, promptAuth }),
+    [user, requireAuth, requireAuthAfterTrial, promptAuth],
   );
 
   return (
