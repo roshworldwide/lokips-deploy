@@ -25,6 +25,8 @@ for T in $(login priyasharma) $(login arjunmehta) $(login navtester); do
   times 3 "Lakshmi puja plans for the festival weekend #Diwali2026"
   post $T "Rains across Mumbai this morning, local trains running late #news"
 done
+# A lowercase #delhi post: the hero's "#Delhi" must find it (tags ignore case).
+post $(login priyasharma) "Police barricades near Jantar Mantar #delhi"
 # Spread those posts over the last 7 days, more of them recent (local DB only).
 psql -U postgres -h localhost "$DB" -qc "
   UPDATE posts SET created_at = created_at - (floor(power(random(), 1.6) * 7) * 86400000)::bigint

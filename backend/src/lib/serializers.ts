@@ -298,3 +298,22 @@ export function extractHashtags(content: string): string[] {
   while ((m = re.exec(content))) out.add(m[1].toLowerCase());
   return [...out];
 }
+
+/**
+ * The tags a query that IS hashtags names: every word, with or without its
+ * `#` ("#Delhi #Jantarmantar", "Delhi #Jantarmantar", "delhi, protest"),
+ * lowercased like `post_hashtags` — so matching ignores case. For a hashtag
+ * feed and `GET /search?type=hashtags`: the Android app sends a hashtag query
+ * with its first `#` taken off, and a curated Search card's "#Delhi
+ * #Jantarmantar" went as "Delhi #Jantarmantar", which found no #delhi posts
+ * (boss's report, 2026-10-11).
+ */
+export function hashtagQueryTags(query: string): string[] {
+  return extractHashtags(
+    query
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((word) => `#${word.replace(/^#+/, '')}`)
+      .join(' '),
+  );
+}

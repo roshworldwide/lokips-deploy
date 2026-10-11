@@ -1611,6 +1611,10 @@ final class NavBarVerifyTour: XCTestCase {
         hero.tap()
         let post = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Students outside CBSE HQ'")).firstMatch
         XCTAssertTrue(post.waitForExistence(timeout: 15), "the hero didn't open #PaperLeak2026 #Delhi")
+        // Every hashtag of the card, whatever its case: a #delhi post is there too
+        // (the boss's report, 2026-10-11 — no #delhi posts behind "#Delhi").
+        let lowercaseDelhi = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Police barricades near Jantar Mantar'")).firstMatch
+        XCTAssertTrue(lowercaseDelhi.waitForExistence(timeout: 5), "the hero's #Delhi didn't find the #delhi post")
         assertBarHidden("a card's hashtag results")
         sleep(1)
         shot("search-cards-3-hero-opened-hashtag\(suffix)")

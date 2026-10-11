@@ -16,7 +16,7 @@ import {
   trendingQuotas,
   videoCap,
 } from '../lib/feedMix.js';
-import { extractHashtags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
+import { extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
 
@@ -1011,17 +1011,24 @@ const routes: FastifyPluginAsync = async (app) => {
     return { posts: await decoratePosts(rows, tryCurrentUserId(req)), nextCursor: null };
   });
 
+  /**
+   * A hashtag's posts, newest first. `:tag` may name several — a curated Search
+   * card's "#Delhi #Jantarmantar" — and a post with ANY of them counts, once;
+   * case is ignored (`hashtagQueryTags`).
+   */
   app.get('/posts/by-hashtag/:tag', { preHandler: optionalUser }, async (req) => {
     const { tag } = parseParams(req, HashtagParam);
     const q = parseQuery(req, Cursor);
+    const tags = hashtagQueryTags(tag);
+    if (!tags.length) return { posts: [] };
     const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p
-           JOIN post_hashtags h ON h.post_id = p.id
-          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL}
+          WHERE EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))
+            AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL}
           ORDER BY p.created_at DESC LIMIT ?`,
       )
-      .all(tag.toLowerCase(), q.limit)) as PostRow[];
+      .all(tags, q.limit)) as PostRow[];
     return { posts: await decoratePosts(rows, tryCurrentUserId(req)) };
   });
 

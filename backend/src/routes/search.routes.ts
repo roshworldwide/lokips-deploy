@@ -6,7 +6,7 @@ import { optionalUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseQuery } from '../lib/validate.js';
 import { decoratePosts, publishedSql, authorActiveSql, VIDEO_SQL, THREAD_HEAD_SQL } from './posts.routes.js';
 import { decorateTool, type ToolRow } from './tools.routes.js';
-import { extractHashtags, publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
+import { extractHashtags, hashtagQueryTags, publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 
 const SearchQuery = z
   .object({
@@ -23,8 +23,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const like = `%${term}%`;
     // Every #tag in the query ("#Delhi #JantarMantar" — a curated Search card
     // can carry several, and its tap searches them all), lowercased like
-    // post_hashtags; a plain word is its own tag.
-    const found = extractHashtags(term);
+    // post_hashtags; a plain word is its own tag. A `type=hashtags` query is
+    // hashtags through and through, so every word of it counts, # or not
+    // (`hashtagQueryTags`: the Android app takes the first # off).
+    const found = q.type === 'hashtags' ? hashtagQueryTags(term) : extractHashtags(term);
     const tags = found.length ? found : [term.replace(/^#+/, '').toLowerCase()];
     const db = getDb();
     const viewer = tryCurrentUserId(req);
