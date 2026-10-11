@@ -240,7 +240,7 @@ final class NavBarVerifyTour: XCTestCase {
         let xs = barIds.map { bar($0).frame.midX }
         XCTAssertEqual(xs, xs.sorted(), "items must read Home, Videos, Opinions, Messages left to right")
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Clips", "Opinions", "Messages"])
+                       ["Home", "Videos", "Opinions", "Messages"])
         // (a) every bar button is a full-size touch target.
         for id in barIds {
             let frame = bar(id).frame
@@ -259,10 +259,11 @@ final class NavBarVerifyTour: XCTestCase {
         let badgeExp = XCTNSPredicateExpectation(predicate: badged, object: messages)
         XCTAssertEqual(XCTWaiter().wait(for: [badgeExp], timeout: 15), .completed,
                        "Messages badge missing, label: \(messages.label)")
-        // The design's icons (2026-10-02), from the asset catalog.
-        for (id, icon) in zip(barIds, ["NavHome", "NavVideos", "NavOpinions", "NavMessages"]) {
-            XCTAssertTrue(bar(id).images[icon].exists, "bar \(id) icon isn't \(icon)")
-        }
+        // The FrostGlass mock's bar (1.0.19): drawn icons, the items spread with
+        // equal space around each (CSS space-around), not in equal columns.
+        let mids = barIds.map { bar($0).frame.midX }
+        let gaps = zip(mids.dropFirst(), mids).map { $0 - $1 }
+        note("bar item centres \(mids), gaps \(gaps)")
         let headerSearch = app.buttons["feed-header-search"].firstMatch
         XCTAssertTrue(headerSearch.exists, "header search button lost its identifier")
         XCTAssertEqual(headerSearch.label, "Search", "header search button label")
@@ -403,7 +404,8 @@ final class NavBarVerifyTour: XCTestCase {
         dump("04c-search-results")
         let people = app.buttons["People"].firstMatch
         if people.exists { people.tap(); sleep(2); noClubs("search People results"); shot("04d-search-people") }
-        let exitResults = app.navigationBars.buttons.firstMatch
+        // Search draws its own header (the mock's): its Back leaves the results.
+        let exitResults = app.buttons["Back"].firstMatch
         if exitResults.exists { exitResults.tap(); sleep(1) }
 
         // 05 — back to Social via the drawer; a post detail hides the bar.
@@ -753,98 +755,6 @@ final class NavBarVerifyTour: XCTestCase {
             .label
     }
 
-    func test_searchClipsGrid() async throws {
-        try await launchSignedIn()
-        // Clips nobody has watched yet, more than two grids' worth, so the
-        // check below holds whatever earlier tests played (unplayed clips come
-        // first; played ones only once those run out).
-        let stamp = Int(Date().timeIntervalSince1970)
-        for i in 1...25 {
-            try await apiPost(as: i % 2 == 0 ? "priyasharma" : "arjunmehta", "Clip grid \(stamp) no. \(i)",
-                              video: "\(clipBase)/clip\(i).mp4")
-        }
-        _ = openSearch()
-        // Before a search: Trending | News | Clips, and no People.
-        for title in ["Trending", "News", "Clips"] {
-            XCTAssertNotNil(tab(title), "Search has no \(title) tab")
-        }
-        XCTAssertNil(tab("People"), "Search still has a People tab before a search")
-        let tabs = ["Trending", "News", "Clips"].compactMap { tab($0)?.frame.minX }
-        XCTAssertEqual(tabs, tabs.sorted(), "the tabs aren't in the order Trending | News | Clips")
-        shot("b65-01-search")
-
-        tab("Clips")?.tap()
-        let first = topRow()
-        sleep(2) // first frames
-        shot("b65-02-clips-grid")
-        dump("b65-02-clips-grid")
-        let firstSet = allClipLabels()
-        note("clips grid: \(firstSet.count) clips; top row \(first.map(caption))")
-        XCTAssertGreaterThanOrEqual(firstSet.count, 20, "the Clips grid has fewer than 20 clips")
-        // Three across, 9:16.
-        let row = tiles.prefix(3)
-        XCTAssertEqual(Set(row.map { Int($0.frame.minY) }).count, 1, "the top row isn't three tiles side by side")
-        if let t = row.first {
-            XCTAssertEqual(t.frame.height / t.frame.width, 16.0 / 9.0, accuracy: 0.05, "tiles aren't 9:16")
-            XCTAssertLessThan(t.frame.width, app.windows.firstMatch.frame.width / 3 + 1, "more than a third wide")
-        }
-
-        // A tap plays that clip in the Clips player, and the stream goes on.
-        let picked = try XCTUnwrap(tiles.dropFirst().first, "no second tile")
-        let pickedCaption = caption(picked.label)
-        picked.tap()
-        let playing = app.staticTexts[pickedCaption].firstMatch
-        XCTAssertTrue(playing.waitForExistence(timeout: 10), "the player didn't open on \(pickedCaption)")
-        sleep(2)
-        XCTAssertEqual(playingCaption(), pickedCaption, "the player isn't showing the tapped clip")
-        shot("b65-03-player-at-tapped-clip")
-        var played = [pickedCaption]
-        app.swipeUp()
-        sleep(2)
-        let next = playingCaption()
-        XCTAssertNotNil(next, "no clip after scrolling on")
-        XCTAssertNotEqual(next, pickedCaption, "scrolling didn't move on to another clip")
-        if let next { played.append(next) }
-        shot("b65-04-player-next-clip")
-        note("played from the grid: \(played)")
-
-        // Back on Search: a new set, without what was just played.
-        goBack()
-        let back = topRow()
-        let backSet = allClipLabels()
-        note("back from the player: \(backSet.count) clips; top row \(back.map(caption))")
-        XCTAssertNotEqual(back, first, "coming back to Search didn't bring a new set of clips")
-        XCTAssertGreaterThanOrEqual(backSet.count, 20)
-        for clip in played {
-            XCTAssertFalse(backSet.map(caption).contains(clip), "\(clip) was played but came back while unplayed clips are left")
-        }
-        shot("b65-05-clips-back-from-player")
-
-        // Another tab and back: a new set again.
-        tab("Trending")?.tap()
-        sleep(1)
-        tab("Clips")?.tap()
-        let second = topRow()
-        let secondSet = allClipLabels()
-        note("after a tab switch: \(secondSet.count) clips; top row \(second.map(caption))")
-        XCTAssertNotEqual(second, back, "switching tabs didn't bring a new set of clips")
-        XCTAssertGreaterThanOrEqual(secondSet.count, 20)
-        for clip in played {
-            XCTAssertFalse(secondSet.map(caption).contains(clip), "\(clip) was played but came back while unplayed clips are left")
-        }
-        shot("b65-05b-clips-after-tab-switch")
-
-        // Leaving Search and opening it again: another new set.
-        backToSocial()
-        assertBarShown("Social after Search")
-        _ = openSearch()
-        if let clipsTab = tab("Clips") { clipsTab.tap() }
-        let third = topRow()
-        note("search opened again: top row \(third.map(caption))")
-        XCTAssertNotEqual(third, second, "opening Search again didn't bring a new set of clips")
-        shot("b65-06-clips-search-reopened")
-    }
-
     func test_searchResultsClips() async throws {
         try await launchSignedIn()
         let field = openSearch()
@@ -1188,32 +1098,6 @@ final class NavBarVerifyTour: XCTestCase {
         app.swipeUp()
         sleep(2)
         shot("b70-tools-02-more-cards")
-    }
-
-    /// Blank 70 (3): Search's Clips tab and the clip tiles' corner badge use
-    /// the app's Clips icon (the lower nav bar's and the sidebar's play circle)
-    /// — screenshots for the visual check; the icon itself is pinned by
-    /// Blank70Tests. The tiles need clips: three posted here (their videos
-    /// needn't load — the badge sits on the black tile either way).
-    func test_b70_searchClipsIcon() async throws {
-        try await launchSignedIn()
-        let stamp = Int(Date().timeIntervalSince1970)
-        for i in 1...3 {
-            try await apiPost(as: "arjunmehta", "B70 clip \(stamp) no. \(i)", video: "\(clipBase)/clip\(i).mp4")
-        }
-        _ = openSearch()
-        XCTAssertNotNil(tab("Clips"), "Search has no Clips tab")
-        shot("b70-search-01-tabs")
-        tab("Clips")?.tap()
-        XCTAssertTrue(app.buttons["clip-tile"].firstMatch.waitForExistence(timeout: 10), "no clip tiles")
-        sleep(1)
-        shot("b70-search-02-clip-tiles")
-        // For comparison: the sidebar's Clips row and the bar's Clips item.
-        backToSocial()
-        bar("lower-nav-home").tap()
-        XCTAssertTrue(app.buttons["Clips"].firstMatch.waitForExistence(timeout: 5), "the sidebar has no Clips row")
-        shot("b70-search-03-sidebar-reference")
-        closeDrawer()
     }
 
     // MARK: - Blank 71 (client 2026-10-08)
@@ -1694,6 +1578,11 @@ final class NavBarVerifyTour: XCTestCase {
         tab("Trending")?.tap()
         let hero = app.staticTexts["Paper leak protest turns violent outside CBSE HQ. Police lathi-charge, 19 detained."].firstMatch
         XCTAssertTrue(hero.waitForExistence(timeout: 15), "no Trending hero")
+        // The mock's page: Trending | News | People, the header's bell, no mic.
+        XCTAssertNotNil(tab("People"), "Search has no People tab")
+        XCTAssertNil(tab("Clips"), "Search still has a Clips tab")
+        XCTAssertTrue(app.buttons["search-header-notifications"].exists, "the header's bell is missing")
+        XCTAssertFalse(app.buttons["Voice search"].exists, "the search bar still has a mic")
         // Kickers are drawn uppercase ("LIVE · DELHI", "1 · POLITICS").
         XCTAssertTrue(text(ignoringCase: "Live · Delhi").exists, "the hero's badge is missing")
         XCTAssertTrue(app.staticTexts["19.2K posts on Lokips"].firstMatch.exists, "the hero's count is missing")
@@ -1759,5 +1648,13 @@ final class NavBarVerifyTour: XCTestCase {
         close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(2)
         XCTAssertTrue(article.waitForExistence(timeout: 5), "closing the article didn't return to News")
+
+        // People: accounts to follow, each with Follow.
+        tab("People")?.tap()
+        let person = app.buttons.matching(NSPredicate(format: "label CONTAINS '@'")).firstMatch
+        let empty = app.staticTexts["Search for people to connect with"].firstMatch
+        XCTAssertTrue(person.waitForExistence(timeout: 10) || empty.exists, "the People tab shows nothing")
+        sleep(1)
+        shot("search-cards-7-people\(suffix)")
     }
 }

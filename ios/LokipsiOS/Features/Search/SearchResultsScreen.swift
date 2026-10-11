@@ -12,12 +12,7 @@ struct SearchResultsPane: View {
     @State private var resultsLoading = false
     @State private var resultTab: SearchView.ResultTab = .posts
     @State private var postSort: SearchView.PostSortOption = .top
-    /// Taps made here; anyone else reads from the session's list, so a person
-    /// already followed shows "Following" from the start.
-    @State private var followState: [String: Bool] = [:]
-
     private let searchService = SearchService()
-    private let followService = FollowService()
     private let toolService = ToolService()
 
     var body: some View {
@@ -209,7 +204,9 @@ struct SearchResultsPane: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(users) { user in userRow(user) }
+                    ForEach(users) { user in
+                        PersonFollowRow(user: user) { path.append(FeedTabView.Route.profile(user.username)) }
+                    }
                 }
             }
         }
@@ -227,64 +224,6 @@ struct SearchResultsPane: View {
     }
 
     @ViewBuilder
-    private func userRow(_ user: User) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
-                    HStack(spacing: 10) {
-                        UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(user.name)
-                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                                if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
-                                SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                            }
-                            Text("@\(user.username)")
-                                .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                            if !user.bio.isEmpty {
-                                Text(user.bio)
-                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                            }
-                            Text("\(CompactNumber.format(user.followers)) followers")
-                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                FollowPillButton(isFollowing: isFollowing(user.id)) {
-                    toggleFollow(user.id, handle: user.username)
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
-        }
-    }
-
-    private func isFollowing(_ userId: String) -> Bool {
-        followState[userId] ?? (authStore.user?.followingList.contains(userId) ?? false)
-    }
-
-    private func toggleFollow(_ userId: String, handle: String) {
-        let currentlyFollowing = isFollowing(userId)
-        Task {
-            do {
-                let result = currentlyFollowing
-                    ? try await followService.unfollow(userId)
-                    : try await followService.follow(userId)
-                followState[userId] = result.isFollowing
-                authStore.setFollowing(userId: userId, following: result.isFollowing,
-                                       requested: result.pending, followers: result.followers)
-                if result.pending {
-                    ToastCenter.shared.show("Requested to follow @\(handle)", systemImage: "person.badge.clock")
-                }
-            } catch {
-            }
-        }
-    }
-
     private func toggleToolLike(_ tool: Tool) async {
         let liked = tool.isLiked
         do {
@@ -306,7 +245,6 @@ struct SearchResultsScreen: View {
 
     @State private var draft: String
     @State private var activeQuery: String
-    @State private var showVoiceSearch = false
 
     @FocusState private var searchFocused: Bool
 
@@ -331,60 +269,17 @@ struct SearchResultsScreen: View {
         }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showVoiceSearch) {
-            VoiceSearchOverlay(
-                onSubmit: { spoken in
-                    showVoiceSearch = false
-                    let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !t.isEmpty else { return }
-                    draft = t
-                },
-                onCancel: { showVoiceSearch = false }
-            )
-        }
         .onAppear {
             let q = query.trimmingCharacters(in: .whitespaces)
             if q.count >= 2 { RecentSearches.add(q) }
         }
     }
 
-    /// The same bar as SearchView's (the FrostGlass mock's 40pt pill).
+    /// The same bar as SearchView's (the FrostGlass mock's), with a little
+    /// room under it before the result tabs.
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.lokipsMuted)
-                .frame(width: 18, height: 18)
-            TextField("Search people, topics, AI tools", text: $draft)
-                .font(LokipsFont.sans(15))
-                .foregroundStyle(.lokipsInk)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .focused($searchFocused)
-                .onSubmit { runSearch() }
-            if draft.isEmpty {
-                Button { showVoiceSearch = true } label: {
-                    Image(systemName: "mic").foregroundStyle(.lokipsMuted)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Voice search")
-            } else {
-                Button { draft = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear")
-            }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .frame(height: 40)
-        .background(Color.lokipsHover)
-        .clipShape(Capsule())
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        FrostSearchBar(text: $draft, focus: $searchFocused, onSubmit: runSearch, onClear: { draft = "" })
+            .padding(.bottom, 12)
     }
 
     private func runSearch() {

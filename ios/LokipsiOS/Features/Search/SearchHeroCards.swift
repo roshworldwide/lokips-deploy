@@ -1,17 +1,16 @@
 import SwiftUI
 
 /// The admin-published cards on Search (Admin Dev Handoff §9) and the rows
-/// under them, drawn to the handoff's "Lokips FrostGlass PhoneFormat" mock in
-/// light mode (user, 2026-10-11 — the same call web and Android took on
-/// 2026-10-10, reversing "follow the app's look" for these sections). Same
-/// numbers as web `SearchHeroCards.tsx` and Android `HeroCards.kt`. The mock's
-/// ink, muted, blue and #EFF3F4 already are the theme's light tokens; the sky
-/// tints below are the mock's own. Dark mode keeps the theme and dims the sky
-/// (Android's values). A tap goes through `onTap` — SearchView opens a topic's
-/// hashtag results or an article in-app.
+/// under them, drawn to the "Lokips FrostGlass PhoneFormat" mock exactly
+/// (user, 2026-10-11): the sizes below are mock pixels measured on the user's
+/// screenshots, drawn at `Frost.u` points each (see FrostSearch.swift), in the
+/// system font the mock renders in. The mock's ink, muted, blue and #EFF3F4
+/// are the theme's light tokens; the sky tints are the mock's own. Dark mode
+/// keeps the theme and dims the sky. A tap goes through `onTap` — SearchView
+/// opens a topic's hashtag results or an article in-app.
 
 /// The mock's literal colours.
-private enum Frost {
+private enum FrostColor {
     static let badgeBlue = Color(hex: 0x0284C7)
     static let badgeDark = Color(hex: 0x0C4A6E)
     static let badgeRed = Color(hex: 0xDC2626)
@@ -22,7 +21,7 @@ private enum Frost {
     static let chipFill = adaptive(light: UIColor(hex: 0xE0F2FE), dark: UIColor(hex: 0x0284C7, alpha: 0.22))
     /// A card's post count and its chips' text.
     static let accent = adaptive(light: UIColor(hex: 0x0284C7), dark: UIColor(hex: 0x7DD3FC))
-    /// CSS `0 4px 14px rgba(2,132,199,.10)`; none in dark.
+    /// The card's soft blue shadow; none in dark.
     static let shadow = adaptive(light: UIColor(hex: 0x0284C7, alpha: 0.10), dark: .clear)
 
     static func adaptive(light: UIColor, dark: UIColor) -> Color {
@@ -51,9 +50,9 @@ func postsOnLokips(_ count: Int) -> String {
 /// red #DC2626. Anything else is blue.
 func heroBadgeFill(_ name: String) -> Color {
     switch name {
-    case "dark": return Frost.badgeDark
-    case "red":  return Frost.badgeRed
-    default:     return Frost.badgeBlue
+    case "dark": return FrostColor.badgeDark
+    case "red":  return FrostColor.badgeRed
+    default:     return FrostColor.badgeBlue
     }
 }
 
@@ -76,136 +75,134 @@ func cardTags(_ card: HeroCard) -> [String] {
         .map { $0 }
 }
 
-/// Text set like the mock's CSS: at least its line box (`lineHeight`), so a
-/// line sits where the mock's does; larger text sizes still grow.
-private extension View {
-    func cssLine(_ lineHeight: CGFloat) -> some View {
-        frame(minHeight: lineHeight)
-    }
-}
-
-/// "1 · POLITICS", "LIVE · DELHI", "THE HINDU · 3H": 12pt, uppercase, 0.1em tracking.
+/// "1 · POLITICS", "LIVE · DELHI", "THE HINDU · 3H": uppercase, 0.11em apart.
 private struct Kicker: View {
     let text: String
+    var px: CGFloat = 17.2
     var weight: Font.Weight = .semibold
     var color: Color = .lokipsMuted
 
     var body: some View {
         Text(text)
-            .font(LokipsFont.sans(12, weight))
+            .frost(px, weight, tracking: 0.11)
             .textCase(.uppercase)
-            .tracking(1.2)
             .foregroundStyle(color)
             .lineLimit(1)
-            .cssLine(16)
     }
 }
 
-/// The sky wash under the tab bar that the hero cards sit on, fading into the page.
+/// The sky wash under the tab bar that the hero cards sit on, fading into the
+/// page at the last card's bottom: 20 px above the first card, 19 px between
+/// cards, the cards 27 px in from each side.
 struct HeroBand: View {
     let cards: [HeroCard]
     let onTap: (HeroCard) -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        let u = Frost.u
+        VStack(spacing: 19 * u) {
             ForEach(cards) { card in
                 SearchHeroCard(card: card) { onTap(card) }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 16)
-        .background(LinearGradient(colors: [Frost.wash, .lokipsBackground], startPoint: .top, endPoint: .bottom))
+        .padding(.horizontal, 27 * u)
+        .padding(.top, 20 * u)
+        .background(LinearGradient(colors: [FrostColor.wash, .lokipsBackground], startPoint: .top, endPoint: .bottom))
     }
 }
 
-/// Badge + count, headline, hairline, chips + CTA. The whole card is the button.
+/// Badge + count, headline, hairline, chips + button — the mock's card: a
+/// 20 px radius, a 2.2 px #7DD3FC border, 27 px in at the sides and 25 px at
+/// the top and bottom. The whole card is the button.
 struct SearchHeroCard: View {
     let card: HeroCard
     let onTap: () -> Void
 
-    private let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-
     var body: some View {
+        let u = Frost.u
+        let shape = RoundedRectangle(cornerRadius: 20 * u, style: .continuous)
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
+                HStack(spacing: 12 * u) {
                     HeroBadge(label: card.badgeLabel, colorName: card.badgeColor)
                     Spacer(minLength: 0)
                     if card.postCount > 0 {
                         Text(postsOnLokips(card.postCount))
-                            .font(LokipsFont.sans(14, .semibold))
-                            .foregroundStyle(Frost.accent)
+                            .frost(20.45, .semibold)
+                            .foregroundStyle(FrostColor.accent)
                             .lineLimit(1)
                             .fixedSize()
                     }
                 }
                 Text(card.headline)
-                    .font(LokipsFont.sans(18, .bold))
+                    .frost(25.2, .bold)
+                    .lineSpacing(2.9 * u)
                     .foregroundStyle(.lokipsInk)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 11)
+                    .padding(.top, 17.8 * u)
                 Rectangle()
                     .fill(Color.searchHairline)
-                    .frame(height: 1)
-                    .padding(.top, 11)
-                HStack(spacing: 8) {
-                    // One line of whole chips: as many as fit, in order (web hides
-                    // the ones that would wrap). minWidth 0 keeps a long row from
-                    // widening the card.
+                    .frame(height: 1.5 * u)
+                    .padding(.top, 17.6 * u)
+                HStack(spacing: 12 * u) {
+                    // One line of whole chips: as many as fit, in order (the
+                    // rest are left out, never cut). minWidth 0 keeps a long row
+                    // from widening the card.
                     let tags = cardTags(card)
                     ViewThatFits(in: .horizontal) {
                         ForEach((1...max(tags.count, 1)).reversed(), id: \.self) { n in
                             chipRow(Array(tags.prefix(n)))
                         }
-                        Color.clear.frame(width: 0, height: 24)
+                        Color.clear.frame(width: 0, height: 40 * u)
                     }
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     if !card.ctaLabel.isEmpty {
                         Text(card.ctaLabel)
-                            .font(LokipsFont.sans(15, .bold))
+                            .frost(20.9, .bold)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .fixedSize()
-                            .padding(.horizontal, 16)
-                            .frame(height: 34)
+                            .padding(.horizontal, 26.5 * u)
+                            .frame(height: 51 * u)
                             .background(Color.lokipsBlue, in: Capsule())
                     }
                 }
-                .padding(.top, 11)
+                .padding(.top, 16 * u)
             }
-            // CSS: 16 x 14 padding inside a 1.5pt border.
-            .padding(.horizontal, 17.5)
-            .padding(.vertical, 15.5)
+            .padding(.horizontal, 27 * u)
+            .padding(.vertical, 25 * u)
             .background(Color.lokipsSurface, in: shape)
-            .overlay(shape.strokeBorder(Frost.cardBorder, lineWidth: 1.5))
-            .shadow(color: Frost.shadow, radius: 7, x: 0, y: 4)
+            .overlay(shape.strokeBorder(FrostColor.cardBorder, lineWidth: 2.2 * u))
+            .shadow(color: FrostColor.shadow, radius: 10 * u, x: 0, y: 6 * u)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
     }
 
+    /// 40 px #E0F2FE pills, 17.5 px in, 12 px apart; 19.2 px semibold #0284C7.
     private func chipRow(_ chips: [String]) -> some View {
-        HStack(spacing: 8) {
+        let u = Frost.u
+        return HStack(spacing: 12 * u) {
             ForEach(chips, id: \.self) { chip in
                 Text(chip)
-                    .font(LokipsFont.sans(14, .semibold))
-                    .foregroundStyle(Frost.accent)
+                    .frost(19.2, .semibold)
+                    .foregroundStyle(FrostColor.accent)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 11)
-                    .frame(height: 24)
-                    .background(Frost.chipFill, in: Capsule())
+                    .padding(.horizontal, 17.5 * u)
+                    .frame(height: 40 * u)
+                    .background(FrostColor.chipFill, in: Capsule())
             }
         }
         .fixedSize()
     }
 }
 
-/// The filled pill top-left, after a white dot that pulses only for a "live"
-/// or "breaking" card (handoff §9; still under Reduce Motion).
+/// The 38 px pill top-left: a 12 px white dot 16 px in (it pulses for a "live"
+/// or "breaking" card, handoff §9; still under Reduce Motion), then the label
+/// 13 px after it.
 private struct HeroBadge: View {
     let label: String
     let colorName: String
@@ -219,15 +216,17 @@ private struct HeroBadge: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        let u = Frost.u
+        HStack(spacing: 13 * u) {
             Circle()
                 .fill(Color.white.opacity(0.7))
-                .frame(width: 8, height: 8)
+                .frame(width: 12 * u, height: 12 * u)
                 .opacity(dim ? 0.25 : 1)
-            Kicker(text: label, weight: .bold, color: .white)
+            Kicker(text: label, px: 17, weight: .bold, color: .white)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 24)
+        .padding(.leading, 16 * u)
+        .padding(.trailing, 14.5 * u)
+        .frame(height: 38 * u)
         .background(heroBadgeFill(colorName), in: Capsule())
         .onAppear {
             guard pulses, !reduceMotion else { return }
@@ -236,68 +235,74 @@ private struct HeroBadge: View {
     }
 }
 
-/// "Rising in India" / "More stories".
+/// "Rising in India" / "More stories": 25.2 px bold, 39 px below the cards.
 struct SearchSectionHeader: View {
     let title: String
 
     var body: some View {
+        let u = Frost.u
         Text(title)
-            .font(LokipsFont.sans(19, .bold))
+            .frost(25.2, .bold)
             .foregroundStyle(.lokipsInk)
-            .cssLine(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.leading, 28 * u)
+            .padding(.trailing, 27 * u)
+            .padding(.top, 37.3 * u)
+            .padding(.bottom, 12.25 * u)
     }
 }
 
-/// One shell for both lists: the text column, an optional trailing graphic,
-/// and a full-bleed hairline under it.
+/// One shell for both lists: the text column 28 px in, an optional trailing
+/// graphic 27 px from the edge, then a full-bleed 1.5 px hairline.
 private struct SearchListRow<Content: View, Trailing: View>: View {
+    var top: CGFloat
+    var bottom: CGFloat
     let onTap: () -> Void
     @ViewBuilder let content: () -> Content
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
+        let u = Frost.u
         VStack(spacing: 0) {
             Button(action: onTap) {
-                HStack(spacing: 12) {
+                HStack(spacing: 12 * u) {
                     VStack(alignment: .leading, spacing: 0, content: content)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     trailing()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.leading, 28 * u)
+                .padding(.trailing, 27 * u)
+                .padding(.top, top * u)
+                .padding(.bottom, bottom * u)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Rectangle().fill(Color.searchHairline).frame(height: 1)
+            Rectangle().fill(Color.searchHairline).frame(height: 1.5 * u)
         }
     }
 }
 
-/// A "Rising in India" row: rank · category, hashtag, count, and its 7-day sparkline.
+/// A "Rising in India" row: "1 · POLITICS", the tag (24.9 px bold), "N posts
+/// on Lokips" (18.9 px), and its 7-day sparkline — 130.5 px apart, as the mock.
 struct SearchTrendRow: View {
     let row: TrendingRow
     let onTap: () -> Void
 
     var body: some View {
-        SearchListRow(onTap: onTap) {
+        let u = Frost.u
+        SearchListRow(top: 20.6, bottom: 17.3, onTap: onTap) {
             // The category comes from the server's categorizer; the
             // `/trending/topics` fallback has none.
             Kicker(text: "\(row.rank) · \(row.category ?? "Trending")")
             Text(row.hashtag.hasPrefix("#") ? row.hashtag : "#\(row.hashtag)")
-                .font(LokipsFont.sans(18, .bold))
+                .frost(24.9, .bold)
                 .foregroundStyle(.lokipsInk)
                 .lineLimit(1)
-                .cssLine(24)
-                .padding(.top, 2)
+                .padding(.top, 8.6 * u)
             Text(postsOnLokips(row.postCount))
-                .font(LokipsFont.sans(13))
+                .frost(18.9)
                 .foregroundStyle(.lokipsMuted)
-                .cssLine(18)
-                .padding(.top, 1)
+                .padding(.top, 8.8 * u)
         } trailing: {
             if let spark = row.spark, spark.count > 1 {
                 Sparkline(values: spark)
@@ -306,26 +311,28 @@ struct SearchTrendRow: View {
     }
 }
 
-/// A News "More stories" row: source · time, headline, count. Always an article.
+/// A News "More stories" row: "THE HINDU · 3H", the headline (22.7 px bold),
+/// the count — 126 px apart for one line, as the mock.
 struct SearchFeatureRow: View {
     let card: HeroCard
     let onTap: () -> Void
 
     var body: some View {
-        SearchListRow(onTap: onTap) {
+        let u = Frost.u
+        SearchListRow(top: 20.1, bottom: 17.8, onTap: onTap) {
             Kicker(text: card.badgeLabel)
             Text(card.headline)
-                .font(LokipsFont.sans(17, .semibold))
+                .frost(22.7, .bold)
+                .lineSpacing(3 * u)
                 .foregroundStyle(.lokipsInk)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-                .padding(.top, 2)
+                .padding(.top, 7 * u)
             if card.postCount > 0 {
                 Text(postsOnLokips(card.postCount))
-                    .font(LokipsFont.sans(13))
+                    .frost(18.9)
                     .foregroundStyle(.lokipsMuted)
-                    .cssLine(18)
-                    .padding(.top, 1)
+                    .padding(.top, 7.3 * u)
             }
         } trailing: {
             EmptyView()
@@ -333,19 +340,20 @@ struct SearchFeatureRow: View {
     }
 }
 
-/// 48 x 24, the brand blue, 2pt round line.
+/// 72 × 36 px, the brand blue, a 3 px round line.
 private struct Sparkline: View {
     let values: [Int]
 
     var body: some View {
-        let points = sparkPoints(values, width: 48, height: 24, pad: 2)
+        let u = Frost.u
+        let points = sparkPoints(values, width: 72 * u, height: 36 * u, pad: 3 * u)
         Path { path in
             guard let first = points.first else { return }
             path.move(to: first)
             for p in points.dropFirst() { path.addLine(to: p) }
         }
-        .stroke(Color.lokipsBlue, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        .frame(width: 48, height: 24)
+        .stroke(Color.lokipsBlue, style: StrokeStyle(lineWidth: 3 * u, lineCap: .round, lineJoin: .round))
+        .frame(width: 72 * u, height: 36 * u)
         .accessibilityHidden(true)
     }
 }

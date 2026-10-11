@@ -240,62 +240,66 @@ check Saved → Opinions by screenshot luminance);
 to its end and checks against the server that only on-screen rows were
 counted.
 
-## Search — admin cards (Admin Dev Handoff §9, FrostGlass, 2026-10-11)
+## Search — the FrostGlass mock, exactly (Admin Dev Handoff §9, 2026-10-11)
 
-Before a query Search is still Trending | News | Clips (Blank 65 — the
-handoff's design shows People; Clips stays). The two first tabs carry the
-cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
+The user wants Search "exact same as the attached picture" — their phone
+screenshots of the handoff's "Lokips FrostGlass PhoneFormat" mock. So the page
+is drawn from MEASUREMENTS of those screenshots (738 × 1600; the mock's phone
+frame is 696 px wide inside), not from the web/Android CSS numbers:
 
-- **Trending** loads `GET /trending` (`SearchService.trending()`): the hero
-  (if any), then "Rising in India" — `"{rank} · {category}"`, `#Tag` (as
-  people write it, from the server), "N posts on Lokips" (`CompactNumber`)
-  and the row's 7-day `spark` as a sparkline. If the route fails it falls
-  back to `/trending/topics` (no hero; rows read "· Trending", no sparkline),
-  so an older server still shows the list.
-- **News** loads `GET /news` (`newsCards()`) alongside `/posts/news`: the two
-  heroes → "More stories" (the three article rows) → the #news posts,
-  unchanged. Either request can fail alone.
-- Both bodies are **snake_case** (they mirror the admin panel's contract,
-  unlike the rest of /api/v1) — `HeroCard`, `TrendingRow`, `SearchTrending`,
-  `SearchNewsCards` in `Models/SearchResults.swift` decode with CodingKeys,
-  leniently (unknown `badge_color` → blue, missing chips → [], no `spark` → nil).
-- **The look is the handoff's "Lokips FrostGlass PhoneFormat" mock** in light
-  mode (user, 2026-10-11 — web and Android went the same way on 2026-10-10,
-  reversing the earlier "blend into the app" call), the same numbers as web
-  `SearchHeroCards.tsx` / Android `HeroCards.kt`:
-  `Features/Search/SearchHeroCards.swift` — `HeroBand` (the #E0F2FE sky wash
-  under the tabs, fading into the page), `SearchHeroCard` (18pt corners, 1.5pt
-  #7DD3FC border, blue shadow; badge pill #0284C7 / #0C4A6E / #DC2626 with a
-  white dot that pulses for "live"/"breaking"; 18pt bold headline, 2 lines;
-  `cardTags` chips — the admin's `chips`, or the card's hashtags when it has
-  none (web/Android put the hashtags first; the mock shows chips alone), as
-  many WHOLE ones as fit beside the #1D9BF0 CTA), `SearchTrendRow` / `SearchFeatureRow`
-  (12pt uppercase kickers with 0.1em tracking, #EFF3F4 full-bleed hairlines,
-  48×24 sparkline), `SearchSectionHeader`. Search bar (40pt pill, "Search
-  people, topics, AI tools") and text-only tabs (17pt, ink when selected, a
-  60×3 underline) follow the mock in `SearchView` and `SearchResultsScreen`.
-  Dark mode keeps the theme and dims the sky (Android's values).
-- **The lower nav bar shows on Search too** (the mock draws it; 1.0.19):
-  `LowerNavBar(page: .search)` — Home current (Search is part of Home) and
-  going to Social, Clips on Search's own stack, Opinions/Messages via
-  MainTabView. Mounted on Search's root with `safeAreaInset`, so anything
-  pushed (a hashtag's results, a post, a profile) replaces it, and hidden
-  while the field has the keyboard. `NavBarVerifyTour` step 04 checks it.
-- **The mock's CSS px are used as points.** Its HTML is laid out about 460px
-  wide, so a phone screenshot of it shows everything at ~80–88%; on a 6.1–6.3"
-  iPhone the app is that much larger and a long headline wraps sooner. A
-  denser look would need scaling the sections, not changing the numbers.
+- **`Frost.u` points per mock pixel** = window width / 696 (width capped at
+  440 so an iPad keeps phone sizes) — `Features/Search/FrostSearch.swift`.
+  Every size in Search's views is a mock pixel × `u`, so the page has the
+  picture's proportions on any iPhone. Measured on the iPhone 17 sim against
+  the screenshots: element positions within 1–2 mock px, text widths within
+  ~1% (e.g. the hero headline 571 px vs 571).
+- **Text is SF Pro (the system font), not Inter** — the mock renders in it
+  (width ratios fit SF Pro Text, not Inter). `Text.frost(px, weight)` sets it
+  AND cancels SF's size-dependent tracking (`Frost.untracked`, Apple's table),
+  which iOS applies and the mock's web page doesn't — without that every line
+  was 2–4% narrower. `.tracking(0)` does NOT undo it.
+- The page: `FrostSearchHeader` (the account's avatar 51 px, "Search", the
+  🔔 opening Activity with the unread badge; a back chevron on results) — the
+  system navigation bar is hidden on Search's root; `FrostSearchBar` (61 px
+  #EFF3F4 pill, a 28 px ring for the icon, NO mic — user 2026-10-11; also on
+  `SearchResultsScreen`); `FrostTabBar` **Trending | News | People** (user
+  2026-10-11: People is back in Blank 65's Clips place — the People tab lists
+  `/users/suggested` with `PersonFollowRow`, shared with the People results;
+  Clips stay in search RESULTS and in Videos).
+- Cards and rows — `SearchHeroCards.swift`: `HeroBand` (#E0F2FE wash from
+  the tab hairline to the last card's bottom), `SearchHeroCard` (20 px radius,
+  2.2 px #7DD3FC border, soft blue shadow; 38 px badge pill #0284C7 / #0C4A6E /
+  #DC2626 with a white dot that pulses for "live"/"breaking"; `cardTags` chips
+  — the admin's `chips`, or the card's hashtags when it has none (web/Android
+  put the hashtags first; the mock shows chips alone), as many WHOLE ones as
+  fit beside the button), `SearchTrendRow` (130.5 px pitch, 7-day `spark` as a
+  72 × 36 px sparkline) / `SearchFeatureRow` (126 px pitch, bold headline),
+  uppercase kickers at 0.11em, #EFF3F4 hairlines. Dark mode keeps the theme
+  and dims the sky.
+- **The lower nav bar is the mock's everywhere** (Social, Messages, Opinions,
+  Search — `Features/Feed/LowerNavBar.swift`): **Home · Videos · Opinions ·
+  Messages** (user 2026-10-11: "Videos", was "Clips"), drawn icons
+  (`NavGlyph`: a doorless house, a ring with a solid play triangle, ↑↓ arrows,
+  a square bubble), the current item #1D9BF0 and the rest muted, spaced as
+  CSS space-around (`SpaceAroundLayout`; each item's share of the bar is its
+  tap target, ≥ 44 pt tall). On Search, Home is current (Search is part of
+  Home) and goes to Social. The sidebar's row is still "Clips".
+- **Trending** loads `GET /trending` (the hero, then "Rising in India":
+  `"{rank} · {category}"`, the tag as people write it, "N posts on Lokips",
+  the sparkline); falls back to `/trending/topics` on an older server.
+  **News** loads `GET /news` with `/posts/news`: the heroes → "More stories"
+  → the #news posts (app-styled `PostCardView`s, unchanged). Both bodies are
+  snake_case (`HeroCard`, `TrendingRow`, … in `Models/SearchResults.swift`).
 - A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag results for
   the WHOLE `hashtag` ("#Delhi #JantarMantar" finds either — `SearchService`
-  keeps the query's #s; until 2026-10-11 it dropped the first one, so only the
-  last tag was searched); `external_article` → `SFSafariViewController` via
-  `Utilities/InAppBrowser` (also the Razorpay checkout's presenter), **only**
-  for an http(s) URL — `HeroCard.safeArticleURL` re-checks what the server
-  already enforced. `SearchSessionCache` keeps both responses for its 30 s.
-- Tests: `LokipsiOSTests/SearchHeroCardTests` (decoding, `cardTags`,
-  `sparkPoints`, URLs); `NavBarVerifyTour.test_searchAdminCards` against a
-  local backend seeded with `tools/seed_search_cards.sh` (the mock's own
-  content; `TEST_RUNNER_NAVTOUR_THEME=dark` for dark).
+  keeps the query's #s); `external_article` → `SFSafariViewController` via
+  `Utilities/InAppBrowser`, **only** for an http(s) URL (`safeArticleURL`).
+- Tests: `SearchHeroCardTests`; `NavBarVerifyTour.test_searchAdminCards`
+  (local backend + `tools/seed_search_cards.sh`, the mock's own content;
+  `TEST_RUNNER_NAVTOUR_THEME=dark`) and `test_lowerNavBarTour` (run it on
+  `seed_navbar_tour.sh` ALONE — the cards seed's 90 posts push its feed posts
+  off the first screen). To re-check the match, measure a screenshot scaled to
+  696 px wide against the mock (the page top is 229 px in the mock).
 
 ## Gotchas
 

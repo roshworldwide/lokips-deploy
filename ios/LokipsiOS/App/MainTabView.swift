@@ -125,7 +125,8 @@ struct MainTabView: View {
             .tabItem { Label("Social", systemImage: "house.fill") }
             .tag(Tab.social)
 
-            SearchView(openHome: goHome, openOpinions: showOpinionsHome, openMessages: { selection = .messages })
+            SearchView(openHome: goHome, openOpinions: showOpinionsHome, openMessages: { selection = .messages },
+                       openNotifications: { selection = .activity })
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
