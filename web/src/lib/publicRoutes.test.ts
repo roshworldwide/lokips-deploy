@@ -23,6 +23,14 @@ describe('which routes a signed-out visitor may open', () => {
       '/tool/abc123',
       '/post/p1',
       '/post/p1/thread/r2',
+    ]) {
+      expect(isPublicPath(path), path).toBe(true);
+    }
+  });
+
+  it('gates profiles and Opinions behind sign-in', () => {
+    for (const path of [
+      '/profile',
       '/profile/arjun',
       '/profile/arjun/followers-following',
       '/followers/arjun',
@@ -32,7 +40,7 @@ describe('which routes a signed-out visitor may open', () => {
       '/opinions/climate/op-9',
       '/opinions/my-opinions',
     ]) {
-      expect(isPublicPath(path), path).toBe(true);
+      expect(isPublicPath(path), path).toBe(false);
     }
   });
 
@@ -56,15 +64,7 @@ describe('which routes a signed-out visitor may open', () => {
     }
   });
 
-  it('gates bare /profile — that is "my own profile", which needs a session', () => {
-    expect(isPublicPath('/profile')).toBe(false);
-    expect(isPublicPath('/profile/someone')).toBe(true);
-  });
-
   it('does not let a prefix swallow a sibling route', () => {
-    // The guard that stops '/opinions' matching an unrelated path that merely
-    // starts with those letters.
-    expect(isPublicPath('/opinionsomething')).toBe(false);
     expect(isPublicPath('/tools-admin')).toBe(false);
     expect(isPublicPath('/searching')).toBe(false);
   });

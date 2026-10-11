@@ -24,9 +24,8 @@ import { ROUTE_PATHS } from '@/lib/index';
 /**
  * Public when the path matches exactly.
  *
- * `/profile` is deliberately absent: it's `ProfileRedirect`, which resolves
- * "my own profile" and therefore needs a session. `/profile/:username` is
- * public via the prefix list below.
+ * Profiles (`/profile`, `/profile/:username`, `/followers/`, `/u/`) and
+ * Opinions (`/opinions…`) are deliberately absent: both require sign-in.
  */
 const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.HOME,
@@ -51,12 +50,8 @@ const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
  * `/tool/` must not match a future `/tools-admin`.
  */
 const PUBLIC_PREFIXES: readonly string[] = [
-  '/opinions', // one route, four screens — /opinions, /opinions/:slug, …
   '/tool/', // tool detail
   '/post/', // post detail + /post/:id/thread/:replyId
-  '/profile/', // a profile and its followers-following tab
-  '/followers/', // the /followers/:username alias
-  '/u/', // short share link → profile
   '/search/', // search results and any future sub-view
 ];
 
@@ -68,8 +63,6 @@ const PUBLIC_PREFIXES: readonly string[] = [
  */
 export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;
-  // `/opinions` has no trailing slash in the prefix list so that the bare
-  // path matches too; guard against it matching `/opinionsomething`.
   return PUBLIC_PREFIXES.some(
     (prefix) =>
       pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`),

@@ -42,9 +42,11 @@ sub-projects that don't share a compiler.
   otherwise). ~43 routes run on `optionalUser` — `GET /feed`, `/feed/new`,
   `/feed/trending`, `/posts/:id`, `/posts/:id/replies`, `/posts/by-user/:id`,
   `/posts/by-hashtag/:tag`, `/search`, `/tools`, `/tools/:id`,
-  `/users/:username`, `/users/:id/followers|following`, `/trending`, and since
-  2026-10-11 `/opinions/topics` and `/opinions/topics/:idOrSlug` — so the whole
-  read surface of the product is anonymous-capable. Reach for
+  `/users/:username`, `/users/:id/followers|following`, `/trending` — so most of
+  the read surface is anonymous-capable. **Opinions is not:** `/opinions/topics`
+  and `/opinions/topics/:idOrSlug` were `optionalUser` for one day (2026-10-11,
+  undone 2026-10-12) and are `requireUser` again; the web gates `/opinions*` and
+  profile pages too. Reach for
   `tryCurrentUserId` (not `currentUserId`, which throws) inside those handlers,
   and widen the serializer's `viewerId` to `string | null`. The web app leans on
   this for its public browsing; see [web.md](web.md).

@@ -55,9 +55,11 @@ it's the landing page. Guards, all in `App.tsx`:
 
 **Most of the app is public (2026-10-11; the feed since 2026-10-07).** A
 signed-out visitor can read the feed, Clips, Web Network, a tool page, search
-and its results, Opinions and any L.Topic, a profile and its followers, a post
-and its replies, Executive Room, Services and Help. What stays behind a session
-is only what is *about* an account: Messages, Notifications, Settings, Saved,
+and its results, a post and its replies, Executive Room, Services and Help.
+**Profiles (`/profile/*`, `/followers/*`, `/u/*`) and Opinions (`/opinions*`)
+were opened up on 2026-10-11 and closed again on 2026-10-12** — they need a
+session; a signed-out visit goes through `AuthGuard` to sign-in. What else stays
+behind a session is what is *about* an account: Messages, Notifications, Settings, Saved,
 Publish, Manage Projects, Ads Office, the dashboards, Edit Profile.
 
 > **`src/lib/publicRoutes.ts` is the single source of truth.** `isPublicPath`
@@ -111,7 +113,7 @@ expand, Follow (in `hooks/useProfileData.ts`, `XLayout` and
 Clips' like / repost / share / follow, and every Opinions write plus
 `openCompose` (in `components/opinions/store.ts`).
 **Not** gated any more, because their pages are public: opening a post from the
-feed (including a `?post=<id>` deep link), viewing a profile, the right-sidebar
+feed (including a `?post=<id>` deep link), the right-sidebar
 search box, and opening the drawer or the "More" menu.
 
 The mobile drawer opens signed out **on purpose** — the web app has no bottom

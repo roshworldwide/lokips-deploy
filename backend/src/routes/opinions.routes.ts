@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { hiddenUserIds } from '../lib/blocks.js';
-import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
+import { currentUserId, requireUser } from '../auth/middleware.js';
 import { Conflict, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
@@ -212,19 +212,8 @@ async function recordView(kind: 'topic' | 'opinion', id: string, viewerId: strin
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  /**
-   * Public (2026-10-11): the web client lets signed-out visitors browse
-   * Opinions, so this reads anonymously. A null viewer is safe throughout —
-   * `is_saved` compares against `s.user_id = NULL` (never true), `isMine` is
-   * false, and `hiddenUserIds(null)` is empty, so a stranger simply sees no
-   * personal state and no block filtering.
-   *
-   * It does NOT widen what a response carries: `serializeOpinion` still
-   * publishes only `authorOpinionId`, never an account. That invariant is in
-   * `CLAUDE.md` and is unaffected by who is asking.
-   */
-  app.get('/topics', { preHandler: optionalUser }, async (req) => {
-    const me = tryCurrentUserId(req);
+  app.get('/topics', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
     const q = parseQuery(req, ListTopicsQuery);
     const c = decodeCursor(q.cursor);
     const params: unknown[] = [me];
@@ -285,9 +274,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { topic: serializeTopic(topic!, me) };
   });
 
-  /** Public — see `GET /topics` above for why a null viewer is safe. */
-  app.get('/topics/:idOrSlug', { preHandler: optionalUser }, async (req) => {
-    const me = tryCurrentUserId(req);
+  app.get('/topics/:idOrSlug', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
     const { idOrSlug } = parseParams(req, TopicParam);
     const q = parseQuery(req, ThreadQuery);
     const topic = await loadTopic(idOrSlug, me);
