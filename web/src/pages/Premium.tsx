@@ -6,6 +6,7 @@ import { SEO } from '@/components/SEO';
 import { useNavigate } from 'react-router-dom';
 import { SubscriptionBadge } from '@/components/VerifiedBadge';
 import { useAuth, refreshAuthUser } from '@/hooks/useAuth';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { fetchPremiumStatus, subscribeTier, cancelSubscription } from '@/lib/api/premium';
 import { completePayment, paymentErrorMessage } from '@/lib/payments';
 import {
@@ -61,6 +62,7 @@ function getDaysRemaining(startDate: number | null): number {
 export default function Premium() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { requireAuth } = useAuthGate();
   const isCompany = (user as any)?.type === 'company';
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
@@ -90,6 +92,10 @@ export default function Premium() {
 
   // ── Subscribe handler ──────────────────────────────────────────────────────
   const handleSubscribe = async (tier: 'portfolio' | 'bureaucrat') => {
+    // The plans are public so people can see what they'd get (2026-10-11), but
+    // a subscription has to attach to an account — and the order is priced
+    // server-side against the caller.
+    if (!requireAuth('subscribe to a plan')) return;
     if (isSubmitting) return;
     setIsSubmitting(true);
     setPayError(null);

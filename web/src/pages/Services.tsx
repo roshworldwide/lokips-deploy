@@ -5,6 +5,7 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { createServiceBooking, payForBooking, type CreateBookingResponse } from '@/lib/api/services';
 import { paymentErrorMessage, preloadCheckout } from '@/lib/payments';
 import { useAuth } from '@/hooks/useAuth';
+import { useAuthGate } from '@/contexts/AuthGateContext';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 // Issue 2: "AI for Everyone" (srv-4) links out to the education portal instead of
@@ -3153,6 +3154,7 @@ export default function Services() {
   const [bookingService, setBookingService] = useState<Service | null>(null);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { requireAuth } = useAuthGate();
 
   // Issue 1: Incorporation (srv-2) is a company-only service — hide it for individual accounts.
   const isCompany =
@@ -3168,6 +3170,10 @@ export default function Services() {
   const [mobileAppService, setMobileAppService] = useState<Service | null>(null);
 
   const handleBookNow = (service: Service) => {
+    // The catalogue is public (2026-10-11), but every one of these 11 modals
+    // ends in a payment or a submitted request. Gating the single funnel into
+    // them is cheaper and far safer than gating 11 separate `handleSubmit`s.
+    if (!requireAuth('book a service')) return;
     if (service.id === 'srv-4') {
       setSelectedService(service);
     } else if (service.id === 'srv-1') {
