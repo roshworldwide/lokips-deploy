@@ -478,7 +478,7 @@ final class ProfileAuthTour: XCTestCase {
 
         try await launchSignedIn()
         app.buttons["feed-header-search"].firstMatch.tap()
-        let search = app.textFields["Search people, topics, AI tools"].firstMatch
+        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "Search didn't open")
         search.tap()
         search.typeText("kavya\n")
@@ -638,7 +638,7 @@ final class ProfileAuthTour: XCTestCase {
 
     private func openProfile(search term: String, handle: String, name: String) {
         app.buttons["feed-header-search"].firstMatch.tap()
-        let search = app.textFields["Search people, topics, AI tools"].firstMatch
+        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 10), "Search didn't open")
         search.tap()
         search.typeText(term + "\n")

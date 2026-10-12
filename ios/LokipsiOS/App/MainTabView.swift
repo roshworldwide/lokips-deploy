@@ -125,8 +125,7 @@ struct MainTabView: View {
             .tabItem { Label("Social", systemImage: "house.fill") }
             .tag(Tab.social)
 
-            SearchView(openHome: goHome, openOpinions: showOpinionsHome, openMessages: { selection = .messages },
-                       openNotifications: { selection = .activity })
+            SearchView()
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
@@ -176,7 +175,7 @@ struct MainTabView: View {
         withAnimation(.snappy(duration: 0.2)) { drawerOpen = false }
     }
 
-    // MARK: Lower nav bar (Blank 70: on Social, the inbox and the Opinions home; Search since 1.0.19)
+    // MARK: Lower nav bar (Blank 70: on Social, the inbox and the Opinions home)
 
     /// Home from the inbox or Opinions: the Social landing page itself, where
     /// the bar's Home opens the drawer.

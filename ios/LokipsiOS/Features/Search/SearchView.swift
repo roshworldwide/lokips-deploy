@@ -1,25 +1,25 @@
 import SwiftUI
 
-/// Search, drawn to the FrostGlass mock exactly (FrostSearch.swift): its
-/// header, field, Trending | News | People tabs, cards, rows and lower nav bar.
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
-    @Environment(\.inboxStore) private var inboxStore
-    @Environment(\.notificationStore) private var notificationStore
 
-    /// The lower nav bar's Home, Opinions and Messages and the header's bell
-    /// (the FrostGlass mock draws both on Search), from MainTabView.
-    var openHome: () -> Void = {}
-    var openOpinions: () -> Void = {}
-    var openMessages: () -> Void = {}
-    var openNotifications: () -> Void = {}
-
-    /// Before a search: Trending | News | People, as the mock (user,
-    /// 2026-10-11 — People is back in the Clips tab's place from Blank 65).
+    /// Before a search: Trending | News | Clips (Blank 65 — Clips replaced People).
     enum BrowseTab: String, CaseIterable {
         case trending = "Trending"
         case news = "News"
-        case people = "People"
+        case clips = "Clips"
+
+        var icon: String {
+            switch self {
+            case .trending: return "chart.line.uptrend.xyaxis"
+            case .news:     return "newspaper"
+            case .clips:    return "NavVideos"
+            }
+        }
+
+        /// Clips draws the lower nav bar's and sidebar's Clips icon from the
+        /// asset catalog (Blank 70); the others are SF Symbols.
+        var iconIsAsset: Bool { self == .clips }
     }
 
     /// Search results: Posts | People | Tools | Clips (Blank 65).
@@ -61,9 +61,8 @@ struct SearchView: View {
     @State private var newsLoading = false
     @State private var newsLoadingMore = false
 
-    /// The People tab: accounts to follow (`/users/suggested`).
-    @State private var people: [User] = []
-    @State private var peopleLoading = false
+    @State private var clips: [Post] = []
+    @State private var clipsLoading = false
     @State private var isSearching = false
 
     @State private var suggestions: SearchResults?
@@ -74,6 +73,7 @@ struct SearchView: View {
 
     @State private var recentSearches: [String] = RecentSearches.all
     @State private var searchTask: Task<Void, Never>?
+    @State private var showVoiceSearch = false
 
     @FocusState private var searchFocused: Bool
 
@@ -81,80 +81,50 @@ struct SearchView: View {
 
     private let searchService = SearchService()
     private let postService = PostService()
-    private let userService = UserService()
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                FrostSearchHeader(
-                    showsBack: searchSubmitted,
-                    onBack: exitResults,
-                    onAvatar: {
-                        searchFocused = false
-                        NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
-                    },
-                    unreadNotifications: notificationStore.unreadCount,
-                    openNotifications: openNotifications
-                )
-                FrostSearchBar(
-                    text: $query,
-                    focus: $searchFocused,
-                    isSearching: isSearching,
-                    onSubmit: submitSearch,
-                    onClear: clearQuery
-                )
-                .onChange(of: query) { _, _ in scheduleSearch() }
+                searchField
                 if searchSubmitted {
                     SearchResultsPane(query: submittedQuery, path: $path)
-                        .padding(.top, 12)
                 } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     suggestionsList
-                        .padding(.top, 12)
                 } else if searchFocused && !recentSearches.isEmpty {
-                    // Recent searches show while typing into an empty field.
+                    // Recent searches show while typing into an empty field
+                    // (they lived under the People tab, which Clips replaced).
                     recentsList
-                        .padding(.top, 12)
                 } else {
-                    FrostTabBar(
-                        tabs: BrowseTab.allCases.map { ($0, $0.rawValue) },
-                        selection: browseTab
-                    ) { tab in
-                        searchFocused = false
-                        browseTab = tab
-                    }
+                    browseTabBar
+                    Divider().overlay(Color.lokipsBorder)
                     browseContent
                 }
             }
             .background(Color.lokipsBackground)
-            // The whole page in every state, so the bar stays at the bottom.
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // On Search's own page only: anything pushed (a post, a profile, a
-            // hashtag's results, Clips) replaces the bar, as on Social. It
-            // steps aside while the field has the keyboard.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !searchFocused {
-                    LowerNavBar(
-                        page: .search,
-                        unreadMessages: inboxStore.totalUnread,
-                        openHome: openHome,
-                        openVideos: { path.append(MoreRoute.videos) },
-                        openOpinions: openOpinions,
-                        openMessages: openMessages
-                    )
-                }
-            }
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: path.count) { _, _ in searchFocused = false }
             .onChange(of: browseTab) { _, tab in
-                if tab == .people { Task { await loadPeople() } }
+                if tab == .clips { Task { await loadClips() } }
             }
             .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
                 searchFocused = false
             }
-            // The mock's own header stands in for the navigation bar here;
-            // anything pushed brings its own back.
-            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Search")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if searchSubmitted {
+                        Button { exitResults() } label: {
+                            Image(systemName: "chevron.backward").foregroundStyle(.lokipsInk)
+                        }
+                    } else {
+                        DrawerAvatar {
+                            searchFocused = false
+                            NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
+                        }
+                    }
+                }
+            }
             .navigationDestination(for: FeedTabView.Route.self) { route in
                 switch route {
                 case .post(let id):        PostDetailView(postId: id, path: $path)
@@ -165,7 +135,21 @@ struct SearchView: View {
             .navigationDestination(for: MoreRoute.self) { route in
                 MoreRouteView(route: route, path: $path)
             }
+            .fullScreenCover(isPresented: $showVoiceSearch) {
+                VoiceSearchOverlay(
+                    onSubmit: { spoken in
+                        showVoiceSearch = false
+                        let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !t.isEmpty else { return }
+                        query = t
+                    },
+                    onCancel: { showVoiceSearch = false }
+                )
+            }
             .task {
+                // Every time Search comes into view — opened again, or back from
+                // a clip — the Clips grid is dealt anew, without what was played.
+                if browseTab == .clips { Task { await loadClips() } }
                 await Analytics.shared.track(.searchPageOpened)
                 if topics.isEmpty, let cached = SearchSessionCache.trending {
                     trendingHero = cached.hero
@@ -180,10 +164,6 @@ struct SearchView: View {
                     news = cached
                     newsCursor = SearchSessionCache.newsCursor
                 }
-                if people.isEmpty, let cached = SearchSessionCache.people {
-                    people = cached
-                }
-                if browseTab == .people { Task { await loadPeople() } }
                 async let trendingRefresh: Void = refreshTrending()
                 async let newsRefresh: Void = refreshNews()
                 _ = await (trendingRefresh, newsRefresh)
@@ -191,12 +171,99 @@ struct SearchView: View {
         }
     }
 
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            if isSearching {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.lokipsBlue)
+                    .frame(width: 20, height: 20)
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.lokipsMuted)
+                    .frame(width: 20, height: 20)
+            }
+            TextField("Search for people, topics, or AI tools...", text: $query)
+                .font(LokipsFont.sans(16))
+                .foregroundStyle(.lokipsInk)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { submitSearch() }
+            if query.isEmpty {
+                Button { showVoiceSearch = true } label: {
+                    Image(systemName: "mic").foregroundStyle(.lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voice search")
+            } else {
+                Button { clearQuery() } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color.lokipsHover)
+        .clipShape(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .onChange(of: query) { _, _ in scheduleSearch() }
+    }
+
+    private var browseTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(BrowseTab.allCases, id: \.self) { tab in
+                let isSelected = browseTab == tab
+                Button {
+                    searchFocused = false
+                    browseTab = tab
+                } label: {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            Group {
+                                if tab.iconIsAsset {
+                                    Image(tab.icon)
+                                        .renderingMode(.template)
+                                        .resizable()
+                                        .frame(width: 16, height: 16)
+                                } else {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 14))
+                                }
+                            }
+                            .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                            // Decorative: the title names the tab (an asset
+                            // icon would read out as "NavVideos").
+                            .accessibilityHidden(true)
+                            Text(tab.rawValue)
+                                .font(LokipsFont.sans(14, isSelected ? .bold : .medium))
+                                .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                        }
+                        .frame(maxHeight: .infinity)
+                        Capsule()
+                            .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                            .frame(height: 3)
+                            .padding(.horizontal, 24)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(height: 44)
+    }
+
     @ViewBuilder
     private var browseContent: some View {
         switch browseTab {
         case .trending: trendingTab
         case .news:     newsTab
-        case .people:   peopleTab
+        case .clips:    clipsTab
         }
     }
 
@@ -204,7 +271,7 @@ struct SearchView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let hero = trendingHero {
-                    HeroBand(cards: [hero]) { openCard($0) }
+                    SearchHeroStack(cards: [hero]) { openCard($0) }
                 }
                 if topicsLoading && topics.isEmpty {
                     ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
@@ -222,7 +289,7 @@ struct SearchView: View {
                 } else {
                     SearchSectionHeader(title: "Rising in India")
                     ForEach(topics, id: \.hashtag) { row in
-                        SearchTrendRow(row: row) { openTrend(row) }
+                        trendingRow(row)
                     }
                 }
             }
@@ -230,9 +297,28 @@ struct SearchView: View {
         .refreshable { await refreshTrending(force: true) }
     }
 
-    private func openTrend(_ row: TrendingRow) {
+    private func trendingRow(_ row: TrendingRow) -> some View {
         let clean = row.hashtag.hasPrefix("#") ? String(row.hashtag.dropFirst()) : row.hashtag
-        path.append(FeedTabView.Route.hashtag(clean))
+        return VStack(spacing: 0) {
+            Button { path.append(FeedTabView.Route.hashtag(clean)) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    // The category comes from the server's categorizer; the
+                    // `/trending/topics` fallback has none.
+                    Text("\(row.rank) · \(row.category ?? "Trending")")
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    Text("#\(clean)")
+                        .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
+                    Text(postsOnLokips(row.postCount))
+                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Divider().overlay(Color.lokipsBorder)
+        }
     }
 
     /// The admin's heroes → "More stories" (articles) → the #news posts, unchanged.
@@ -240,7 +326,7 @@ struct SearchView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if !newsHeroes.isEmpty {
-                    HeroBand(cards: newsHeroes) { openCard($0) }
+                    SearchHeroStack(cards: newsHeroes) { openCard($0) }
                 }
                 if !newsFeatures.isEmpty {
                     SearchSectionHeader(title: "More stories")
@@ -287,40 +373,38 @@ struct SearchView: View {
         }
     }
 
-    /// People: accounts to follow, each with its Follow button; a name opens
-    /// the profile. Typing searches everyone (the suggestions under the field).
+    /// Clips (Blank 65): an Instagram-style grid of at least 20 clips, random
+    /// for now, the ones the viewer hasn't played first (the Clips stream's
+    /// first page does both). A new set every time the tab is opened and every
+    /// time Search comes back into view ("change when the user switches tabs or
+    /// revisits the section"); a tap plays that clip in the Clips player.
     @ViewBuilder
-    private var peopleTab: some View {
-        if peopleLoading && people.isEmpty {
+    private var clipsTab: some View {
+        if clipsLoading && clips.isEmpty {
             ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
             Spacer()
-        } else if people.isEmpty {
-            Text("Search for people to connect with")
+        } else if clips.isEmpty {
+            Text("Clips appear here as people post videos")
                 .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity)
             Spacer()
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(people) { user in
-                        PersonFollowRow(user: user) { path.append(FeedTabView.Route.profile(user.username)) }
-                    }
-                }
+                ClipsGrid(clips: clips) { post in path.openClip(post) }
             }
-            .refreshable { await loadPeople(force: true) }
+            // Its own task, as the feed's: a pull's task is cancelled when the grid redraws.
+            .refreshable { await Task { await loadClips() }.value }
         }
     }
 
-    private func loadPeople(force: Bool = false) async {
-        guard force || people.isEmpty || SearchSessionCache.isStale(SearchSessionCache.peopleFetchedAt) else { return }
-        if people.isEmpty { peopleLoading = true }
-        defer { peopleLoading = false }
-        guard let fetched = try? await userService.suggested(limit: 20) else { return }
-        ProfileCache.warm(fetched)
-        people = fetched
-        SearchSessionCache.people = fetched
-        SearchSessionCache.peopleFetchedAt = Date()
+    private func loadClips() async {
+        clipsLoading = true
+        defer { clipsLoading = false }
+        // No cursor: a new random session of the Clips stream each time.
+        guard let page = try? await postService.feed(.forYou, limit: 21, contentType: "video") else { return }
+        feedStore.cache(page.posts)
+        clips = page.posts.filter { $0.mediaType == .video && $0.heroMediaURL != nil }
     }
 
     private var recentsList: some View {
@@ -578,9 +662,6 @@ enum SearchSessionCache {
     static var newsCursor: String?
     static var newsFetchedAt: Date?
 
-    static var people: [User]?
-    static var peopleFetchedAt: Date?
-
     static let freshFor: TimeInterval = 30
 
     static func isStale(_ fetchedAt: Date?) -> Bool {
@@ -595,8 +676,6 @@ enum SearchSessionCache {
         news = nil
         newsCursor = nil
         newsFetchedAt = nil
-        people = nil
-        peopleFetchedAt = nil
     }
 }
 

@@ -89,19 +89,17 @@ struct HeroCard: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// One "Rising in India" row. `category` and `spark` are nil when it came
-/// from the older `/trending/topics` fallback, which has neither.
+/// One "Rising in India" row. `category` is nil when it came from the older
+/// `/trending/topics` fallback, which has no categories.
 struct TrendingRow: Decodable, Hashable, Sendable {
     let rank: Int
     /// With its `#`.
     let hashtag: String
     let postCount: Int
     let category: String?
-    /// Live posts per day over the last 7 days, oldest first — the row's sparkline.
-    var spark: [Int]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case rank, hashtag, category, spark
+        case rank, hashtag, category
         case postCount = "post_count"
     }
 }

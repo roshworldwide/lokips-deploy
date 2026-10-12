@@ -2,7 +2,7 @@
 
 **Last verified:** 2026-09-27 · Native SwiftUI, iOS 17+, 197 Swift files / ~40k lines
 
-A shipped native app — not a wrapper around the web SPA. Version `1.0.19`
+A shipped native app — not a wrapper around the web SPA. Version `1.0.20`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
@@ -240,66 +240,46 @@ check Saved → Opinions by screenshot luminance);
 to its end and checks against the server that only on-screen rows were
 counted.
 
-## Search — the FrostGlass mock, exactly (Admin Dev Handoff §9, 2026-10-11)
+## Search — admin cards (Admin Dev Handoff step 7, 2026-10-10)
 
-The user wants Search "exact same as the attached picture" — their phone
-screenshots of the handoff's "Lokips FrostGlass PhoneFormat" mock. So the page
-is drawn from MEASUREMENTS of those screenshots (738 × 1600; the mock's phone
-frame is 696 px wide inside), not from the web/Android CSS numbers:
+Before a query Search is still Trending | News | Clips (Blank 65 — the
+handoff's design shows People; Clips stays). The two first tabs now carry the
+cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
 
-- **`Frost.u` points per mock pixel** = window width / 696 (width capped at
-  440 so an iPad keeps phone sizes) — `Features/Search/FrostSearch.swift`.
-  Every size in Search's views is a mock pixel × `u`, so the page has the
-  picture's proportions on any iPhone. Measured on the iPhone 17 sim against
-  the screenshots: element positions within 1–2 mock px, text widths within
-  ~1% (e.g. the hero headline 571 px vs 571).
-- **Text is SF Pro (the system font), not Inter** — the mock renders in it
-  (width ratios fit SF Pro Text, not Inter). `Text.frost(px, weight)` sets it
-  AND cancels SF's size-dependent tracking (`Frost.untracked`, Apple's table),
-  which iOS applies and the mock's web page doesn't — without that every line
-  was 2–4% narrower. `.tracking(0)` does NOT undo it.
-- The page: `FrostSearchHeader` (the account's avatar 51 px, "Search", the
-  🔔 opening Activity with the unread badge; a back chevron on results) — the
-  system navigation bar is hidden on Search's root; `FrostSearchBar` (61 px
-  #EFF3F4 pill, a 28 px ring for the icon, NO mic — user 2026-10-11; also on
-  `SearchResultsScreen`); `FrostTabBar` **Trending | News | People** (user
-  2026-10-11: People is back in Blank 65's Clips place — the People tab lists
-  `/users/suggested` with `PersonFollowRow`, shared with the People results;
-  Clips stay in search RESULTS and in Videos).
-- Cards and rows — `SearchHeroCards.swift`: `HeroBand` (#E0F2FE wash from
-  the tab hairline to the last card's bottom), `SearchHeroCard` (20 px radius,
-  2.2 px #7DD3FC border, soft blue shadow; 38 px badge pill #0284C7 / #0C4A6E /
-  #DC2626 with a white dot that pulses for "live"/"breaking"; `cardTags` chips
-  — the admin's `chips`, or the card's hashtags when it has none (web/Android
-  put the hashtags first; the mock shows chips alone), as many WHOLE ones as
-  fit beside the button), `SearchTrendRow` (130.5 px pitch, 7-day `spark` as a
-  72 × 36 px sparkline) / `SearchFeatureRow` (126 px pitch, bold headline),
-  uppercase kickers at 0.11em, #EFF3F4 hairlines. Dark mode keeps the theme
-  and dims the sky.
-- **The lower nav bar is the mock's everywhere** (Social, Messages, Opinions,
-  Search — `Features/Feed/LowerNavBar.swift`): **Home · Videos · Opinions ·
-  Messages** (user 2026-10-11: "Videos", was "Clips"), drawn icons
-  (`NavGlyph`: a doorless house, a ring with a solid play triangle, ↑↓ arrows,
-  a square bubble), the current item #1D9BF0 and the rest muted, spaced as
-  CSS space-around (`SpaceAroundLayout`; each item's share of the bar is its
-  tap target, ≥ 44 pt tall). On Search, Home is current (Search is part of
-  Home) and goes to Social. The sidebar's row is still "Clips".
-- **Trending** loads `GET /trending` (the hero, then "Rising in India":
-  `"{rank} · {category}"`, the tag as people write it, "N posts on Lokips",
-  the sparkline); falls back to `/trending/topics` on an older server.
-  **News** loads `GET /news` with `/posts/news`: the heroes → "More stories"
-  → the #news posts (app-styled `PostCardView`s, unchanged). Both bodies are
-  snake_case (`HeroCard`, `TrendingRow`, … in `Models/SearchResults.swift`).
-- A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag results for
-  the WHOLE `hashtag` ("#Delhi #JantarMantar" finds either — `SearchService`
-  keeps the query's #s); `external_article` → `SFSafariViewController` via
-  `Utilities/InAppBrowser`, **only** for an http(s) URL (`safeArticleURL`).
-- Tests: `SearchHeroCardTests`; `NavBarVerifyTour.test_searchAdminCards`
-  (local backend + `tools/seed_search_cards.sh`, the mock's own content;
-  `TEST_RUNNER_NAVTOUR_THEME=dark`) and `test_lowerNavBarTour` (run it on
-  `seed_navbar_tour.sh` ALONE — the cards seed's 90 posts push its feed posts
-  off the first screen). To re-check the match, measure a screenshot scaled to
-  696 px wide against the mock (the page top is 229 px in the mock).
+- **Trending** loads `GET /trending` (`SearchService.trending()`): the hero
+  (if any), then "Rising in India" — `"{rank} · {category}"`, `#tag`, "N
+  posts on Lokips" (`CompactNumber`). If the route
+  fails it falls back to `/trending/topics` (no hero; rows read "· Trending"),
+  so an older server still shows the list.
+- **News** loads `GET /news` (`newsCards()`) alongside `/posts/news`: the two
+  heroes → "More stories" (the three article rows) → the #news posts,
+  unchanged. Either request can fail alone.
+- Both bodies are **snake_case** (they mirror the admin panel's contract,
+  unlike the rest of /api/v1) — `HeroCard`, `TrendingRow`, `SearchTrending`,
+  `SearchNewsCards` in `Models/SearchResults.swift` decode with CodingKeys,
+  leniently (unknown `badge_color` → blue, missing chips → []).
+- Views: `Features/Search/SearchHeroCards.swift` (`SearchHeroCard`,
+  `SearchHeroStack`, `SearchFeatureRow`). **The look is the app's, not the
+  handoff's "FrostGlass" mock** (2026-10-10, user: blend into the current UI):
+  `lokipsCard()`, `lokipsHover` chips, the `lokipsBlue` capsule CTA, the
+  pre-existing trending-row type; `badge_color` maps to the palette
+  (`heroBadgeFill`: blue → `lokipsBlue`, dark → `lokipsInk`, red →
+  `lokipsError`). The badge dot pulses only for a label containing
+  "live"/"breaking" (not under Reduce Motion).
+- A tap (`SearchView.openCard`): `topic_broadcast` → the hashtag feed;
+  `external_article` → `SFSafariViewController` via `Utilities/InAppBrowser`
+  (also the Razorpay checkout's presenter now), **only** for an http(s) URL —
+  `HeroCard.safeArticleURL` re-checks what the server already enforced.
+  `SearchSessionCache` keeps both responses for its 30 s like the rest.
+  Tests: `LokipsiOSTests/SearchHeroCardTests`.
+- **History:** 1.0.19 (2026-10-11) drew Search to the FrostGlass mock's
+  screenshots exactly (SF Pro, a People tab, a bell, no mic, the bar on
+  Search with "Videos"); on 2026-10-12 the user had it reverted, so 1.0.20
+  is this look again. Kept from that work: `SearchService` sends a #tag
+  query with all its #s ("#Delhi #JantarMantar" — dropping the first # left
+  that tag out), and the chip row's `minWidth: 0` (a long row pushed the card
+  past the screen edges). Tests: `NavBarVerifyTour.test_searchAdminCards`
+  (local backend + `tools/seed_search_cards.sh`).
 
 ## Gotchas
 
@@ -308,7 +288,7 @@ frame is 696 px wide inside), not from the web/Android CSS numbers:
 - **Response-shape changes in the backend break this app in the field.** It's a
   binary on user devices; you cannot redeploy it alongside the web app. Add
   fields, don't rename or remove them. See [monorepo.md](monorepo.md).
-- Version `1.0.19` here vs Android `2.0.29` — the two clients version
+- Version `1.0.20` here vs Android `2.0.29` — the two clients version
   independently and have diverged. Don't infer one from the other.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
