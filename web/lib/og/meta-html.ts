@@ -70,7 +70,7 @@ export function renderMetaHtml(entity: OgEntity, canonicalUrl: string, imageUrl:
 <body>
 <h1>${heading}</h1>
 <div class="lk-gated"><p>${description}</p></div>
-<p><a href="${url}">Open on Lokips</a> · <a href="https://lokips.com/">Lokips — the social network for creators</a></p>
+<p><a href="${url}">Open on Lokips</a> · <a href="https://lokips.com/">Lokips — microblogging, clips and AI tools</a></p>
 </body>
 </html>
 `;

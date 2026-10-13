@@ -533,7 +533,7 @@ export default function Marketplace() {
     <div className="min-h-screen bg-background">
       <SEO 
         title="Web Network"
-        description="Discover and explore cutting-edge AI tools, websites, projects, APIs, and services. Find the perfect solution for your projects with our curated Web Network of innovative technologies."
+        description="Web Network is the AI tools marketplace on Lokips. Discover cutting-edge AI tools, websites, projects, APIs and services, and find the right solution for your project."
         keywords="AI tools, websites, projects, web development, artificial intelligence, machine learning, Web Network, AI APIs, AI services, neural networks, deep learning, AI solutions"
         canonical={`${window.location.origin}/ai-network`}
       />

@@ -599,9 +599,9 @@ export default function Social() {
       {/* lokips.com/ is this public feed — Google renders it — so it carries the
           homepage title/description (same copy as index.html). */}
       <SEO
-        title="Creator Social Network, Opinions & AI Tools"
-        description="Lokips is the social network for creators: post and follow, share anonymous opinions on trending topics, watch clips and discover AI tools. Free on web, Android and iOS."
-        keywords="lokips, social network, creators, opinions, clips, ai tools, india"
+        title="Microblogging, Clips & AI Tools in India"
+        description="Lokips is a microblogging and AI platform. Post, watch clips, connect and discuss what's happening around us, plus Web Network, an AI tools marketplace. Join today."
+        keywords="lokips, microblogging, social media, india, clips, web network, ai tools marketplace, ai platform"
         canonical="https://lokips.com/"
       />
       
