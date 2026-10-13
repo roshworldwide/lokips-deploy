@@ -723,7 +723,7 @@ export default function Auth() {
           what lokips.com/ renders, signed in or not. */}
       <SEO
         title="Sign up or log in"
-        description="Join Lokips, the social network for creators: post and follow, share anonymous opinions on trending topics, watch clips and discover AI tools."
+        description="Join Lokips, a microblogging and AI platform: post, watch clips, connect and discuss what's happening around us, and explore AI tools on Web Network."
         keywords="lokips, sign up, log in, social network, creators"
       />
       {/* Company Account Button - Top Right */}
@@ -851,7 +851,7 @@ export default function Auth() {
       {/* Real <a href> links (crawlers don't follow onClick), and one line
           saying what Lokips is — the only product text on this page. */}
       <footer className="w-full p-4 text-[13px] text-[#536471] mt-auto text-center">
-        <p className="mb-2">Lokips is the social network for creators: posts, anonymous opinions, clips and an AI tools marketplace.</p>
+        <p className="mb-2">Lokips is a microblogging and AI platform: post, watch clips, connect and discuss, with Web Network, an AI tools marketplace.</p>
         <nav className="flex flex-wrap justify-center gap-x-4 gap-y-2">
           <a className="hover:underline" href="https://about.lokips.com/" target="_blank" rel="noopener">About</a>
           <a className="hover:underline" href="https://about.lokips.com/terms" target="_blank" rel="noopener">Terms of Service</a>

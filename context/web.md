@@ -368,7 +368,7 @@ feat/public-feed-anon-browsing 2026-10-10), so what Google renders for
 description, `canonical="https://lokips.com/"`). `Auth.tsx` (`/auth`) has
 its own sign-up title, the brand as its `h1` (tags changed level only — the
 classes keep the look), one line of product copy and real `<a href>` footer
-links (About / Terms / Privacy → `about.lokips.com`, App Store, Google Play). `index.html` has the keyword title/description,
+links (About / Terms / Privacy → `about.lokips.com`, App Store, Google Play). The positioning line (2026-10-13) is "a microblogging and AI platform … Web Network, an AI tools marketplace"; it is repeated in `index.html`, `Social.tsx`, `Auth.tsx` and `lib/og/meta-html.ts`, so change them together. `index.html` has the keyword title/description,
 Organization (+ `sameAs` stores) / WebSite / MobileApplication JSON-LD, and
 **static crawlable text inside `#root`** for crawlers that don't run JS —
 `createRoot` replaces it on mount; keep it true to the product. Profiles, posts
