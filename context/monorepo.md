@@ -21,7 +21,7 @@ independent codebases that all speak to the same Fastify backend at `/api/v1`.
 | `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 31 route modules |
 | `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
 | `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
-| `web/middleware.ts` + `web/api/` + `web/lib/` | Vercel edge functions | 12 files, ~600 lines |
+| `web/middleware.ts` + `web/api/` + `web/lib/` | Vercel edge functions (dormant on Netlify, see [edge.md](edge.md)) | 12 files, ~600 lines |
 | 6 satellite sites | static HTML or standalone Vite apps | ~390 files |
 
 Total ~349k lines, 1,667 tracked files.
@@ -215,8 +215,8 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 - **Backend CI tests against a Postgres service container** (added
   2026-09-30; previously it had none and every test failed to connect). See
   [deploy.md](deploy.md).
-- **`supabase/` at the root is dead** — edge-function stubs, outside Vercel's
-  `web/` root, referenced only by the unused `test:edge-functions` script. The live database is AWS RDS
+- **`supabase/` at the root is dead** — edge-function stubs, outside the
+  deployed `web/` root, referenced only by the unused `test:edge-functions` script. The live database is AWS RDS
   Postgres (it was Supabase before that).
 - **Two parallel deploy configs** (`deploy/` and `deploy/ec2/`) each with their
   own Caddyfile, compose file, and smoke script. `deploy/ec2/` is the one CI
@@ -237,6 +237,6 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 | What the API returns | `backend/src/lib/serializers.ts` + the route file |
 | What config is required | `backend/src/env.ts` |
 | What the schema is | `backend/src/schema.pg.sql` + `backend/src/migrations/` |
-| What deploys to Vercel | Root Directory `web/` + `web/vercel.json` + `web/.vercelignore` |
+| What deploys to Netlify | Base directory `web/` + `web/netlify.toml` (each satellite has its own `netlify.toml`) — see [deploy.md](deploy.md) |
 | Long-form backend reference | `docs/BACKEND-DOCS.md` |
 | Anything in `docs/legacy/` | Historical — ignore |

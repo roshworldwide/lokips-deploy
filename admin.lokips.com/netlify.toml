@@ -1,0 +1,22 @@
+# Search admin panel (TanStack Start + Nitro). Set "Base directory" =
+# admin.lokips.com/ in the Netlify UI. Replaces vercel.json.
+
+[build]
+  command = "npm run build"
+  # Nitro's netlify preset writes the static output + function wiring to dist/.
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Public (visible in the admin's browser). Never put a secret in a VITE_ var.
+  VITE_LOKIPS_API_URL = "https://api.lokips.com/api/v1"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    X-Robots-Tag = "noindex, nofollow"

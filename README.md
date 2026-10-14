@@ -60,7 +60,7 @@ npm test                      # Vitest smoke (apiClient, useAuth)
 Set `VITE_API_URL` for non-local backends (e.g.
 `https://api.lokips.com/api/v1`). A production build missing it fails loudly
 rather than silently calling localhost. Security headers ship in
-[`web/vercel.json`](web/vercel.json).
+[`web/netlify.toml`](web/netlify.toml).
 
 ## iOS
 
@@ -96,7 +96,7 @@ Razorpay webhook): [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
 ## Repo layout
 
 ```
-web/            web app (src/ pages, components, hooks, lib/api adapters) + Vercel edge
+web/            web app (src/ pages, components, hooks, lib/api adapters) + Vercel edge (dormant on Netlify)
 backend/        Fastify API (routes, migrations, providers, lib, schema.sql)
 ios/            native SwiftUI app (project.yml, Features, Services, Stores)
 deploy/         docker-compose.prod.yml, Caddyfile, RUNBOOK, smoke.sh

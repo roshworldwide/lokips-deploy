@@ -1,0 +1,32 @@
+# Netlify site for the web SPA. Set "Base directory" = web/ in the Netlify UI
+# (same role Vercel's Root Directory played). Replaces web/vercel.json.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Public by design (VITE_ vars are baked into the bundle). Must include /api/v1.
+  VITE_API_URL = "https://api.lokips.com/api/v1"
+
+# SPA fallback. Not forced, so real files in dist/ still win.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://images.unsplash.com https://*.razorpay.com https://*.supabase.co https://*.amazonaws.com https://api.lokips.com https://www.google.com https://*.gstatic.com https://api.dicebear.com; media-src 'self' blob: https://*.supabase.co https://*.amazonaws.com https://api.lokips.com; font-src 'self' data:; connect-src 'self' https://api.lokips.com https://*.razorpay.com https://lumberjack.razorpay.com; frame-src https://*.razorpay.com; base-uri 'self'; form-action 'self' https://*.razorpay.com; object-src 'none'"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(self), geolocation=()"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

@@ -24,7 +24,7 @@ a Lokips marketing page and edits accordingly.
 - **Don't touch it as part of a Lokips change.** It should never appear in the
   same commit as a `src/` or `backend/` change.
 - **Don't apply Lokips conventions to it** — not the design system, not Tailwind,
-  not the shared components, not the CSP in `web/vercel.json`.
+  not the shared components, not the CSP in `web/netlify.toml`.
 - **Don't delete it** without asking the owner. It's someone's live personal site,
   whatever its filing looks like.
 - The context rule in [`../CLAUDE.md`](../CLAUDE.md) still applies if you do change

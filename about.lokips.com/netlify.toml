@@ -1,0 +1,16 @@
+# About site (pnpm workspace). Set "Base directory" = about.lokips.com/ in the
+# Netlify UI. Replaces vercel.json. Runtime secrets from .env.example
+# (BETTER_AUTH_SECRET, SKYBASE_*, SKYWORK_*) go in Site settings -> Environment
+# variables, not here.
+
+[build]
+  command = "pnpm --filter client build"
+  publish = "apps/client/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

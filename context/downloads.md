@@ -5,13 +5,13 @@
 > **Retired 2026-10-10 — kept, not live.** The `downloads.lokips.com` DNS
 > record was removed and nothing links here any more: phones on lokips.com go
 > straight to the App Store / Google Play ([edge.md](edge.md)). The code stays
-> in the repo on purpose (product decision: decouple, don't delete) — the Vercel
+> in the repo on purpose (product decision: decouple, don't delete) — the old Vercel
 > project `downloads-lokips-com` still exists but has no domain. Everything
 > below describes how it worked; re-linking it means restoring the DNS record
 > and pointing `phoneDestination` back here.
 
-Hosts the Android APK and links out to the app stores. Deployed to Vercel from
-this directory (`vercel.json`). No `package.json`, no bundler — `index.html` +
+Hosts the Android APK and links out to the app stores. Deployed to Netlify from
+this directory (`netlify.toml`). No `package.json`, no bundler — `index.html` +
 `styles.css` + `app.js` + `config.js`, served as-is.
 
 ## The one file you edit
@@ -34,7 +34,7 @@ window.LOKIPS_RELEASE = {
 
 Store buttons are state-driven: `null` renders a locked **"In review"** tile;
 a URL renders a live link **and** activates the short routes `/android` and
-`/ios` (wired in `vercel.json`) to forward there. So flipping a store from
+`/ios` (wired in `netlify.toml`) to forward there. So flipping a store from
 "in review" to live is a one-value change.
 
 ## Releasing an APK

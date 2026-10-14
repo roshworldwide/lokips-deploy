@@ -4,7 +4,7 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 
-// Lokips Admin — TanStack Start, deployed to Vercel.
+// Lokips Admin — TanStack Start, deployed to Netlify.
 // The only runtime config is VITE_LOKIPS_API_URL (see .env.example).
 export default defineConfig(({ command, isPreview }) => ({
   server: { port: 5173 },
@@ -13,7 +13,7 @@ export default defineConfig(({ command, isPreview }) => ({
   plugins: [
     tailwindcss(),
     tanstackStart(),
-    ...(command === "build" || isPreview ? [nitro({ preset: "vercel" })] : []),
+    ...(command === "build" || isPreview ? [nitro({ preset: "netlify" })] : []),
     viteReact(),
   ],
 }));

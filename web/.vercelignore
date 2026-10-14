@@ -1,8 +1,0 @@
-# Vercel's Root Directory is web/, so only this folder is uploaded; the rest of
-# the monorepo (backend, ios, android, satellite sites) is out of scope already.
-# Exclude local build output and scratch that the Vite build never reads.
-dist/
-node_modules/
-examples/
-uploaded_files/
-*.log

@@ -1,0 +1,19 @@
+# Corporate view SPA. Set "Base directory" = corporateview.lokips.com/ in the
+# Netlify UI. Replaces vercel.json.
+#
+# NOT MIGRATED: api/profile-meta.ts and api/jaggu-ai.ts are Vercel functions
+# (@vercel/node) and Netlify ignores them. Until they are ported to
+# netlify/functions/, /@user, /profile/:user and /u/:user fall through to the SPA
+# (no server-rendered link preview) and the Jaggu AI endpoint is unavailable.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

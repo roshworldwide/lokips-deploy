@@ -7,17 +7,20 @@ describes.
 
 | Component | Where it runs | How |
 |---|---|---|
-| Web SPA + edge functions | **Vercel** (project `lokips-official`, team `lokips`) | **Vercel CLI**, not git: `vercel deploy --prod` from `web/` (`web/.vercel/project.json`); `web/vercel.json` + `web/.vercelignore` |
+| Web SPA | **Netlify** (config written 2026-10-14; **not yet cut over** — production is still the Vercel project `lokips-official`) | Netlify site with Base directory `web/`; `web/netlify.toml` (build, SPA fallback, CSP/headers, `VITE_API_URL`) |
+| Web edge layer (`web/middleware.ts`, `web/api/og/*`) | **Nothing yet** | Vercel-only code; Netlify ignores it. Link previews + phone→store redirect are off until ported — see [edge.md](edge.md) |
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
 | Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
-| Satellite sites | Vercel | Independently, per directory (each has its own `.vercel/project.json`) |
-| Search admin panel (`admin.lokips.com/`) | Vercel (project `lokips-admin`, team `lokips`) | Vercel CLI: `vercel deploy --prod` from `admin.lokips.com/`; only env var `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — see [admin.md](admin.md) |
+| Satellite sites | Netlify (config 2026-10-14) | One Netlify site per directory, each with its own `netlify.toml` and Base directory. `corporateview.lokips.com/api/*` is Vercel-only and unported |
+| Search admin panel (`admin.lokips.com/`) | Netlify | `admin.lokips.com/netlify.toml`; only env var `VITE_LOKIPS_API_URL=https://api.lokips.com/api/v1` — see [admin.md](admin.md) |
 
-> **A CLI deploy carries the local HEAD commit's author email** (Vercel CLI's
-> git metadata), and the team only accepts its own members — commit as
-> `lokipsmail@gmail.com` (this repo's local `user.email` since 2026-10-10).
-> The CLI uploads the **working tree**, uncommitted changes included, so a
-> deploy is whatever is on disk, not what's on `main`.
+> **Migration state (2026-10-14).** All `vercel.json` / `.vercelignore` files were
+> deleted and replaced by `netlify.toml`, but the live sites were still on Vercel
+> when this landed (`.vercel/project.json` dirs are local and gitignored). The
+> Vercel CLI note that used to sit here (commit author email, working-tree
+> upload) no longer applies. `stanhartley.com/` has no toml: it is plain static,
+> publish dir = the folder. Netlify has no ignore file, so `downloads.lokips.com/*.md`
+> are now publicly served.
 
 ## ⚠️ There are two parallel deploy configs
 

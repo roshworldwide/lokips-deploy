@@ -11,7 +11,7 @@ apps/client/      React + Vite (pages, components, hooks, lib, api, config, __te
 apps/server/      Hono backend
 packages/shared/  shared response helpers
 supabase/         its own Supabase config — separate from the main app's
-Dockerfile  pnpm-workspace.yaml  vercel.json  vitest.config.ts  AGENTS.md
+Dockerfile  pnpm-workspace.yaml  netlify.toml  vitest.config.ts  AGENTS.md
 ```
 
 ## It is a customised template — read the README with that in mind
@@ -47,7 +47,7 @@ cd apps/client && pnpm dev
 ```
 
 Root `build` runs `node scripts/build-root-fast-fail.mjs`. There's also a
-`Dockerfile`, though Vercel deployment (`vercel.json`) is what's configured.
+`Dockerfile`, though Netlify deployment (`netlify.toml`) is what's configured.
 
 ## Gotchas
 

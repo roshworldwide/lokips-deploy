@@ -1,6 +1,6 @@
 # Search admin panel — `admin.lokips.com/`
 
-**Last verified:** 2026-10-10 · TanStack Start (React 19) + Vite 8 + Tailwind v4, Nitro `vercel` preset
+**Last verified:** 2026-10-10 · TanStack Start (React 19) + Vite 8 + Tailwind v4, Nitro `netlify` preset
 
 Internal tool for publishing the featured cards on Search's **Trending** and
 **News** tabs (spec: "Lokips Admin Panel — Developer Handoff", Bapu,
@@ -50,27 +50,27 @@ npm run dev             # :5173 — add http://localhost:5173 to the API's ADMIN
 npm run typecheck && npm run lint && npm run build
 ```
 
-Vercel: project **`lokips-admin`** (team `lokips`, created 2026-10-10,
-detected as TanStack Start), deployed with the CLI like `web/` —
-`vercel deploy --prod` from this directory (see [deploy.md](deploy.md) for the
-commit-author rule). Live at `https://lokips-admin.vercel.app`;
-`admin.lokips.com` is live (DNS `A admin.lokips.com 76.76.21.21` at lokips.com's
-third-party DNS). The only env var is `VITE_LOKIPS_API_URL`; `src/api.ts`
+**Moved from Vercel to Netlify (2026-10-14, not yet cut over):** build config and
+headers are in `netlify.toml`, Nitro uses the `netlify` preset (unbuilt — verify
+`dist/` is the right publish dir on the first Netlify build). Set Base directory
+`admin.lokips.com/` on the site; `admin.lokips.com` DNS still points at Vercel
+(`A 76.76.21.21`) until switched. The only env var is `VITE_LOKIPS_API_URL`
+(committed in `netlify.toml`); `src/api.ts`
 appends `/api/v1` when it's missing, because the handoff's example
 (`https://api.lokips.com`) omits it and on 2026-10-10 someone set exactly that,
 404ing every call ("route GET /admin/me not found").
-`VITE_*` is baked in at build time: redeploy after changing it. `vercel link`
-appends `.vercel` and `.env*` to this `.gitignore` — drop that; `.env*` would
-hide `.env.example`. The handoff says commercial use needs Vercel **Pro**.
+`VITE_*` is baked in at build time: redeploy after changing it. Old `vercel link`
+appended `.vercel` and `.env*` to this `.gitignore` — drop `.env*`; it would
+hide `.env.example`.
 
 ## Gotchas
 
-- **Never put `DATABASE_URL` or any secret in this Vercel project** — it all
+- **Never put `DATABASE_URL` or any secret in this Netlify site** — it all
   ships to the browser.
-- `vercel.json`'s CSP blocks third-party scripts on purpose (the page holds
+- `netlify.toml`'s CSP blocks third-party scripts on purpose (the page holds
   the token); `noindex`, `DENY` framing, `no-referrer`, `nosniff`, and
   `public/robots.txt` disallows all. Keep them. Don't add analytics/widgets.
-- Previews on `*.vercel.app` are **not** in `ADMIN_ALLOWED_ORIGINS` by design;
+- Previews on `*.netlify.app` are **not** in `ADMIN_ALLOWED_ORIGINS` by design;
   to test one, add its exact URL temporarily.
 - Not wired into CI (`.github/workflows/ci.yml` builds only `backend/` and
   `web/`). Its `package-lock.json` came with the Grok export; `strict: true`

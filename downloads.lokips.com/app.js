@@ -4,7 +4,7 @@
  * Everything the page shows comes from window.LOKIPS_RELEASE (config.js), which
  * stays the single source of truth. This file only binds that data to the DOM
  * and resolves the store short-links (/android and /ios forward here as
- * ?to=android|ios, see vercel.json).
+ * ?to=android|ios, see netlify.toml).
  *
  * No dependencies, no network calls.
  */

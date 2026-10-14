@@ -9,7 +9,7 @@ but it is a separate project with its own dependencies and lockfile.
 ```
 src/pages/{home,book,enterprise,manage,not-found}/
 src/components/  src/lib/apiClient.ts  src/api/
-supabase/        components.json  eslint.config.js  postcss.config.js  vercel.json
+supabase/        components.json  eslint.config.js  postcss.config.js  netlify.toml
 ```
 
 Four real pages — `home`, `book` (booking/scheduling), `enterprise`, `manage` —

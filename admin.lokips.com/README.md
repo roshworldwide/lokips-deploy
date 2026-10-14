@@ -2,7 +2,7 @@
 
 Internal panel for publishing the featured cards on the Lokips **Trending** and
 **News** tabs. Every card comes from the Lokips Search API; nothing is seeded.
-Hosted on **Vercel**.
+Hosted on **Netlify**.
 
 It lives in the Lokips monorepo at `admin.lokips.com/`. The API it talks to is
 the main backend (`backend/src/routes/heroCards.routes.ts`, under `/api/v1`);
@@ -19,24 +19,20 @@ npm run dev                   # http://localhost:5173
 The backend must allow this origin: add `http://localhost:5173` to the API's
 `ADMIN_ALLOWED_ORIGINS`, and give yourself a token in its `ADMIN_TOKENS`.
 
-## Deploy to Vercel
+## Deploy to Netlify
 
-1. In Vercel, add a project from the Lokips repo with **Root Directory
-   `admin.lokips.com`**. Build command `npm run build`, install command
-   `npm ci` (Vercel's defaults). The build writes Vercel's own output format
-   (`.vercel/output`, via Nitro's `vercel` preset), which Vercel deploys directly.
-   If Vercel guesses the framework as "Vite" and asks for an output directory,
-   set Framework Preset to **Other** and leave Output Directory empty.
-2. **Settings → Environment Variables**, for Production (and Preview if you use it):
-   `VITE_LOKIPS_API_URL=https://api.lokips.com` (`/api/v1` is added if you leave it off)
-3. **Settings → Domains** → add `admin.lokips.com`.
+1. In Netlify, add a site from the Lokips repo with **Base directory
+   `admin.lokips.com`**. `netlify.toml` supplies the build command, publish
+   directory and `VITE_LOKIPS_API_URL`. The build uses Nitro's `netlify` preset.
+2. Override `VITE_LOKIPS_API_URL` under **Site configuration → Environment
+   variables** only if the API URL changes (`/api/v1` is added if you leave it off).
+3. **Domain management** → add `admin.lokips.com`.
 4. On the **API**, add `https://admin.lokips.com` to `ADMIN_ALLOWED_ORIGINS`.
-5. Optional but recommended: **Settings → Deployment Protection** → keep
-   Vercel Authentication on for preview deployments.
+5. Optional but recommended: password-protect deploy previews.
 
 `VITE_` variables are baked in at build time. After changing one, redeploy.
 
-**Never add `DATABASE_URL` or any secret to this Vercel project.** The panel runs
+**Never add `DATABASE_URL` or any secret to this Netlify site.** The panel runs
 in the admin's browser and only talks to the API.
 
 ## Scripts
@@ -44,7 +40,7 @@ in the admin's browser and only talks to the API.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Local dev server |
-| `npm run build` | Production build (`.vercel/output`) |
+| `npm run build` | Production build (`dist/`) |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | TypeScript check |
 | `npm run lint` | ESLint |
@@ -66,7 +62,7 @@ in the admin's browser and only talks to the API.
 
 ## Security
 
-`vercel.json` sets: a Content-Security-Policy that only runs scripts served by this site (no
+`netlify.toml` sets: a Content-Security-Policy that only runs scripts served by this site (no
 third-party scripts, so nothing else can read the admin token), `frame-ancestors 'none'` +
 `X-Frame-Options: DENY` (can't be embedded), `noindex` + `robots.txt` (kept out of search),
 `no-referrer`, and `nosniff`.
