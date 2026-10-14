@@ -1,0 +1,63 @@
+# Static downloads page. Set "Base directory" = downloads.lokips.com/ and leave
+# the build command empty. Replaces vercel.json + .vercelignore.
+# Netlify has no ignore file: the *.md notes in this folder (README.md,
+# DESIGN-BRIEF.md) are now published. Move them out if that matters.
+
+[build]
+  publish = "."
+
+[[redirects]]
+  from = "/apk"
+  to = "/lokips-latest.apk"
+  status = 302
+
+[[redirects]]
+  from = "/download"
+  to = "/"
+  status = 302
+
+[[redirects]]
+  from = "/android"
+  to = "/?to=android"
+  status = 302
+
+[[redirects]]
+  from = "/play"
+  to = "/?to=android"
+  status = 302
+
+[[redirects]]
+  from = "/ios"
+  to = "/?to=ios"
+  status = 302
+
+[[redirects]]
+  from = "/appstore"
+  to = "/?to=ios"
+  status = 302
+
+[[redirects]]
+  from = "/web"
+  to = "/?to=web"
+  status = 302
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Cache-Control = "public, max-age=3600"

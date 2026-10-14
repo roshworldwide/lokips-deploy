@@ -45,7 +45,7 @@ function baseUrl(): string {
   const raw = import.meta.env.VITE_LOKIPS_API_URL;
   if (typeof raw !== "string" || !raw.trim()) {
     // Deployment misconfiguration, not a network problem — say so plainly.
-    throw apiError("Admin panel isn't set up: VITE_LOKIPS_API_URL is missing in Vercel's environment variables.");
+    throw apiError("Admin panel isn't set up: VITE_LOKIPS_API_URL is missing in Netlify's environment variables.");
   }
   // The Lokips API lives under /api/v1. Accept the bare host too: the admin
   // handoff's own example (`https://api.lokips.com`) omits it, and without it

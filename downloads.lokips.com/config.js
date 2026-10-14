@@ -8,7 +8,7 @@
  * Store buttons:
  *   null  -> rendered as a locked "In review" tile
  *   "url" -> rendered as a live link, and the short routes /android and /ios
- *            (see vercel.json) start forwarding to it automatically.
+ *            (see netlify.toml) start forwarding to it automatically.
  */
 window.LOKIPS_RELEASE = {
   version: '1.0.19',

@@ -1,0 +1,15 @@
+# Developer help SPA. Set "Base directory" = developerhelp.lokips.com/ in the
+# Netlify UI. Replaces vercel.json. VITE_ vars from .env.example go in Site
+# settings -> Environment variables.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

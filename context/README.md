@@ -15,7 +15,7 @@ Start with `monorepo.md`, then read the file for whatever you're touching.
 | [backend.md](backend.md) | REST API — Fastify 4 + Postgres | `backend/` | active, primary |
 | [ios.md](ios.md) | iOS app — native SwiftUI | `ios/` | active, shipped |
 | [android.md](android.md) | Android app — Kotlin + Compose | `android/` | active, shipped |
-| [edge.md](edge.md) | Vercel edge: link-preview cards + phone redirect | `web/middleware.ts`, `web/api/`, `web/lib/` | active |
+| [edge.md](edge.md) | Vercel edge (dormant on Netlify): link-preview cards + phone redirect | `web/middleware.ts`, `web/api/`, `web/lib/` | active |
 | [deploy.md](deploy.md) | Docker/Caddy/EC2 infra + GitHub Actions | `deploy/`, `.github/` | active |
 | [admin.md](admin.md) | Search admin panel — curated Trending/News cards | `admin.lokips.com/` | active, internal |
 | [downloads.md](downloads.md) | APK hosting + store links | `downloads.lokips.com/` | **retired 2026-10-10** — code kept, not linked |

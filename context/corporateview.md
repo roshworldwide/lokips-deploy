@@ -62,8 +62,10 @@ independently implemented. If you change how profiles are shared, check both.
 - Depends on the main API for professional-profile data, so it **is** exposed to
   backend contract changes — unlike the other satellites. See
   [backend.md](backend.md) (`professional.routes.ts`, 634 lines).
-- No `vercel.json` in this directory, unlike the other satellites; deployment
-  config presumably lives in Vercel project settings rather than in the repo.
+- `netlify.toml` (2026-10-14) holds the build + SPA fallback. **`api/profile-meta.ts`
+  and `api/jaggu-ai.ts` are still Vercel functions (`@vercel/node`) and do nothing
+  on Netlify** — port to `netlify/functions/` before cutover or `/@user` previews
+  and Jaggu AI are lost.
 
 ## Related
 

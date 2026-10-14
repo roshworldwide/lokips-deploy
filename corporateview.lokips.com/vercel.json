@@ -1,9 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [
-    { "source": "/@:username", "destination": "/api/profile-meta?username=:username" },
-    { "source": "/profile/:username", "destination": "/api/profile-meta?username=:username" },
-    { "source": "/u/:username", "destination": "/api/profile-meta?username=:username" },
-    { "source": "/(.*)", "destination": "/index.html" }
-  ]
-}

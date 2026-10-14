@@ -21,7 +21,7 @@ import android.content.Intent
  * URL, not the app) — that part lives outside this Android repo.
  *
  * As of 2026-08-16 that unfurl is the SITE-WIDE preview, not a per-item one:
- * web's vercel.json rewrites every path to /index.html and there is no
+ * web's netlify.toml rewrites every path to /index.html and there is no
  * crawler/prerender rule, so scrapers always read index.html's static tags
  * (Lokips title + lokips-logo.jpg). The per-page <SEO> component sets og:*
  * from a useEffect, which scrapers never run. Nothing on the Android side can

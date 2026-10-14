@@ -2,6 +2,15 @@
 
 **Last verified:** 2026-09-27 · Vercel Edge Runtime + `@vercel/og`
 
+> **⚠️ Dormant after the Netlify move (2026-10-14).** The web app now deploys via
+> `web/netlify.toml`. Netlify does not run `middleware.ts` or `api/*.ts`, so
+> crawler link previews and the phone→store redirect stop working at cutover
+> (the client fallback `src/lib/mobileGate.ts` still redirects phones). Porting
+> means Netlify Edge Functions (`netlify/edge-functions/`, Web-standard
+> `Request`/`Response` + `context.next()`) with an explicit `path` config, and
+> an OG-image renderer that runs there. Not started. The sections below
+> describe the Vercel behaviour the code was written for.
+
 Eleven files, ~570 lines, that sit **in front of** the web SPA. Small but easy to
 misfile: these are not part of `src/`, they don't run in the browser, and they
 are the only server-side code that deploys to Vercel. They live in `web/` next
@@ -72,9 +81,9 @@ point anything at it again.
 - **They import with `.js` extensions** (`./lib/og/bots.js`) because the edge
   runtime resolves ESM at runtime. That's correct, not a mistake to "fix".
 - **The Vercel project's Root Directory is `web/`** (a dashboard setting, not in
-  the repo), so nothing outside `web/` is uploaded. `.vercelignore` only trims
-  local scratch inside `web/` (`dist/`, `node_modules/`, `examples/`).
-- `vercel.json` holds the SPA rewrites and the security headers, including a CSP
+  the repo), so nothing outside `web/` is uploaded. (`.vercelignore` is gone;
+  Netlify's equivalent is Base directory `web/`.)
+- `web/netlify.toml` (was `vercel.json`) holds the SPA fallback and the security headers, including a CSP
   whose allowlist covers Razorpay, Unsplash, Supabase, and S3. Adding a
   third-party script or image host means editing that CSP.
 - **No overlap with `backend/`.** This tier only *reads* from the API to build

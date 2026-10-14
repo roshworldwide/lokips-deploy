@@ -114,7 +114,7 @@ These break quietly — no compiler error, no failing test. Verify against
 | Where | What |
 |---|---|
 | `context/` | **Start here.** One file per sub-project, plus `monorepo.md` |
-| `web/` | The web SPA and its Vercel edge files — everything that used to sit at the root |
+| `web/` | The web SPA (Netlify) and its dormant Vercel edge files — everything that used to sit at the root |
 | `docs/BACKEND-DOCS.md` | Long-form backend reference |
 | `docs/` | Parity audits, roadmaps, sprint checklists, stress-test reports |
 | `docs/legacy/` | Pre-revert historical docs — ignore |

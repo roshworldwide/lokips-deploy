@@ -3,12 +3,12 @@
 **Last verified:** 2026-09-27 · Plain static HTML, no build step, 10 files
 
 The smallest sub-project. Four hand-written HTML pages plus one stylesheet and
-favicons, deployed to Vercel from this directory (`vercel.json`).
+favicons, deployed to Netlify from this directory (`netlify.toml`).
 
 ```
 index.html  guidelines.html  privacy.html  terms.html
 style.css   favicon.ico  favicon-16x16.png  favicon-32x32.png
-apple-touch-icon.png  vercel.json
+apple-touch-icon.png  netlify.toml
 ```
 
 No `package.json`, no framework, no dependencies. Edit the HTML directly.

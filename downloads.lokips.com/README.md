@@ -25,8 +25,7 @@ self-hosted from the same `@fontsource` subsets the app uses.
 | `index.html` | Page markup. |
 | `styles.css` | Tokens, hairline grid, layout. Light and dark. |
 | `app.js` | Binds `config.js` to the DOM, resolves the store short-links, highlights the visitor's platform. |
-| `vercel.json` | Redirects, security headers, APK content type. |
-| `.vercelignore` | Keeps `*.md` out of the upload — everything else here is served publicly. |
+| `netlify.toml` | Redirects, security headers, APK content type. Netlify has no ignore file, so the `*.md` notes here are published too. |
 | `robots.txt`, `sitemap.xml` | Crawl directives. |
 | `fonts/` | Self-hosted Inter 400/500/600/800 + JetBrains Mono 400. |
 | `lokips-logo.jpg` | Brand mark, used in the header and as the favicon. |
@@ -44,7 +43,7 @@ self-hosted from the same `@fontsource` subsets the app uses.
 | `/download` | The page itself. |
 
 The short links resolve through `config.js`, so switching a store on is a
-one-line change in one file — `vercel.json` never needs touching.
+one-line change in one file — `netlify.toml` never needs touching.
 
 ## Shipping a new APK
 
@@ -91,10 +90,10 @@ Serve from the folder root — the page uses absolute paths (`/styles.css`,
 
 ## Deploying
 
-From this folder, as its own Vercel project:
+From this folder, as its own Netlify site:
 
 ```bash
-vercel --cwd downloads.lokips.com --prod
+netlify deploy --prod --dir downloads.lokips.com
 ```
 
 The APK is gitignored, so a Git-connected deploy will not carry the binary.

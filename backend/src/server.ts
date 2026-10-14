@@ -121,7 +121,7 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // CSP is intentionally OFF here: this process is a JSON API, not an HTML
   // origin, so a Content-Security-Policy on its responses protects nothing. The
-  // web app's CSP is delivered by the static host (see Phase 5 / vercel.json).
+  // web app's CSP is delivered by the static host (see web/netlify.toml).
   // Helmet's other headers (HSTS, nosniff, frameguard, etc.) still apply.
   await app.register(helmet, {
     contentSecurityPolicy: false,

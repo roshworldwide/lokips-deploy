@@ -3,11 +3,11 @@
 **Last verified:** 2026-10-07 · React 18 + Vite 5 + TypeScript + Tailwind v4 + shadcn/ui
 
 The primary Lokips client. A single-page app, ~277 files / ~76k lines, deployed
-to Vercel. Talks only to `/api/v1`; it has no server of its own (but see
+to Netlify (`netlify.toml`; see [deploy.md](deploy.md)). Talks only to `/api/v1`; it has no server of its own (but see
 [edge.md](edge.md) for the edge layer that wraps it).
 
 Everything web lives under `web/` — `package.json`, Vite/TS/ESLint config,
-`index.html`, `public/`, `src/`, and the Vercel edge files. It sat at the repo
+`index.html`, `public/`, `src/`, and the (now dormant) Vercel edge files. It sat at the repo
 root until 2026-09-30. **Paths in this file are relative to `web/`.**
 
 ## Run it
@@ -21,7 +21,7 @@ npm test             # Vitest
 npm run build        # typecheck + build → dist/ (CI asserts <15 MB excl. fonts)
 ```
 
-Set `VITE_API_URL` (must include `/api/v1`). A production build without it fails
+Set `VITE_API_URL` (must include `/api/v1`; production value is committed in `netlify.toml`). A production build without it fails
 loudly rather than silently calling localhost.
 
 ## Layout
@@ -41,7 +41,7 @@ loudly rather than silently calling localhost.
 
 `BrowserRouter` — **not** HashRouter, whatever the root `README.md` says
 (`src/App.tsx:266`). Real paths, so the server must rewrite all routes to
-`index.html`; `vercel.json` handles that.
+`index.html`; `netlify.toml` handles that.
 
 Every route is `React.lazy`-loaded **except** `Social`, which is eager because
 it's the landing page. Guards, all in `App.tsx`:

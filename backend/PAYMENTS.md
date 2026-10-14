@@ -111,7 +111,7 @@ Two flows deliberately still take no payment: **Incorporation Certificate**
 (srv-2) is free, and **AI for Everyone** (srv-4) is an application — the copy
 says the team reviews it and reaches out, so payment happens after acceptance.
 
-`vercel.json` already allowed Razorpay in the CSP; `frame-src` and
+`web/netlify.toml` already allows Razorpay in the CSP; `frame-src` and
 `form-action` were widened to `https://*.razorpay.com` so bank and UPI
 redirects inside Checkout aren't blocked.
 
