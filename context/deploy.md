@@ -125,3 +125,10 @@ rewrites `DATABASE_URL` from Secrets Manager and recreates the backend;
 (`RotationSucceeded` on the secret, via CloudTrail) to run it through SSM.
 Requires an RDS-managed or self-made secret holding `{username,password}`;
 neither script has been run yet.
+
+`backend/update-rds-password.sh <secret-arn>` (or `RDS_SECRET_ID`) is the manual,
+check-first entry point (2026-10-14): run it on the instance when the DB won't
+connect. It compares the `DATABASE_URL` password with the secret (never printing
+either), then calls `sync-db-password.sh` only on a mismatch; exit 0 + "already
+matches" means look elsewhere (RDS status, security groups). Needs `aws` + `python3`
+on the box and the executable bit (`git update-index --chmod=+x`), or run via `bash`.

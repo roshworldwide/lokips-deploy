@@ -506,6 +506,12 @@ incidentally trigger schema migrations against production.
 
 ## Gotchas recap
 
+- **DB won't connect in production? Run `backend/update-rds-password.sh
+  <secret-arn>` (on the EC2 box) first**, before debugging anything else. RDS
+  password rotation (28P01) is the known cause of every-DB-route-500s; the script
+  compares `.env.production`'s `DATABASE_URL` password with Secrets Manager and,
+  only if they differ, runs `deploy/ec2/sync-db-password.sh`. "Already matches"
+  means the password is not the problem. Details in [deploy.md](deploy.md).
 - `await` every db call — the facade looks sync and isn't
 - Never write denormalised counters directly; the triggers own them
 - No admin/RBAC exists
