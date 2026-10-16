@@ -4,7 +4,7 @@ import { getDb } from '../db.js';
 import { env } from '../env.js';
 import { optionalUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseQuery } from '../lib/validate.js';
-import { decoratePosts, publishedSql, authorActiveSql, VIDEO_SQL, THREAD_HEAD_SQL } from './posts.routes.js';
+import { decoratePosts, publishedSql, authorActiveSql, VIDEO_SQL, THREAD_HEAD_SQL, MEDIA_LIVE_SQL } from './posts.routes.js';
 import { decorateTool, type ToolRow } from './tools.routes.js';
 import { extractHashtags, hashtagQueryTags, publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 
@@ -58,7 +58,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.type === 'all' || q.type === 'posts') {
       const rows = (await db
         .prepare(
-          `SELECT * FROM posts WHERE deleted_at IS NULL AND ${publishedSql()} AND ${authorActiveSql()} AND content ILIKE ? ORDER BY created_at DESC LIMIT ?`,
+          `SELECT * FROM posts p WHERE deleted_at IS NULL AND ${publishedSql()} AND ${authorActiveSql()} AND ${MEDIA_LIVE_SQL} AND content ILIKE ? ORDER BY created_at DESC LIMIT ?`,
         )
         .all(like, q.limit)) as PostRow[];
       out.posts = await decoratePosts(rows, viewer);
@@ -68,7 +68,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           `SELECT p.* FROM posts p
             WHERE EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))
-              AND p.deleted_at IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
+              AND p.deleted_at IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${MEDIA_LIVE_SQL}
             ORDER BY p.created_at DESC LIMIT ?`,
         )
         .all(tags, q.limit)) as PostRow[];
@@ -82,7 +82,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           `SELECT p.* FROM posts p
             WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
-              AND ${THREAD_HEAD_SQL} AND ${VIDEO_SQL}
+              AND ${THREAD_HEAD_SQL} AND ${VIDEO_SQL} AND ${MEDIA_LIVE_SQL}
               AND (p.content ILIKE ? OR EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[])))
             ORDER BY p.impressions_count DESC, p.created_at DESC, p.id DESC
             LIMIT ?`,

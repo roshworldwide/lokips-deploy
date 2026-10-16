@@ -340,9 +340,15 @@ still store `https://zgiqrsxalklnhgcydcup.supabase.co/storage/v1/object/public/m
 and **that hostname is NXDOMAIN** — the Supabase project is paused or deleted,
 so those images and clips fail at DNS lookup. On 2026-10-16 that was 17 of the first
 20 clips in `GET /feed?contentType=video`. The comments in `storage.ts` that
-said "feed media is on Supabase" were wrong and are fixed. Recovering the
-files means restoring that project (if it's paused) and copying them to S3
-with a URL rewrite; if the project is gone, so are the files.
+said "feed media is on Supabase" were wrong and are fixed. **The project is
+deleted (confirmed 2026-10-16), so the files are gone.** `MEDIA_LIVE_SQL`
+(`posts.routes.ts`) keeps posts whose `media_json` names that host out of
+discovery — `feedBase` (social feed, Clips stream, `/feed/new`),
+`/feed/following`, `/feed/trending`, `/posts/by-hashtag`, `/posts/news` and
+Search's posts / hashtag / clips — so even installed app builds without the
+Clips skip are never handed a dead clip. A profile, Saved and `/posts/:id`
+still list them (the text survives; the media won't load). No rows are
+changed.
 
 ### Notifications list (`GET /notifications`)
 

@@ -184,6 +184,17 @@ async function isAuthorUnavailable(userId: string): Promise<boolean> {
  */
 export const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
 
+/**
+ * The post's media can still be loaded. Everything uploaded before the move to
+ * S3 (~mid-September 2026) was stored on a Supabase project that has since been
+ * deleted — its hostname no longer resolves — so those files are gone for good.
+ * Discovery surfaces (the feeds, Clips, Search, hashtag and news lists) leave
+ * such posts out, so no client — including installed builds without the Clips
+ * skip — is handed a clip that can't play. The author's profile, Saved and a
+ * direct link still list them: the text survives, only the media won't load.
+ */
+export const MEDIA_LIVE_SQL = `COALESCE(p.media_json, '') NOT LIKE '%zgiqrsxalklnhgcydcup.supabase.co%'`;
+
 // A post is feed-visible only if it isn't a thread continuation. Heads have
 // is_thread_head = 1 (the column default); continuations carry the head's id
 // (or the web's synthetic thread-… key) in thread_id with is_thread_head = 0.
@@ -218,7 +229,7 @@ export async function trendingTags(): Promise<{ tag: string; count: number }[]> 
 
 /** Live, visible thread heads, minus anyone the viewer mutes or has a block with. */
 async function feedBase(viewer: string | null): Promise<{ where: string; params: unknown[] }> {
-  const where = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), authorActiveSql('p'), THREAD_HEAD_SQL];
+  const where = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), authorActiveSql('p'), THREAD_HEAD_SQL, MEDIA_LIVE_SQL];
   const params: unknown[] = [];
   if (viewer) {
     // Muting hides the muted account's posts from the muter's feed until unmuted.
@@ -935,7 +946,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const q = parseQuery(req, FeedQuery);
     const cur = decodeCursor(q.cursor);
     const params: unknown[] = [me];
-    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND f.follower_id = ? AND ${publishedSql('p')} AND ${authorActiveSql('p')}`;
+    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND f.follower_id = ? AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${MEDIA_LIVE_SQL}`;
     if (q.contentType === 'video') where += ` AND ${VIDEO_SQL}`;
     else if (q.contentType === 'social') where += ` AND NOT ${VIDEO_SQL}`;
     if (cur) {
@@ -962,7 +973,7 @@ const routes: FastifyPluginAsync = async (app) => {
               + (SELECT COUNT(*) FROM post_reposts r WHERE r.post_id = p.id) * 2
               + (SELECT COUNT(*) FROM replies   c WHERE c.post_id = p.id) * 3 AS score
          FROM posts p
-         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ? AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL}
+         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ? AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL} AND ${MEDIA_LIVE_SQL}
          ORDER BY score DESC, p.created_at DESC LIMIT ?`,
       )
       .all(since, q.limit)) as PostRow[];
@@ -1026,6 +1037,7 @@ const routes: FastifyPluginAsync = async (app) => {
         `SELECT p.* FROM posts p
           WHERE EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))
             AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL}
+            AND ${MEDIA_LIVE_SQL}
           ORDER BY p.created_at DESC LIMIT ?`,
       )
       .all(tags, q.limit)) as PostRow[];
@@ -1044,7 +1056,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const viewer = tryCurrentUserId(req);
     const params: unknown[] = [NEWS_TAGS];
     let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${THREAD_HEAD_SQL}
-      AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))`;
+      AND ${MEDIA_LIVE_SQL} AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))`;
     if (cur) {
       where += ' AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
