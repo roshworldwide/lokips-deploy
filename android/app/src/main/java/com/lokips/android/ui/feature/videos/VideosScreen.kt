@@ -123,6 +123,7 @@ fun VideosScreen(
         onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
         onReelViewed = store::recordImpression,
         onPageSettled = vm::loadMoreIfNeeded,
+        onReelFailed = vm::dropReel,
         // Share spec §1: the in-app Send video screen, not the OS chooser.
         // Copy link and WhatsApp live in that screen's header, so leaving
         // Lokips is still one tap from here.
@@ -158,6 +159,8 @@ internal fun VideosContent(
     onReelViewed: (String) -> Unit = {},
     /** The page the pager settled on — drives continuous loading of the stream. */
     onPageSettled: (Int) -> Unit = {},
+    /** The reel's file won't play — the caller drops it and the next clip takes the page. */
+    onReelFailed: (VideoReel) -> Unit = {},
 ) {
     // Still fetching: a black screen with a spinner, NOT "No Clips Yet". The empty
     // state is only truthful once the load has actually completed.
@@ -231,6 +234,7 @@ internal fun VideosContent(
             onFollow = { onFollow(reel) },
             onOpenProfile = { onOpenProfile(reel) },
             onShare = { onShare(reel) },
+            onFailed = { onReelFailed(reel) },
         )
     }
 }
@@ -251,6 +255,7 @@ private fun ReelPage(
     onFollow: () -> Unit,
     onOpenProfile: () -> Unit,
     onShare: () -> Unit,
+    onFailed: () -> Unit,
 ) {
     var paused by remember { mutableStateOf(false) }
     // 0..1 playback fraction of the active player, polled ~4x/sec (issue 10).
@@ -271,6 +276,7 @@ private fun ReelPage(
             seekTo = seekTo,
             // While dragging, the bar shows the finger's position, not the player's.
             onProgress = { if (!scrubbing) progress = it },
+            onFailed = onFailed,
         )
 
         // Tap layer → toggle play/pause (no real player yet, but the gesture parity stays).
@@ -483,6 +489,7 @@ private fun VideoSurface(
     /** Latest scrub position (0..1) to seek to; null = never scrubbed. */
     seekTo: Float? = null,
     onProgress: (Float) -> Unit = {},
+    onFailed: () -> Unit = {},
 ) {
     // Preview / headless render (Roborazzi): no real ExoPlayer — show the poster
     // over a black surface, exactly like the pre-first-frame state at runtime.
@@ -519,8 +526,12 @@ private fun VideoSurface(
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) { ready = true; errored = false }
             }
+            // A file that won't play (deleted, or its host is gone) is skipped,
+            // not shown as an error: the reel leaves the list and the next
+            // clip takes this page.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 errored = true
+                onFailed()
             }
             // Mirrors iOS's `presentationSize` observer and web's
             // `onLoadedMetadata`: the resize mode can only be decided once the
@@ -594,17 +605,6 @@ private fun VideoSurface(
                 contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
-        }
-        // Hard error overlay — mirrors web's ⚠️ "Video failed to load".
-        if (errored) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("⚠️", style = LokipsType.sans(48), color = Color.White)
-                Spacer(Modifier.size(16.dp))
-                Text("Video failed to load", style = LokipsType.sans(16), color = Color.White)
-            }
         }
     }
 }

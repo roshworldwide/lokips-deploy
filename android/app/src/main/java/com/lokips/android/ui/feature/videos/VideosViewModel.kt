@@ -154,6 +154,9 @@ class VideosViewModel @Inject constructor(
         return p.toReel(url)
     }
 
+    /** A reel whose file won't play leaves the list, so the pager shows the next clip instead of an error. */
+    fun dropReel(reel: VideoReel) = _ui.update { s -> s.copy(reels = s.reels.filterNot { it.id == reel.id }) }
+
     fun toggleMute() = _ui.update { it.copy(muted = !it.muted) }
 
     /** Optimistic like; [onPostLike] forwards to the FeedStore for real posts. */

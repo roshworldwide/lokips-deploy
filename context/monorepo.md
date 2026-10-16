@@ -65,6 +65,17 @@ sub-projects that don't share a compiler.
   (`backend/src/lib/serializers.ts`): snake_case rows → camelCase JSON, with
   `publicUser` vs `selfUser` deciding whether contact fields are exposed.
 
+- **A GET can be stale.** While Postgres is unreachable the API is in cache
+  mode: a GET it answered in the last ~10 minutes comes back as that earlier
+  body with `X-Lokips-Stale: 1` (200, `no-store`); anything else is a fast 503
+  `DatabaseUnavailable` — see [backend.md](backend.md) "Cache mode". The body
+  is the normal shape, so clients need nothing; the header is there if one
+  wants to say "offline".
+- **Clips skip what won't play** (2026-10-16). A clip whose file fails to load
+  is removed from the Clips list on all three clients and the next one takes
+  its place — no "Video failed to load" screen (web `pages/Videos.tsx`, iOS
+  `VideosView.skip`, Android `VideosViewModel.dropReel`).
+
 > **Change responses additively.** iOS and Android are shipped binaries on
 > user devices. A renamed or removed field breaks them for everyone who hasn't
 > updated, and you cannot roll them back the way you can a web deploy. Add new

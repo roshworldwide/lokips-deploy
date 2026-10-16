@@ -112,7 +112,6 @@ struct VideosView: View {
     @State private var paused = false
     @State private var followed: Set<String> = []
     @State private var loadingReels: Set<String> = []
-    @State private var erroredReels: Set<String> = []
     @State private var progress: [String: Double] = [:]
     @State private var isLoading = true
     @State private var isLoadingMore = false
@@ -283,7 +282,7 @@ struct VideosView: View {
                            if loading { loadingReels.insert(reel.id) } else { loadingReels.remove(reel.id) }
                        },
                        onErrorChange: { failed in
-                           if failed { erroredReels.insert(reel.id) } else { erroredReels.remove(reel.id) }
+                           if failed { skip(reel) }
                        },
                        onProgress: { fraction, duration in
                            if isCurrent && !scrubbing {
@@ -302,13 +301,7 @@ struct VideosView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
 
-            if isCurrent && erroredReels.contains(reel.id) {
-                VStack(spacing: 16) {
-                    Text("⚠️").font(.system(size: 48))
-                    Text("Video failed to load").font(LokipsFont.sans(16)).foregroundStyle(.white)
-                }
-                .allowsHitTesting(false)
-            } else if isCurrent && loadingReels.contains(reel.id) {
+            if isCurrent && loadingReels.contains(reel.id) {
                 ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false)
             }
             if isCurrent && paused {
@@ -572,6 +565,21 @@ struct VideosView: View {
         reels.separateSameAuthor(from: 1)
         nextCursor = result?.nextCursor
         if currentId == nil { currentId = reels.first?.id }
+    }
+
+    /// A reel whose file won't play (deleted, or its host is gone) leaves the
+    /// session instead of showing an error, so the next clip takes its place.
+    /// The lazy stack builds the page below the one on screen, so a dead file
+    /// is usually dropped before the viewer gets to it; if it's the one on
+    /// screen, the pager moves to its neighbour first so it keeps its place.
+    private func skip(_ reel: VideoReel) {
+        guard let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
+        if currentId == reel.id {
+            currentId = i + 1 < reels.count ? reels[i + 1].id : (i > 0 ? reels[i - 1].id : nil)
+        }
+        reels.remove(at: i)
+        loadingReels.remove(reel.id)
+        maybeLoadMore(after: currentId)
     }
 
     private func maybeLoadMore(after id: String?) {
