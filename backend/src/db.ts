@@ -119,6 +119,14 @@ function pool(): Pool {
       connectionString: env.DATABASE_URL,
       ssl: sslConfig(),
       max: env.PG_POOL_MAX,
+      // pg's default is no timeout: with the database unreachable (a security
+      // group change, an instance that's gone), a connect hangs until the OS
+      // gives up, minutes later, and so does every request. Failing after 10s
+      // turns that into an error that switches the API to cache mode
+      // (lib/staleCache.ts). The wait for a free pooled client counts against
+      // it too: a request queued 10s behind a saturated pool fails rather than
+      // waiting on, which the apps' own 30–60s timeouts would only prolong.
+      connectionTimeoutMillis: 10_000,
     });
   }
   return _pool;

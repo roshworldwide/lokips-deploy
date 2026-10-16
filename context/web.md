@@ -291,6 +291,10 @@ fetches that clip itself and plays it first, then the stream. The stream laps
 (it repeats once everything has played), so list slots are keyed per
 occurrence (`lib/reelList.ts`), never by post id — the post id still drives
 likes and impressions — and only slots near the one on screen mount a `<video>`.
+A slot whose `<video>` errors (anything but an expired `blob:` preview) is
+dropped (`failedKeys`), so the next clip slides into place; the scroll-anchor
+effect keeps the viewer on their clip when a slot above goes. There is no
+"Video failed to load" state any more (2026-10-16).
 
 ## API layer
 

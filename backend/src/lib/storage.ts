@@ -45,10 +45,11 @@ export function s3Configured(): boolean {
 }
 
 /**
- * LEGACY: where feed and profile media lived in S3 during the S3 period
- * (2026-09). Nothing writes here any more — feed media is on Supabase — but
- * the objects still exist, the rows still point at them, and the media proxy
- * + boot policy keep them readable.
+ * Where feed and profile media live in S3. Production has S3_BUCKET set, so
+ * every new upload lands here (checked against the live API 2026-10-16: new
+ * clips are `/api/v1/media/media/<id>`). Rows from before the switch (~mid
+ * September 2026) still point at Supabase Storage, whose project hostname no
+ * longer resolves — those files are unreachable from here. See backend.md.
  *
  * Deliberately a different folder from the AI-analysis uploads
  * (lib/webNetworkMedia.ts's WEB_NETWORK_MEDIA_PREFIX, which S3 expires after
@@ -96,8 +97,7 @@ function s3PublicUrl(key: string): string {
 // feed image and video 403'd the moment storage moved off Supabase. Rather
 // than depend on bucket configuration at all, the media already stored on S3
 // is addressed through the API: `/api/v1/media/<key>` 302s to a presigned GET
-// minted with the same credentials that did the upload. New feed media goes to
-// Supabase (file header); this keeps the S3-period rows displaying. See
+// minted with the same credentials that did the upload. See
 // routes/media.routes.ts and the onSend rewrite in server.ts.
 
 /** The direct URL prefix stored by putObject — what the onSend rewrite looks for. */

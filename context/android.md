@@ -66,7 +66,9 @@ For You is one server-built batch of ≤20 (see `context/backend.md` "The
 feed"): `FeedStore` keeps its order (no `FeedShuffle` for FOR_YOU), there's no
 45s poll, and "Refresh" / pull-to-refresh fetches the next batch. Videos is a
 continuous stream (`VideosViewModel.loadMoreIfNeeded`). Its progress bar is
-scrubbable (`ReelScrubber` → `VideoSurface(seekTo)`). Impressions are what the
+scrubbable (`ReelScrubber` → `VideoSurface(seekTo)`). A reel whose ExoPlayer
+reports `onPlayerError` is removed (`VideosViewModel.dropReel`) and the next
+clip takes the page — no error overlay (2026-10-16). Impressions are what the
 server treats as "seen": `PostCardView` logs one when a card composes, and
 `LazyColumn` pre-composes slightly ahead of the screen.
 

@@ -360,6 +360,11 @@ cards admins publish from the Lokips Admin panel (`curated_hero_cards`):
   `NotAcceptingMessages`, …); on `/api/v1` `error` is only the status text.
   `APIError.serverMessage` is the server's sentence as sent (`errorDescription`
   decorates a 404 as "… not found.").
+- **Clips skip what won't play** (2026-10-16): a reel whose `AVPlayerItem`
+  fails is removed by `VideosView.skip` — if it's on screen, `currentId` moves
+  to its neighbour first so the pager keeps its place — and the "Video failed
+  to load" overlay is gone. A failed deep-linked start clip is skipped too,
+  silently.
 - **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
   rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
   video gravity in `Features/Videos/VideosView.swift` and

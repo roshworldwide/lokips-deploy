@@ -64,6 +64,8 @@ interface ReelItemProps {
   onFollow: () => void;
   onViewPost: (scrollToComments?: boolean) => void;
   onBack: () => void;
+  /** The file won't load (gone, or its host is): the page drops this slot so the next clip takes its place. */
+  onFailed: () => void;
 }
 
 // One impression per reel per browser session (matches PostCard).
@@ -173,7 +175,7 @@ function ReelScrubber({
   );
 }
 
-function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
+function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, onFollow, onViewPost, onBack, onFailed }: ReelItemProps) {
   const { t } = useLanguage();
   const videoRef = useRef<HTMLVideoElement>(null);
   // Mirrors the element's own paused flag via onPlay/onPause, so the Play
@@ -506,10 +508,12 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
           onError={() => {
             console.warn('⚠️ Video load issue for reel:', reel.id, videoUrl.substring(0, 80));
             setIsLoading(false);
-            // Only flag as error for non-blob URLs (blob URLs expire on page reload)
-            if (!videoUrl.startsWith('blob:')) {
-              setVideoError(true);
-            }
+            // A blob: URL just expired on reload — the soft overlay below says so.
+            // Anything else is skipped rather than shown as an error: slots near
+            // the one on screen mount their <video> early, so a dead file is
+            // usually gone before the viewer reaches it.
+            if (videoUrl.startsWith('blob:')) setVideoError(true);
+            else onFailed();
           }}
           style={{
             width: '100%',
@@ -522,7 +526,7 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             position: 'absolute',
             top: 0,
             left: 0,
-            display: (isLoading || (videoError && !videoUrl.startsWith('blob:'))) ? 'none' : 'block',
+            display: isLoading ? 'none' : 'block',
           }}
         />
         {/* Loading spinner */}
@@ -538,22 +542,8 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             Loading video...
           </div>
         )}
-        {/* Hard error (non-blob URL failed) */}
-        {videoError && !videoUrl.startsWith('blob:') && (
-          <div style={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            textAlign: 'center',
-            color: '#FFFFFF',
-          }}>
-            <div style={{ fontSize: 48, marginBottom: 16 }}>⚠️</div>
-            <div style={{ fontSize: 16 }}>Video failed to load</div>
-          </div>
-        )}
         {/* Soft overlay for expired blob (data saved but blob URL invalidated on reload) */}
-        {videoError && videoUrl.startsWith('blob:') && (
+        {videoError && (
           <div style={{
             position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -962,7 +952,15 @@ export default function Videos() {
     };
   }, [requestedPostId]);
 
-  const reels = useMemo(() => buildReelList(deepLink, streamSlots), [deepLink, streamSlots]);
+  // Slots whose file wouldn't load. Dropped rather than shown as an error, so
+  // the next clip slides into place; the scroll-anchor effect below keeps the
+  // viewer on their clip when a slot above it goes.
+  const [failedKeys, setFailedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const dropSlot = useCallback((key: string) => setFailedKeys((prev) => new Set(prev).add(key)), []);
+  const reels = useMemo(
+    () => buildReelList(deepLink, streamSlots).filter((s) => !failedKeys.has(s.key)),
+    [deepLink, streamSlots, failedKeys],
+  );
   // Nothing renders until both have settled, so the first clip to play is the
   // right one (and "No Clips Yet" never flashes before the list arrives).
   const hasLoaded = streamSettled && deepLinkSettled;
@@ -1137,6 +1135,7 @@ export default function Videos() {
               onFollow={() => toggleFollow(reel.authorId)}
               onViewPost={(scrollToComments) => viewPost(reel.id, scrollToComments)}
               onBack={() => navigate(-1)}
+              onFailed={() => dropSlot(key)}
             />
           ))
         )}

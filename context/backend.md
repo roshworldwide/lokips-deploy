@@ -69,7 +69,8 @@ Global hooks worth knowing:
 **Background jobs run in-process via `setInterval`** — there is no external
 scheduler. Account lifecycle (hourly), campaign notifications (15 min, confined
 to 5 IST slots), push flush (2 min), low-reach check (30 min), collaboration
-check (hourly), video nudge (5 min), media cleanup (hourly), plus the bot
+check (hourly), video nudge (5 min), media cleanup (hourly), the database
+health probe (10 min, backoff in cache mode — see "Cache mode"), plus the bot
 ingester/planner/runner. Consequence: **running two instances double-fires every
 job.** Scaling horizontally needs this addressed first.
 
@@ -117,6 +118,36 @@ read `code` (e.g. `MessagesFollowersOnly`), so that shape is the contract —
 don't "fix" the handler order. A scoped `api.setErrorHandler` only replaces a
 5xx body with a generic message (plus `requestId`), so raw SQL errors no longer
 reach the client (they did until 2026-10-01).
+
+**Cache mode — database outages (`lib/staleCache.ts`, product design
+2026-10-16).** A circuit breaker in front of Postgres:
+
+- **Live.** An `onSend` hook on `/api/v1` remembers every 200 JSON GET in
+  process memory, keyed by session id + URL (a response built with no
+  `req.user` is filed as public). Every **10 minutes** (`watchDatabase`, started
+  beside the cron jobs) a `SELECT 1` probe runs; healthy → entries not
+  refreshed in that window are dropped (not a wholesale flush — that would
+  leave nothing to serve if the database died right after).
+- **Trip.** A request failing with `isDbUnavailable` — SQLSTATE class
+  08/28/53/57P0x (28P01 is the rotated RDS password), socket/DNS errors, pg's
+  connect timeout — or a failed probe switches to cache mode (`tripDb`).
+- **Cache mode.** The first `/api/v1` `onRequest` hook answers *every* request
+  without touching the database: a GET with a remembered body gets it — **200
+  + `X-Lokips-Stale: 1` + `Cache-Control: no-store`**, the caller's own copy
+  (picked by the token's signature alone; the session check is a query), else
+  the public one — and anything else gets a fast **503 `DatabaseUnavailable`**
+  (`Retry-After: 30`; not `MaintenanceMode`, so no client shows its
+  maintenance screen). `/api/v1/media/*` stays live (it only presigns S3).
+  Probes back off 2s, 4s, 8s … capped at 10 minutes; the first success
+  switches back to live and restarts the 10-minute clock. Nothing ages out in
+  cache mode.
+
+Capped at 32M UTF-16 units, oldest first. `/api/v1/admin/*` is never stored
+(its bearer isn't a session, so it would file as public). In-memory and
+single-instance, like the cron jobs; a restart empties it. The pool has
+`connectionTimeoutMillis: 10_000` (`db.ts`) so an unreachable database fails
+in 10s instead of hanging until the OS gives up. Clients need no change.
+Tests: `test/staleCache.test.ts` (no DB, fake timers).
 
 ## Data model
 
@@ -300,6 +331,19 @@ double-post).
 Search uses a GIN FTS index on `tools.search_tsv` plus a `pg_trgm` trigram
 index.
 
+### Media storage (verified against production 2026-10-16)
+
+`lib/storage.ts` writes public media to S3 when `S3_BUCKET` is set — and in
+production it is: new uploads are `media/<id>` in the bucket, served as
+`/api/v1/media/media/<id>` (302 → presigned GET). Rows from **before ~2026-09-15**
+still store `https://zgiqrsxalklnhgcydcup.supabase.co/storage/v1/object/public/media/…`,
+and **that hostname is NXDOMAIN** — the Supabase project is paused or deleted,
+so those images and clips fail at DNS lookup. On 2026-10-16 that was 17 of the first
+20 clips in `GET /feed?contentType=video`. The comments in `storage.ts` that
+said "feed media is on Supabase" were wrong and are fixed. Recovering the
+files means restoring that project (if it's paused) and copying them to S3
+with a URL rewrite; if the project is gone, so are the files.
+
 ### Notifications list (`GET /notifications`)
 
 `payload` is the row's frozen `payload_json` **overlaid with the actor's live
@@ -476,7 +520,7 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-54 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.
+59 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.
 
 They run against a **real Postgres**, not an in-memory DB. `test/helpers.ts`
 calls `resetSchema()` (`DROP SCHEMA CASCADE`, reapply `schema.pg.sql` + all
@@ -512,6 +556,9 @@ incidentally trigger schema migrations against production.
   compares `.env.production`'s `DATABASE_URL` password with Secrets Manager and,
   only if they differ, runs `deploy/ec2/sync-db-password.sh`. "Already matches"
   means the password is not the problem. Details in [deploy.md](deploy.md).
+  Meanwhile the API is in cache mode (`X-Lokips-Stale: 1` on GETs, 503
+  `DatabaseUnavailable` on the rest) — see "Cache mode" above. It switches back
+  by itself once a backoff probe reaches the database.
 - `await` every db call — the facade looks sync and isn't
 - Never write denormalised counters directly; the triggers own them
 - No admin/RBAC exists

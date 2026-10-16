@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import jwt from '@fastify/jwt';
@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { env, corsOrigins, adminOrigins } from './env.js';
-import { initDb, closeDb } from './db.js';
+import { initDb, closeDb, getDb } from './db.js';
 import { AppError } from './lib/errors.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
 import { runCampaignJobs } from './lib/campaigns.js';
@@ -20,6 +20,7 @@ import { runTopicCategorizer } from './lib/topicCategories.js';
 import { runMediaCleanup, WEB_NETWORK_MEDIA_PREFIX, WEB_NETWORK_MEDIA_TTL_DAYS } from './lib/webNetworkMedia.js';
 import { ensureMediaLifecycleRule, ensurePublicReadPolicy, PUBLIC_MEDIA_PREFIX, s3Configured, s3DirectBase, storageConfigured } from './lib/storage.js';
 import { paymentProvider } from './providers/payments.js';
+import { dbDown, isDbUnavailable, rememberResponse, STALE_HEADER, staleResponse, tripDb, watchDatabase } from './lib/staleCache.js';
 
 import authRoutes from './routes/auth.routes.js';
 import accountRoutes from './routes/account.routes.js';
@@ -55,6 +56,29 @@ import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
+
+/** The caller's session id once auth has verified the token; null for anonymous / no-auth routes. */
+const sessionOf = (req: FastifyRequest): string | null => (req.user as { sid?: string } | null | undefined)?.sid ?? null;
+
+/**
+ * Cache mode's answer (lib/staleCache.ts): the last good response for this
+ * caller and URL, else a fast 503 — the database is not consulted. The 503 is
+ * not `MaintenanceMode`, so no client shows its maintenance screen; web reads
+ * it as "can't reach the server".
+ */
+function answerFromCache(req: FastifyRequest, reply: FastifyReply, sid: string | null): FastifyReply {
+  const stale = req.method === 'GET' ? staleResponse(sid, req.url) : undefined;
+  if (stale !== undefined) {
+    return reply.code(200).header(STALE_HEADER, '1').header('cache-control', 'no-store').type('application/json; charset=utf-8').send(stale);
+  }
+  return reply.code(503).header('retry-after', '30').send({
+    statusCode: 503,
+    code: 'DatabaseUnavailable',
+    error: 'Service Unavailable',
+    message: 'Lokips is having trouble right now. Please try again in a moment.',
+    requestId: req.id,
+  });
+}
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -294,6 +318,16 @@ export async function buildServer(): Promise<FastifyInstance> {
       // 5xx from echoing internals (raw SQL errors) back to the client.
       api.setErrorHandler((err, req, reply) => {
         if ((err.statusCode ?? 500) < 500) return reply.send(err); // → default handler, unchanged
+        // Database unreachable: switch to cache mode (lib/staleCache.ts) and
+        // answer this request from it too. `req.user` is set when requireUser /
+        // optionalUser got as far as the session check, which is the query
+        // that fails; without it the caller gets the public copy.
+        if (isDbUnavailable(err)) {
+          tripDb();
+          req.log.warn({ err, requestId: req.id }, 'database unreachable — answering from cache');
+          answerFromCache(req, reply, sessionOf(req));
+          return; // not `return reply`: Fastify sends a returned value a second time
+        }
         req.log.error({ err, requestId: req.id }, 'unhandled error');
         return reply.code(500).send({
           statusCode: 500,
@@ -302,10 +336,35 @@ export async function buildServer(): Promise<FastifyInstance> {
           requestId: req.id,
         });
       });
+      // Cache mode (lib/staleCache.ts): while the database is unreachable,
+      // nothing under /api/v1 waits on it — this runs before any hook or
+      // preHandler that would query. /media/* only presigns an S3 URL, so it
+      // stays live. No session check (that's a query): a valid token
+      // signature picks the caller's own copy.
+      api.addHook('onRequest', async (req, reply) => {
+        if (!dbDown() || req.url.startsWith('/api/v1/media/')) return;
+        const sid = await req.jwtVerify().then(() => sessionOf(req), () => null);
+        return answerFromCache(req, reply, sid);
+      });
       // Keeps the bot-badge settings the serializers read synchronously fresh
       // (a no-op until the 30s cache goes stale).
       api.addHook('onRequest', async () => {
         await refreshBotBadge();
+      });
+      // Remember every good JSON GET for cache mode. /admin/* is skipped: its
+      // bearer token isn't a session, so its answers would be filed as public.
+      api.addHook('onSend', async (req, reply, payload) => {
+        if (
+          req.method === 'GET' &&
+          reply.statusCode === 200 &&
+          typeof payload === 'string' &&
+          !reply.hasHeader(STALE_HEADER) &&
+          !req.url.startsWith('/api/v1/admin') &&
+          String(reply.getHeader('content-type') ?? '').includes('json')
+        ) {
+          rememberResponse(sessionOf(req), req.url, payload);
+        }
+        return payload;
       });
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(accountRoutes, { prefix: '/account' });
@@ -410,6 +469,10 @@ if (isMain) {
       // keeps the timer from holding the process open at shutdown.
       void runAccountLifecycleJobs(app.log);
       setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
+
+      // Cache mode's health check (lib/staleCache.ts): every 10 minutes while
+      // live, with exponential backoff while the database is unreachable.
+      watchDatabase(() => getDb().prepare('SELECT 1').get());
 
       // Campaign notifications (lib/campaigns.ts). Every 15 minutes, not
       // hourly: sends are confined to five IST slot hours, and an hourly timer
