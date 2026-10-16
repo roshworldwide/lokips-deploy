@@ -548,6 +548,15 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 
 ## Scripts
 
+`scripts/migrate-supabase.mjs` (2026-10-16) brings files from an old Supabase
+project to S3: it finds every Supabase Storage URL in any text/json column in
+RDS, reports which the source project still has, and with `--commit` copies
+them to `media/<name>` in S3 (through the container's memory — no disk) and
+rewrites the stored URLs; with `SOURCE_DATABASE_URL` it also reports rows
+that exist only in Supabase (report only — no merge yet). Plain `.mjs`, run
+inside the backend container via `docker cp` + `docker exec` (the image has
+no `scripts/` and no tsx); usage in its header. Report-only by default.
+
 `scripts/parse-tools.ts` → `scripts/import-tools.ts` is the marketplace
 catalogue pipeline: `pdftotext -layout` the root PDF, parse to JSONL, upsert by
 `slug`. **Dry-run is the default**; `--commit` writes. It connects with a plain
