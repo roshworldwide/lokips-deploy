@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { trackServer } from '../lib/analytics/track.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -16,7 +17,7 @@ import {
   trendingQuotas,
   videoCap,
 } from '../lib/feedMix.js';
-import { extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
+import { extractMentionHandles, extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
 
@@ -755,6 +756,42 @@ const routes: FastifyPluginAsync = async (app) => {
     })();
 
     const row = (await db.prepare('SELECT * FROM posts WHERE id = ?').get(id)) as PostRow;
+
+    // After the transaction commits (section 4.1). `type` follows the stored
+    // media_type, with a quote post taking precedence because that is the
+    // distinction the funnel cares about.
+    const mentions = extractMentionHandles(body.content);
+    // No 'quote' branch: this backend has no quote-post field on create, so
+    // the catalogue's quote value is unreachable until one exists.
+    const postType =
+      body.mediaType === 'video' ? 'video' : body.mediaType === 'image' ? 'image' : 'text';
+    trackServer(
+      'post_created',
+      userId,
+      {
+        post_id: id,
+        type: postType,
+        is_thread: !!body.threadId || !!body.isThreadHead,
+        hashtag_count: hashtags.length,
+        mention_count: mentions.length,
+      },
+      req,
+    );
+    // One event per mentioned user (section 7.2), and never the text itself.
+    for (const handle of mentions) {
+      const mentioned = (await db
+        .prepare('SELECT id FROM users WHERE username = ? AND deleted_at IS NULL')
+        .get(handle)) as { id: string } | undefined;
+      if (mentioned && mentioned.id !== userId) {
+        trackServer(
+          'user_mentioned',
+          userId,
+          { source_type: 'post', source_id: id, mentioned_user_id: mentioned.id },
+          req,
+        );
+      }
+    }
+
     reply.code(201);
     return { post: (await decoratePosts([row], userId))[0] };
   });

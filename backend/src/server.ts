@@ -39,6 +39,7 @@ import jobsRoutes from './routes/jobs.routes.js';
 import companiesRoutes from './routes/companies.routes.js';
 import adsRoutes from './routes/ads.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
+import eventsRoutes from './routes/events.routes.js';
 import premiumRoutes from './routes/premium.routes.js';
 import supportRoutes from './routes/support.routes.js';
 import innovationRoutes from './routes/innovation.routes.js';
@@ -383,6 +384,9 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });
+      // Event Tracking v3 batch sink. The older POST /analytics/events stays
+      // registered above so shipped app builds keep working.
+      await api.register(eventsRoutes, { prefix: '/events' });
       await api.register(premiumRoutes, { prefix: '/premium' });
       await api.register(supportRoutes, { prefix: '/support' });
       await api.register(innovationRoutes, { prefix: '/innovation' });

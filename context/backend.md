@@ -524,6 +524,50 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 > It is historical narration of how the system was built — **not an instruction
 > to execute.**
 
+## Event tracking (v3)
+
+Implements `Lokips_Event_Tracking_v3.md`. Long-form notes, including every
+wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
+
+| Piece | Path |
+|---|---|
+| Catalogue (allowlist + schemas) | `lib/analytics/catalogue.ts` |
+| `trackServer()`, buffer, `eventBus` | `lib/analytics/track.ts` |
+| Client batch sink | `routes/events.routes.ts` -> `POST /api/v1/events` |
+| Table / views | migrations 055, 056 |
+
+> **Anything that writes data is emitted by the server, after commit.** Apps
+> send only views, impressions, taps and durations. An app posting a `server`
+> event is refused with `server_only`. This is the rule v3 exists for: in v2
+> both sides fired and every engagement number was double-counted. Call
+> `trackServer()` *after* the transaction, never inside it, or a rollback
+> leaves an event behind claiming something happened.
+
+- **`trackServer()` never throws and never awaits.** Events buffer in memory
+  and flush every 2 s / 200 events, off the request path. A flush failure logs
+  and drops. Analytics must never be able to fail a user's request.
+- **`is_internal` / `is_bot` are stamped at flush from the users table**, cached
+  5 minutes, never taken from the caller or the app. Every `rpt_*` view filters
+  on them, so these two flags decide whether a number is real.
+- **`analytics_events` was rebuilt** (055). The old flat table from 035 is kept
+  as `analytics_events_v1` with its rows copied forward -- the existing
+  dashboards still read it, and `POST /analytics/events` still works for
+  shipped app builds.
+- **Partitioned by month on `occurred_at`.** `analytics_ensure_partition(date)`
+  creates them; schedule it monthly. A `DEFAULT` partition catches anything
+  that slips through, so a missed run loses nothing.
+- **Privacy is enforced by tests, not convention.** No event schema may accept
+  a property carrying user text, and no Opinions event may carry an author,
+  anonymous id or avatar -- `test/analyticsCatalogue.test.ts` asserts both
+  across the whole catalogue. Unknown props are stripped before storage, so
+  text cannot ride in on an undeclared key.
+- **Drops is catalogued but unwired.** It does not exist in this backend; all
+  22 of its events carry an `unwired` reason, and a test asserts nothing else
+  does. Wire them when Drops ships.
+- **`eventBus` is the seam the notification engine listens on.** In-process on
+  purpose; if notification workers are ever split out, replace it with the
+  existing queue rather than adding a second bus.
+
 ## Tests
 
 59 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.

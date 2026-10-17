@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
@@ -121,6 +122,9 @@ const routes: FastifyPluginAsync = async (app) => {
         actorId: me,
         notificationId,
       });
+      // Only when a row was actually inserted: re-following someone you
+      // already follow returns 200 and must not emit a second event.
+      trackServer('user_followed', me, { target_user_id: userId, source: 'other' }, req);
     }
     reply.code(followed ? 201 : 200);
     return { ok: true, isFollowing: true, pending: false, followers: await followerCount(userId) };
@@ -155,6 +159,10 @@ const routes: FastifyPluginAsync = async (app) => {
        VALUES (?, ?, ?, 'follow_accepted', ?, ?)`,
     ).run(makeId('ntf'), userId, me, JSON.stringify({ userName: meRow?.name, userHandle: meRow?.username, userAvatar: meRow?.avatar_url }), Date.now());
     void pushTo(userId, { title: meRow?.name ?? 'Someone', body: 'accepted your follow request', type: 'follow_accepted', actorId: me });
+    // The follow row is created here, not when the request was sent, so this
+    // is where a private account's follow is counted. The follower is the
+    // requester, not the person tapping accept.
+    trackServer('user_followed', userId, { target_user_id: me, source: 'profile' }, req);
     return { ok: true };
   });
 
@@ -187,6 +195,10 @@ const routes: FastifyPluginAsync = async (app) => {
           .run(userId, me);
       }
     })();
+    // After commit, per section 4.1. A withdrawn request never produced a
+    // user_followed, so this may be the only event in that pair - which is
+    // correct: nothing was ever followed.
+    trackServer('user_unfollowed', me, { target_user_id: userId }, req);
     return { ok: true, isFollowing: false, pending: false, followers: await followerCount(userId) };
   });
 
