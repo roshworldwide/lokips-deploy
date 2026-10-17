@@ -568,16 +568,22 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
   purpose; if notification workers are ever split out, replace it with the
   existing queue rather than adding a second bus.
 
-## Notifications (v3, partial)
+## Notifications (v3)
 
-Implements `Lokips_Notifications_v3.md`. The copy layer and the v2 teardown
-have landed; the engine has not -- see "What is NOT built" below.
+Implements `Lokips_Notifications_v3.md`. Long-form notes, including every
+wired trigger, are in [`../docs/notifications.md`](../docs/notifications.md).
 
 | Piece | Path |
 |---|---|
 | Template deck (the only source of notification words) | `config/notification_templates.json` |
 | Renderer + section 9 formatting | `lib/notifications/render.ts` |
-| Copy tests (no database) | `test/notificationTemplates.test.ts` |
+| Rule table (categories, caps, cooldowns, deep links) | `lib/notifications/rules.ts` |
+| Engine (section 5 flow) | `lib/notifications/engine.ts` |
+| Triggers / jobs / boot wiring | `lib/notifications/{triggers,jobs,install}.ts` |
+| Tables | migration 057 |
+| Preference API | `GET`/`PATCH /api/v1/notifications/prefs` |
+| Copy + rule tests (no database) | `test/notification{Templates,Rules}.test.ts` |
+| Engine tests (needs Postgres) | `test/notifications.test.ts` |
 
 > **Every notification's words come from the deck.** Nothing builds a title or
 > body by hand any more. That is how v2 ended up with Hinglish roast copy and
@@ -602,14 +608,24 @@ have landed; the engine has not -- see "What is NOT built" below.
   notifications" push is now an in-app row; pushing a notification to say
   someone ignores notifications was always the wrong instrument.
 
-### What is NOT built
+### Operating notes
 
-The engine itself. Specifically: the five v3 tables (`notification_prefs`,
-`notification_daily_counters`, `notification_last_sent`, `nudge_log`, and the
-reshaped `notifications`), the atomic daily counter, grouping windows,
-cooldowns, the per-category push gate, the ~40 triggers in section 6, the nine
-scheduled jobs in section 7, A/B variant assignment, and the `NOTIF_V3` flag.
-Today's sends still go through the v2 `pushNotify` path, now reading v3 copy.
+- **`NOTIF_V3` defaults off**; with it off every trigger and job is a no-op and
+  the v2 push path runs as before, now reading v3 copy. `NOTIF_V3_DRY_RUN`
+  defaults **on**: the engine decides and records everything but only
+  `is_internal` accounts receive a push, which is section 14's 48-hour
+  rehearsal against real traffic.
+- **The daily counter is a single statement** (`claimCappedSlot`). Ten capped
+  events at once send exactly five; any read-then-write would let all ten
+  through, and a viral post guarantees that race.
+- **A failed send returns the slot.** Otherwise a dead device token burns five
+  pushes a day and the cap silently becomes a cap on attempts.
+- **Opinions anonymity is enforced twice**: the engine refuses to store an
+  actor for `topic_opinion` even when handed one, and the trigger never looks
+  the author up. The deep link and group key are keyed on the topic.
+- **Still unwired**: everything Drops (no tables here), the milestone triggers,
+  `following_new_clip`, the Web Network / Developer Help / paywall nudges, and
+  the monthly A/B winner review. Listed with reasons in `docs/notifications.md`.
 
 ## Tests
 

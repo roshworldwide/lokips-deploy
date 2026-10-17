@@ -40,6 +40,7 @@ import { m053 } from './053_topic_categories_grok.js';
 import { m054 } from './054_user_language.js';
 import { m055 } from './055_analytics_events_v3.js';
 import { m056 } from './056_analytics_reporting_views.js';
+import { m057 } from './057_notifications_v3.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -91,6 +92,7 @@ const ALL: Migration[] = [
   m054,
   m055,
   m056,
+  m057,
 ];
 ALL.sort((a, b) => a.version - b.version);
 
