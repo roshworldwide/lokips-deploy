@@ -72,9 +72,9 @@ const EnvSchema = z
     // so a hard delete can wait for product sign-off. ────────────────────────────
     WORK_ENABLED: boolEnv(false),
 
-    // ─── Drops (experimental, 2026-10-17). Off leaves every /drops route
-    // unregistered (404), so shipped clients show an empty Drops screen. ────────
-    DROPS_ENABLED: boolEnv(false),
+    // ─── Drops (experimental, 2026-10-17). On by default; DROPS_ENABLED=false
+    // leaves every /drops route unregistered (404). ─────────────────────────────
+    DROPS_ENABLED: boolEnv(true),
 
     // ─── Payments: Razorpay (Phase 3). Required only when PAYMENTS_ENABLED. ──────
     PAYMENTS_ENABLED: boolEnv(false),

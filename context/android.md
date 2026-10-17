@@ -158,8 +158,8 @@ existing campaigns still decode, but the wizard no longer offers it.
 `ui/feature/drops/` is the Drops handoff module (`Lokips_Drops_Android`,
 package renamed from `com.lokips.drops`; its `PRODUCT.md` is the behaviour
 contract and the screens match iOS). Gated by `BuildConfig.DROPS_ENABLED` —
-**debug true, release false** (`app/build.gradle.kts`); the backend's
-`DROPS_ENABLED` must be on too, or every load 404s into an empty screen.
+**on in debug and release** (`app/build.gradle.kts`); the backend's
+`DROPS_ENABLED` (default on) must be on too, or every load 404s into an empty screen.
 
 - `DropsViewModel` holds one `DropsStore` per account: MainScaffold asks for it
   with `hiltViewModel(key = "drops-${user.id}")` outside the NavHost

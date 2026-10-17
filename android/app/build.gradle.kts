@@ -63,8 +63,8 @@ android {
             // backend with PAYMENTS_ENABLED=false the order comes back already
             // `paid`, so the sheet is skipped and the flow still completes.
             buildConfigField("boolean", "PURCHASES_ENABLED", "true")
-            // Drops (experimental): the Social bar's middle item. Needs a backend
-            // running with DROPS_ENABLED=true, or the screen stays empty.
+            // Drops (experimental): the Social bar's middle item. On by default,
+            // like the backend's DROPS_ENABLED; false hides it.
             buildConfigField("boolean", "DROPS_ENABLED", "true")
         }
         release {
@@ -76,8 +76,8 @@ android {
             )
             buildConfigField("String", "API_BASE_URL", "\"https://api.lokips.com/api/v1\"")
             buildConfigField("boolean", "PURCHASES_ENABLED", "true")
-            // Off until production runs DROPS_ENABLED=true; flip both together.
-            buildConfigField("boolean", "DROPS_ENABLED", "false")
+            // Drops (experimental): on by default, as in debug.
+            buildConfigField("boolean", "DROPS_ENABLED", "true")
             if (keystorePropsFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }

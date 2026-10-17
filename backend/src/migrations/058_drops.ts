@@ -2,7 +2,11 @@ import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
 
 /**
- * Migration 055 — Drops (experimental, behind DROPS_ENABLED).
+ * Migration 058 — Drops (experimental; DROPS_ENABLED, on by default).
+ *
+ * Shipped first as 055 (main 5a51080). feat/event-tracking-v3 already owned
+ * 055–057, so Drops moved here and the runner (index.ts) now applies any
+ * missing version above 54 instead of skipping everything below the newest.
  *
  * Product contract: "Drops product contract" (PRODUCT.md in the Android/iOS
  * handoff). Short-lived photos and videos shown as rings: a person's own drops,
@@ -21,10 +25,14 @@ import type { Migration } from './helpers.js';
  * alone sees them; the ring's "unseen" is "a live drop with no view row of
  * mine".
  */
-export const m055: Migration = {
-  version: 55,
+export const m058: Migration = {
+  version: 58,
   name: 'drops',
   async up(db: Db): Promise<void> {
+    // A database that ran this as 055 recorded version 55 for it. Give 55 back
+    // to event-tracking's 055 — the tables already being here is the sign. On a
+    // fresh database they aren't, so a real 055 is never touched.
+    await db.exec(`DELETE FROM schema_version WHERE version = 55 AND to_regclass('public.drops') IS NOT NULL;`);
     await db.exec(`
       CREATE TABLE IF NOT EXISTS drop_events (
         id          text PRIMARY KEY,

@@ -90,7 +90,7 @@ job.** Scaling horizontally needs this addressed first.
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED` (experimental, see "Drops") |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops") |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -152,7 +152,7 @@ Tests: `test/staleCache.test.ts` (no DB, fake timers).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`055` in
+migrations 001–016 already baked in. Migrations `017`–`054` and `058` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -171,6 +171,16 @@ re-runs 052's idempotent body). Before numbering a migration, check
 that branch merged into `main` (2026-10-10) its file became
 `054_user_language` — idempotent `ADD COLUMN IF NOT EXISTS`, so production
 (which already has the column) just records 54, and fresh DBs get it after 053.
+
+**Since 2026-10-17 the runner applies any missing version above 54**
+(`IN_ORDER_THROUGH` in `migrations/index.ts`); at or below 54 the old "skip
+≤ highest" rule still holds, because every live database applied those in
+order. It happened again: Drops shipped as `055` (main `5a51080`, auto-deployed)
+while `feat/event-tracking-v3` held `055`–`057`. Drops moved to `058`, the
+branch kept its numbers, and `058_drops` deletes schema_version row 55 when
+the drops tables already exist (a database that ran it as 055), so the
+branch's 055 runs when it merges. Still check the other branches before
+numbering — two migrations with the same number can't both run.
 
 **`CREATE TABLE IF NOT EXISTS` keeps a stale table.** Production RDS had an
 `opinion_votes` from an earlier hand-built Opinions design (`value`/`voted_at`)
@@ -432,11 +442,11 @@ unset means no network call. Rows with `source = 'manual'` are never
 overwritten. Tests: `test/hero-cards.test.ts`, `test/topicCategories.test.ts`
 (no DB).
 
-### Drops (migration 055, experimental, 2026-10-17)
+### Drops (migration 058, experimental, 2026-10-17)
 
 Stories-style photos/videos in rings, from the "Drops product contract"
 (Android handoff `PRODUCT.md`). `routes/drops.routes.ts`, registered at
-`/drops` **only when `DROPS_ENABLED`** (default off → 404). All `requireUser`.
+`/drops` **only when `DROPS_ENABLED`** (default **on**; `false` → 404). All `requireUser`.
 
 - Tables `drop_events`, `drops`, `drop_likes`, `drop_views`, `drop_replies`
   (all in `OWNED_BY_USER`). Every row carries `expires_at`, so "live" is one
@@ -572,7 +582,7 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 ```
 
 `vitest.config.ts` injects `NODE_ENV`, test secrets, `WORK_ENABLED=true` and
-`DROPS_ENABLED=true` (so flagged-off code stays covered) before `env.ts` is
+`DROPS_ENABLED=true` (so flagged code stays covered whatever `.env` says) before `env.ts` is
 imported.
 
 > It also loads `.env`, and a local `.env` with `S3_BUCKET` set sends every

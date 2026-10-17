@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 import { getDb } from '../src/db.js';
 import { splitSegments } from '../src/routes/drops.routes.js';
+import { runMigrations } from '../src/migrations/index.js';
 
 const BASE = '/api/v1';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
@@ -140,6 +141,22 @@ describe('drops', () => {
     expect((await del(`/drops/events/${event.id}`, a)).statusCode).toBe(200);
     expect((await get('/drops/mine', b)).json().drops.some((d: { eventId: string }) => d.eventId === event.id)).toBe(false);
     expect((await upload('/drops', b, 'p.jpg', JPEG, { eventId: event.id })).statusCode).toBe(404);
+  });
+
+  // Production ran drops as 055 (main 5a51080) before it moved to 058. The next
+  // boot must free 55 for feat/event-tracking-v3's 055, and a lower number that
+  // arrives after a higher one must still run.
+  it('runs a missing migration below the newest, and frees 55 from the old drops number', async () => {
+    const db = getDb();
+    const above = async () =>
+      ((await db.prepare('SELECT version FROM schema_version WHERE version > 54 ORDER BY version').all()) as {
+        version: number;
+      }[]).map((r) => r.version);
+    await db.prepare('DELETE FROM schema_version WHERE version = 58').run();
+    await db.prepare('INSERT INTO schema_version (version, applied_at) VALUES (55, 0), (99, 0)').run();
+    await runMigrations(db);
+    expect(await above()).toEqual([58, 99]);
+    await db.prepare('DELETE FROM schema_version WHERE version = 99').run();
   });
 
   it('lets only the author delete a drop', async () => {
