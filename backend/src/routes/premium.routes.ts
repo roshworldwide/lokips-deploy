@@ -170,6 +170,7 @@ const routes: FastifyPluginAsync = async (app) => {
         "UPDATE users SET subscription_tier = 'free', subscription_started_at = NULL, subscription_cancelled_at = ?, updated_at = ? WHERE id = ?",
       )
       .run(now, now, userId);
+    trackServer('subscription_cancelled', userId, { plan: 'premium' }, req);
     // In-app-only confirmation (spec §8) — no push, the 14-day winback
     // campaign (lib/campaigns.ts: subscription_cancel_winback) is the push.
     await getDb()

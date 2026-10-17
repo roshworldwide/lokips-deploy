@@ -915,7 +915,19 @@ const routes: FastifyPluginAsync = async (app) => {
     const row = (await db.prepare('SELECT user_id FROM posts WHERE id = ?').get(id)) as { user_id: string } | undefined;
     if (!row) throw NotFound('post not found');
     if (row.user_id !== userId) throw Forbidden('not your post');
-    await db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
+    const createdRow = (await db.prepare('SELECT created_at FROM posts WHERE id = ?').get(id)) as
+      | { created_at: number }
+      | undefined;
+    const deletedAt = Date.now();
+    await db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(deletedAt, id);
+    trackServer(
+      'post_deleted',
+      userId,
+      // How long it survived, which is what the funnel cares about - a post
+      // deleted in 30 seconds is a different signal from one deleted a month on.
+      { post_id: id, age_min: createdRow ? Math.round((deletedAt - createdRow.created_at) / 60000) : 0 },
+      req,
+    );
     return { ok: true };
   });
 
@@ -1203,6 +1215,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await db
         .prepare('INSERT INTO post_reports (post_id, reporter_id, reason, details, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(id, me, body.reason, body.details ?? null, 'open', Date.now());
+      trackServer('report_submitted', me, { target_type: 'post', reason: body.reason }, req);
     }
     return { ok: true };
   });

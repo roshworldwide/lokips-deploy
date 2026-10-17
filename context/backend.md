@@ -564,6 +564,11 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
 - **Drops is catalogued but unwired.** It does not exist in this backend; all
   22 of its events carry an `unwired` reason, and a test asserts nothing else
   does. Wire them when Drops ships.
+- **`users.is_bot` comes from `bots/schema.ts`, not a migration.** `db.ts:280`
+  applies `BOT_SCHEMA_SQL` unconditionally after `runMigrations`, so the column
+  always exists -- but a search of `migrations/` alone will not find it, and
+  both the analytics flush and the notification engine read it on every call.
+  `is_internal` is separate again (migration 040). Verified, not assumed.
 - **`eventBus` is the seam the notification engine listens on.** In-process on
   purpose; if notification workers are ever split out, replace it with the
   existing queue rather than adding a second bus.

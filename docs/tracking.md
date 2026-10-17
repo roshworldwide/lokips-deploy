@@ -61,6 +61,9 @@ the next person trusts it.
 | `wn_collaboration_requested` | `tools.routes.ts` | Feeds `wn_collab_request` |
 | `payout_requested` | `payouts.routes.ts` | Feeds `tx_payout_processing` |
 | `subscription_started` | `premium.routes.ts` | `plan` is the plan id string, not an enum |
+| `post_deleted` | `posts.routes.ts` | Carries how long the post survived, read before the soft delete |
+| `report_submitted` | `posts.routes.ts` | Inside the idempotency guard, so a double tap does not double-count |
+| `subscription_cancelled` | `premium.routes.ts` | After the tier is cleared |
 | `notification_*` (4) | `lib/notifications/engine.ts` | Emitted by the engine at every decision |
 
 ### Not yet wired
@@ -74,12 +77,11 @@ emits them yet. Each is a straightforward addition at its write path.
   flag is only ever used for Drops. Wire them when Drops ships.
 - Auth: `signup_completed`, `otp_*`, `password_reset_requested`,
   `onboarding_interests_saved`, `onboarding_follows_saved`.
-- `post_deleted`, `video_liked`, `opinion_topic_created`, `opinion_deleted`,
-  `message_request_accepted`, `profile_updated`, `report_submitted`.
+- `video_liked`, `opinion_topic_created`, `opinion_deleted`,
+  `message_request_accepted`, `profile_updated`.
 - Web Network: `wn_search_submitted`, `wn_tool_uploaded`,
   `wn_collaboration_accepted`.
-- Money: `subscription_cancelled`, `devhelp_*`, `tool_promoted`,
-  `creator_eligibility_reached`.
+- Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
 
 ## Privacy
 
