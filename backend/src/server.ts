@@ -21,6 +21,7 @@ import {
   runNudgeJobs,
   runReengagementJobs,
   runProfileViewsDigest,
+  runMilestoneJobs,
   runNotificationCleanup,
 } from './lib/notifications/jobs.js';
 import { runTopicCategorizer } from './lib/topicCategories.js';
@@ -505,6 +506,7 @@ if (isMain) {
       setInterval(() => void runNudgeJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runReengagementJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runProfileViewsDigest(), 60 * 60 * 1000).unref();
+      setInterval(() => void runMilestoneJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runNotificationCleanup(), 60 * 60 * 1000).unref();
 
       // Notification Copy Deck v2 (lib/engagementPush.ts, lib/notifCrons.ts).

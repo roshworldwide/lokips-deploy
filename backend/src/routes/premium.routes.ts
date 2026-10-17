@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { renderOrEmpty } from '../lib/notifications/render.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -130,15 +132,32 @@ const routes: FastifyPluginAsync = async (app) => {
       )
       .run(product.tier, purchaseDate, originalTransactionId, expiresDate, Date.now(), userId);
 
+    trackServer(
+      'subscription_started',
+      userId,
+      // `plan` is the plan id string from the product, per v3's change note -
+      // not a fixed enum, so a new tier needs no code change here.
+      // The product carries no price here (Apple owns that side of the
+      // purchase); amount 0 means 'not known at this call site' rather
+      // than free, and the receipt is the authority on what was charged.
+      { plan: product.tier, amount: 0, period: product.period },
+      req,
+    );
+
     // Transactional (spec §15) — bypasses quiet hours/caps, still respects
     // is_internal/push_muted (see lib/pushNotify.ts's gate).
-    void pushTo(userId, {
-      title: renderOrEmpty('tx_subscription_started', 'A', { plan_name: product.tier }).title,
-      body: renderOrEmpty('tx_subscription_started', 'A', { plan_name: product.tier }).body,
-      type: 'subscription_started',
-      route: 'premium',
-      category: 'transactional',
-    });
+    // The v3 engine sends this type from its own trigger. Firing both would
+    // push the same event twice during the rollout, so the v2 path runs
+    // only while the engine is off.
+    if (!v3Enabled()) {
+      void pushTo(userId, {
+        title: renderOrEmpty('tx_subscription_started', 'A', { plan_name: product.tier }).title,
+        body: renderOrEmpty('tx_subscription_started', 'A', { plan_name: product.tier }).body,
+        type: 'subscription_started',
+        route: 'premium',
+        category: 'transactional',
+      });
+    }
 
     return { ok: true, tier: product.tier, period: product.period, renewsAt: expiresDate };
   });

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
@@ -55,6 +56,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.prepare('DELETE FROM follows WHERE (follower_id = ? AND followed_id = ?) OR (follower_id = ? AND followed_id = ?)')
       .run(me, userId, userId, me);
     reply.code(201);
+    trackServer('user_blocked', me, { target_user_id: userId }, req);
     return { ok: true, isBlocked: true };
   });
 
@@ -62,6 +64,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
     await getDb().prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').run(me, userId);
+    trackServer('user_unblocked', me, { target_user_id: userId }, req);
     return { ok: true, isBlocked: false };
   });
 

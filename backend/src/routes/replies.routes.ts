@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { renderOrEmpty, formatName } from '../lib/notifications/render.js';
 import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
@@ -207,12 +208,17 @@ const routes: FastifyPluginAsync = async (app) => {
         JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, commentText: body.content.slice(0, 240) }),
         now,
       );
-      void notifyEngagement(post.user_id, 'reply', postId, {
-        title: `${me?.name ?? 'Someone'} replied to you`,
-        body: renderOrEmpty('post_reply', 'B', { name: formatName(me?.name), reply_snippet: '' }).body,
-        actorId: userId,
-        notificationId,
-      });
+      // The v3 engine sends this type from its own trigger. Firing both would
+      // push the same event twice during the rollout, so the v2 path runs
+      // only while the engine is off.
+      if (!v3Enabled()) {
+        void notifyEngagement(post.user_id, 'reply', postId, {
+          title: `${me?.name ?? 'Someone'} replied to you`,
+          body: renderOrEmpty('post_reply', 'B', { name: formatName(me?.name), reply_snippet: '' }).body,
+          actorId: userId,
+          notificationId,
+        });
+      }
     }
 
     const row = (await db.prepare('SELECT * FROM replies WHERE id = ?').get(id)) as ReplyRow;

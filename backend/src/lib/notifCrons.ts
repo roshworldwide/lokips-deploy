@@ -78,7 +78,11 @@ export async function runCollabPendingCheck(): Promise<number> {
     .all(now - 48 * 60 * 60 * 1000)) as Array<{ id: string; owner_id: string; requester_name: string }>;
 
   for (const row of rows) {
-    const body = `${row.requester_name ?? 'Someone'} ne collab poocha hai. Yes/no bata de.`;
+    const body = renderOrEmpty('wn_collab_request', 'B', {
+    name: formatName(row.requester_name),
+    // The query selects no tool name; the B variant reads better without it.
+    tool: '',
+  }).body;
     await db
       .prepare(`INSERT INTO notifications (id, user_id, type, payload_json, created_at) VALUES (?, ?, 'collab_pending', ?, ?)`)
       .run(makeId('ntf'), row.owner_id, JSON.stringify({ title: 'Collab request pending', body }), now);

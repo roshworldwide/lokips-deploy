@@ -208,6 +208,141 @@ export async function runProfileViewsDigest(): Promise<void> {
   }
 }
 
+
+// ─── 6.2 milestones (hourly) ─────────────────────────────────────────────────
+
+/**
+ * Milestones are a job, not a trigger: "crossed 100 views" is a property of a
+ * counter, and nothing emits an event when a counter passes a number. The job
+ * looks for objects already past a threshold and relies on the engine's
+ * once-per-(type, object) cooldown to make each one fire exactly once.
+ *
+ * `objectId` carries the threshold (`post_1#500`) so each milestone gets its
+ * own cooldown key. Without it the first milestone would block every later
+ * one for the same post, and the row would not record which milestone it was.
+ */
+const POST_VIEW_STEPS = [100, 500, 1000, 5000, 10000];
+const OPINION_UPVOTE_STEPS = [10, 50, 100, 500];
+const TOPIC_OPINION_STEPS = [25, 100, 500, 1000];
+
+/** The largest threshold a count has passed, or null below the first one. */
+function crossed(count: number, steps: number[]): number | null {
+  let hit: number | null = null;
+  for (const s of steps) if (count >= s) hit = s;
+  return hit;
+}
+
+export async function runMilestoneJobs(): Promise<void> {
+  if (!v3Enabled()) return;
+  const db = getDb();
+
+  // Post views. Only posts touched recently, so the job does not re-scan the
+  // whole table every hour looking for milestones it already sent.
+  const posts = (await db
+    .prepare(
+      `SELECT p.id, p.user_id, p.impressions_count AS n, p.content
+         FROM posts p
+        WHERE p.deleted_at IS NULL
+          AND p.impressions_count >= ${POST_VIEW_STEPS[0]}
+          AND p.created_at > ${Date.now() - 30 * DAY_MS}
+        ORDER BY p.impressions_count DESC LIMIT ${BATCH}`,
+    )
+    .all()) as { id: string; user_id: string; n: number; content: string }[];
+  for (const p of posts) {
+    const step = crossed(p.n, POST_VIEW_STEPS);
+    if (!step) continue;
+    await notify({
+      type: 'post_views_milestone',
+      recipientId: p.user_id,
+      objectType: 'post',
+      objectId: `${p.id}#${step}`,
+      ids: { postId: p.id },
+      vars: { count: String(step), post_snippet: p.content.slice(0, 80) },
+    });
+  }
+
+  // Opinion upvotes. Section 3: goes to the opinion's own author and says
+  // nothing about who voted.
+  const opinions = (await db
+    .prepare(
+      `SELECT o.id, o.user_id, o.topic_id, t.slug,
+              COUNT(*) FILTER (WHERE v.dir = 1)::int AS ups
+         FROM opinions o
+         JOIN ltopics t ON t.id = o.topic_id
+         LEFT JOIN opinion_votes v ON v.opinion_id = o.id
+        GROUP BY o.id, o.user_id, o.topic_id, t.slug
+       HAVING COUNT(*) FILTER (WHERE v.dir = 1) >= ${OPINION_UPVOTE_STEPS[0]}
+        ORDER BY ups DESC LIMIT ${BATCH}`,
+    )
+    .all()) as { id: string; user_id: string; topic_id: string; slug: string; ups: number }[];
+  for (const o of opinions) {
+    const step = crossed(o.ups, OPINION_UPVOTE_STEPS);
+    if (!step) continue;
+    await notify({
+      type: 'opinion_upvote_milestone',
+      recipientId: o.user_id,
+      // No actor: nobody is told who voted.
+      actorId: null,
+      objectType: 'opinion',
+      objectId: `${o.id}#${step}`,
+      ids: { topicId: o.topic_id, opinionId: o.id },
+      vars: { count: String(step), topic: o.slug.startsWith('L.') ? o.slug : `L.${o.slug}` },
+    });
+  }
+
+  // Top opinion in a topic with at least 10 opinions, once per opinion.
+  const tops = (await db
+    .prepare(
+      `WITH scored AS (
+         SELECT o.id, o.user_id, o.topic_id,
+                COALESCE(SUM(v.dir), 0)::int AS score,
+                COUNT(*) OVER (PARTITION BY o.topic_id)::int AS topic_size
+           FROM opinions o
+           LEFT JOIN opinion_votes v ON v.opinion_id = o.id
+          GROUP BY o.id, o.user_id, o.topic_id
+       )
+       SELECT DISTINCT ON (s.topic_id) s.id, s.user_id, s.topic_id, t.slug
+         FROM scored s JOIN ltopics t ON t.id = s.topic_id
+        WHERE s.topic_size >= 10 AND s.score > 0
+        ORDER BY s.topic_id, s.score DESC LIMIT ${BATCH}`,
+    )
+    .all()) as { id: string; user_id: string; topic_id: string; slug: string }[];
+  for (const t of tops) {
+    await notify({
+      type: 'opinion_top',
+      recipientId: t.user_id,
+      actorId: null,
+      objectType: 'opinion',
+      objectId: t.id,
+      ids: { topicId: t.topic_id, opinionId: t.id },
+      vars: { topic: t.slug.startsWith('L.') ? t.slug : `L.${t.slug}` },
+    });
+  }
+
+  // Topic opinion counts, to the topic's creator.
+  const topics = (await db
+    .prepare(
+      `SELECT t.id, t.user_id, t.slug, COUNT(o.id)::int AS n
+         FROM ltopics t JOIN opinions o ON o.topic_id = t.id
+        GROUP BY t.id, t.user_id, t.slug
+       HAVING COUNT(o.id) >= ${TOPIC_OPINION_STEPS[0]}
+        ORDER BY n DESC LIMIT ${BATCH}`,
+    )
+    .all()) as { id: string; user_id: string; slug: string; n: number }[];
+  for (const t of topics) {
+    const step = crossed(t.n, TOPIC_OPINION_STEPS);
+    if (!step) continue;
+    await notify({
+      type: 'topic_milestone',
+      recipientId: t.user_id,
+      objectType: 'topic',
+      objectId: `${t.id}#${step}`,
+      ids: { topicId: t.id },
+      vars: { count: String(step), topic: t.slug.startsWith('L.') ? t.slug : `L.${t.slug}` },
+    });
+  }
+}
+
 // ─── 7 cleanup (daily 03:00 IST) ─────────────────────────────────────────────
 
 export async function runNotificationCleanup(): Promise<void> {

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { renderOrEmpty } from '../lib/notifications/render.js';
 import { formatName } from '../lib/notifications/render.js';
 import { trackServer } from '../lib/analytics/track.js';
@@ -47,15 +48,19 @@ async function notifyAuthor(
   // above is unconditional, this is best-effort and subject to the copy
   // deck v2 frequency caps.
   const name = me?.name ?? 'Someone';
-  void notifyEngagement(post.user_id, type, postId, {
-    title: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', { name: formatName(name) }).title,
-    body:
-      type === 'like'
-        ? 'Post chal raha hai. Dekh le kya bola tune.'
-        : 'Post aage badh raha hai. Reach thodi expand ho gayi.',
-    actorId,
-    notificationId,
-  });
+  // The v3 engine sends this type from its own trigger. Firing both would
+  // push the same event twice during the rollout, so the v2 path runs
+  // only while the engine is off.
+  if (!v3Enabled()) {
+    void notifyEngagement(post.user_id, type, postId, {
+      title: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', { name: formatName(name) }).title,
+      body: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', {
+        name: formatName(name),
+      }).body,
+      actorId,
+      notificationId,
+    });
+  }
 }
 
 async function ensurePost(id: string): Promise<{ authorId: string }> {

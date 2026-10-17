@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { renderOrEmpty } from '../lib/notifications/render.js';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -678,22 +680,27 @@ const routes: FastifyPluginAsync = async (app) => {
             .get(conversationId, me, messageId));
           const isRequest = !recipientFollowsSender && isFirstMessage;
 
-          void pushTo(o.user_id, {
-            title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
-            body: isRequest
-              ? 'Tap to see. Ignore or reply — tera call.'
-              : shareLine
-                ? isClip
-                  ? 'Tap to watch.'
-                  : 'Tap to see.'
-                : note.length > 0
-                  ? note.slice(0, 60)
-                  : 'sent you a message',
-            type: 'message',
-            category: 'dm',
-            conversationId,
-            actorId: me,
-          });
+          // The v3 engine sends this type from its own trigger. Firing both would
+          // push the same event twice during the rollout, so the v2 path runs
+          // only while the engine is off.
+          if (!v3Enabled()) {
+            void pushTo(o.user_id, {
+              title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
+              body: isRequest
+                ? renderOrEmpty('message_request', 'A', { name: senderName }).body
+                : shareLine
+                  ? isClip
+                    ? 'Tap to watch.'
+                    : 'Tap to see.'
+                  : note.length > 0
+                    ? note.slice(0, 60)
+                    : 'sent you a message',
+              type: 'message',
+              category: 'dm',
+              conversationId,
+              actorId: me,
+            });
+          }
         }
       }
     })();

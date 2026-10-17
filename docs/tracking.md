@@ -43,18 +43,25 @@ the next person trusts it.
 
 | Event | File | Emitted when |
 |---|---|---|
-| `post_created` | `posts.routes.ts:768` | After the create transaction commits |
-| `user_mentioned` | `posts.routes.ts:786` | Once per resolved `@handle` in a new post, excluding self-mentions |
-| `post_liked` | `interactions.routes.ts:81` | Only when a like row is actually inserted |
-| `post_unliked` | `interactions.routes.ts:91` | After the delete |
-| `post_saved` | `interactions.routes.ts:102` | After the upsert |
-| `post_reposted` | `interactions.routes.ts:122` | Only when a repost row is actually inserted |
-| `post_unreposted` | `interactions.routes.ts:132` | After the delete |
-| `reply_created` | `replies.routes.ts:227` | After the reply row is read back; `parent_author_id` resolves to the parent reply's author, or the post's author for a top-level reply |
-| `user_followed` | `follows.routes.ts:127` | Public follow, only when the insert returns a row |
-| `user_followed` | `follows.routes.ts:165` | Private account: when the request is **accepted**, because that is when the follow row is created. Attributed to the requester |
-| `user_unfollowed` | `follows.routes.ts:201` | Unfollow, and withdrawing a pending request |
-| `opinion_posted` | `opinions.routes.ts:376` | After commit. Carries a length bucket only -- never the text, never an author |
+| `post_created` | `posts.routes.ts` | After the create transaction commits |
+| `user_mentioned` | `posts.routes.ts` | Once per resolved `@handle`, excluding self-mentions |
+| `post_liked` / `post_unliked` | `interactions.routes.ts` | Only on a real state change |
+| `post_saved` | `interactions.routes.ts` | After the upsert |
+| `post_reposted` / `post_unreposted` | `interactions.routes.ts` | Only on a real state change |
+| `reply_created` | `replies.routes.ts` | `parent_author_id` resolves to the parent reply's author, or the post's |
+| `user_followed` | `follows.routes.ts` | Public follow, and again when a private account **accepts** -- that is when the follow row is created |
+| `user_unfollowed` | `follows.routes.ts` | Unfollow, and withdrawing a pending request |
+| `message_sent` | `messages.routes.ts` | Conversation id only; no text, no recipient list |
+| `opinion_posted` | `opinions.routes.ts` | Length bucket only -- no author, no text |
+| `opinion_voted` | `opinions.routes.ts` | Records the prior vote, read before the write |
+| `opinion_saved` / `opinion_unsaved` | `opinions.routes.ts` | No author |
+| `login_succeeded` / `login_failed` | `auth.routes.ts` | Failures carry a reason; a missing account is attributed to nobody, so the event cannot confirm an address exists |
+| `password_reset_completed` | `auth.routes.ts` | Feeds `tx_password_changed` |
+| `user_blocked` / `user_unblocked` | `blocks.routes.ts` | After the write |
+| `wn_collaboration_requested` | `tools.routes.ts` | Feeds `wn_collab_request` |
+| `payout_requested` | `payouts.routes.ts` | Feeds `tx_payout_processing` |
+| `subscription_started` | `premium.routes.ts` | `plan` is the plan id string, not an enum |
+| `notification_*` (4) | `lib/notifications/engine.ts` | Emitted by the engine at every decision |
 
 ### Not yet wired
 
@@ -65,19 +72,14 @@ emits them yet. Each is a straightforward addition at its write path.
   no routes, no code. Every Drop event is flagged `unwired` in the catalogue
   with that reason, and `test/analyticsCatalogue.test.ts` asserts that the
   flag is only ever used for Drops. Wire them when Drops ships.
-- Auth and session: `signup_completed`, `login_succeeded`, `login_failed`,
-  `otp_*`, `password_reset_*`, `onboarding_*`.
-- `post_deleted`, `video_liked`, `opinion_voted`, `opinion_saved`,
-  `opinion_unsaved`, `opinion_topic_created`, `opinion_deleted`.
-- Messages: `message_sent`, `message_request_accepted`.
+- Auth: `signup_completed`, `otp_*`, `password_reset_requested`,
+  `onboarding_interests_saved`, `onboarding_follows_saved`.
+- `post_deleted`, `video_liked`, `opinion_topic_created`, `opinion_deleted`,
+  `message_request_accepted`, `profile_updated`, `report_submitted`.
 - Web Network: `wn_search_submitted`, `wn_tool_uploaded`,
-  `wn_collaboration_requested`, `wn_collaboration_accepted`.
-- Money: `subscription_started`, `subscription_cancelled`, `devhelp_*`,
-  `tool_promoted`, `creator_eligibility_reached`, `payout_requested`.
-- Safety: `report_submitted`, `user_blocked`, `user_unblocked`.
-- Profile: `profile_updated`.
-- Notifications: the four server-side notification events are emitted by the
-  notification engine (Notifications v3), not by a route.
+  `wn_collaboration_accepted`.
+- Money: `subscription_cancelled`, `devhelp_*`, `tool_promoted`,
+  `creator_eligibility_reached`.
 
 ## Privacy
 

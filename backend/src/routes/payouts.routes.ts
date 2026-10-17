@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { renderOrEmpty } from '../lib/notifications/render.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -56,16 +58,22 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.prepare(
       'INSERT INTO payouts (id, user_id, amount, status, requested_at, bank_name, account_last4) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).run(id, userId, body.amount, 'processing', now, banking.bank_name, banking.account_last4);
+    trackServer('payout_requested', userId, { amount: body.amount }, req);
     // Payout requested (copy deck v2 §8) — capped/cooldown'd as category
     // 'money', not transactional: it isn't in the explicit transactional list
     // (receipts/password-reset/welcome/tool-boost/api-error).
-    void pushTo(userId, {
-      title: renderOrEmpty('tx_payout_processing', 'A').title,
-      body: `₹${body.amount} 3-5 din me account me. Nachne ka time.`,
-      type: 'payout_requested',
-      category: 'money',
-      route: 'wallet/payouts',
-    });
+    // The v3 engine sends this type from its own trigger. Firing both would
+    // push the same event twice during the rollout, so the v2 path runs
+    // only while the engine is off.
+    if (!v3Enabled()) {
+      void pushTo(userId, {
+        title: renderOrEmpty('tx_payout_processing', 'A').title,
+        body: `₹${body.amount} 3-5 din me account me. Nachne ka time.`,
+        type: 'payout_requested',
+        category: 'money',
+        route: 'wallet/payouts',
+      });
+    }
     reply.code(201);
     return {
       payout: {

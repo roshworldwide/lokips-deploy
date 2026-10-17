@@ -1,4 +1,6 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
+import { trackServer } from '../lib/analytics/track.js';
 import { renderOrEmpty } from '../lib/notifications/render.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -329,6 +331,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // ones never do).
     if (!row || (row as UserRow & { deleted_at?: number }).deleted_at) {
       await recordAttempt(lockKey, LOGIN_RULE);
+      trackServer('login_failed', null, { method: 'password', reason: 'no_account' }, req);
       throw Unauthorized('invalid credentials');
     }
     // A pending_deletion account whose 31-day grace period has already passed is
@@ -345,10 +348,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const ok = await verifyPassword(body.password, row.password_hash);
     if (!ok) {
       await recordAttempt(lockKey, LOGIN_RULE);
+      trackServer('login_failed', row.id, { method: 'password', reason: 'wrong_password' }, req);
       throw Unauthorized('invalid credentials');
     }
     await clearAttempts(lockKey); // a good password wipes the streak
     const token = await issueToken(app, req, row);
+    trackServer('login_succeeded', row.id, { method: 'password' }, req);
     return { token, user: selfUser(row, await loadUserExtras(row.id)) };
   });
 
@@ -500,13 +505,20 @@ const routes: FastifyPluginAsync = async (app) => {
       // Reset-of-password revokes all existing sessions for safety.
       await revokeAllSessions(row.user_id);
     })();
-    // Transactional (copy deck v2 §15) — bypasses quiet hours/caps.
-    void pushTo(row.user_id, {
-      title: renderOrEmpty('tx_password_changed', 'A').title,
-      body: renderOrEmpty('tx_password_changed', 'A').body,
-      type: 'password_reset_completed',
-      category: 'transactional',
-    });
+    // After commit. With NOTIF_V3 on, the engine's tx_password_changed
+    // trigger listens to this and sends the push itself.
+    trackServer('password_reset_completed', row.user_id, {}, req);
+
+    // The v2 push only fires while the engine is off, so exactly one
+    // notification goes out either way rather than two during the rollout.
+    if (!v3Enabled()) {
+      void pushTo(row.user_id, {
+        title: renderOrEmpty('tx_password_changed', 'A').title,
+        body: renderOrEmpty('tx_password_changed', 'A').body,
+        type: 'password_reset_completed',
+        category: 'transactional',
+      });
+    }
     return { ok: true };
   });
 

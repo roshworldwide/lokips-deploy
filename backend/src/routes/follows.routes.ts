@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
 import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -116,12 +117,17 @@ const routes: FastifyPluginAsync = async (app) => {
         `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
          VALUES (?, ?, ?, 'follow', ?, ?)`,
       ).run(notificationId, userId, me, payload, Date.now());
-      void notifyEngagement(userId, 'follow', 'follow', {
-        title: `${meRow?.name ?? 'Someone'} started following you`,
-        body: 'Nayaa fan mila. Follow back optional, no pressure.',
-        actorId: me,
-        notificationId,
-      });
+      // The v3 engine sends this type from its own trigger. Firing both would
+      // push the same event twice during the rollout, so the v2 path runs
+      // only while the engine is off.
+      if (!v3Enabled()) {
+        void notifyEngagement(userId, 'follow', 'follow', {
+          title: `${meRow?.name ?? 'Someone'} started following you`,
+          body: 'Nayaa fan mila. Follow back optional, no pressure.',
+          actorId: me,
+          notificationId,
+        });
+      }
       // Only when a row was actually inserted: re-following someone you
       // already follow returns 200 and must not emit a second event.
       trackServer('user_followed', me, { target_user_id: userId, source: 'other' }, req);

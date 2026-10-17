@@ -98,8 +98,16 @@ it was liveliest.
 
 `nudge_first_post_d2/d5/d8`, `nudge_comeback_post_d5/d10/d15`,
 `nudge_unread_messages`, `nudge_first_opinion_d3/d6`, `reengage_d3/d7/d21/d60`,
-`profile_views_digest`, and the daily cleanup. All hourly ticks that no-op
-outside their IST window, and all safe to run twice.
+`profile_views_digest`, the daily cleanup, and the milestones:
+`post_views_milestone`, `opinion_upvote_milestone`, `opinion_top`,
+`topic_milestone`.
+
+Milestones are a job rather than a trigger because "crossed 500 views" is a
+property of a counter and nothing emits an event when one passes a number. The
+threshold rides in `objectId` (`post_1#500`) so each milestone gets its own
+cooldown key -- otherwise the first would block every later one for the same
+post. All hourly ticks that no-op outside their IST window, and all safe to
+run twice.
 
 ## Not wired yet
 

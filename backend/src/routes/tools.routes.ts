@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
@@ -1086,6 +1087,7 @@ const routes: FastifyPluginAsync = async (app) => {
       }),
       Date.now(),
     );
+    trackServer('wn_collaboration_requested', userId, { tool_id: id, target_user_id: tool.owner_id }, req);
     void pushTo(tool.owner_id, {
       title: me?.name ?? 'Someone',
       body: `wants to collaborate on ${tool.name}`,
