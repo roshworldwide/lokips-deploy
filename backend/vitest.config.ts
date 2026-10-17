@@ -31,6 +31,8 @@ export default defineConfig({
       // Work is hidden in production; the legacy job/credit tests still cover the
       // code that stays behind the flag.
       WORK_ENABLED: 'true',
+      // Drops is experimental and off by default; test/drops.test.ts covers it.
+      DROPS_ENABLED: 'true',
       // Search admin panel (test/hero-cards.test.ts): one 64-char token.
       ADMIN_TOKENS: `${'a'.repeat(64)}:admin@lokips.com,short:ignored@lokips.com`,
       ADMIN_ALLOWED_ORIGINS: 'https://admin.lokips.com',

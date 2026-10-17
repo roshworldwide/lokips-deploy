@@ -75,7 +75,9 @@ server treats as "seen": `PostCardView` logs one when a card composes, and
 ## Navigation notes
 
 The Social screen, and only that screen, has a bottom bar (`SocialBottomBar`
-in `FeedScreen.kt`): Home, Clips, Opinions, Messages. Home is always
+in `FeedScreen.kt`): Home, Clips, Opinions, Messages — plus **Drops in the
+middle** (`LokipsIcons.Drops`, a drop with a plus in a broken ring) when the
+build has `BuildConfig.DROPS_ENABLED`; see "Drops" below. Home is always
 highlighted and opens the drawer. Its icons and the drawer's Clips /
 Messages / Opinions icons are `ui/components/LokipsIcons.kt`: lucide-style
 outline vectors, because the design's icons have no Material equivalent. Web
@@ -150,6 +152,35 @@ existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.
 
 **2026-10-07 fixes:** `ConversationScreen`'s `LazyListState` is born at the last item (no visible scroll-down on open); the Inbox's loading/empty states are `weight(1f)` so the bar stays pinned; `TopicCard` shrinks long names (up to 3 lines) and shows a small `@handle`; the feed's `PostMediaGallery` keeps the poster under the live `PlayerView` (transparent shutter) so scrolling never shows black.
+
+## Drops (experimental, 2026-10-17)
+
+`ui/feature/drops/` is the Drops handoff module (`Lokips_Drops_Android`,
+package renamed from `com.lokips.drops`; its `PRODUCT.md` is the behaviour
+contract and the screens match iOS). Gated by `BuildConfig.DROPS_ENABLED` —
+**debug true, release false** (`app/build.gradle.kts`); the backend's
+`DROPS_ENABLED` must be on too, or every load 404s into an empty screen.
+
+- `DropsViewModel` holds one `DropsStore` per account: MainScaffold asks for it
+  with `hiltViewModel(key = "drops-${user.id}")` outside the NavHost
+  (Activity-scoped), so an upload survives leaving the tab and an account
+  switch gets a fresh store. `DropsRoute` sits under `WithSocialBar(SocialTab.Drops)`.
+- `ApiDropsRepository` (same file) is the only network boundary: `/drops/*`
+  in `LokipsApi`, DTOs in `data/model/Drop.kt`. Uploads **stream** from the
+  `ContentResolver` (never a 200 MB `ByteArray`), text parts before the file,
+  with a 300 s read timeout (`X-Read-Timeout`); a video's `duration` comes from
+  `MediaMetadataRetriever`. Relative media URLs (dev server on local disk) are
+  resolved against `API_BASE_URL`.
+- Changes from the handoff: `onOpenProfile` gets the author's **handle**
+  (`ProfileRoute` takes a username); the heart starts from the server's
+  `isLiked`; own drops show like/view counts; `canReply = false` hides the
+  reply field (private account, not following); `readJpeg` rotates by EXIF
+  below API 28 (`BitmapFactory` ignores it, and minSdk is 24); the upload pill
+  (`UploadBanner`) also shows over other screens, from MainScaffold.
+- Media comes from the system photo picker — no storage permission, by design.
+  Video plays in a platform `VideoView`, not ExoPlayer.
+- Still not built (handoff list): composer tools (text/music/stickers/mention/
+  disable replies), cover from a chosen frame, swipe between people.
 
 ## Search
 

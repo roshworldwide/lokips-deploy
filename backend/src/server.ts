@@ -54,6 +54,7 @@ import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
+import dropsRoutes from './routes/drops.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
 
@@ -380,6 +381,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(opinionsRoutes, { prefix: '/opinions' });
       await api.register(toolsRoutes, { prefix: '/tools' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
+      if (env.DROPS_ENABLED) await api.register(dropsRoutes, { prefix: '/drops' });
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });

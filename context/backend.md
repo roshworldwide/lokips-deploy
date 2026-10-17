@@ -90,7 +90,7 @@ job.** Scaling horizontally needs this addressed first.
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`) |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED` (experimental, see "Drops") |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -152,7 +152,7 @@ Tests: `test/staleCache.test.ts` (no DB, fake timers).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`053` in
+migrations 001–016 already baked in. Migrations `017`–`055` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -432,6 +432,38 @@ unset means no network call. Rows with `source = 'manual'` are never
 overwritten. Tests: `test/hero-cards.test.ts`, `test/topicCategories.test.ts`
 (no DB).
 
+### Drops (migration 055, experimental, 2026-10-17)
+
+Stories-style photos/videos in rings, from the "Drops product contract"
+(Android handoff `PRODUCT.md`). `routes/drops.routes.ts`, registered at
+`/drops` **only when `DROPS_ENABLED`** (default off → 404). All `requireUser`.
+
+- Tables `drop_events`, `drops`, `drop_likes`, `drop_views`, `drop_replies`
+  (all in `OWNED_BY_USER`). Every row carries `expires_at`, so "live" is one
+  comparison: a personal drop lives **24 h** (the contract doesn't say; picked
+  as the stories convention), an event its 12/18/24/36/48 h, a drop in an
+  event takes the event's expiry. Expired rows are never swept — reads just
+  skip them.
+- `POST /drops` and `POST /drops/events` are **multipart with text fields
+  before the file** (`eventId`, `duration` / `name`, `location`, `hours`), so
+  a dead event is refused before the bytes are stored. Drops take `.jpg`,
+  `.mp4`, `.mov`, `.webm` up to **200 MB** (a per-request multipart limit —
+  the global cap stays 50 MB), magic bytes checked, stored with `putObject`.
+  The file is buffered in memory, so a 200 MB upload holds 200 MB of RAM.
+- A video is stored once and split into one `drops` row per 59 s window
+  sharing `media_url` (`splitSegments`). The length is the **client's**
+  `duration` field (no demuxer here); missing → one 59 s window played to EOF.
+- People = accounts the viewer follows with live drops **outside** events;
+  events = every live event (unpaginated). Blocks hide both ways, inactive
+  authors are skipped. `POST /drops/seen { ring }` (a user id or
+  `event:<id>`) inserts a view row for every live drop in that ring; a ring is
+  `unseen` while any non-own drop lacks one.
+- `likeCount` / `viewCount` are non-null **only on the viewer's own drops**.
+  The owner can't like or reply to their own drop (403); replying to a private
+  account needs a follow (403; `canReply` tells clients up front).
+  `GET /drops/:id/replies` is owner-only.
+- Tests: `test/drops.test.ts`.
+
 ## Auth
 
 - JWT payload `{ sub, username, sid }`, HS256, **60-day expiry** — long on
@@ -539,8 +571,14 @@ createdb lokips_test
 TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 ```
 
-`vitest.config.ts` injects `NODE_ENV`, test secrets, and `WORK_ENABLED=true`
-(so the flagged-off jobs code stays covered) before `env.ts` is imported.
+`vitest.config.ts` injects `NODE_ENV`, test secrets, `WORK_ENABLED=true` and
+`DROPS_ENABLED=true` (so flagged-off code stays covered) before `env.ts` is
+imported.
+
+> It also loads `.env`, and a local `.env` with `S3_BUCKET` set sends every
+> upload test to real S3 — without AWS credentials they 500 with
+> `CredentialsProviderError`. Run upload tests with `S3_BUCKET=` (empty) in the
+> environment; `loadEnvFile` doesn't override variables already set.
 
 > **In CI** these run against a `postgres:16` service container in
 > `.github/workflows/ci.yml` (added 2026-09-30). See

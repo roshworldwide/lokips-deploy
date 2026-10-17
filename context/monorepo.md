@@ -190,6 +190,7 @@ the routes are never registered, so the endpoint 404s rather than erroring.
 | Flag | Effect when off |
 |---|---|
 | `WORK_ENABLED` | Jobs/Work is hidden — routes unregistered (`server.ts:302`), search bucket skipped, job credits disabled. **Being sunset (2026-09-12); rows retained pending sign-off.** |
+| `DROPS_ENABLED` | Drops (experimental, 2026-10-17) — `/drops` routes unregistered (404). Android shows the Drops tab only in builds with `BuildConfig.DROPS_ENABLED` (debug on, release off); flip the release flag and production's env together. See [backend.md](backend.md) "Drops". |
 | `PAYMENTS_ENABLED` | A dev payment provider auto-confirms every order **free**. Deploying production without Razorpay keys logs an error but does **not** block boot. |
 | `SMS_ENABLED` | Phone OTPs log to stdout instead of sending |
 | `EMAIL_ENABLED` | Verification/reset emails log to stdout instead of sending |
