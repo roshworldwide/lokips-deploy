@@ -2,10 +2,7 @@ import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
 
 /**
- * Migration 058 - the Notifications v3 engine's tables.
- *
- * (Written as 057 on feat/event-tracking-v3; moved up one with
- * 056_analytics_events_v3, which had to leave 055 to main's 055_drops.)
+ * Migration 057 - the Notifications v3 engine's tables.
  *
  * Product spec: "Lokips - Notifications v3", section 4. The spec says to
  * migrate the existing `notifications` table to the new shape rather than add
@@ -13,7 +10,7 @@ import type { Migration } from './helpers.js';
  * the ones the app already reads, so the in-app list keeps working through the
  * rollout and `NOTIF_V3` can be turned off without a second migration.
  *
- * Deliberate departures from the spec's DDL, for the same reason as 056:
+ * Deliberate departures from the spec's DDL, for the same reason as 055:
  *
  * - **`text` ids, not `uuid`.** Every id here is text (`makeId()`), and the
  *   existing `notifications.id` already is. A uuid column could not reference
@@ -26,8 +23,8 @@ import type { Migration } from './helpers.js';
  *   break every existing read for no behavioural gain. It carries exactly the
  *   spec's meaning, including NULL for Opinions and system rows.
  */
-export const m058: Migration = {
-  version: 58,
+export const m057: Migration = {
+  version: 57,
   name: 'notifications_v3',
   async up(db: Db): Promise<void> {
     // ── notifications: v3 columns ────────────────────────────────────────────

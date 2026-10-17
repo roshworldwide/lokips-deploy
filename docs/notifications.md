@@ -17,7 +17,7 @@ writes that later rolled back.
 | Triggers on the tracked-event bus | `.../triggers.ts` |
 | Scheduled jobs | `.../jobs.ts` |
 | Boot wiring | `.../install.ts` |
-| Tables | migration `058_notifications_v3` |
+| Tables | migration `057_notifications_v3` |
 | Preferences API | `GET`/`PATCH /api/v1/notifications/prefs` |
 | Tests (no database) | `backend/test/notificationRules.test.ts`, `notificationTemplates.test.ts` |
 | Tests (needs Postgres) | `backend/test/notifications.test.ts` |

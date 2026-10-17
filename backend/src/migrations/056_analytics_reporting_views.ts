@@ -2,10 +2,7 @@ import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
 
 /**
- * Migration 057 - reporting views, section 9 of "Lokips - Event Tracking v3".
- *
- * (Written as 056 on feat/event-tracking-v3; moved up one with
- * 056_analytics_events_v3, which had to leave 055 to main's 055_drops.)
+ * Migration 056 - reporting views, section 9 of "Lokips - Event Tracking v3".
  *
  * Two rules run through every view here:
  *
@@ -22,8 +19,8 @@ import type { Migration } from './helpers.js';
  * materialised view is a worse failure than a slow query. Swap to
  * materialised with an hourly refresh when `analytics_events` makes these slow.
  */
-export const m057: Migration = {
-  version: 57,
+export const m056: Migration = {
+  version: 56,
   name: 'analytics_reporting_views',
   async up(db: Db): Promise<void> {
     // One place for the IST-day conversion and the internal/bot filter, so no

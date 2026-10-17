@@ -534,7 +534,7 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
 | Catalogue (allowlist + schemas) | `lib/analytics/catalogue.ts` |
 | `trackServer()`, buffer, `eventBus` | `lib/analytics/track.ts` |
 | Client batch sink | `routes/events.routes.ts` -> `POST /api/v1/events` |
-| Table / views | migrations 056, 057 |
+| Table / views | migrations 055, 056 |
 
 > **Anything that writes data is emitted by the server, after commit.** Apps
 > send only views, impressions, taps and durations. An app posting a `server`
@@ -549,7 +549,7 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
 - **`is_internal` / `is_bot` are stamped at flush from the users table**, cached
   5 minutes, never taken from the caller or the app. Every `rpt_*` view filters
   on them, so these two flags decide whether a number is real.
-- **`analytics_events` was rebuilt** (056). The old flat table from 035 is kept
+- **`analytics_events` was rebuilt** (055). The old flat table from 035 is kept
   as `analytics_events_v1` with its rows copied forward -- the existing
   dashboards still read it, and `POST /analytics/events` still works for
   shipped app builds.
@@ -585,7 +585,7 @@ wired trigger, are in [`../docs/notifications.md`](../docs/notifications.md).
 | Rule table (categories, caps, cooldowns, deep links) | `lib/notifications/rules.ts` |
 | Engine (section 5 flow) | `lib/notifications/engine.ts` |
 | Triggers / jobs / boot wiring | `lib/notifications/{triggers,jobs,install}.ts` |
-| Tables | migration 058 |
+| Tables | migration 057 |
 | Preference API | `GET`/`PATCH /api/v1/notifications/prefs` |
 | Copy + rule tests (no database) | `test/notification{Templates,Rules}.test.ts` |
 | Engine tests (needs Postgres) | `test/notifications.test.ts` |
