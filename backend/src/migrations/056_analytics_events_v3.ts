@@ -2,7 +2,11 @@ import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
 
 /**
- * Migration 055 - analytics_events v3.
+ * Migration 056 - analytics_events v3.
+ *
+ * (Written as 055 on feat/event-tracking-v3; renumbered before merging
+ * because main shipped 055_drops first. A version at or below the
+ * database's current one is skipped, so keeping 055 would never have run.)
  *
  * Product spec: "Lokips - Event Tracking v3". Migration 035 gave us a flat
  * table (`bigint` identity, `event`, `properties_json`, `created_at` epoch ms)
@@ -35,8 +39,8 @@ import type { Migration } from './helpers.js';
  * destroys data because a new design arrived is not reversible. Its rows are
  * copied forward on a best-effort basis so v3 reports have history to stand on.
  */
-export const m055: Migration = {
-  version: 55,
+export const m056: Migration = {
+  version: 56,
   name: 'analytics_events_v3',
   async up(db: Db): Promise<void> {
     // Nothing here is destructive, and every step is IF (NOT) EXISTS, so a

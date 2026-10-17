@@ -14,8 +14,8 @@ the next person trusts it.
 | Catalogue (allowlist + per-event schemas) | `backend/src/lib/analytics/catalogue.ts` |
 | `trackServer()`, buffer, `eventBus` | `backend/src/lib/analytics/track.ts` |
 | Client batch sink | `backend/src/routes/events.routes.ts` -> `POST /api/v1/events` |
-| Table | migration `055_analytics_events_v3` |
-| Reporting views | migration `056_analytics_reporting_views` |
+| Table | migration `056_analytics_events_v3` |
+| Reporting views | migration `057_analytics_reporting_views` |
 | Catalogue tests (no database) | `backend/test/analyticsCatalogue.test.ts` |
 | Write-path tests (needs Postgres) | `backend/test/tracking.test.ts` |
 
@@ -100,7 +100,7 @@ Section 5 of the spec, enforced by tests rather than by convention:
 ## Operating notes
 
 - **Partitions.** `analytics_events` is partitioned by month on `occurred_at`.
-  Migration 055 creates this month plus two, and
+  Migration 056 creates this month plus two, and
   `analytics_ensure_partition(date)` creates more. Schedule it monthly. A
   `DEFAULT` partition catches anything that slips through, so a missed job
   loses nothing.
