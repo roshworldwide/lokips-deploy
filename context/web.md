@@ -382,6 +382,49 @@ and tools reach crawlers through the edge meta documents ([edge.md](edge.md)).
 `/auth/signup` redirect there (2026-10-10 — the separate Login/Signup pages
 were deleted).
 
+## Multilingual
+
+Seven languages: English plus Hindi, Marathi, Bengali, Tamil, Telugu and Kannada.
+English is both the source language and the fallback.
+
+| Piece | Where |
+|---|---|
+| Catalogue (all 7 dictionaries) | `lib/translations.ts` |
+| Provider + `t()` | `contexts/LanguageContext.tsx` |
+| Parity guard | `lib/translations.test.ts` |
+| Picker | `pages/Settings.tsx` |
+| Column | `users.language`, migration 054 |
+
+`t(key, englishDefault?)` resolves chosen language -> English -> the inline
+default -> a humanized key. **It never returns the raw key**: the spec forbids
+showing one, so the last resort renders `nav.help_centre` as "Help centre" and
+warns in dev.
+
+> **`translations.test.ts` is the thing that keeps this honest.** Because
+> English is the fallback, a key missing from one of the six is invisible in
+> testing -- that label just renders English and nobody notices. The test
+> asserts all seven dictionaries hold identical key sets, no blank values,
+> matching `{placeholders}`, and that bare product names stay untranslated. Add
+> a key to English without the other six and it fails.
+
+- **The account owns the language**, not the browser. `setLanguage` writes
+  localStorage *and* PATCHes `/users/me`; `useAuth.writeCachedUser` broadcasts
+  `lokips-account-language` on every profile load so signing in on a new device
+  adopts the account's choice. A local pick outranks an incoming account value
+  for 8 s, so a refetch carrying the pre-change value cannot yank the UI back.
+- **Web Network stays English** -- all of it, deliberately, per the spec: tool
+  search, filters, results, insight, guidance, tool cards, tool pages, project
+  upload, collaboration, library. Only the Developer Help booking flow inside
+  `Services.tsx` is translated (`devhelp.*`). Product names -- Lokips, Web
+  Network, Developer Help, Clips, Opinions, Portfolio, Bureaucrat -- are never
+  translated anywhere.
+- **Layout rule: never shrink the font to fit a translation.** Let a row grow.
+  Verified in-browser: nav font stays 20px across en/hi/kn/ta while the drawer
+  row grows 44px -> 68px (Kannada) -> 92px (Tamil), with nothing clipped.
+- **Coverage is partial.** 31 of ~153 components read from the catalogue; the
+  rest still hold English literals and simply render English. Run the audit in
+  this file's history or grep for hardcoded JSX text to find the remainder.
+
 ## Gotchas
 
 - **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile

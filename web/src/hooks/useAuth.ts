@@ -100,6 +100,19 @@ function writeCachedUser(u: User | null): void {
   } catch {
     /* private mode / quota */
   }
+  // The interface language lives on the account (migration 054), so signing in
+  // on a new device has to adopt it. This is the one choke point every profile
+  // load and refresh already passes through, which is why the announcement
+  // lives here rather than in each caller. LanguageProvider decides whether to
+  // act on it — see the listener there for why a local change wins briefly.
+  try {
+    const lang = (u as { language?: string } | null)?.language;
+    if (lang) {
+      window.dispatchEvent(new CustomEvent('lokips-account-language', { detail: lang }));
+    }
+  } catch {
+    /* no window (SSR/test) — the provider reads the cache on mount anyway */
+  }
 }
 
 // ─── Module-level hydrate dedupe ─────────────────────────────────────────────

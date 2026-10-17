@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { ReplyIcon } from '@/components/icons/ReplyIcon';
@@ -68,6 +69,7 @@ interface ReplyNodeProps {
  * Nothing nests inline — no "Show replies", no indent lines.
  */
 const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, containerKey, isFocused }) => {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { addReply, deleteReply, toggleReplyLike, isReplyLiked } = useReplies();
@@ -117,7 +119,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
             <span className="font-semibold text-sm">{reply.authorName || 'User'}</span>
             <span className="text-xs text-muted-foreground">@{reply.authorHandle || 'user'}</span>
             {isAuthorReply && (
-              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Author</Badge>
+              <Badge variant="secondary" className="text-[10px] px-1.5 py-0">{t('reply.author', 'Author')}</Badge>
             )}
             <span className="text-xs text-muted-foreground">· {fmtTime(reply.timestamp)}</span>
             {reply.pending && (
@@ -149,7 +151,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
               <button
                 className="text-xs hover:text-foreground inline-flex items-center gap-1"
                 onClick={openThread}
-                aria-label="View replies to this reply"
+                aria-label={t('reply.view_replies', 'View replies to this reply')}
               >
                 <ReplyIcon className="w-3 h-3" /> {reply.repliesCount ?? 0}
               </button>
@@ -166,7 +168,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
               <button
                 className="text-xs text-muted-foreground hover:text-red-500 inline-flex items-center gap-1"
                 onClick={onDelete}
-                aria-label="Delete reply"
+                aria-label={t('reply.delete', 'Delete reply')}
               >
                 <Trash2 className="w-3 h-3" /> Delete
               </button>
@@ -184,7 +186,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
                 autoFocus
               />
               <div className="flex gap-2 justify-end">
-                <Button size="sm" variant="outline" onClick={() => setShowReplyBox(false)}>Cancel</Button>
+                <Button size="sm" variant="outline" onClick={() => setShowReplyBox(false)}>{t('common.cancel', 'Cancel')}</Button>
                 <Button size="sm" onClick={onSubmit} disabled={!replyText.trim() || submitting}>
                   {submitting ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Reply'}
                 </Button>
@@ -211,6 +213,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
  *     by ReplyContext.buildTree)
  */
 export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, defaultExpanded = true, focusReplyId }: PostReplyThreadProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const {
     getRepliesForPost,
@@ -363,7 +366,7 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
           {!loading && !error && replies.length === 0 && hasLoaded && (
             <div className="text-center py-12">
               <ReplyIcon className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-              <p className="text-muted-foreground">Be the first to reply.</p>
+              <p className="text-muted-foreground">{t('reply.be_first', 'Be the first to reply.')}</p>
             </div>
           )}
 

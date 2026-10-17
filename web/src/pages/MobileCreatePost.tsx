@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { CodeEditorModal, CodeSnippetPreview, CodeSnippetData } from '@/components/CodeSnippet';
 import { MentionInput } from '@/components/MentionInput';
 import { useNavigate } from 'react-router-dom';
@@ -23,6 +24,7 @@ const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50MB
  * Matches X.com mobile posting experience
  */
 export default function MobileCreatePost() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -187,7 +189,7 @@ export default function MobileCreatePost() {
         <button
           onClick={handleCancel}
           className="p-1 rounded-full hover:bg-accent transition-colors"
-          aria-label="Close"
+          aria-label={t('common.close', 'Close')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -219,7 +221,7 @@ export default function MobileCreatePost() {
                     textareaRef={textareaRef}
                     value={content}
                     onChange={setContent}
-                    placeholder="What's going on?"
+                    placeholder={t('compose.whats_going_on', "What's Going on?")}
                     className="min-h-[120px] border-none shadow-none text-lg p-0 focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground"
                     style={{ fontSize: '18px', lineHeight: '26px' }}
                     minHeight={120}
@@ -312,7 +314,7 @@ export default function MobileCreatePost() {
               <button
                 onClick={() => handleRemoveThreadPost(index)}
                 className="p-1 text-muted-foreground hover:text-foreground flex-shrink-0 mt-1"
-                aria-label="Remove thread post"
+                aria-label={t('compose.remove_thread_post', 'Remove thread post')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -365,7 +367,7 @@ export default function MobileCreatePost() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 text-primary hover:bg-primary/10 rounded-full transition-colors flex-shrink-0"
-                title="Add photo or video"
+                title={t('compose.add_photo_video', 'Add photo or video')}
               >
                 <Image className="w-5 h-5" />
               </button>
@@ -385,7 +387,7 @@ export default function MobileCreatePost() {
               <button
                 onClick={() => setShowPoll(!showPoll)}
                 className={`p-2 rounded-full transition-colors flex-shrink-0 ${showPoll ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
-                title="Add poll"
+                title={t('compose.add_poll', 'Add poll')}
               >
                 <BarChart3 className="w-5 h-5" />
               </button>
@@ -404,7 +406,7 @@ export default function MobileCreatePost() {
               <button
                 onClick={() => setShowCodeEditor(true)}
                 className="p-2 rounded-full transition-colors flex-shrink-0 text-primary hover:bg-primary/10"
-                title="Add code snippet"
+                title={t('compose.code_snippet', 'Add code snippet')}
                 style={{ fontSize: 13, fontFamily: 'monospace', fontWeight: 700 }}
               >
                 &lt;/&gt;
@@ -415,7 +417,7 @@ export default function MobileCreatePost() {
                 <button
                   onClick={() => setShowSchedulePicker(!showSchedulePicker)}
                   className={`p-2 rounded-full transition-colors ${schedule ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
-                  title="Schedule post"
+                  title={t('compose.schedule_post', 'Schedule post')}
                 >
                   <Calendar className="w-5 h-5" />
                 </button>
@@ -437,7 +439,7 @@ export default function MobileCreatePost() {
                 <button
                   onClick={() => setShowLocationPicker(!showLocationPicker)}
                   className={`p-2 rounded-full transition-colors ${location ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
-                  title="Add location"
+                  title={t('compose.add_location', 'Add location')}
                 >
                   <MapPin className="w-5 h-5" />
                 </button>
@@ -461,7 +463,7 @@ export default function MobileCreatePost() {
                   <div className="flex items-center gap-2 text-sm text-primary">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>Scheduled: {formatScheduleLabel(schedule.epochMs, schedule.timeZone)}</span>
-                    <button onClick={() => setSchedule(null)} className="ml-auto" aria-label="Remove schedule"><X className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => setSchedule(null)} className="ml-auto" aria-label={t('compose.remove_schedule', 'Remove schedule')}><X className="w-3.5 h-3.5" /></button>
                   </div>
                 )}
                 {location && (

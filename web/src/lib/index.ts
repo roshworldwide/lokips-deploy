@@ -82,6 +82,12 @@ export interface User {
   // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
   interests?: string[];
+  /**
+   * Interface language (migration 054), one of `SupportedLanguage` in
+   * `lib/translations`. Typed as a plain string here so this barrel does not
+   * have to import the translation tables; unknown values fall back to English.
+   */
+  language?: string;
   followingList?: string[];
 }
 

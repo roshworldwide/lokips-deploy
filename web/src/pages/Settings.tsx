@@ -438,15 +438,31 @@ export default function Settings() {
               key={langOpt.code}
               type="button"
               onClick={async () => {
+                // Applied locally first so the interface switches instantly,
+                // then saved to the account so it follows the user to their
+                // phone (migration 054 + PATCH /users/me).
                 setLanguage(langOpt.code);
-                try {
-                  if (user) {
-                    await updateProfile({ language: langOpt.code } as any);
-                  }
-                } catch {
-                  // ignore
+                if (!user) {
+                  toast({ title: t('settings.language_saved', 'Language updated') });
+                  return;
                 }
-                toast({ title: t('settings.language_saved', 'Language updated successfully') });
+                try {
+                  await updateProfile({ language: langOpt.code });
+                  toast({ title: t('settings.language_saved', 'Language updated') });
+                } catch {
+                  // Never claim it synced when it did not. The interface is
+                  // already in the new language on this device; what failed is
+                  // only the part that carries it to other devices, and saying
+                  // so is the difference between a retry and a silent loss.
+                  toast({
+                    title: t('settings.language_local_only', 'Language changed on this device only'),
+                    description: t(
+                      'settings.language_sync_failed',
+                      "We couldn't save it to your account. It may not carry over to your other devices.",
+                    ),
+                    variant: 'destructive',
+                  });
+                }
               }}
               className={`flex items-center justify-between p-3.5 rounded-xl border text-left transition-all ${
                 isSelected

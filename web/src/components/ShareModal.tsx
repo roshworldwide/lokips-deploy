@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -27,6 +28,7 @@ interface ShareModalProps {
 }
 
 export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [shareText, setShareText] = useState('');
   const [copied, setCopied] = useState(false);
@@ -128,7 +130,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b">
-            <h2 className="text-lg font-semibold">Share post</h2>
+            <h2 className="text-lg font-semibold">{t('share.share_post', 'Share post')}</h2>
             <Button variant="ghost" size="sm" onClick={onClose}>
               <X className="w-4 h-4" />
             </Button>
@@ -159,7 +161,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
               <Textarea
                 value={shareText}
                 onChange={(e) => setShareText(e.target.value)}
-                placeholder="What do you think about this post?"
+                placeholder={t('share.your_thoughts', 'What do you think about this post?')}
                 className="min-h-[80px] resize-none"
                 maxLength={280}
               />

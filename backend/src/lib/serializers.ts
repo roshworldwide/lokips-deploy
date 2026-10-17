@@ -144,6 +144,11 @@ export function selfUser(row: UserRow, extra: UserExtras = {}): Record<string, u
     // Defaults on: existing accounts predate the column and have never been
     // asked, and the column itself defaults to 1.
     campaignNotifications: (row as { campaign_push?: number }).campaign_push !== 0,
+    // migration 054 — the account's interface language. Owner-only: it is a
+    // personal preference, not public profile data, and nothing else needs it.
+    // Defaulted here as well as in the column so a row read back from an older
+    // snapshot still resolves to the source language rather than undefined.
+    language: (row as { language?: string }).language ?? 'en',
     // migration 044 — the pseudonym the owner's opinions are shown under.
     // Owner-only: putting it in publicUser() would unmask every opinion.
     opinionId: (row as { opinion_id?: string }).opinion_id ?? null,
