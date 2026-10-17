@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { renderOrEmpty, formatName } from '../lib/notifications/render.js';
 import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -208,7 +209,7 @@ const routes: FastifyPluginAsync = async (app) => {
       );
       void notifyEngagement(post.user_id, 'reply', postId, {
         title: `${me?.name ?? 'Someone'} replied to you`,
-        body: 'Baat aage badhi hai. Jawab de.',
+        body: renderOrEmpty('post_reply', 'B', { name: formatName(me?.name), reply_snippet: '' }).body,
         actorId: userId,
         notificationId,
       });

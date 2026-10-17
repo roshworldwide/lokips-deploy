@@ -4,6 +4,7 @@
  * paid (auto in dev / free, via verified webhook in production).
  */
 import type { Db } from '../db.js';
+import { renderOrEmpty } from './notifications/render.js';
 import { getDb } from '../db.js';
 import { env } from '../env.js';
 import { makeId } from './paginate.js';
@@ -220,8 +221,8 @@ async function fulfill(db: Db, order: OrderRow): Promise<void> {
       .run(ref.tier, now, now, order.user_id);
     // Transactional (copy deck v2 §15) — bypasses quiet hours/caps.
     void pushTo(order.user_id, {
-      title: `Welcome to ${ref.tier} 🔥`,
-      body: 'Sab features unlocked. Explore kar le.',
+      title: renderOrEmpty('tx_subscription_started', 'A', { plan_name: String(ref.tier ?? '') }).title,
+      body: renderOrEmpty('tx_subscription_started', 'A', { plan_name: String(ref.tier ?? '') }).body,
       type: 'subscription_started',
       route: 'premium',
       category: 'transactional',
@@ -237,7 +238,7 @@ async function fulfill(db: Db, order: OrderRow): Promise<void> {
     // codebase has to a dedicated tool-boost purchase is an ad campaign going
     // active, so this fires for any ad type, not tool-only boosts.
     void pushTo(order.user_id, {
-      title: 'Tool boost active 🤙',
+      title: renderOrEmpty('tx_tool_promoted', 'A', { tool: '', duration: '' }).title,
       body: `${campaign?.duration_days ?? '?'} din tak feed pe top. Reach expand hogi.`,
       type: 'tool_promoted',
       route: 'ads/campaigns',

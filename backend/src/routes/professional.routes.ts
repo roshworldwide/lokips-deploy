@@ -209,17 +209,9 @@ async function loadRow(userId: string): Promise<ProRow | undefined> {
 
 /** In-app-only (no push, per copy deck v2 §7) — resume parsing failed. */
 async function notifyResumeParseFailed(userId: string): Promise<void> {
-  await getDb()
-    .prepare(
-      `INSERT INTO notifications (id, user_id, type, payload_json, created_at)
-       VALUES (?, ?, 'resume_parse_failed', ?, ?)`,
-    )
-    .run(
-      makeId('ntf'),
-      userId,
-      JSON.stringify({ title: "Resume didn't parse 💀", body: 'PDF ya DOCX daal, image nahi. Ya manually fill kar, 3 min.' }),
-      Date.now(),
-    );
+  // Corporate View notifications were deleted with the v2 copy deck
+  // (Notifications v3, section 15). A failed parse is surfaced in the response
+  // the caller already gets; it no longer raises a notification.
 }
 
 /**

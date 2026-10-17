@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { renderOrEmpty } from '../lib/notifications/render.js';
+import { formatName } from '../lib/notifications/render.js';
 import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -46,7 +48,7 @@ async function notifyAuthor(
   // deck v2 frequency caps.
   const name = me?.name ?? 'Someone';
   void notifyEngagement(post.user_id, type, postId, {
-    title: type === 'like' ? `${name} liked your post 🤙` : `${name} reposted you 🔥`,
+    title: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', { name: formatName(name) }).title,
     body:
       type === 'like'
         ? 'Post chal raha hai. Dekh le kya bola tune.'

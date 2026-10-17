@@ -568,6 +568,49 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
   purpose; if notification workers are ever split out, replace it with the
   existing queue rather than adding a second bus.
 
+## Notifications (v3, partial)
+
+Implements `Lokips_Notifications_v3.md`. The copy layer and the v2 teardown
+have landed; the engine has not -- see "What is NOT built" below.
+
+| Piece | Path |
+|---|---|
+| Template deck (the only source of notification words) | `config/notification_templates.json` |
+| Renderer + section 9 formatting | `lib/notifications/render.ts` |
+| Copy tests (no database) | `test/notificationTemplates.test.ts` |
+
+> **Every notification's words come from the deck.** Nothing builds a title or
+> body by hand any more. That is how v2 ended up with Hinglish roast copy and
+> emoji scattered across seven files with no way to audit it, and why
+> `notificationTemplates.test.ts` scans the whole backend for the old lines
+> rather than only checking the JSON.
+
+- **`fitTitle` shortens variables, never the sentence.** Several of the spec's
+  own titles overflow 40 characters once a long name and a big count are
+  substituted. Section 9's rule is to squeeze `{name}`, then `{topic}` and
+  `{event}`; the fixed words carry the meaning and are left alone.
+- **v2 is gone, not disabled.** The Hinglish bodies, the roast lines and every
+  emoji were deleted outright rather than kept as a fallback. Corporate View
+  and Clubs notifications went with them; both features themselves are
+  untouched, because they are still live and shipped mobile apps still call
+  them.
+- **Caps and quiet hours moved to v3 values** in `lib/pushNotify.ts`:
+  5 capped pushes per IST day (nudges at most 2, re-engagement at most 1), and
+  quiet hours 00:00-08:00 rather than 22:00-08:00 -- Drops and Opinions are
+  busiest from 9 PM, and the old window silenced the app exactly then.
+- **`inapp_*` types are never pushed.** The old "you are ignoring
+  notifications" push is now an in-app row; pushing a notification to say
+  someone ignores notifications was always the wrong instrument.
+
+### What is NOT built
+
+The engine itself. Specifically: the five v3 tables (`notification_prefs`,
+`notification_daily_counters`, `notification_last_sent`, `nudge_log`, and the
+reshaped `notifications`), the atomic daily counter, grouping windows,
+cooldowns, the per-category push gate, the ~40 triggers in section 6, the nine
+scheduled jobs in section 7, A/B variant assignment, and the `NOTIF_V3` flag.
+Today's sends still go through the v2 `pushNotify` path, now reading v3 copy.
+
 ## Tests
 
 59 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.

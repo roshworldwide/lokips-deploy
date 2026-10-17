@@ -18,6 +18,8 @@
  * exact spec count. Good enough for a spam guard.
  */
 import { getDb } from '../db.js';
+import { renderOrEmpty } from './notifications/render.js';
+import { formatCount } from './notifications/render.js';
 import { makeId } from './paginate.js';
 import { pushTo, type PushCategory } from './pushNotify.js';
 
@@ -86,13 +88,14 @@ export async function notifyEngagement(
 function batchCopy(type: EngagementType, count: number): { title: string; body: string } {
   switch (type) {
     case 'like':
-      return { title: 'Post is picking up 🔥', body: `${count} logon ne like kiya. Momentum aa rahi hai.` };
+      // Grouped exempt push (section 2.5): one update for the whole window.
+    return renderOrEmpty('post_like', 'grouped', { count: formatCount(count) });
     case 'reply':
       return { title: 'More replies waiting', body: `${count} naye replies. Notifications tab khol le.` };
     case 'repost':
-      return { title: 'Post is spreading', body: `${count} logon ne repost kiya. Kuch chal raha hai.` };
+      return renderOrEmpty('post_repost', 'grouped', { count: formatCount(count) });
     case 'follow':
-      return { title: `${count} new followers 🔥`, body: 'Kuch sahi kiya tune. Feed pe activity dikha rahi hai.' };
+      return renderOrEmpty('new_follower', 'grouped', { count: formatCount(count) });
   }
 }
 

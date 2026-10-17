@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { renderOrEmpty } from '../lib/notifications/render.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { hashPassword, verifyPassword } from '../auth/hash.js';
@@ -501,8 +502,8 @@ const routes: FastifyPluginAsync = async (app) => {
     })();
     // Transactional (copy deck v2 §15) — bypasses quiet hours/caps.
     void pushTo(row.user_id, {
-      title: 'Password changed ✓',
-      body: 'Naya password set hai. Tu nahi kiya toh support ping kar.',
+      title: renderOrEmpty('tx_password_changed', 'A').title,
+      body: renderOrEmpty('tx_password_changed', 'A').body,
       type: 'password_reset_completed',
       category: 'transactional',
     });

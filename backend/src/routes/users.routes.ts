@@ -503,16 +503,11 @@ const routes: FastifyPluginAsync = async (app) => {
       const viewerRow = (await db.prepare('SELECT type, name FROM users WHERE id = ?').get(viewer)) as
         | { type: string; name: string }
         | undefined;
-      if (viewerRow?.type === 'company') {
-        void pushTo(row.id, {
-          title: 'A company checked your CV 🔥',
-          body: `${viewerRow.name} ne Corporate View open ki. Ready ho? Update maar de.`,
-          type: 'company_viewed_cv',
-          category: 'profile_digest',
-          route: 'corporate_view',
-          actorId: viewer,
-        });
-      }
+      // The "a company checked your CV" push is gone with the rest of the
+      // Corporate View copy (Notifications v3, section 15). Profile views are
+      // still counted; they surface through profile_views_digest instead,
+      // which is capped and covers repeats properly.
+      void viewerRow;
     }
     // Does the VIEWER block this profile? Lets the client flip Block↔Unblock
     // instantly and render the "You have blocked @user" banner.

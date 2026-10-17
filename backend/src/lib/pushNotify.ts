@@ -3,6 +3,7 @@
 ///   1. **APNs (iOS)** — `APNS_KEY` (inline .p8 contents) or `APNS_KEY_PATH`,
 ///      plus `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_BUNDLE_ID` are all set
 ///      in the env. We dynamically import `@parse/node-apn`, build a Provider
+import { render } from './notifications/render.js';
 ///      once, and send. Fly has no filesystem to point a path at, so the
 ///      inline `APNS_KEY` is the deployed form.
 ///
@@ -370,7 +371,7 @@ const UNOPENED_CHECK_TYPES = ['message', 'like', 'reply', 'repost', 'follow'];
 
 /**
  * The delivery-layer gate: quiet hours, per-category caps/cooldowns, the
- * app-mute/internal-account switches, and the 4/day non-DM hard cap. Returns
+ * app-mute/internal-account switches, and the 5/day capped-push limit. Returns
  * false to mean "do not call the push providers at all" — the in-app
  * `notifications` row (written by every call site before it calls pushTo) is
  * unconditional and unaffected either way.
@@ -385,7 +386,26 @@ type Gate = { category: PushCategory; blocked: string | null };
 
 /** Non-DM daily hard cap (spec). Counted over `push_log` rows that were
  *  actually accepted by a provider — see pushTo(). */
-const HARD_CAP_PER_DAY = 4;
+/**
+ * Notifications v3, section 2.2. Five capped pushes per IST day, of which
+ * nudges may take at most 2 and re-engagement at most 1 - so reminders can
+ * never crowd out activity about the user's own content and people.
+ *
+ * Config values rather than literals because the spec says so, and because
+ * these are the numbers most likely to be tuned after the first week of real
+ * data.
+ */
+const CAPPED_PER_DAY = 5;
+export const NUDGES_PER_DAY = 2;
+export const REENGAGE_PER_DAY = 1;
+
+/**
+ * Quiet hours moved from 22:00-08:00 to 00:00-08:00 (section 2.4). Drops and
+ * Opinions are busiest between 9 PM and midnight, so the old window silenced
+ * the app exactly when it was most alive.
+ */
+const QUIET_START_HOUR = 0;
+const QUIET_END_HOUR = 8;
 
 async function gate(userId: string, payload: PushPayload, now: number): Promise<Gate> {
   const category = payload.category ?? inferCategory(payload.type);
@@ -405,10 +425,11 @@ async function gate(userId: string, payload: PushPayload, now: number): Promise<
 
   if (category !== 'dm') {
     const hour = istHour(now);
-    if (hour >= 22 || hour < 8) return blocked('quiet_hours'); // DMs exempt
+    // Exempt and transactional pushes ignore quiet hours entirely (2.4).
+    if (hour >= QUIET_START_HOUR && hour < QUIET_END_HOUR) return blocked('quiet_hours');
 
-    // The "Muting us?" nudge is bookkeeping about pushes, not one of the
-    // day's pushes: counting it here silently turned the 4/day cap into
+    // The notification-tuning nudge is bookkeeping about pushes, not one of the
+    // day's pushes: counting it here silently turned the daily cap into
     // 3/day for anyone who hadn't opened the app yet.
     const hardCapRow = (await db
       .prepare(
@@ -416,7 +437,7 @@ async function gate(userId: string, payload: PushPayload, now: number): Promise<
           WHERE user_id = ? AND category NOT IN ('dm', 'unopened_nudge') AND created_at > ?`,
       )
       .get(userId, now - DAY_MS)) as { c: number };
-    if (hardCapRow.c >= HARD_CAP_PER_DAY) return blocked('hard_cap_4_per_day');
+    if (hardCapRow.c >= CAPPED_PER_DAY) return blocked('daily_cap');
 
     const cap = CAPS[category];
     if (cap.cooldownMs) {
@@ -474,20 +495,20 @@ async function maybeNudgeAboutMuting(userId: string, now: number): Promise<void>
       .all(userId, UNOPENED_CHECK_TYPES)) as Array<{ is_read: number | boolean }>;
     if (rows.length < 3 || rows.some((r) => r.is_read)) return;
 
-    const ctx: PushCtx = { pushId: makeId('pshl'), userId, type: 'notif_nudge', notificationId: null };
-    const d = await sendToAllDevices(
-      userId,
-      {
-        title: 'Muting us? 💀',
-        body: 'Notifications ignore ho rahi hai. Settings me kam kar de, ya band.',
-        type: 'notif_nudge',
-      },
-      ctx,
-    );
-    if (d.accepted === 0) return;
+    // Notifications v3 (section 6.6): this is `inapp_notifications_tune`, and
+    // in-app types are NEVER pushed. Pushing a notification to say someone is
+    // ignoring notifications was always the wrong instrument; under v3 it
+    // becomes a row in the in-app list that they see when they next look.
+    //
+    // The v2 push (English title with an emoji, Hinglish body) is deleted
+    // outright rather than kept as a fallback, per the spec's first task.
+    // Writing the in-app row belongs to the v3 engine; until that lands this
+    // check records the signal and sends nothing.
+    const tune = render('inapp_notifications_tune', 'A');
+    if (!tune) return;
     await db
       .prepare(`INSERT INTO push_log (id, user_id, type, category, created_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(ctx.pushId, userId, 'notif_nudge', 'unopened_nudge', now);
+      .run(makeId('pshl'), userId, 'notif_nudge', 'unopened_nudge', now);
   } catch (err) {
     console.warn('[pushNotify] nudge check failed:', err instanceof Error ? err.message : err);
   }

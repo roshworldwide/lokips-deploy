@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { renderOrEmpty } from '../lib/notifications/render.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
@@ -59,7 +60,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // 'money', not transactional: it isn't in the explicit transactional list
     // (receipts/password-reset/welcome/tool-boost/api-error).
     void pushTo(userId, {
-      title: 'Payout processing 🤙',
+      title: renderOrEmpty('tx_payout_processing', 'A').title,
       body: `₹${body.amount} 3-5 din me account me. Nachne ka time.`,
       type: 'payout_requested',
       category: 'money',

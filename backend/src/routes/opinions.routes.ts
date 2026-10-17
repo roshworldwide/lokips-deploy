@@ -490,8 +490,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const { dir } = parseBody(req, VoteBody);
-    await loadOpinion(id, me);
+    const target = await loadOpinion(id, me);
     const db = getDb();
+    // Read the prior vote before writing: the event records what it changed
+    // from, and afterwards that is unrecoverable.
+    const prior = (await db
+      .prepare('SELECT dir FROM opinion_votes WHERE opinion_id = ? AND user_id = ?')
+      .get(id, me)) as { dir: number } | undefined;
     if (dir === null) {
       await db.prepare('DELETE FROM opinion_votes WHERE opinion_id = ? AND user_id = ?').run(id, me);
     } else {
@@ -502,6 +507,20 @@ const routes: FastifyPluginAsync = async (app) => {
         )
         .run(id, me, dir === 'up' ? 1 : -1);
     }
+    // The voter is the envelope's user. The opinion's author is deliberately
+    // absent (section 3): recording who wrote what someone voted on would
+    // undo the anonymity the feature is built on.
+    trackServer(
+      'opinion_voted',
+      me,
+      {
+        opinion_id: id,
+        topic_id: target.topic_id,
+        vote: dir ?? 'clear',
+        previous: prior ? (prior.dir === 1 ? 'up' : 'down') : 'none',
+      },
+      req,
+    );
     return { opinion: serializeOpinion(await loadOpinion(id, me), me) };
   });
 
@@ -509,7 +528,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const { saved } = parseBody(req, SaveBody);
-    await loadOpinion(id, me);
+    const target = await loadOpinion(id, me);
     const db = getDb();
     if (saved) {
       await db
@@ -518,6 +537,7 @@ const routes: FastifyPluginAsync = async (app) => {
     } else {
       await db.prepare('DELETE FROM opinion_saves WHERE opinion_id = ? AND user_id = ?').run(id, me);
     }
+    trackServer(saved ? 'opinion_saved' : 'opinion_unsaved', me, { opinion_id: id, topic_id: target.topic_id }, req);
     return { saved };
   });
 
