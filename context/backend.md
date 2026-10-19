@@ -472,6 +472,15 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   The owner can't like or reply to their own drop (403); replying to a private
   account needs a follow (403; `canReply` tells clients up front).
   `GET /drops/:id/replies` is owner-only.
+- **Composer extras (migration 059, 2026-10-19).** `POST /drops` also takes
+  `stickers` (a JSON array, validated by `Stickers` in the route: text, gif,
+  poll, time, hashtag, location, mention, link, graphic; max 20, every field
+  bounded, a GIF is a bundled id never a URL, a link's `href` must be http(s))
+  and `repliesOff` (`"true"`), both before the file. Stored as
+  `drops.stickers_json` / `drops.replies_off` on every window of a split video.
+  Each drop now carries `stickers` (`[]` when none) and `repliesOff`; replies to
+  such a drop are 403 and `canReply` is false. Additive — older Android builds
+  ignore both. Android is the only client that draws stickers.
 - Tests: `test/drops.test.ts`.
 
 ## Auth

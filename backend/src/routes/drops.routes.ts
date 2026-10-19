@@ -19,7 +19,7 @@ import { authorActiveSql } from './posts.routes.js';
  *   GET    /drops/mine              { drops }   my live drops, oldest first
  *   GET    /drops/people            { people }  followed accounts with live drops
  *   GET    /drops/events            { events }  every live event, with its drops
- *   POST   /drops                   { drops }   multipart: file (+ eventId, duration)
+ *   POST   /drops                   { drops }   multipart: file (+ eventId, duration, stickers, repliesOff)
  *   DELETE /drops/:id               own drop only
  *   POST   /drops/:id/like          { liked }
  *   POST   /drops/:id/replies       { text } → { reply }
@@ -121,6 +121,8 @@ interface DropRow {
   is_seen: boolean;
   like_count: number | null;
   view_count: number | null;
+  stickers_json: string | null;
+  replies_off: boolean;
 }
 
 interface EventRow {
@@ -137,6 +139,7 @@ interface EventRow {
 // Params, in order: viewer ×5.
 const DROP_SELECT = `
   SELECT d.id, d.user_id, d.event_id, d.media_url, d.kind, d.start_sec, d.end_sec, d.created_at,
+         d.stickers_json, d.replies_off,
          u.name, u.username, u.avatar_url, u.is_private,
          EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = d.user_id) AS follows_author,
          EXISTS (SELECT 1 FROM drop_likes l WHERE l.drop_id = d.id AND l.user_id = ?) AS is_liked,
@@ -160,10 +163,14 @@ function serializeDrop(r: DropRow, me: string) {
     eventId: r.event_id,
     isMine: r.user_id === me,
     isLiked: r.is_liked,
-    // Spec: "If the account is private, only followers can reply." POST /:id/replies enforces it.
-    canReply: r.user_id !== me && (!r.is_private || r.follows_author),
+    // Spec: "If the account is private, only followers can reply." POST /:id/replies enforces it,
+    // and the composer's "Disable reply" (repliesOff) closes it for everyone.
+    canReply: r.user_id !== me && !r.replies_off && (!r.is_private || r.follows_author),
     likeCount: r.like_count,
     viewCount: r.view_count,
+    // Additive (migration 059). Stored only after `Stickers` validated it.
+    stickers: r.stickers_json ? (JSON.parse(r.stickers_json) as unknown[]) : [],
+    repliesOff: r.replies_off,
   };
 }
 
@@ -186,10 +193,10 @@ function serializeEvent(e: EventRow, drops: DropRow[], me: string) {
 }
 
 /** A live drop the viewer may see (author active, no block either way), else 404. */
-async function visibleDrop(id: string, me: string): Promise<{ id: string; user_id: string }> {
+async function visibleDrop(id: string, me: string): Promise<{ id: string; user_id: string; replies_off: boolean }> {
   const row = (await getDb()
-    .prepare(`SELECT d.id, d.user_id FROM drops d WHERE d.id = ? AND d.expires_at > ? AND ${authorActiveSql('d')}`)
-    .get(id, Date.now())) as { id: string; user_id: string } | undefined;
+    .prepare(`SELECT d.id, d.user_id, d.replies_off FROM drops d WHERE d.id = ? AND d.expires_at > ? AND ${authorActiveSql('d')}`)
+    .get(id, Date.now())) as { id: string; user_id: string; replies_off: boolean } | undefined;
   if (!row || (await isBlockedEitherWay(me, row.user_id))) throw NotFound('This drop is no longer available.');
   return row;
 }
@@ -213,6 +220,53 @@ const EventFields = z
     hours: z.coerce.number().int().refine((h) => EVENT_HOURS.includes(h), 'hours must be 12, 18, 24, 36 or 48'),
   })
   .strict();
+
+/**
+ * What the composer places on a drop — the prototype's sticker shapes, flat:
+ * position in percent of the frame, then the face. Every field is bounded so a
+ * client can't park arbitrary JSON here, and nothing is a free URL that other
+ * viewers' apps would fetch: a GIF is the id of one the app bundles, and a
+ * link's `href` is only ever shown as its label.
+ */
+const Geom = {
+  id: z.string().min(1).max(64),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  scale: z.number().min(0.2).max(4),
+  rotation: z.number().min(-360).max(360),
+};
+const STORY_FONTS = ['modern', 'classic', 'signature', 'typewriter', 'strong', 'neon', 'editor', 'poster', 'bubble', 'deco', 'squeeze'] as const;
+const GRAPHICS = ['india', 'ai', 'code', 'neural', 'lol', 'mood', 'arrow', 'frame', 'star', 'burst'] as const;
+const Sticker = z.discriminatedUnion('type', [
+  z.object({ ...Geom, type: z.literal('text'), text: z.string().trim().min(1).max(500), font: z.enum(STORY_FONTS),
+    color: z.enum(['paper', 'ink', 'blue', 'pink', 'silver']), align: z.enum(['left', 'center', 'right']),
+    ground: z.enum(['none', 'paper', 'ink']), outline: z.boolean(), shadow: z.boolean(), glow: z.boolean(),
+    motion: z.enum(['none', 'type', 'fade', 'pop', 'rise', 'flicker', 'pulse', 'wave']), size: z.number().min(12).max(96) }).strict(),
+  z.object({ ...Geom, type: z.literal('gif'), src: z.string().regex(/^[a-z0-9-]{1,32}$/), title: z.string().max(40) }).strict(),
+  z.object({ ...Geom, type: z.literal('poll'), question: z.string().trim().min(1).max(120),
+    options: z.array(z.string().trim().min(1).max(60)).min(2).max(4) }).strict(),
+  z.object({ ...Geom, type: z.literal('time'), label: z.string().trim().min(1).max(40) }).strict(),
+  z.object({ ...Geom, type: z.literal('hashtag'), tag: z.string().trim().min(1).max(40) }).strict(),
+  z.object({ ...Geom, type: z.literal('location'), name: z.string().trim().min(1).max(60) }).strict(),
+  z.object({ ...Geom, type: z.literal('mention'), handle: z.string().trim().min(1).max(40), name: z.string().max(80) }).strict(),
+  z.object({ ...Geom, type: z.literal('link'), href: z.string().max(300).regex(/^https?:\/\//i),
+    label: z.string().trim().min(1).max(100) }).strict(),
+  z.object({ ...Geom, type: z.literal('graphic'), graphic: z.enum(GRAPHICS) }).strict(),
+]);
+const Stickers = z.array(Sticker).max(20);
+
+/** The `stickers` multipart field: absent or "[]" is none; anything that isn't a valid list is a 400. */
+function stickersField(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw BadRequest('stickers must be a JSON array');
+  }
+  const stickers = parse(Stickers, value);
+  return stickers.length > 0 ? JSON.stringify(stickers) : null;
+}
 
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/mine', { preHandler: requireUser }, async (req) => {
@@ -285,6 +339,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const file = await filePart(req, DROP_MAX_BYTES);
       const eventId = field(file.fields, 'eventId');
       const event = eventId ? await visibleEvent(eventId, me) : null;
+      const stickers = stickersField(field(file.fields, 'stickers'));
+      const repliesOff = field(file.fields, 'repliesOff') === 'true';
       const upload = await storeMedia(file, DROP_MAX_BYTES);
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
@@ -301,10 +357,11 @@ const routes: FastifyPluginAsync = async (app) => {
         for (const [i, w] of windows.entries()) {
           await db
             .prepare(
-              `INSERT INTO drops (id, user_id, event_id, media_url, kind, start_sec, end_sec, created_at, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO drops (id, user_id, event_id, media_url, kind, start_sec, end_sec, created_at, expires_at,
+                                  stickers_json, replies_off)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
-            .run(ids[i], me, event?.id ?? null, upload.url, upload.kind, w.start, w.end, now, expiresAt);
+            .run(ids[i], me, event?.id ?? null, upload.url, upload.kind, w.start, w.end, now, expiresAt, stickers, repliesOff);
         }
       })();
       const ph = ids.map(() => '?').join(',');
@@ -354,6 +411,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const { text } = parseBody(req, ReplyBody);
       const drop = await visibleDrop(id, me);
       if (drop.user_id === me) throw Forbidden('You cannot reply to your own drop.');
+      if (drop.replies_off) throw Forbidden('Replies are off for this drop.');
       const db = getDb();
       // Spec: "If the account is private, only followers can reply."
       const gate = (await db

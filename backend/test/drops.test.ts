@@ -155,8 +155,37 @@ describe('drops', () => {
     await db.prepare('DELETE FROM schema_version WHERE version = 58').run();
     await db.prepare('INSERT INTO schema_version (version, applied_at) VALUES (55, 0), (99, 0)').run();
     await runMigrations(db);
-    expect(await above()).toEqual([58, 99]);
+    expect(await above()).toEqual([58, 59, 99]);
     await db.prepare('DELETE FROM schema_version WHERE version = 99').run();
+  });
+
+  it('keeps the composer stickers and the reply switch with every window of the drop', async () => {
+    const stickers = [
+      { id: 's1', x: 50, y: 40, scale: 1.2, rotation: -8, type: 'hashtag', tag: 'mumbai' },
+      { id: 's2', x: 30, y: 70, scale: 1, rotation: 0, type: 'text', text: 'hi', font: 'signature', color: 'paper',
+        align: 'center', ground: 'ink', outline: false, shadow: true, glow: false, motion: 'pop', size: 32 },
+    ];
+    const res = await upload('/drops', a, 'v.mp4', MP4, { duration: '70', stickers: JSON.stringify(stickers), repliesOff: 'true' });
+    expect(res.statusCode).toBe(201);
+    const drops = res.json().drops;
+    expect(drops).toHaveLength(2);
+    for (const drop of drops) expect(drop).toMatchObject({ stickers, repliesOff: true, canReply: false });
+
+    const seen = (await get('/drops/people', b)).json().people[0].segments.find((s: { id: string }) => s.id === drops[0].id);
+    expect(seen).toMatchObject({ stickers, canReply: false });
+    expect((await post(`/drops/${drops[0].id}/replies`, b, { text: 'hi' })).statusCode).toBe(403);
+
+    // A plain drop still says "no stickers" and takes replies.
+    const [plain] = (await upload('/drops', a, 'p.jpg', JPEG)).json().drops;
+    expect(plain).toMatchObject({ stickers: [], repliesOff: false });
+    expect((await post(`/drops/${plain.id}/replies`, b, { text: 'hi' })).statusCode).toBe(201);
+
+    expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: 'nope' })).statusCode).toBe(400);
+    const script = [{ id: 'x', x: 1, y: 1, scale: 1, rotation: 0, type: 'script' }];
+    expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(script) })).statusCode).toBe(400);
+    // A GIF is a bundled id, never a URL other viewers' apps would fetch.
+    const remote = [{ id: 'g', x: 1, y: 1, scale: 1, rotation: 0, type: 'gif', src: 'https://tracker.example/x.gif', title: 'x' }];
+    expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remote) })).statusCode).toBe(400);
   });
 
   it('lets only the author delete a drop', async () => {
