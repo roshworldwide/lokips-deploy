@@ -18,6 +18,14 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 
 const LANGUAGE_STORAGE_KEY = 'lokips_language';
 
+/**
+ * How long an explicit pick here outranks an account value arriving from the
+ * server. Long enough to cover the PATCH plus a profile refetch, short enough
+ * that a genuine change made on the phone still reaches this tab quickly.
+ */
+const LOCAL_CHANGE_GRACE_MS = 8000;
+let lastLocalChangeAt = 0;
+
 function getInitialLanguage(): SupportedLanguage {
   if (typeof window === 'undefined') return 'en';
   try {
@@ -39,6 +47,21 @@ function getInitialLanguage(): SupportedLanguage {
   return 'en';
 }
 
+/**
+ * Last-resort label for a key with no translation and no inline English.
+ *
+ * The spec is explicit: "Never show a blank label, a raw key, or a
+ * placeholder." Returning the key itself put `nav.help_centre` on screen, so
+ * the final fallback renders the key's own last segment as words instead —
+ * wrong tone at worst, never debug output in front of a user.
+ */
+function humanizeKey(key: string): string {
+  const last = key.split('.').pop() ?? key;
+  const words = last.replace(/[_-]+/g, ' ').trim();
+  if (!words) return '';
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function translate(
   lang: SupportedLanguage,
   key: string,
@@ -46,7 +69,16 @@ export function translate(
   interpolations?: Record<string, string | number>
 ): string {
   const langDict = translations[lang] || translations.en;
-  let text = langDict[key] ?? translations.en[key] ?? defaultEnglish ?? key;
+  // Chain: chosen language → English source → the caller's inline English →
+  // a humanized key. English is the source language AND the fallback, so a key
+  // missing from one of the six never leaves a gap.
+  let text = langDict[key] ?? translations.en[key] ?? defaultEnglish;
+  if (text === undefined) {
+    if (import.meta.env.DEV) {
+      console.warn(`[i18n] missing key "${key}" (${lang}) — add it to translations.ts`);
+    }
+    text = humanizeKey(key);
+  }
 
   if (interpolations) {
     for (const [k, v] of Object.entries(interpolations)) {
@@ -73,16 +105,31 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     };
 
+    // The account is the source of truth across devices, so a profile load
+    // that reports a different language adopts it. The guard stops a refetch
+    // that is still carrying the pre-change server value from yanking the UI
+    // back for a moment after someone picks a language here: a local choice
+    // wins until its PATCH has had time to land.
+    const handleAccountLanguage = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (!next || !(next in translations)) return;
+      if (Date.now() - lastLocalChangeAt < LOCAL_CHANGE_GRACE_MS) return;
+      setLanguageState((cur) => (cur === next ? cur : (next as SupportedLanguage)));
+    };
+
     window.addEventListener('storage', handleStorage);
     window.addEventListener('lokips-language-changed', handleCustomEvent);
+    window.addEventListener('lokips-account-language', handleAccountLanguage);
     return () => {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('lokips-language-changed', handleCustomEvent);
+      window.removeEventListener('lokips-account-language', handleAccountLanguage);
     };
   }, []);
 
   const setLanguage = useCallback((nextLang: SupportedLanguage) => {
     if (!(nextLang in translations)) return;
+    lastLocalChangeAt = Date.now();
     setLanguageState(nextLang);
 
     try {

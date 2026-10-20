@@ -69,7 +69,12 @@ CREATE TABLE IF NOT EXISTS users (
   -- migration 016_message_privacy: 'everyone' | 'following' | 'followers'
   -- 'following' = only people this user follows may open a chat with them.
   -- 'followers' = only this user's followers may open a chat with them.
-  who_can_message         text NOT NULL DEFAULT 'everyone'
+  who_can_message         text NOT NULL DEFAULT 'everyone',
+  -- migration 054_user_language: interface language, one of the codes in
+  -- LANGUAGE_CODES (users.routes.ts). Unconstrained text on purpose so a new
+  -- language is a deploy, not an ALTER over every row; clients fall back to
+  -- English for anything they do not recognise.
+  language                text NOT NULL DEFAULT 'en'
 );
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check, Image as ImageIcon, Link2, Loader2, Play, Search, Send, Video, X } from 'lucide-react';
 import { Dialog, DialogOverlay, DialogPortal, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -34,6 +35,7 @@ export interface SendPostTarget {
 export function SendPostDialog({
   open, onClose, post,
 }: { open: boolean; onClose: () => void; post: SendPostTarget }) {
+  const { t } = useLanguage();
   const media = Array.isArray(post.media) ? post.media[0] : post.media;
   const isVideo = post.mediaType === 'video';
   const url = `${window.location.origin}/post/${post.id}`;
@@ -151,20 +153,20 @@ export function SendPostDialog({
         >
           <DialogPrimitive.Content className="lk-vv flex h-full w-full flex-col bg-background outline-none sm:h-[34rem] sm:max-h-full sm:max-w-3xl sm:rounded-lg sm:border sm:shadow-lg">
             <div className="flex items-center gap-2 border-b px-4 py-3">
-              <button onClick={onClose} aria-label="Close" className="rounded-full p-1 hover:bg-muted">
+              <button onClick={onClose} aria-label={t('common.close', 'Close')} className="rounded-full p-1 hover:bg-muted">
                 <X className="size-5" />
               </button>
               <DialogTitle className="flex-1 text-base">{isVideo ? 'Send video' : 'Send post'}</DialogTitle>
-              <DialogDescription className="sr-only">Send this post to people on Lokips</DialogDescription>
+              <DialogDescription className="sr-only">{t('share.send_to_people', 'Send this post to people on Lokips')}</DialogDescription>
               {/* Outside Lokips — these skip the recipient list and its privacy rules. */}
-              <button onClick={copy} aria-label="Copy link" className="grid size-9 place-items-center rounded-full bg-muted hover:bg-muted/70">
+              <button onClick={copy} aria-label={t('share.copy_link', 'Copy link')} className="grid size-9 place-items-center rounded-full bg-muted hover:bg-muted/70">
                 {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
               </button>
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(url)}`}
                 target="_blank"
                 rel="noreferrer"
-                aria-label="Share to WhatsApp"
+                aria-label={t('share.to_whatsapp', 'Share to WhatsApp')}
                 className="grid size-9 place-items-center rounded-full bg-[#25D366] text-white"
               >
                 <svg viewBox="0 0 24 24" className="size-4 fill-current">
@@ -209,7 +211,7 @@ export function SendPostDialog({
                   <Input
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder="Search people"
+                    placeholder={t('share.search_people', 'Search people')}
                     onFocus={() => setTyping(true)}
                     onBlur={() => setTyping(false)}
                     className="rounded-full bg-muted pl-9"
@@ -272,7 +274,7 @@ export function SendPostDialog({
                     <Input
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="Add a message"
+                      placeholder={t('share.add_message', 'Add a message')}
                       onFocus={() => setTyping(true)}
                       onBlur={() => setTyping(false)}
                       onKeyDown={(e) => e.key === 'Enter' && send()}
@@ -281,7 +283,7 @@ export function SendPostDialog({
                     <button
                       onClick={send}
                       disabled={!selected.length || sending}
-                      aria-label="Send"
+                      aria-label={t('share.send', 'Send')}
                       className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
                     >
                       {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}

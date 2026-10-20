@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { CodeEditorModal, CodeSnippetPreview, CodeSnippetData } from './CodeSnippet';
 import { MentionInput } from './MentionInput';
 import { motion } from 'framer-motion';
@@ -14,6 +15,7 @@ interface PostCreationModalProps {
 }
 
 export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const { addPost } = usePostDistribution();
   const [content, setContent] = useState('');
@@ -130,7 +132,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
           >
             <X className="w-5 h-5" />
           </button>
-          <span className="text-sm text-muted-foreground">Drafts</span>
+          <span className="text-sm text-muted-foreground">{t('compose.drafts', 'Drafts')}</span>
         </div>
 
         {/* Content */}
@@ -147,7 +149,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                 <MentionInput
                   value={content}
                   onChange={setContent}
-                  placeholder="What's Going on?"
+                  placeholder={t('compose.whats_going_on', "What's Going on?")}
                   className="min-h-[120px] border-none p-0 text-xl placeholder:text-muted-foreground focus-visible:ring-0 bg-transparent"
                   style={{ caretColor: '#3b82f6', outline: 'none', fontSize: '20px', lineHeight: '1.5' }}
                   minHeight={120}
@@ -158,7 +160,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
               {/* Who Can Reply */}
               <div className="flex items-center gap-2 p-3 bg-muted/30 rounded-lg border border-border">
                 <Globe className="w-4 h-4 text-primary" />
-                <span className="text-sm font-medium">Who can reply:</span>
+                <span className="text-sm font-medium">{t('compose.who_can_reply', 'Who can reply:')}</span>
                 <Select value={whoCanReply} onValueChange={setWhoCanReply}>
                   <SelectTrigger className="w-auto border-none bg-transparent h-auto p-0 focus:ring-0 font-semibold text-primary">
                     <SelectValue />
@@ -167,19 +169,19 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <SelectItem value="everyone">
                       <div className="flex items-center gap-2">
                         <Globe className="w-4 h-4" />
-                        <span>Everyone</span>
+                        <span>{t('compose.everyone', 'Everyone')}</span>
                       </div>
                     </SelectItem>
                     <SelectItem value="followers">
                       <div className="flex items-center gap-2">
                         <Users className="w-4 h-4" />
-                        <span>People you follow</span>
+                        <span>{t('compose.people_you_follow', 'People you follow')}</span>
                       </div>
                     </SelectItem>
                     <SelectItem value="mentioned">
                       <div className="flex items-center gap-2">
                         <UserPlus className="w-4 h-4" />
-                        <span>Only people you mention</span>
+                        <span>{t('compose.only_mentioned', 'Only people you mention')}</span>
                       </div>
                     </SelectItem>
                   </SelectContent>
@@ -214,7 +216,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Photo"
+                    title={t('compose.photo', 'Photo')}
                   >
                     <Image className="w-5 h-5" />
                   </button>
@@ -229,7 +231,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   {/* GIF */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="GIF"
+                    title={t('compose.gif', 'GIF')}
                   >
                     <FileImage className="w-5 h-5" />
                   </button>
@@ -237,7 +239,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   {/* Poll */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Poll"
+                    title={t('compose.poll', 'Poll')}
                   >
                     <BarChart3 className="w-5 h-5" />
                   </button>
@@ -245,7 +247,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   {/* Emoji */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Emoji"
+                    title={t('compose.emoji', 'Emoji')}
                   >
                     <Smile className="w-5 h-5" />
                   </button>
@@ -253,7 +255,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   {/* Schedule */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Schedule"
+                    title={t('compose.schedule', 'Schedule')}
                   >
                     <Calendar className="w-5 h-5" />
                   </button>
@@ -261,7 +263,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   {/* Location */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Location"
+                    title={t('compose.location', 'Location')}
                   >
                     <MapPin className="w-5 h-5" />
                   </button>
@@ -270,7 +272,7 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   <button
                     onClick={() => setShowCodeEditor(true)}
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
-                    title="Add code snippet"
+                    title={t('compose.code_snippet', 'Add code snippet')}
                     style={{ fontSize: 13, fontFamily: 'monospace', fontWeight: 700 }}
                   >
                     &lt;/&gt;

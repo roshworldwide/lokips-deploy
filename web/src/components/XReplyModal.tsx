@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Globe, BarChart3, Calendar, MapPin, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -52,6 +53,7 @@ interface XReplyModalProps {
 }
 
 export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModalProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [replyContent, setReplyContent] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -305,7 +307,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
               size="sm"
               onClick={onClose}
               className="h-8 w-8 p-0 hover:bg-muted rounded-full"
-              aria-label="Close"
+              aria-label={t('common.close', 'Close')}
             >
               <X className="w-5 h-5" />
             </Button>
@@ -380,7 +382,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     ref={textareaRef}
                     value={replyContent}
                     onChange={(e) => setReplyContent(e.target.value)}
-                    placeholder="Post your reply"
+                    placeholder={t('reply.placeholder', 'Post your reply')}
                     className="w-full text-[15px] bg-transparent border-none outline-none resize-none placeholder:text-muted-foreground/60 min-h-[60px] max-h-[300px]"
                     style={{ fieldSizing: 'content' } as any}
                   />
@@ -499,7 +501,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     type="button"
                     onClick={() => removeThreadPart(index)}
                     className="p-2 h-9 text-muted-foreground hover:text-destructive"
-                    aria-label="Remove reply from thread"
+                    aria-label={t('reply.remove_from_thread', 'Remove reply from thread')}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -565,8 +567,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     'p-2 rounded-full hover:bg-primary/10 transition-colors',
                     showPoll && 'bg-primary/10',
                   )}
-                  title="Add a poll"
-                  aria-label="Add poll"
+                  title={t('reply.add_poll', 'Add a poll')}
+                  aria-label={t('reply.add_poll', 'Add a poll')}
                 >
                   <BarChart3 className="w-5 h-5 text-primary" />
                 </button>
@@ -575,8 +577,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 <button
                   onClick={() => setShowSchedule(!showSchedule)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
-                  title="Schedule"
-                  aria-label="Schedule reply"
+                  title={t('compose.schedule', 'Schedule')}
+                  aria-label={t('reply.schedule', 'Schedule reply')}
                 >
                   <Calendar className="w-5 h-5 text-primary" />
                 </button>
@@ -585,8 +587,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 <button
                   onClick={() => setShowLocation(!showLocation)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
-                  title="Add location"
-                  aria-label="Add location"
+                  title={t('compose.add_location', 'Add location')}
+                  aria-label={t('compose.add_location', 'Add location')}
                 >
                   <MapPin className="w-5 h-5 text-primary" />
                 </button>
@@ -664,14 +666,14 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
           {showLocation && (
             <div className="absolute bottom-16 left-4 right-4 bg-background border border-border rounded-xl shadow-2xl p-4">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold">Add location</h3>
+                <h3 className="font-semibold">{t('compose.add_location', 'Add location')}</h3>
                 <button onClick={() => setShowLocation(false)}>
                   <X className="w-5 h-5" />
                 </button>
               </div>
               <input
                 type="text"
-                placeholder="Search locations..."
+                placeholder={t('compose.search_locations', 'Search locations...')}
                 value={locationQuery}
                 onChange={(e) => searchLocations(e.target.value)}
                 className="w-full px-3 py-2 bg-muted rounded-lg mb-3 outline-none"
@@ -694,14 +696,14 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
           {showSchedule && (
             <div className="absolute bottom-16 left-4 right-4 bg-background border border-border rounded-xl shadow-2xl p-4">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold">Schedule reply</h3>
+                <h3 className="font-semibold">{t('reply.schedule', 'Schedule reply')}</h3>
                 <button onClick={() => setShowSchedule(false)}>
                   <X className="w-5 h-5" />
                 </button>
               </div>
               <div className="space-y-3">
                 <div>
-                  <label className="text-sm text-muted-foreground mb-1 block">Date</label>
+                  <label className="text-sm text-muted-foreground mb-1 block">{t('common.date', 'Date')}</label>
                   <input
                     type="date"
                     min={new Date().toISOString().split('T')[0]}
@@ -710,7 +712,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   />
                 </div>
                 <div>
-                  <label className="text-sm text-muted-foreground mb-1 block">Time</label>
+                  <label className="text-sm text-muted-foreground mb-1 block">{t('common.time', 'Time')}</label>
                   <input
                     type="time"
                     value={scheduledTime}
