@@ -8,8 +8,11 @@ implements it).
 
 ## 1. How lokips.com is served today
 
-**Answer: Vercel — and it is currently switched off.** Not Netlify, whatever
-`web/netlify.toml` and `context/web.md` imply.
+**Decided 2026-10-20: Netlify.** The renderer is being built for a Netlify
+Function.
+
+**But today lokips.com is still served by Vercel, and it is switched off.**
+Not Netlify, whatever `web/netlify.toml` and `context/web.md` imply.
 
 ```
 $ curl -sI https://lokips.com/
@@ -42,28 +45,29 @@ every day it stays up costs indexed pages we are about to spend weeks trying to
 win. **Fix hosting first.** Submitting a sitemap (section 8) while the site
 returns 402 would be actively harmful.
 
-### Where the renderer should run, once hosting is settled
+### Where the renderer runs
 
-Section 5.1's table has no Netlify row. It does not need a hosting move:
+Section 5.1's table has no Netlify row. It does not need one: Netlify runs the
+renderer with no hosting move.
 
-| If lokips.com ends up on | Renderer | How requests reach it |
-|---|---|---|
-| **Netlify** (where the repo already points) | **Netlify Function**, Node 20, `web/netlify/functions/render.ts` | Replace the SPA fallback in `netlify.toml` — `/* → /index.html 200` becomes `/* → /.netlify/functions/render 200`, with the asset rules kept above it so real files in `dist/` still win |
-| Vercel (status quo, once re-enabled) | Vercel Function `api/render.ts` (Node runtime) | Section 5.7 |
-| S3 + CloudFront | Node 20 Lambda + Function URL | Section 5.1.1 |
+- **Function:** `web/netlify/functions/render.mts`, Node 20.
+- **Routing:** the SPA fallback in `netlify.toml` changes from
+  `/* -> /index.html  200` to `/* -> /.netlify/functions/render  200`, with the
+  asset rules kept above it so real files in `dist/` still win. **That fallback
+  is the bug in section 1** — it is why `/profile/{handle}` returns homepage
+  HTML — so the renderer must replace it, not sit behind it.
+- **Caching:** Netlify honours `Cache-Control` with `s-maxage` and
+  `stale-while-revalidate` on its CDN, which is what section 5.4 needs. Use
+  `Netlify-CDN-Cache-Control` where the browser and the CDN should differ.
+- **Template:** section 5.6 step 2 still applies — copy `dist/index.html` into
+  the function bundle as `template.html` via `included_files`, so a warm
+  function never serves a template naming deleted asset hashes.
+- **CSP:** `script-src 'self' 'unsafe-inline'` already permits the section 5.8
+  preload script. `connect-src` needs no change, because the renderer calls the
+  SEO API server-side, not from the browser.
 
-Netlify is the cheaper path: the build config, headers and env are already
-written and committed. Two things to carry over from section 5.1.1 whichever we
-pick:
-
-- **The SPA fallback is the bug in section 1.** `netlify.toml` currently has
-  `/* → /index.html` with `status = 200`, which is exactly why
-  `/profile/{handle}` returns homepage HTML. The renderer replaces that rule; it
-  must not sit behind it.
-- **The CSP will need a line.** `script-src 'self' 'unsafe-inline'` already
-  permits the section 5.8 preload script, but `connect-src` lists only
-  `api.lokips.com` — fine, since the renderer calls the SEO API server-side, not
-  from the browser.
+Sitemaps (section 8) get their own redirect rules to the same function, above
+the catch-all.
 
 ## 2. What is implemented
 
@@ -71,7 +75,11 @@ pick:
 |---|---|---|
 | 0 — drop the hard-coded canonical / `og:url` | **done** | `web/index.html` |
 | 8 — how the site is served | **done** | this file |
-| 9–17 | not started | — |
+| 9 — path URLs, `#/` redirect, Vite `base` | **done** | `web/src/main.tsx`; Vite `base` already defaults to `/` |
+| 10 — `src/routes.ts`, the one route list | **done** | `web/src/routes.ts` + `routes.test.ts` |
+| 11 — shared SEO module (escaping, truncation, linkify) | **done** | `web/src/seo/escape.ts` + `escape.test.ts` |
+| 11 — meta builders (`headHtml`, per-page `*Meta`) | not started | needs the section 10.3 API shape first |
+| 12–17 | not started | — |
 
 ### Step 0 (done)
 
@@ -99,14 +107,118 @@ renderer, so they land with it.
 
 ## 3. Routes, templates and visibility
 
-To be filled in as the templates land (task 17). One row per route: canonical
-URL, template (section 6.x), visibility rule (section 4 / `src/routes.ts`), and
-the file that implements it.
+`web/src/routes.ts` is the single list. `routes.test.ts` fails if `App.tsx`
+routes a path the list doesn't know, because the renderer answers 404 for
+anything unlisted.
 
-## 4. Open questions for Bapu
+### The spec's URLs vs this app's
 
-- **Hosting:** finish the Netlify move, or re-enable Vercel and stay? This
-  decides where the renderer goes and should be answered before step 12.
+Section 3.1 says keep a path the app already has; add new ones only where none
+exists. Four of the spec's illustrative URLs don't match this app, and the app
+wins:
+
+| Spec | This app | Why |
+|---|---|---|
+| `/web-network` | `/ai-network` | `ROUTE_PATHS.AI_NETWORK`; `/marketplace` already redirects to it |
+| `/tools/{toolSlug}` | `/tool/{id}` | `ROUTE_PATHS.TOOL_DETAIL`. Tools are addressed by id — there is no slug column, so `/tools/category/{slug}` has nothing to build on either |
+| `/clip/{clipId}` | `/post/{postId}` | Clips **are** posts. Section 3.1 explicitly allows this: use the clip template when the post is a clip |
+| `/opinions/{topicId}/{slug}` | `/opinions/{slug}` | `pages/Opinions.tsx` resolves a topic by slug alone, and slugs are letters/digits only so they can't collide with `my-opinions` or `new-topic` |
+
+### Public, but with no app page yet
+
+`/hashtag/{tag}` and `/trending` are in the spec's P1 list and have **no route
+in this app** — hashtag search lives on `/search` (which is noindex) and
+trending is a sidebar widget. They sit in `PLANNED_ROUTES`, not
+`PUBLIC_ROUTES`, deliberately: listing a route the app can't render would have
+the renderer serve good HTML that React then replaces with a 404, which is
+worse than not being indexed. Each needs an app page before it moves up.
+
+### `/social` duplicates `/`
+
+Both render `Social`. `/social` stays indexable because it is shared in the
+wild, but its template must set `canonical` to `/`, not to itself.
+
+### The real handle rule
+
+`usernameRegex` in `backend/src/routes/auth.routes.ts` is
+`/^[a-z][a-z0-9_]{2,19}$/` — lowercase, must start with a letter, 3–20
+characters, underscores, **no dots**. The spec sketch's `[A-Za-z0-9_.]{1,30}`
+would accept `/profile/a`, `/profile/John.Doe` and 30-character handles that
+cannot exist, so the renderer would spend an SEO API call before 404ing.
+`routes.ts` uses the real rule.
+
+Two consequences:
+- Canonical handle casing is **lowercase** (the signup schema calls
+  `.toLowerCase()` before validating), so `canonicalHandleCase` lowercases.
+- Section 5.1.1's worry about a handle like `john.doe` being mistaken for a
+  file does not apply here.
+
+## 4. The phone gate blocks Googlebot
+
+**This is the biggest single SEO blocker in the codebase, and the spec does not
+mention it.**
+
+`web/src/main.tsx` calls `enforceMobileGate()` before React mounts. It
+classifies the user agent with `detectPhone` (`web/lib/mobile/device.ts`) and,
+for a phone, does `window.location.replace()` to the App Store or Google Play.
+The web app is desktop/tablet only by design.
+
+The Android pattern is `/Android.*Mobile/i`. Googlebot's smartphone user agent
+is:
+
+```
+Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36
+(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36
+(compatible; Googlebot/2.1; +http://www.google.com/bot.html)
+```
+
+It contains `Android` and `Mobile`, so **it matches**. Verified against the
+live regexes; bingbot's mobile UA matches too. Link-preview bots (WhatsApp,
+Twitterbot, facebookexternalhit) do not.
+
+Google is **mobile-first**: the smartphone crawler is the primary crawler for
+effectively all sites. Googlebot runs JavaScript, so it executes the gate and
+follows the redirect. The result is that every Lokips URL answers Googlebot
+with an off-site redirect to the Play Store, and Google cannot index any of
+it — no renderer, template or sitemap changes that.
+
+Google's own guidance is explicit that redirecting smartphone users to an app
+store instead of the requested content is a mobile-usability fault.
+
+### Options
+
+1. **Exempt crawlers from the gate** — smallest change: return early from
+   `detectPhone` (or `enforceMobileGate`) for known crawler UAs. Note this
+   *is* user-agent detection, which section 5 forbids for *rendering*; it is
+   different in kind here, because it makes the bot's experience match the
+   desktop visitor's rather than giving the bot special content. No cloaking:
+   the HTML served is identical.
+2. **Serve the web app to phones** and drop the gate. Best for SEO — the
+   crawler sees what a human on a phone sees — but a product decision, and the
+   app is explicitly desktop/tablet-only today.
+3. **Keep the gate, accept that Lokips cannot rank.** Then most of this spec is
+   not worth building.
+
+Option 1 unblocks the work without changing the product. It needs Bapu's
+decision either way, and it should land **before** step 12: there is no point
+rendering perfect HTML for a crawler that is redirected away before reading it.
+
+The same check lives twice (`web/lib/mobile/device.ts` is shared by
+`middleware.ts` and `src/lib/mobileGate.ts`), so the fix belongs in
+`detectPhone` to cover both. The Vercel middleware is dormant on Netlify, but
+it would reintroduce the bug server-side if Vercel ever came back.
+
+## 5. Open questions for Bapu
+
+In rough order of how much they block:
+
+1. **Clear the 402.** lokips.com answers `402 Payment Required` to every
+   request, Googlebot included. Nothing else here matters until it serves.
+   (Hosting target is settled: Netlify.)
+2. **The phone gate** (section 4). Decide option 1, 2 or 3. Until then no page
+   can be indexed, whatever the renderer does.
+3. **Profiles and Opinions behind the login wall** (below).
+
 - **Profiles and Opinions are currently behind the login wall again.**
   `web/src/lib/publicRoutes.ts` lists neither as public, so a logged-out visitor
   cannot read them. Profiles are the spec's #1 SEO opportunity (section 1) and
