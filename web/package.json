@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.netlify.json",
     "test": "vitest run",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && npm run check:seo",
     "build:dev": "VITE_ENABLE_ROUTE_MESSAGING=true vite build --mode development --sourcemap",
     "build:map": "VITE_ENABLE_ROUTE_MESSAGING=true vite build --sourcemap",
     "lint": "eslint .",
@@ -15,7 +15,8 @@
     "preview:dev": "npm run build:dev && npm run preview",
     "test:edge-functions": "cd ../supabase/edge_function && deno task test",
     "seed": "cd ../backend && npm run seed",
-    "backend": "cd ../backend && npm run dev"
+    "backend": "cd ../backend && npm run dev",
+    "check:seo": "node scripts/check-seo-template.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

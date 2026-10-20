@@ -37,6 +37,39 @@ loudly rather than silently calling localhost.
 | `src/hooks/` | 19 hooks |
 | `src/data/` | Static taxonomies (countries, industries, companies) |
 
+## SEO: the page renderer
+
+**Since 2026-10-20 the SPA fallback is gone.** `public/_redirects` sends every
+request to `netlify/functions/render.mts`, which fetches the page's public data
+from the backend `/v1/seo/*` API, fills the head and a readable copy of the
+content into the built `index.html`, and returns it with the right status. React
+then boots and replaces `#root` exactly as before.
+
+Before this, `/* -> /index.html 200` returned the homepage HTML for every path,
+canonical included, so Google folded every URL into the homepage and link-preview
+bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](../docs/seo.md).
+
+- `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
+  routes a path it does not know, because the renderer 404s anything unlisted.
+- `src/seo/` is shared by the renderer and the app: `escape.ts` (escaping,
+  grapheme truncation, linkify), `meta.ts` (per-page meta + `headHtml`),
+  `home.ts` (the constants `index.html` and `homeMeta()` both build from).
+- `index.html` carries five markers the renderer slices on. `npm run build`
+  runs `scripts/check-seo-template.mjs`, which fails the build if one is
+  missing, if a hard-coded `canonical`/`og:url`/`robots` creeps back in, or if
+  the home title drifts from `src/seo/home.ts`.
+- `npm run typecheck` now runs two projects: `tsconfig.app.json` (src) and
+  `tsconfig.netlify.json` (the renderer). The app config only includes `src/`,
+  so without the second the function would never be typechecked.
+- Netlify env vars, server-side only, never `VITE_`-prefixed: `SEO_API_URL`,
+  `SEO_API_KEY`.
+
+**The phone gate must never fire for a crawler.** `detectPhone`
+(`lib/mobile/device.ts`) redirects phone UAs to the app stores, and Googlebot's
+smartphone UA contains both `Android` and `Mobile`, so it was being redirected
+to Google Play — which alone made the whole site unindexable. `isCrawler` now
+exempts crawlers. Don't remove that without reading docs/seo.md section 4.
+
 ## Routing
 
 `BrowserRouter` — **not** HashRouter, whatever the root `README.md` says

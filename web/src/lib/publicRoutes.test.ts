@@ -28,9 +28,15 @@ describe('which routes a signed-out visitor may open', () => {
     }
   });
 
-  it('gates profiles and Opinions behind sign-in', () => {
+  /**
+   * Reopened 2026-10-20 for SEO. Google reads what the APP renders, not only
+   * the renderer's first response (spec section 9.6), so a profile behind the
+   * login wall cannot rank however good the server HTML is — and profiles are
+   * the spec's top opportunity. Actions on these pages are still gated, by
+   * `requireAuth`; only reading is open.
+   */
+  it('opens profiles and Opinions to signed-out visitors', () => {
     for (const path of [
-      '/profile',
       '/profile/arjun',
       '/profile/arjun/followers-following',
       '/followers/arjun',
@@ -40,8 +46,14 @@ describe('which routes a signed-out visitor may open', () => {
       '/opinions/climate/op-9',
       '/opinions/my-opinions',
     ]) {
-      expect(isPublicPath(path), path).toBe(false);
+      expect(isPublicPath(path), path).toBe(true);
     }
+  });
+
+  it('still gates the bare /profile, which means "my own profile"', () => {
+    // ProfileRedirect resolves the signed-in user's own handle, so it needs a
+    // session. /profile/:username is public above.
+    expect(isPublicPath('/profile')).toBe(false);
   });
 
   it('keeps the per-account pages gated', () => {

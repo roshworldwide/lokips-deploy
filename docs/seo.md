@@ -75,11 +75,37 @@ the catch-all.
 |---|---|---|
 | 0 — drop the hard-coded canonical / `og:url` | **done** | `web/index.html` |
 | 8 — how the site is served | **done** | this file |
-| 9 — path URLs, `#/` redirect, Vite `base` | **done** | `web/src/main.tsx`; Vite `base` already defaults to `/` |
-| 10 — `src/routes.ts`, the one route list | **done** | `web/src/routes.ts` + `routes.test.ts` |
-| 11 — shared SEO module (escaping, truncation, linkify) | **done** | `web/src/seo/escape.ts` + `escape.test.ts` |
-| 11 — meta builders (`headHtml`, per-page `*Meta`) | not started | needs the section 10.3 API shape first |
-| 12–17 | not started | — |
+| 9 — path URLs, `#/` redirect, Vite `base` | **done** | `web/src/main.tsx` |
+| 9.2 — template markers | **done** | `web/index.html`, gated by `web/scripts/check-seo-template.mjs` |
+| 10 — `src/routes.ts`, the one route list | **done** | `web/src/routes.ts` |
+| 11 — shared SEO module | **done** | `web/src/seo/{escape,meta,home}.ts` |
+| 12 — the renderer | **done** | `web/netlify/functions/render.mts` + `render-body.mjs` |
+| 13 — `robots.txt` | **done** | `web/public/robots.txt` |
+| 13 — sitemap routes | **done** (proxy) | `render.mts`; needs the backend to serve them |
+| — phone gate unblocked for crawlers | **done** | `web/lib/mobile/device.ts` |
+| — profiles and Opinions reopened | **done** | `web/src/lib/publicRoutes.ts` |
+| Part A (1–7): backend migration, visibility rules, SEO API, sitemap API | **not started** | backend repo |
+| 9.4 — `usePageMeta` on in-app navigation | not started | — |
+| 9.10 — "Show my profile in search engines" setting | not started | needs `search_visible` (Part A) |
+| 15 — Search Console / Bing | Bapu | needs his Google and Microsoft accounts |
+
+**The renderer is live in code but has no data yet.** Part A — the backend
+`/v1/seo/*` API — does not exist, so every data-backed page currently takes the
+fallback path: 503 with `Retry-After` for a profile or post, and the real
+homepage copy for `/`. That is deliberate (a temporary failure must never
+produce `noindex`), but nothing can actually be indexed until Part A lands.
+
+### What to set in Netlify
+
+Site configuration → Environment variables:
+
+| Variable | Value |
+|---|---|
+| `SEO_API_URL` | `https://api.lokips.com` |
+| `SEO_API_KEY` | the backend's `X-SEO-Key` value |
+
+Neither may ever take a `VITE_` prefix — that bakes the key into the browser
+bundle. With them unset the renderer still serves the app, with a generic head.
 
 ### Step 0 (done)
 
@@ -133,6 +159,29 @@ trending is a sidebar widget. They sit in `PLANNED_ROUTES`, not
 the renderer serve good HTML that React then replaces with a 404, which is
 worse than not being indexed. Each needs an app page before it moves up.
 
+### How requests reach the renderer
+
+`public/_redirects` (which Netlify reads **before** `netlify.toml`, first match
+wins):
+
+```
+/sitemap.xml   /.netlify/functions/render  200
+/sitemaps/*    /.netlify/functions/render  200
+/*             /.netlify/functions/render  200
+```
+
+The SPA fallback that used to be in **both** `public/_redirects` and
+`netlify.toml` is gone from both. Having it in two places was easy to miss:
+removing it from `netlify.toml` alone would have changed nothing, because
+`_redirects` wins.
+
+Real files in `dist/` still beat a 200-rewrite, so `/assets/...` and
+`/favicon.ico` are served statically with no rule. The renderer also declares
+`excludedPath` for them, which is the belt to that braces.
+
+Sitemap paths come first so they can never be answered with HTML — HTML in a
+sitemap slot makes Search Console reject the whole submission.
+
 ### `/social` duplicates `/`
 
 Both render `Social`. `/social` stays indexable because it is shared in the
@@ -153,10 +202,10 @@ Two consequences:
 - Section 5.1.1's worry about a handle like `john.doe` being mistaken for a
   file does not apply here.
 
-## 4. The phone gate blocks Googlebot
+## 4. The phone gate blocked Googlebot (fixed)
 
-**This is the biggest single SEO blocker in the codebase, and the spec does not
-mention it.**
+**Fixed 2026-10-20.** It was the biggest single SEO blocker in the codebase,
+and the spec does not mention it.
 
 `web/src/main.tsx` calls `enforceMobileGate()` before React mounts. It
 classifies the user agent with `detectPhone` (`web/lib/mobile/device.ts`) and,
@@ -185,44 +234,60 @@ it — no renderer, template or sitemap changes that.
 Google's own guidance is explicit that redirecting smartphone users to an app
 store instead of the requested content is a mobile-usability fault.
 
-### Options
+### The fix
 
-1. **Exempt crawlers from the gate** — smallest change: return early from
-   `detectPhone` (or `enforceMobileGate`) for known crawler UAs. Note this
-   *is* user-agent detection, which section 5 forbids for *rendering*; it is
-   different in kind here, because it makes the bot's experience match the
-   desktop visitor's rather than giving the bot special content. No cloaking:
-   the HTML served is identical.
-2. **Serve the web app to phones** and drop the gate. Best for SEO — the
-   crawler sees what a human on a phone sees — but a product decision, and the
-   app is explicitly desktop/tablet-only today.
-3. **Keep the gate, accept that Lokips cannot rank.** Then most of this spec is
-   not worth building.
+`detectPhone` now returns null for a known crawler (`isCrawler` in
+`web/lib/mobile/device.ts`), so the gate never fires for one. Both halves of
+the gate share that module — `middleware.ts` and `src/lib/mobileGate.ts` — so
+one change covers both, and the dormant Vercel middleware cannot reintroduce
+the bug server-side if Vercel ever comes back.
 
-Option 1 unblocks the work without changing the product. It needs Bapu's
-decision either way, and it should land **before** step 12: there is no point
-rendering perfect HTML for a crawler that is redirected away before reading it.
+This is **not** cloaking, and not the user-agent bot detection section 5
+forbids. That rule is about serving bots *different content*; here the HTML is
+byte-identical to a desktop visitor's and all the change does is decline to
+redirect the crawler away from it.
 
-The same check lives twice (`web/lib/mobile/device.ts` is shared by
-`middleware.ts` and `src/lib/mobileGate.ts`), so the fix belongs in
-`detectPhone` to cover both. The Vercel middleware is dormant on Netlify, but
-it would reintroduce the bug server-side if Vercel ever came back.
+The crawler list is explicit rather than a `/bot/i` match: some real phone UAs
+contain "bot" inside a build token, and a false positive would hand a phone
+user the desktop app. Covered: Googlebot and its variants, bingbot, Applebot,
+DuckDuckBot, Yandex, Baidu, the AI search crawlers, and the link-preview
+fetchers (which never matched the phone patterns anyway, but are listed so a
+future pattern change cannot start gating them).
+
+`src/lib/mobileGate.test.ts` asserts Googlebot-smartphone is not gated and
+that a real iPhone and Android phone still are.
+
+Two product options remain open, and neither is needed for indexing now:
+serving the web app to phones instead of redirecting (best for SEO, since the
+crawler would see exactly what a human sees), or leaving the gate as is for
+humans, which is what we have done.
 
 ## 5. Open questions for Bapu
 
 In rough order of how much they block:
 
-1. **Clear the 402.** lokips.com answers `402 Payment Required` to every
-   request, Googlebot included. Nothing else here matters until it serves.
-   (Hosting target is settled: Netlify.)
-2. **The phone gate** (section 4). Decide option 1, 2 or 3. Until then no page
-   can be indexed, whatever the renderer does.
-3. **Profiles and Opinions behind the login wall** (below).
+1. **Clear the 402 and finish the Netlify cutover.** lokips.com answers `402
+   Payment Required` to every request, Googlebot included. Nothing in this file
+   matters until it serves. The repo is ready for Netlify; DNS still points at
+   Vercel.
+2. **Set `SEO_API_URL` and `SEO_API_KEY`** in the Netlify UI (see section 2).
+   Without them the renderer serves a generic head and no page can be indexed.
+3. **Part A, the backend.** The renderer is built and tested but has nothing to
+   render: `/v1/seo/*` does not exist yet. Until it does, a profile or post
+   answers 503 and only the homepage has real content.
+4. **Decide on `/hashtag/{tag}` and `/trending`.** Both are in the spec's P1
+   list and have no app page. They stay out of `PUBLIC_ROUTES` until they do.
+5. **Does Lokips have an official X handle?** `TWITTER_SITE` in
+   `src/seo/home.ts` is null, so `twitter:site` is omitted. A wrong handle
+   would credit every shared Lokips link to someone else's account, so it is
+   better left out than guessed. Same for the Instagram, LinkedIn and YouTube
+   URLs in `ORG_SAME_AS` — a wrong `sameAs` merges the Lokips entity with
+   another in Google's knowledge graph.
+6. **Confirm the legal name.** `ORG_LEGAL_NAME` is "Lenn Chartered Private
+   Limited", taken from the spec's section 6.1 example. It goes into the
+   Organization structured data on the homepage, so it should be right.
 
-- **Profiles and Opinions are currently behind the login wall again.**
-  `web/src/lib/publicRoutes.ts` lists neither as public, so a logged-out visitor
-  cannot read them. Profiles are the spec's #1 SEO opportunity (section 1) and
-  Opinions topic pages are meant to be indexed (decision 2.4). The renderer
-  serves its own HTML and so would still work, but section 9.6 requires the app
-  itself to show public content to logged-out visitors — Google reads what the
-  app renders, not only the first response. These two have to agree.
+Settled on 2026-10-20:
+- Hosting: **Netlify**.
+- Profiles and Opinions: **reopened** to signed-out visitors.
+- SEO API auth: **`SEO_API_KEY` env var**, set in the Netlify UI, never committed.
