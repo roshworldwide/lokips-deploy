@@ -447,6 +447,28 @@ In rough order of how much they block:
 
    **Never point `npm test` at production** — the backend test harness calls
    `resetSchema` in `beforeAll` and would drop the tables.
+
+   Why I could not just run it here: there is no Postgres on this machine and
+   `embedded-postgres` **cannot start on Windows at any version**. Its
+   `postgres -V` prints `16.14
+` and `initdb` compares that byte-for-byte
+   against `...16.14
+`, so the stray `` fails initdb's version check. Verified
+   on 18.4, 16.14 and the copy in `backend/node_modules`, with the package's
+   own `hydrate-symlinks.js` postinstall run by hand. It is a packaging bug, not
+   a configuration one.
+
+   In its place, `backend/test/seo-sql-columns.test.ts` reconstructs the schema
+   from `schema.pg.sql` + every migration + `bots/schema.ts` and asserts that
+   every `alias.column` in the SEO SQL resolves. That catches the ONE class of
+   error that has actually happened here (six times), with no database. It
+   cannot catch a type error, a bad plan or a wrong parameter count — which is
+   why `verify:seo` is still the thing that closes this.
+
+   It was mutation-tested: reintroducing the real `follows.following_id` bug
+   must make it fail. The first version passed, because it only scanned
+   backtick templates and so silently ignored every `.prepare('SELECT ...')`.
+   If you extend that file, mutate it and watch it fail before trusting it.
 4. **Does Lokips have an official X handle?** `TWITTER_SITE` in
    `src/seo/home.ts` is null, so `twitter:site` is omitted. A wrong handle
    would credit every shared Lokips link to someone else's account, so it is
