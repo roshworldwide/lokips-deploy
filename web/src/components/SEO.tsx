@@ -1,94 +1,55 @@
-import { useEffect } from 'react';
+import { usePageMeta } from '@/seo/usePageMeta';
 
 interface SEOProps {
+  /** Page name. " | Lokips" is appended, as the existing call sites expect. */
   title: string;
   description: string;
+  /**
+   * Ignored. Kept so the 16 existing call sites still compile.
+   *
+   * `<meta name="keywords">` has had no effect on Google since 2009 and is a
+   * mild negative signal on some engines. Removing the prop from every caller
+   * would be churn for nothing, so it is accepted and dropped here.
+   */
   keywords?: string;
+  /** Absolute https URL. A relative path is ignored — see below. */
   ogImage?: string;
+  /** Absolute canonical URL. Omit it and no canonical is written. */
   canonical?: string;
 }
 
-export function SEO({
-  title,
-  description,
-  keywords = '',
-  ogImage = '/lokips-logo.jpg',
-  canonical,
-}: SEOProps): null {
-  useEffect(() => {
-    // Clear any existing title and force update
-    document.title = '';
-    
-    // Update document title immediately
-    document.title = `${title} | Lokips`;
-    
-    // Force title update multiple times to override caching
-    setTimeout(() => {
-      document.title = `${title} | Lokips`;
-    }, 0);
-    
-    setTimeout(() => {
-      document.title = `${title} | Lokips`;
-    }, 100);
-    
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState(null, `${title} | Lokips`, window.location.href);
-    }
-
-    // Update or create meta tags
-    const updateMetaTag = (name: string, content: string, property?: boolean) => {
-      const selector = property ? `meta[property="${name}"]` : `meta[name="${name}"]`;
-      let meta = document.querySelector(selector) as HTMLMetaElement;
-      
-      if (!meta) {
-        meta = document.createElement('meta');
-        if (property) {
-          meta.setAttribute('property', name);
-        } else {
-          meta.setAttribute('name', name);
-        }
-        document.head.appendChild(meta);
-      }
-      
-      meta.setAttribute('content', content);
-    };
-
-    // Basic SEO meta tags
-    updateMetaTag('description', description);
-    if (keywords) updateMetaTag('keywords', keywords);
-    
-    // Open Graph meta tags
-    updateMetaTag('og:title', `${title} | Lokips`, true);
-    updateMetaTag('og:description', description, true);
-    updateMetaTag('og:image', ogImage, true);
-    updateMetaTag('og:type', 'website', true);
-    updateMetaTag('og:site_name', 'Lokips', true);
-    
-    // Twitter Card meta tags
-    updateMetaTag('twitter:card', 'summary_large_image');
-    updateMetaTag('twitter:title', `${title} | Lokips`);
-    updateMetaTag('twitter:description', description);
-    updateMetaTag('twitter:image', ogImage);
-    
-    // Canonical URL — defaults to the current path (no query/hash) so pages that
-    // don't pass one explicitly still avoid duplicate-content issues.
-    const canonicalHref = canonical || `${window.location.origin}${window.location.pathname}`;
-    let link = document.querySelector('link[rel="canonical"]') as HTMLLinkElement;
-    if (!link) {
-      link = document.createElement('link');
-      link.setAttribute('rel', 'canonical');
-      document.head.appendChild(link);
-    }
-    link.setAttribute('href', canonicalHref);
-    
-    // Viewport meta tag (ensure it exists)
-    if (!document.querySelector('meta[name="viewport"]')) {
-      const viewport = document.createElement('meta');
-      viewport.setAttribute('name', 'viewport');
-      viewport.setAttribute('content', 'width=device-width, initial-scale=1.0');
-      document.head.appendChild(viewport);
-    }
-  }, [title, description, keywords, ogImage, canonical]);
-
-  return null; // This component doesn't render anything
+/**
+ * Per-page head for in-app navigation.
+ *
+ * **This used to fight the renderer.** The previous implementation ran on
+ * mount — including the first page load — and:
+ *
+ *  - overwrote the server's correct per-page title and description with a
+ *    generic one, which any crawler rendering the DOM would then read;
+ *  - wrote `<link rel="canonical">` defaulting to
+ *    `window.location.origin + pathname`, which put a self-canonical on
+ *    app-only routes and 404s where the renderer deliberately emits none, and
+ *    on non-canonical casings such as `/profile/Bapu`. That is the same class
+ *    of bug as the hard-coded homepage canonical this project started by
+ *    deleting;
+ *  - rewrote `document.title` three times through `setTimeout` and called
+ *    `history.replaceState` for no reason.
+ *
+ * It is now a thin wrapper over `usePageMeta`, which does nothing on the first
+ * page load and never invents a canonical. The props are unchanged so no call
+ * site needed editing.
+ *
+ * For a new public page, prefer `usePageMeta` directly with the builders in
+ * `seo/meta.ts`, so the client and the renderer produce identical values.
+ */
+export function SEO({ title, description, ogImage, canonical }: SEOProps): null {
+  usePageMeta({
+    title: `${title} | Lokips`,
+    description,
+    canonical: canonical ?? null,
+    // A relative og:image is useless to a crawler — it resolves against the
+    // crawler's own base, not ours — so only absolute https URLs are passed on.
+    image: ogImage && /^https:\/\//.test(ogImage) ? ogImage : null,
+  });
+  return null;
 }

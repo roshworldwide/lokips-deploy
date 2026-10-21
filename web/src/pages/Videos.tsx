@@ -1,3 +1,4 @@
+import { usePageMeta } from '@/seo/usePageMeta';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, Share2 } from 'lucide-react';
@@ -874,15 +875,12 @@ export default function Videos() {
   const [, forceRender] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // The tab title (this page has no <SEO>: its history.replaceState would wipe
-  // the router state). Put back on the way out so "Clips" doesn't linger.
-  useEffect(() => {
-    const previous = document.title;
-    document.title = 'Clips | Lokips';
-    return () => {
-      document.title = previous;
-    };
-  }, []);
+  // The tab title. Via usePageMeta rather than document.title directly, so a
+  // direct load of /videos keeps the head the renderer served — setting it here
+  // on mount overwrote the server's title for any crawler reading the DOM.
+  // (The old reason for avoiding <SEO> — its history.replaceState wiping the
+  // router state — no longer applies: that call is gone.)
+  usePageMeta({ title: 'Clips | Lokips' });
 
   // The only source: the server's Clips stream (client spec 2026-09-30) —
   // unwatched clips first, in a random order, never the same account twice

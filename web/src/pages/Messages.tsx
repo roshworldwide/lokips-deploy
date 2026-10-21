@@ -1136,7 +1136,6 @@ export default function MessagesPage() {
         title="Messages"
         description="Direct messages and conversations on Lokips"
         keywords="messages, DM, chat, conversations"
-        canonical={`${window.location.origin}/messages`}
       />
 
       {isMobile ? (

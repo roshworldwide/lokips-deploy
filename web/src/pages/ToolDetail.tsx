@@ -503,7 +503,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         title={tool?.name || 'AI Tool'}
         description={tool?.tagline || 'Discover innovative AI tools and services on Lokips.'}
         keywords={`${tool?.name}, AI tool, ${tool?.category}, artificial intelligence, ${tool?.type}`}
-        canonical={`${window.location.origin}/tool/${id}`}
+        canonical={`https://lokips.com/tool/${id}`}
       />
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">

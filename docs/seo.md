@@ -91,8 +91,9 @@ the catch-all.
 | A5 — sitemap API | **done** | same file, `/seo/sitemaps/*` |
 | A6 — `search_visible` in the settings API | **done** | `users.routes.ts` (`searchVisible`), `serializers.ts` |
 | A7 — media | **already satisfied** | the `onSend` hook in `server.ts` rewrites S3 URLs to `/api/v1/media/<key>`, which is the stable non-expiring URL section 10.6 asks for. No thumbnail or share-size variants exist |
-| 9.4 — `usePageMeta` on in-app navigation | not started | — |
-| 9.10 — "Show my profile in search engines" setting | not started | needs `search_visible` (Part A) |
+| 9.4 — `usePageMeta` on in-app navigation | **done** | `web/src/seo/usePageMeta.ts` |
+| 5.8 — the app reads the preload JSON | **done** (reader) | `web/src/seo/preload.ts`; no page consumes it yet |
+| 9.10 — "Show my profile in search engines" setting | **done** | `Settings.tsx`, `users.routes.ts` |
 | 15 — Search Console / Bing | Bapu | needs his Google and Microsoft accounts |
 
 **Both halves exist now.** The renderer calls `/api/v1/seo/*`, which is built.
@@ -277,7 +278,42 @@ serving the web app to phones instead of redirecting (best for SEO, since the
 crawler would see exactly what a human sees), or leaving the gate as is for
 humans, which is what we have done.
 
-## 5. Open questions for Bapu
+## 5. The app was overwriting the server's head
+
+Found while wiring section 9.4, all fixed on 2026-10-21. Worth recording
+because each one would have quietly undone the renderer, and a reviewer reading
+only the renderer would not see them.
+
+`components/SEO.tsx` ran on mount — **including the first page load** — and:
+
+- overwrote the server's per-page title and description with a generic one,
+  which any crawler rendering the DOM then reads instead;
+- wrote `<link rel="canonical">` defaulting to
+  `window.location.origin + pathname`. That puts a self-canonical on app-only
+  routes and 404 views where the renderer deliberately emits none, and on
+  non-canonical casings like `/profile/Bapu`. Same class of bug as the
+  hard-coded homepage canonical this project began by deleting;
+- rewrote `document.title` three times through `setTimeout`, and called
+  `history.replaceState` for no reason.
+
+It is now a thin wrapper over `usePageMeta`, which **does nothing on the first
+page load** and never invents a canonical. Its props are unchanged, so none of
+the 16 call sites needed editing.
+
+Four more, each its own hazard:
+
+| Where | Was | Now |
+|---|---|---|
+| `Marketplace.tsx` | An effect that **removed** `meta[name=description]`, `og:title` and `og:description` on mount, then dispatched a fake `resize` to "force a re-render of the SEO component" | Deleted. It left `/ai-network` with no description at all for a crawler reading the DOM |
+| `Videos.tsx` | `document.title = 'Clips \| Lokips'` on mount | `usePageMeta`, so a direct load of `/videos` keeps the server's title |
+| `Messages.tsx`, `Settings.tsx` | A canonical on two `noindex, nofollow` routes | Removed. A canonical asks Google to consolidate signals onto a page we have told it to ignore |
+| `ToolDetail.tsx`, `Profile.tsx` share | `window.location.origin` | `https://lokips.com`. On a Netlify **preview deploy** the old code canonicalised the preview to itself, which is how preview domains get indexed, and shared links pointed at a host nobody else can open |
+
+`keywords` is accepted and ignored by `SEO`. `<meta name="keywords">` has done
+nothing for Google since 2009; dropping the prop from every caller would be
+churn, so it is swallowed in one place instead.
+
+## 6. Open questions for Bapu
 
 In rough order of how much they block:
 

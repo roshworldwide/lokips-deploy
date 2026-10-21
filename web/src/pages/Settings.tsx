@@ -545,7 +545,6 @@ export default function Settings() {
         title="Settings & Privacy"
         description="Manage your account settings, privacy preferences, and customize your Lokips experience."
         keywords="settings, privacy, account management, notifications, security, preferences"
-        canonical={`${window.location.origin}/settings`}
       />
 
       {/* Header */}

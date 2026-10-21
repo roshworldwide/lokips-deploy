@@ -64,6 +64,14 @@ bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](.
 - Netlify env vars, server-side only, never `VITE_`-prefixed: `SEO_API_URL`,
   `SEO_API_KEY`.
 
+**`components/SEO.tsx` must not run on the first page load.** It is a wrapper
+over `seo/usePageMeta.ts`, which deliberately no-ops on the landing page
+because the renderer already set the head there, and never invents a canonical
+from `window.location`. It used to do both, which silently undid the renderer —
+see docs/seo.md section 5 for the four other places that were overwriting the
+server's head. `seo/preload.ts` reads the renderer's `#lokips-preload` payload
+so a page can render without refetching.
+
 **The phone gate must never fire for a crawler.** `detectPhone`
 (`lib/mobile/device.ts`) redirects phone UAs to the app stores, and Googlebot's
 smartphone UA contains both `Android` and `Mobile`, so it was being redirected
