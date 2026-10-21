@@ -55,6 +55,7 @@ const PUBLIC_PREFIXES: readonly string[] = [
   '/tool/', // tool detail
   '/post/', // post detail + /post/:id/thread/:replyId
   '/search/', // search results and any future sub-view
+  '/hashtag/', // a tag's hub page
   // Reopened 2026-10-20 for SEO. Google reads what the APP renders, not only
   // the renderer's first response (spec section 9.6), so a profile behind the
   // login wall cannot rank however good the server HTML is. Profiles are the

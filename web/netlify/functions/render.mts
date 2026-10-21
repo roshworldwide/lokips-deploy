@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   genericMeta,
+  hashtagMeta,
   headHtml,
   homeMeta,
   opinionsMeta,
@@ -218,7 +219,14 @@ export function edgeRedirect(path: string): string | null {
  * Redirects never carry the query string (the CDN cache key ignores it).
  */
 function redirectTo(target: string): Res {
-  if (!target.startsWith('/') || target.startsWith('//') || !matchPublicRoute(target)) {
+  // Any KNOWN route, public or app-only — not public only. Accepting only
+  // public routes meant `/messages/` (a trailing slash on an app-only path)
+  // was answered with a hard 404 instead of a 301 to `/messages`, because the
+  // redirect target could not be validated. The open-redirect guard is the
+  // "starts with a single /" check plus "matches a route we actually serve";
+  // app-only routes satisfy both.
+  const known = !!matchPublicRoute(target) || !!matchAppOnlyRoute(target);
+  if (!target.startsWith('/') || target.startsWith('//') || !known) {
     console.warn('seo_bad_redirect', JSON.stringify({ target }));
     return notFound();
   }
@@ -284,6 +292,47 @@ async function seoApi(apiPath: string, timeoutMs = 1500): Promise<SeoResult> {
   }
 }
 
+/**
+ * Real head content for the public pages that have no SEO endpoint.
+ *
+ * These are fixed pages rather than data-backed ones, so this IS their final
+ * meta, not a placeholder. Each gets its own title, description and
+ * self-canonical — without which they served the homepage's title and no
+ * canonical at all, which is the duplicate-content problem the renderer was
+ * built to fix.
+ */
+const STATIC_PAGE_META: Partial<Record<PublicRoute['kind'], (path: string) => PageMeta>> = {
+  videos: () =>
+    staticMeta(
+      '/videos',
+      'Clips — short videos from Indian creators | Lokips',
+      'Watch Clips on Lokips: short vertical videos from creators across India. Follow the voices you like and discover new ones.',
+    ),
+  networkHome: () =>
+    staticMeta(
+      '/ai-network',
+      'Web Network — the AI tools marketplace | Lokips',
+      'Web Network is the AI tools marketplace on Lokips. Discover, review and publish AI tools, APIs and services, and find the right one for your project.',
+    ),
+  opinionsHome: () =>
+    staticMeta(
+      '/opinions',
+      'Opinions — anonymous discussion on L.Topics | Lokips',
+      'Opinions on Lokips: say what you think on any L.Topic, anonymously. Every opinion is pseudonymous and never tied to your account.',
+    ),
+};
+
+/** A `PageMeta` for a fixed page: own title, own description, self-canonical. */
+function staticMeta(path: string, title: string, description: string): PageMeta {
+  const m = genericMeta('index, follow, max-image-preview:large');
+  m.title = title;
+  m.description = description;
+  m.canonical = `${ORIGIN}${path}`;
+  m.og = { ...m.og, 'og:title': title, 'og:description': description, 'og:url': m.canonical };
+  m.twitter = { ...m.twitter, 'twitter:title': title, 'twitter:description': description };
+  return m;
+}
+
 /** Pick the meta builder for a route kind. */
 function metaFor(route: PublicRoute, r: SeoOk<unknown>): PageMeta {
   switch (route.kind) {
@@ -298,6 +347,8 @@ function metaFor(route: PublicRoute, r: SeoOk<unknown>): PageMeta {
       return toolMeta(r as SeoOk<never>);
     case 'opinionsTopic':
       return opinionsMeta(r as SeoOk<never>);
+    case 'hashtag':
+      return hashtagMeta(r as SeoOk<never>);
     default:
       return genericMeta(r.robots);
   }
@@ -367,18 +418,37 @@ export async function render(rawPath: string): Promise<Res> {
   const appOnly = matchAppOnlyRoute(path);
   const hit = matchPublicRoute(path);
 
-  // App-only wins: a path in both lists is one we have deliberately decided
-  // not to index (a reply-as-thread, say).
-  if (appOnly && !hit) {
+  // App-only wins, as the comment always claimed. The old condition was
+  // `appOnly && !hit`, which did the OPPOSITE — a path in both lists fell
+  // through to the public branch. App-only is the deliberate "do not index"
+  // decision, so it has to take precedence over an accidental public match.
+  if (appOnly) {
     return page(200, genericMeta(appOnly.robots), '', null, CACHE.private);
   }
   if (!hit) return notFound();
 
   const { route, m } = hit;
 
-  // A public route whose SEO endpoint does not exist yet: serve the app with a
-  // generic head rather than a wrong one.
+  /**
+   * A public route whose SEO endpoint is not built yet.
+   *
+   * This used to serve `genericMeta(null)` with an EMPTY body — the literal
+   * title "Lokips", the homepage description, no canonical and no content. And
+   * because `usePageMeta` deliberately no-ops on the first page load, the
+   * client never corrected it. So `/videos`, `/ai-network` and `/opinions`
+   * were homepage look-alikes: precisely the problem this renderer exists to
+   * remove, reintroduced three pages at a time.
+   *
+   * Static per-page meta is not a stopgap for these three — they are fixed
+   * pages, not data-backed ones, so a hand-written title, description and
+   * self-canonical is the CORRECT final answer for them. Only their body
+   * content needs an endpoint later.
+   */
   if (!route.api) {
+    const fixed = STATIC_PAGE_META[route.kind];
+    if (fixed) {
+      return page(200, fixed(path), '', null, CACHE.page);
+    }
     return page(200, genericMeta(null), '', null, CACHE.private);
   }
 

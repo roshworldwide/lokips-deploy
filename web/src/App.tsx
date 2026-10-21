@@ -67,6 +67,7 @@ const HelpCentre = lazy(() => import("@/pages/HelpCentre"));
 const ContactSupport = lazy(() => import("@/pages/ContactSupport"));
 const Onboarding = lazy(() => import("@/pages/Onboarding"));
 const HashtagSearch = lazy(() => import("@/pages/HashtagSearch"));
+const HashtagPage = lazy(() => import("@/pages/HashtagPage"));
 const MobileCreatePost = lazy(() => import("@/pages/MobileCreatePost"));
 const Innovation = lazy(() => import("@/pages/Innovation"));
 const CreateCompany = lazy(() => import("@/pages/CreateCompany"));
@@ -328,6 +329,9 @@ const App = () => {
                   <Route path={ROUTE_PATHS.HELP_CENTRE} element={<ProtectedRoute><HelpCentre /></ProtectedRoute>} />
                   <Route path="/contact-support" element={<ProtectedRoute><ContactSupport /></ProtectedRoute>} />
                   <Route path="/search" element={<ProtectedRoute><HashtagSearch /></ProtectedRoute>} />
+                  {/* Public hub page. `linkify` points every #tag at this, so
+                      it must exist or the whole site emits dead links. */}
+                  <Route path="/hashtag/:tag" element={<ProtectedRoute><HashtagPage /></ProtectedRoute>} />
                   <Route path="/mobile/create-post" element={<ProtectedRoute reason="post"><MobileCreatePost /></ProtectedRoute>} />
                   <Route path="/innovation" element={<ProtectedRoute><Innovation /></ProtectedRoute>} />
                   <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />

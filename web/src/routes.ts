@@ -48,6 +48,18 @@ const enc = encodeURIComponent;
  */
 const HANDLE = '[a-z][a-z0-9_]{2,19}';
 
+/**
+ * The same rule, case-insensitively, for MATCHING a request.
+ *
+ * Handles are stored lowercase, so `/profile/bapu` is canonical — but
+ * `/profile/Bapu` is shared in the wild, and a lowercase-only pattern meant
+ * the route simply did not match, so the renderer answered 404 and the SEO
+ * API's casing-canonicalisation never ran. Matching both cases lets the API
+ * return its 301 to the lowercase form, which is the whole point of having
+ * that code.
+ */
+const HANDLE_ANY_CASE = '[A-Za-z][A-Za-z0-9_]{2,19}';
+
 /** Post and tool ids as `lib/paginate.ts` makes them. */
 const ID = '[A-Za-z0-9_-]{1,64}';
 
@@ -63,7 +75,8 @@ export type PublicRouteKind =
   | 'networkHome'
   | 'tool'
   | 'opinionsHome'
-  | 'opinionsTopic';
+  | 'opinionsTopic'
+  | 'hashtag';
 
 export type PublicRoute = {
   kind: PublicRouteKind;
@@ -86,15 +99,25 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   { kind: 'home', path: ROUTE_PATHS.HOME, re: /^\/$/, api: () => '/api/v1/seo/home' },
   /**
    * `/social` renders the same `Social` page as `/`, which is duplicate
-   * content. Its template must set `canonical` to `/` rather than to itself —
-   * see `docs/seo.md`. Left indexable (not app-only) because it is shared in
-   * the wild; the canonical does the deduplicating.
+   * content.
+   *
+   * **It 301s to `/`.** `/api/v1/seo/home` answers `canonicalPath: '/'` for
+   * both, and the renderer redirects whenever the requested path differs from
+   * the canonical one — so a direct load of `/social` never renders, and the
+   * `social` branches of `metaFor` / `renderBody` are unreachable.
+   *
+   * That is the better outcome and is left as is: a 301 consolidates the two
+   * URLs outright, where a self-rendering page plus a cross-canonical only
+   * asks Google to do the same thing and hopes it agrees. The entry stays in
+   * this list so the path is recognised and redirected rather than 404ing.
+   * (An earlier version of this comment claimed it rendered with a canonical
+   * pointing at `/`; it never did.)
    */
   { kind: 'social', path: ROUTE_PATHS.SOCIAL, re: /^\/social$/, api: () => '/api/v1/seo/home' },
   {
     kind: 'profile',
     path: ROUTE_PATHS.PROFILE,
-    re: new RegExp(`^/profile/(${HANDLE})$`),
+    re: new RegExp(`^/profile/(${HANDLE_ANY_CASE})$`),
     api: (m) => `/api/v1/seo/profile/${enc(m[1]!)}`,
   },
   {
@@ -112,6 +135,18 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
     api: (m) => `/api/v1/seo/tool/${enc(m[1]!)}`,
   },
   { kind: 'opinionsHome', path: ROUTE_PATHS.OPINIONS, re: /^\/opinions$/, api: null },
+  /**
+   * Hashtag hub. Unicode-aware on purpose: Hindi and other scripts are
+   * first-class here, so the pattern is letters/marks/digits rather than
+   * `[a-z0-9]`. Lowercased and NFC-normalised by the page and the API, so one
+   * visible tag is one URL.
+   */
+  {
+    kind: 'hashtag',
+    path: '/hashtag/:tag',
+    re: /^\/hashtag\/([\p{L}\p{M}\p{N}_]{1,100})$/u,
+    api: (m) => `/api/v1/seo/hashtag/${enc(m[1]!)}`,
+  },
   {
     kind: 'opinionsTopic',
     path: `${ROUTE_PATHS.OPINIONS}/:slug`,
@@ -136,10 +171,10 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
   // Profile sub-views: thin, and their content belongs to the profile itself.
   {
     path: '/profile/:username/followers-following',
-    re: new RegExp(`^/profile/${HANDLE}/followers-following$`),
+    re: new RegExp(`^/profile/${HANDLE_ANY_CASE}/followers-following$`),
     robots: 'noindex, follow',
   },
-  { path: '/followers/:username', re: new RegExp(`^/followers/${HANDLE}$`), robots: 'noindex, follow' },
+  { path: '/followers/:username', re: new RegExp(`^/followers/${HANDLE_ANY_CASE}$`), robots: 'noindex, follow' },
   // A reply opened as its own thread duplicates the parent post page.
   {
     path: '/post/:postId/thread/:replyId',
@@ -200,7 +235,7 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
   // Redirect-only routes. They 301/302 in the app; the renderer should not
   // treat them as 404.
   { path: ROUTE_PATHS.MARKETPLACE, re: /^\/marketplace$/, robots: 'noindex, follow' },
-  { path: '/u/:username', re: new RegExp(`^/u/${HANDLE}$`), robots: 'noindex, follow' },
+  { path: '/u/:username', re: new RegExp(`^/u/${HANDLE_ANY_CASE}$`), robots: 'noindex, follow' },
   { path: '/auth/login', re: /^\/auth\/login$/, robots: 'noindex, follow' },
   { path: '/auth/signup', re: /^\/auth\/signup$/, robots: 'noindex, follow' },
 ] as const;
@@ -214,7 +249,7 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
  * and an SEO endpoint before it moves up.
  */
 export const PLANNED_ROUTES: readonly { path: string; note: string }[] = [
-  { path: '/hashtag/:tag', note: 'P1. Hashtag search currently lives on /search, which is noindex.' },
+
   { path: '/trending', note: 'P1. No app route; trending is a sidebar widget today.' },
   {
     path: '/tools/category/:slug',

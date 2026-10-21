@@ -142,6 +142,17 @@ const STATEMENTS = [
      FROM posts p JOIN users u ON u.id = p.user_id
     WHERE ${IST('p.created_at', 'YYYY-MM-DD')} = $1 AND ${PUBLIC_TOP} AND ${SITEMAP_USER}
     ORDER BY p.id LIMIT $2`],
+  ['/hashtag/:tag', `SELECT ${POST_COLS}, ${USER_PREFIXED}
+       FROM posts p JOIN users u ON u.id = p.user_id
+      WHERE ${PUBLIC_TOP} AND ${SITEMAP_USER}
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(p.hashtags_json::jsonb) AS t
+                     WHERE lower(t) = $1)
+      ORDER BY p.created_at DESC LIMIT 30`],
+  ['sitemap: hashtags', `SELECT lower(t) AS tag, COUNT(*) AS n, MAX(p.created_at) AS last
+       FROM posts p JOIN users u ON u.id = p.user_id,
+            LATERAL jsonb_array_elements_text(p.hashtags_json::jsonb) AS t
+      WHERE ${PUBLIC_TOP} AND ${SITEMAP_USER} AND p.created_at >= $1
+      GROUP BY lower(t) HAVING COUNT(*) >= 3 ORDER BY n DESC, tag ASC LIMIT $2`],
   ['sitemap: tools', `SELECT id, COALESCE(updated_at, created_at) AS last FROM tools
      WHERE is_published = 1 ORDER BY id LIMIT $1`],
   ['sitemap: opinions', `SELECT t.slug, MAX(o.created_at) AS last FROM ltopics t

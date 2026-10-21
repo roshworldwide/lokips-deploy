@@ -71,10 +71,10 @@ export const m055: Migration = {
         ON posts(created_at, id)
         WHERE deleted_at IS NULL AND scheduled_at IS NULL AND parent_id IS NULL;
 
-      -- Clips get their own bucket in the sitemap index.
-      CREATE INDEX IF NOT EXISTS idx_posts_clips_seo
-        ON posts(created_at, id)
-        WHERE deleted_at IS NULL AND scheduled_at IS NULL AND media_type = 'video';
+      -- No clips index: there is no clips sitemap bucket and no SEO query
+      -- filters on media_type, so an index here would be write amplification
+      -- on the busiest table in the schema for no reader. Add it WITH the
+      -- bucket if clips ever get their own sitemap.
     `);
 
     // Existing rows: NOT NULL DEFAULT 1 already backfilled search_visible, and

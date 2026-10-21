@@ -50,7 +50,14 @@ function mediaTag(media, authorName) {
   const url = safeHttpUrl(m.thumbnailUrl || m.url);
   if (!url) return '';
   const alt = m.alt?.trim() || `Photo posted by ${authorName}`;
-  const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : '';
+  // Coerced to a finite integer rather than interpolated as-is. These are the
+  // only values in the renderer that reached a quoted attribute without going
+  // through escapeHtml; they are numbers today only because an upstream schema
+  // happens to coerce them, and "happens to" is not a guarantee worth relying
+  // on for attribute injection.
+  const w = Number.isFinite(Number(m.width)) ? Math.trunc(Number(m.width)) : 0;
+  const h = Number.isFinite(Number(m.height)) ? Math.trunc(Number(m.height)) : 0;
+  const dims = w > 0 && h > 0 ? ` width="${w}" height="${h}"` : '';
   // fetchpriority high: on a post page this is the largest element, so it is
   // what Largest Contentful Paint measures.
   return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}"${dims} fetchpriority="high">`;
@@ -213,6 +220,24 @@ function toolBody(r) {
 }
 
 /**
+ * A hashtag hub.
+ *
+ * Deliberately a list of real links: this page exists so a crawler can walk
+ * from a tag to every post carrying it. `postArticle` already renders each
+ * post's permalink and author as `<a href>`.
+ */
+function hashtagBody(r) {
+  const d = r.data;
+  const list = Array.isArray(d.posts) ? d.posts : [];
+  return `${SEO_BODY_STYLE}<main class="lk-seo">
+    <h1>#${escapeHtml(d.tag ?? '')}</h1>
+    <p>${num(d.postCount)} post${d.postCount === 1 ? '' : 's'} on Lokips.</p>
+    ${list.map((p) => postArticle(p)).join('')}
+    <p><a href="/social">See more on the Lokips feed</a></p>
+  </main>`;
+}
+
+/**
  * An Opinions topic.
  *
  * Every opinion renders as "Anonymous" with a date only — never the anonymous
@@ -261,6 +286,8 @@ export function renderBody(kind, r, { HOME_BODY = '' } = {}) {
         return postBody(r);
       case 'tool':
         return toolBody(r);
+      case 'hashtag':
+        return hashtagBody(r);
       case 'opinionsTopic':
         return opinionsBody(r);
       default:

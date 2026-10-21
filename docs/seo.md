@@ -81,7 +81,9 @@ the catch-all.
 | 11 — shared SEO module | **done** | `web/src/seo/{escape,meta,home}.ts` |
 | 12 — the renderer | **done** | `web/netlify/functions/render.mts` + `render-body.mjs` |
 | 13 — `robots.txt` | **done** | `web/public/robots.txt` |
-| 13 — sitemap routes | **done** (proxy) | `render.mts`; needs the backend to serve them |
+| 13 — sitemap routes | **done** | `render.mts` proxies; `seo.routes.ts` serves |
+| 15 — `/hashtag/:tag` | **done** | `web/src/pages/HashtagPage.tsx` + `/seo/hashtag/:tag` + `sitemaps/hashtags.xml` |
+| 15 — `/trending` | not done | no app page; left in `PLANNED_ROUTES` |
 | — phone gate unblocked for crawlers | **done** | `web/lib/mobile/device.ts` |
 | — profiles and Opinions reopened | **done** | `web/src/lib/publicRoutes.ts` |
 | A1 — read the schema | **done** | recorded in `context/backend.md` |
@@ -166,14 +168,22 @@ wins:
 | `/clip/{clipId}` | `/post/{postId}` | Clips **are** posts. Section 3.1 explicitly allows this: use the clip template when the post is a clip |
 | `/opinions/{topicId}/{slug}` | `/opinions/{slug}` | `pages/Opinions.tsx` resolves a topic by slug alone, and slugs are letters/digits only so they can't collide with `my-opinions` or `new-topic` |
 
-### Public, but with no app page yet
+### `/hashtag/:tag` had to be built, not deferred
 
-`/hashtag/{tag}` and `/trending` are in the spec's P1 list and have **no route
-in this app** — hashtag search lives on `/search` (which is noindex) and
-trending is a sidebar widget. They sit in `PLANNED_ROUTES`, not
-`PUBLIC_ROUTES`, deliberately: listing a route the app can't render would have
-the renderer serve good HTML that React then replaces with a 404, which is
-worse than not being indexed. Each needs an app page before it moves up.
+It is now a real page (`pages/HashtagPage.tsx`, reading
+`GET /posts/by-hashtag/:tag`), with an SEO endpoint and a sitemap bucket.
+
+Deferring it was not actually an option. `linkify` turns every `#tag` in every
+post, bio and tool description into `/hashtag/<tag>`, and the server-rendered
+homepage links the top ten tags the same way — so while the route was only in
+`PLANNED_ROUTES` the renderer answered **404 for all of them** and the site
+emitted dead internal links at scale. That is worse than having no tag links.
+
+Not to be confused with `pages/HashtagSearch.tsx`, which is mounted at
+`/search`, built entirely on `demoPosts` fixtures, and noindex.
+
+`/trending` is still unbuilt and stays in `PLANNED_ROUTES`: nothing links to it
+yet, so it costs nothing to leave out.
 
 ### How requests reach the renderer
 

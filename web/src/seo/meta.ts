@@ -57,10 +57,15 @@ export type SeoProfile = {
   website?: string | null;
   isPrivate?: boolean;
   isVerified?: boolean;
-  createdAt?: string;
+  /** ISO 8601, or null — `iso()` returns null for a missing timestamp. */
+  createdAt?: string | null;
+  /** Last profile edit. Sent by the API and read by the sitemap's lastmod. */
+  profileUpdatedAt?: string | null;
   followersCount?: number;
   followingCount?: number;
   postsCount?: number;
+  /** The owner's own posts, which `render-body.mjs` renders. */
+  posts?: SeoPost[];
 };
 
 export type SeoPostMedia = {
@@ -95,6 +100,12 @@ export type SeoTool = {
   category?: string | null;
   price?: string | null;
   publisher?: { handle: string; name: string } | null;
+};
+
+export type SeoHashtag = {
+  tag: string;
+  postCount: number;
+  posts?: SeoPost[];
 };
 
 export type SeoOpinionsTopic = {
@@ -349,9 +360,21 @@ export function postMeta(r: SeoOk<SeoPost>): PageMeta {
     const authorUrl = abs(`/profile/${encodeURIComponent(author.handle)}`);
     // SocialMediaPosting, not Article: this is a short user post, and claiming
     // Article for it invites a structured-data penalty.
+    /**
+     * `VideoObject` only when there is a real poster image.
+     *
+     * Google requires `thumbnailUrl` on a VideoObject, and this schema has no
+     * thumbnail column — the first draft papered over that by passing the
+     * video's own `.mp4` URL, which produced an `<img src="…mp4">`, an
+     * `og:image` pointing at a video, and invalid structured data. A clip with
+     * no poster is described as an ordinary post instead: less rich, but valid,
+     * and it still gets indexed.
+     */
+    const videoThumb = video?.thumbnailUrl ? safeHttpUrl(video.thumbnailUrl) : null;
+    const asVideo = !!video && !!videoThumb;
     const posting: Record<string, unknown> = {
       '@context': 'https://schema.org',
-      '@type': video ? 'VideoObject' : 'SocialMediaPosting',
+      '@type': asVideo ? 'VideoObject' : 'SocialMediaPosting',
       url: canonical,
       datePublished: d.createdAt,
       ...(d.editedAt ? { dateModified: d.editedAt } : {}),
@@ -362,18 +385,15 @@ export function postMeta(r: SeoOk<SeoPost>): PageMeta {
         url: authorUrl,
       },
     };
-    if (video) {
+    if (asVideo) {
       posting.name = title;
       posting.description = description;
       posting.uploadDate = d.createdAt;
-      if (video.thumbnailUrl) {
-        const t = safeHttpUrl(video.thumbnailUrl);
-        if (t) posting.thumbnailUrl = t;
-      }
-      const v = safeHttpUrl(video.url);
+      posting.thumbnailUrl = videoThumb;
+      const v = safeHttpUrl(video!.url);
       if (v) posting.contentUrl = v;
       // ISO 8601 duration, which is what Google expects.
-      if (video.durationSec) posting.duration = `PT${Math.round(video.durationSec)}S`;
+      if (video!.durationSec) posting.duration = `PT${Math.round(video!.durationSec)}S`;
     } else {
       if (text) posting.articleBody = text;
       posting.headline = title;
@@ -404,6 +424,34 @@ export function postMeta(r: SeoOk<SeoPost>): PageMeta {
     meta.jsonLd = [posting];
   }
   return meta;
+}
+
+/**
+ * Hashtag hub page.
+ *
+ * No structured data: `CollectionPage` adds nothing Google acts on for a tag
+ * feed, and `ItemList` of posts would duplicate each post's own
+ * SocialMediaPosting. The value here is the links, not the markup.
+ */
+export function hashtagMeta(r: SeoOk<SeoHashtag>): PageMeta {
+  const d = r.data;
+  const canonical = abs(r.canonicalPath);
+  const title = truncate(`#${d.tag} — posts on Lokips`, TITLE_MAX);
+  const description = truncate(
+    d.postCount > 0
+      ? `${d.postCount} post${d.postCount === 1 ? '' : 's'} tagged #${d.tag} on Lokips. See what people in India are saying.`
+      : `Posts tagged #${d.tag} on Lokips.`,
+    DESCRIPTION_MAX,
+  );
+  return {
+    title,
+    description,
+    canonical,
+    robots: r.robots,
+    og: baseOg({ type: 'website', title, description, canonical, image: OG_IMAGE }),
+    twitter: baseTwitter({ card: 'summary', title, description, image: OG_IMAGE }),
+    jsonLd: [],
+  };
 }
 
 /** Web Network tool page. */

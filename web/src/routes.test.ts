@@ -26,7 +26,6 @@ describe('public route matching', () => {
     // than cost an SEO API call.
     for (const bad of [
       '/profile/ab', // too short
-      '/profile/Bapu', // uppercase
       '/profile/john.doe', // dot
       '/profile/1bapu', // leading digit
       '/profile/' + 'a'.repeat(21), // too long
@@ -35,6 +34,27 @@ describe('public route matching', () => {
     ]) {
       expect(matchPublicRoute(bad), bad).toBeNull();
     }
+  });
+
+  it('matches a mixed-case handle so the API can 301 it', () => {
+    // Handles are stored lowercase, so /profile/Bapu is NOT canonical - but it
+    // is shared in the wild. A lowercase-only pattern meant the route did not
+    // match at all, the renderer answered 404, and the SEO API's
+    // casing-canonicalisation never ran. Matching it is what lets the API
+    // redirect to /profile/bapu.
+    const hit = matchPublicRoute('/profile/Bapu');
+    expect(hit?.route.kind).toBe('profile');
+    expect(hit?.m[1]).toBe('Bapu');
+  });
+
+  it('matches a hashtag, including a Devanagari one', () => {
+    // linkify points every #tag at this route, so it has to resolve or the
+    // whole site emits dead internal links.
+    expect(matchPublicRoute('/hashtag/cricket')?.route.kind).toBe('hashtag');
+    expect(matchPublicRoute(`/hashtag/${'भारत'}`)?.route.kind).toBe('hashtag');
+    // Not a tag: a slash or a space ends the segment.
+    expect(matchPublicRoute('/hashtag/a/b')).toBeNull();
+    expect(matchPublicRoute('/hashtag/')).toBeNull();
   });
 
   it('matches a post and builds its API path', () => {

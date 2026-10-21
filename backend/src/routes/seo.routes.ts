@@ -10,6 +10,7 @@ import {
   toolState,
   userState,
   opinionsTopicState,
+  hashtagState,
   type SeoPost,
   type SeoUser,
 } from '../lib/seoVisibility.js';
@@ -19,6 +20,17 @@ import {
   MEDIA_LIVE_SQL,
   THREAD_HEAD_SQL,
 } from './posts.routes.js';
+
+/**
+ * The author conditions that make a post's AUTHOR eligible for indexing —
+ * `authorEligible` in `lib/seoVisibility.ts`, expressed in SQL.
+ *
+ * Shared by the hashtag page and every sitemap bucket so the two cannot
+ * drift: the page decides with the function, the bucket pre-filters with this,
+ * and then re-checks with the function.
+ */
+const SEO_AUTHOR_SQL = `u.is_bot = 0 AND u.is_private = 0
+  AND u.search_visible = 1 AND u.status = 'active' AND u.deleted_at IS NULL`;
 
 /**
  * The predicate every public post surface in this backend already uses.
@@ -621,9 +633,9 @@ const routes: FastifyPluginAsync = async (app) => {
         description: t.description,
         imageUrl: t.image_url,
         category: t.category,
-        // Rupees, as stored. Rendered as a string so the template does not have
-        // to guess a currency.
-        price: t.price_inr === null ? null : `₹${t.price_inr}`,
+        // `price_inr` is NOT NULL DEFAULT 0, so the null branch was
+        // unreachable and every free tool read "Price: ₹0". 0 means free.
+        price: !t.price_inr ? 'Free' : `₹${t.price_inr}`,
         publisher: t.username ? { handle: t.username, name: t.publisher_name ?? '' } : null,
       },
     };
@@ -692,6 +704,61 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
+  /**
+   * A hashtag's hub page (sections 3.1, 4.4).
+   *
+   * Indexable once at least 3 indexable posts carry the tag in the last 30
+   * days (`hashtagState`) — below that it is thin content, and a site that
+   * publishes a page per one-off tag generates thousands of near-empty URLs.
+   *
+   * The tag is matched case-insensitively against the stored JSON array and
+   * the canonical form is lowercase NFC, so one visible tag is one URL.
+   */
+  app.get('/hashtag/:tag', async (req): Promise<Envelope> => {
+    const raw = String((req.params as { tag: string }).tag ?? '');
+    const tag = raw.normalize('NFC').toLowerCase();
+    // Unicode-aware: Hindi and other scripts are first-class.
+    if (!/^[\p{L}\p{M}\p{N}_]{1,100}$/u.test(tag)) return { status: 404 };
+    const db = getDb();
+
+    const since = Date.now() - 30 * 24 * 3600_000;
+    const rows = (await db
+      .prepare(
+        `SELECT ${POST_COLS}, ${USER_COLS_PREFIXED}
+           FROM posts p JOIN users u ON u.id = p.user_id
+          WHERE ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SEO_AUTHOR_SQL}
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements_text(p.hashtags_json::jsonb) AS t
+               WHERE lower(t) = ?
+            )
+          ORDER BY p.created_at DESC LIMIT 30`,
+      )
+      .all<Record<string, unknown>>(tag)) as Record<string, unknown>[];
+
+    const now = Date.now();
+    // Counted with the real function, so the page's own robots value and the
+    // hashtags sitemap cannot disagree about this tag.
+    const indexable = rows.filter(
+      (r) =>
+        postState(toSeoPost(r as unknown as PostRow), authorFromPrefixed(r), now) === 'index',
+    );
+    const recent = indexable.filter((r) => (r.created_at as number) >= since);
+    const state = hashtagState(recent.length);
+
+    return {
+      status: 200,
+      robots: robotsFor(state)!,
+      canonicalPath: `/hashtag/${encodeURIComponent(tag)}`,
+      data: {
+        tag,
+        postCount: indexable.length,
+        posts: indexable.map((r) =>
+          buildPost(r as unknown as PostRow, authorFromPrefixed(r)),
+        ),
+      },
+    };
+  });
+
   // ─── Sitemaps (section 8.3) ────────────────────────────────────────────────
 
   const XML_ESC: Record<string, string> = {
@@ -741,9 +808,18 @@ const routes: FastifyPluginAsync = async (app) => {
    * sitemap that its own page answers `noindex` for is a crawl budget leak and
    * a Search Console warning.
    */
-  const SITEMAP_USER_SQL = `u.is_bot = 0 AND u.is_private = 0
-    AND u.search_visible = 1 AND u.status = 'active' AND u.deleted_at IS NULL`;
+  const SITEMAP_USER_SQL = SEO_AUTHOR_SQL;
 
+  /**
+   * The sitemap index.
+   *
+   * The bucket queries deliberately do NOT catch. They used to
+   * `.catch(() => [])`, so a transient database failure returned HTTP 200 with
+   * an index that silently omitted every profile and post sitemap — telling
+   * Google "these no longer exist". An outage must look like an outage: an
+   * uncaught error becomes a 5xx, which the renderer turns into 503 +
+   * Retry-After, and Google comes back.
+   */
   app.get('/sitemaps/index.xml', async (_req, reply) => {
     const db = getDb();
     const files: { name: string; lastmod: number | null }[] = [{ name: 'pages', lastmod: Date.now() }];
@@ -759,8 +835,7 @@ const routes: FastifyPluginAsync = async (app) => {
                              WHERE p.user_id = u.id AND ${PUBLIC_TOP_LEVEL_POST_SQL}))
           GROUP BY m ORDER BY m`,
       )
-      .all<{ m: string; last: number }>()
-      .catch(() => [])) as { m: string; last: number }[];
+      .all<{ m: string; last: number }>()) as { m: string; last: number }[];
     for (const r of months) files.push({ name: `profiles-${r.m}`, lastmod: r.last });
 
     const days = (await db
@@ -770,10 +845,10 @@ const routes: FastifyPluginAsync = async (app) => {
           WHERE ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SITEMAP_USER_SQL}
           GROUP BY d ORDER BY d DESC LIMIT 400`,
       )
-      .all<{ d: string; last: number }>()
-      .catch(() => [])) as { d: string; last: number }[];
+      .all<{ d: string; last: number }>()) as { d: string; last: number }[];
     for (const r of days) files.push({ name: `posts-${r.d}`, lastmod: r.last });
 
+    files.push({ name: 'hashtags', lastmod: Date.now() });
     files.push({ name: 'tools', lastmod: Date.now() });
     if (env.SEO_INDEX_OPINIONS) files.push({ name: 'opinions', lastmod: Date.now() });
 
@@ -866,6 +941,44 @@ const routes: FastifyPluginAsync = async (app) => {
               return postState(post, authorFromPrefixed(r), nowMs) === 'index';
             })
             .map((r) => ({ path: `/post/${r.id as string}`, lastmod: r.created_at as number })),
+        ),
+      );
+    }
+
+    if (name === 'hashtags') {
+      /**
+       * The tags worth a page: at least 3 indexable posts in the last 30 days
+       * (section 4.4), most active first, capped at the top 10,000.
+       *
+       * The `>= 3` threshold is the same number `hashtagState` uses, so a tag
+       * listed here is one whose page answers `index` — the page and the
+       * sitemap agree by construction rather than by coincidence.
+       */
+      const since = Date.now() - 30 * 24 * 3600_000;
+      const rows = (await db
+        .prepare(
+          `SELECT lower(t) AS tag, COUNT(*) AS n, MAX(p.created_at) AS last
+             FROM posts p JOIN users u ON u.id = p.user_id,
+                  LATERAL jsonb_array_elements_text(p.hashtags_json::jsonb) AS t
+            WHERE ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SEO_AUTHOR_SQL}
+              AND p.created_at >= ?
+            GROUP BY lower(t)
+            HAVING COUNT(*) >= 3
+            ORDER BY n DESC, tag ASC
+            LIMIT ?`,
+        )
+        .all<{ tag: string; n: number; last: number }>(since, LIMIT)) as {
+        tag: string;
+        n: number;
+        last: number;
+      }[];
+      return sendXml(
+        reply,
+        urlset(
+          rows.map((r) => ({
+            path: `/hashtag/${encodeURIComponent(r.tag.normalize('NFC'))}`,
+            lastmod: r.last,
+          })),
         ),
       );
     }
