@@ -79,6 +79,26 @@ describe('PostCard is crawlable', () => {
     }
   });
 
+  it('has a CSS rule that makes lk-reset work ON the element, not just on an ancestor', () => {
+    /**
+     * The links above carry `lk-reset` directly. The original rule was
+     * descendant-only — `:is(.op-root, .lk-reset) :is(button, a, ...)` — and an
+     * element is not its own descendant, so every one of them still had
+     * `min-height: 44px` and rendered as a 44px block. The class was present,
+     * the test above passed, and the opt-out did nothing.
+     *
+     * Only running the app surfaced it. This asserts the self-matching
+     * selector exists, which is the part a source test can actually check;
+     * without it the assertions above are satisfied by markup that has no
+     * effect.
+     */
+    const css = readFileSync(join(__dirname, '..', 'index.css'), 'utf8');
+    expect(
+      css,
+      'index.css lost the self-matching lk-reset selector — links carrying the class will silently go back to 44px',
+    ).toMatch(/:is\(button,\s*a,\s*\[role='button'\]\)\.lk-reset/);
+  });
+
   it('stops propagation so the card click does not double-fire', () => {
     // The whole card is clickable. Without this the Link navigates and the
     // card's handler also opens the post detail.
