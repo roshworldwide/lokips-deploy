@@ -314,8 +314,8 @@ const isSitemapPath = (p: string) => p === '/sitemap.xml' || /^\/sitemaps\/[a-z0
 async function sitemap(path: string): Promise<Res> {
   const apiPath =
     path === '/sitemap.xml'
-      ? '/v1/seo/sitemaps/index.xml'
-      : `/v1/seo/sitemaps/${path.slice('/sitemaps/'.length)}`;
+      ? '/api/v1/seo/sitemaps/index.xml'
+      : `/api/v1/seo/sitemaps/${path.slice('/sitemaps/'.length)}`;
   const base = process.env.SEO_API_URL;
   const key = process.env.SEO_API_KEY;
   const fail: Res = {

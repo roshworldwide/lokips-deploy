@@ -74,6 +74,62 @@ function PrivateAccountToggle() {
   );
 }
 
+/**
+ * "Show my profile in search engines" — the `search_visible` flag (SEO spec
+ * section 9.10, migration 055).
+ *
+ * Disabled for a private account, with its own explanation: a private account
+ * is never listed whatever this says, so leaving the switch live would offer a
+ * choice that has no effect.
+ *
+ * The copy spells out the replies caveat on purpose. Opting out stops the
+ * owner's PROFILE and POSTS being listed, but their replies are part of other
+ * people's public posts, so they can still surface there — and a setting that
+ * over-promises is worse than one that explains itself.
+ */
+function SearchVisibilityToggle() {
+  const { user, updateProfile } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [optimistic, setOptimistic] = useState<boolean | null>(null);
+  const isPrivate = Boolean(user?.isPrivate);
+  // Defaults on, matching the column: an account that has never been asked is
+  // listed (decision 2.5).
+  const stored = (user as { searchVisible?: boolean } | null)?.searchVisible;
+  const value = optimistic ?? (stored === undefined ? true : stored);
+
+  async function handleToggle(next: boolean) {
+    setOptimistic(next);
+    setBusy(true);
+    try {
+      await updateProfile({ searchVisible: next });
+    } catch {
+      setOptimistic(!next); // rollback
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex justify-between items-center py-3.5 border-b border-border">
+      <div className="flex-1">
+        <div className="font-medium text-foreground text-[15px]">
+          Show my profile in search engines
+        </div>
+        <div className="text-[13px] text-muted-foreground mt-0.5">
+          {isPrivate
+            ? 'Private accounts are never listed in search engines.'
+            : "When this is off, search engines like Google won't list your profile or your posts. It can take a few weeks for them to disappear from results. Your replies on other people's public posts are part of those posts, so they can still appear in search results there."}
+        </div>
+      </div>
+      <Switch
+        checked={isPrivate ? false : value}
+        onCheckedChange={handleToggle}
+        disabled={busy || !user || isPrivate}
+      />
+    </div>
+  );
+}
+
 // Reusable Toggle Component - Using standard Switch component
 function SettingToggle({ label, description, settingKey, defaultValue = false }: any) {
   const [value, setValue] = useState(() => {
@@ -723,6 +779,7 @@ export default function Settings() {
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>{t('settings.privacy_safety', 'Privacy & Safety')}</h2>
               
               <PrivateAccountToggle />
+              <SearchVisibilityToggle />
 
               <WhoCanMessageSelect />
 

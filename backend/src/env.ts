@@ -109,6 +109,18 @@ const EnvSchema = z
     // Grok's analysis alone (dev guide §8 fallback). The Trending category
     // labels (lib/topicCategories.ts) use the same key + model; unset, they
     // fall back to keyword rules. ───────────────────────────────────────────────
+    // ── SEO (Lokips_SEO_Implementation.md sections 8.3, 10.3) ────────────────
+    // Shared key for /api/v1/seo/*, the read-only API the page renderer calls
+    // server-side. UNSET MEANS THE SEO API IS OFF: every route answers 401
+    // rather than serving public content without a key, because a bulk read of
+    // every profile and post is exactly what a scraper wants. Never expose
+    // this to a browser.
+    SEO_API_KEY: z.string().min(32).optional(),
+    // Whether Opinions TOPIC pages may be indexed (decision 2.4). Individual
+    // opinion pages are never indexed. Turning this off pulls the whole
+    // surface out of search in one move, if the anonymity trade-off is ever
+    // reconsidered.
+    SEO_INDEX_OPINIONS: z.coerce.boolean().default(true),
     GROK_API_KEY: z.string().optional(),
     GROK_API_BASE_URL: z.string().default('https://api.x.ai/v1'),
     // Dev guide §5 writes this "grok-4-3" (dash) — that id 400s on xAI

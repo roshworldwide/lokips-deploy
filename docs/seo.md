@@ -84,16 +84,26 @@ the catch-all.
 | 13 — sitemap routes | **done** (proxy) | `render.mts`; needs the backend to serve them |
 | — phone gate unblocked for crawlers | **done** | `web/lib/mobile/device.ts` |
 | — profiles and Opinions reopened | **done** | `web/src/lib/publicRoutes.ts` |
-| Part A (1–7): backend migration, visibility rules, SEO API, sitemap API | **not started** | backend repo |
+| A1 — read the schema | **done** | recorded in `context/backend.md` |
+| A2 — migration | **done** | `backend/src/migrations/055_seo_search_visibility.ts` |
+| A3 — visibility functions + unit tests | **done** | `backend/src/lib/seoVisibility.ts`, `test/seo-visibility.test.ts` (54 tests) |
+| A4 — SEO read API | **done** | `backend/src/routes/seo.routes.ts` |
+| A5 — sitemap API | **done** | same file, `/seo/sitemaps/*` |
+| A6 — `search_visible` in the settings API | **done** | `users.routes.ts` (`searchVisible`), `serializers.ts` |
+| A7 — media | **already satisfied** | the `onSend` hook in `server.ts` rewrites S3 URLs to `/api/v1/media/<key>`, which is the stable non-expiring URL section 10.6 asks for. No thumbnail or share-size variants exist |
 | 9.4 — `usePageMeta` on in-app navigation | not started | — |
 | 9.10 — "Show my profile in search engines" setting | not started | needs `search_visible` (Part A) |
 | 15 — Search Console / Bing | Bapu | needs his Google and Microsoft accounts |
 
-**The renderer is live in code but has no data yet.** Part A — the backend
-`/v1/seo/*` API — does not exist, so every data-backed page currently takes the
-fallback path: 503 with `Retry-After` for a profile or post, and the real
-homepage copy for `/`. That is deliberate (a temporary failure must never
-produce `noindex`), but nothing can actually be indexed until Part A lands.
+**Both halves exist now.** The renderer calls `/api/v1/seo/*`, which is built.
+What is still missing is runtime, not code: lokips.com answers 402, DNS has not
+moved to Netlify, and `SEO_API_KEY` is unset — and with it unset the SEO API
+answers 401 by design, so the renderer falls back to a generic head.
+
+Note the path prefix: the spec writes `/v1/seo/...`, but this backend mounts
+everything under `/api/v1`, so the real base is `/api/v1/seo/...`. `routes.ts`
+and the renderer were corrected to match; the spec's version would have 404ed
+every call.
 
 ### What to set in Netlify
 
@@ -103,6 +113,11 @@ Site configuration → Environment variables:
 |---|---|
 | `SEO_API_URL` | `https://api.lokips.com` |
 | `SEO_API_KEY` | the backend's `X-SEO-Key` value |
+
+Generate the key with `openssl rand -hex 32` and set the SAME value in two
+places: `SEO_API_KEY` on Netlify (for the renderer) and `SEO_API_KEY` in the
+backend's environment. The backend validates a minimum of 32 characters.
+Until both are set the SEO API answers 401 and no page can be indexed.
 
 Neither may ever take a `VITE_` prefix — that bakes the key into the browser
 bundle. With them unset the renderer still serves the app, with a generic head.

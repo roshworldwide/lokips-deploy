@@ -74,6 +74,65 @@ health probe (10 min, backoff in cache mode — see "Cache mode"), plus the bot
 ingester/planner/runner. Consequence: **running two instances double-fires every
 job.** Scaling horizontally needs this addressed first.
 
+## SEO API — `routes/seo.routes.ts`
+
+Read-only endpoints under `/api/v1/seo/`, added 2026-10-21. The only consumer
+is the web repo's page renderer (`web/netlify/functions/render.mts`), which
+calls them server-side to build each public page's first HTML response. Full
+spec: `Lokips_SEO_Implementation.md`; the running record is
+[../docs/seo.md](../docs/seo.md).
+
+Three things to know before touching it:
+
+- **Every logical result is HTTP 200**, with the real outcome in the body:
+  `{status:200,robots,canonicalPath,data}`, `{status:301,location}`,
+  `{status:404}`, `{status:410}`. The renderer has to tell "this page should
+  404" from "the API is broken" — the first becomes a 404 page, the second a
+  503 that asks Google to come back. Collapse them and an outage de-indexes the
+  site.
+- **`SEO_API_KEY` unset means the API is off**: every route answers 401 rather
+  than serving public content unauthenticated. A bulk read of every profile and
+  post is what a scraper wants. Sent as `X-SEO-Key`, compared with
+  `timingSafeEqual`. `SEO_INDEX_OPINIONS` (default true) gates Opinions topic
+  pages.
+- **`lib/seoVisibility.ts` is the single source of truth** for who gets
+  indexed, shared by these routes and the sitemap queries so a page and its
+  sitemap entry cannot disagree. Pure functions, no DB — so
+  `test/seo-visibility.test.ts` (54 tests, every row of the spec's section 4
+  tables) runs **without a Postgres**, unlike the rest of `test/`.
+
+`/seo/opinions/:slug` returns opinion text, vote counts and a calendar date in
+IST — **no author field of any kind**, not even `authorOpinionId`, and not the
+topic creator. An indexed page is permanent, so one leak would retroactively
+attribute every opinion that account has written. See the anonymity invariant
+in `CLAUDE.md`.
+
+### What the spec assumes that this schema does not have
+
+The spec's SQL and type sketches describe columns this backend lacks. The code
+maps onto reality; the table in `lib/seoVisibility.ts` is the full list, but
+the ones that change behaviour:
+
+| Spec assumes | Reality |
+|---|---|
+| `users.suspended_at` / `banned_at` | Neither exists. `users.status` is `active \| deactivated \| pending_deletion`, plus `deleted_at` |
+| `posts.visibility = 'public'` | No per-post visibility. A post is public exactly when its author is not private |
+| `posts.removed_at` (moderation) | Does not exist, so **moderation removal cannot 410**. Reports exist; acting on one does not remove the row |
+| `posts.kind = 'drop' \| 'clip'` | No `kind`. A clip is `media_type = 'video'`. **Drops do not exist in this backend**, so `dropState()` is not implemented |
+| `posts.text`, `posts.thumbnail_url` | `posts.content`; no thumbnail column (the player derives a poster) |
+| `boolean` / `timestamptz` | `integer` 0/1 and `bigint` epoch millis, as everywhere else here |
+
+**No `post_tombstones` table.** The spec adds one only if posts are
+hard-deleted. They are not — `posts.deleted_at` is a soft delete, so a deleted
+row is still there to tell 410 from 404.
+
+**`handle_history` has no writer yet.** Migration 055 creates it and
+`/seo/profile/:handle` reads it to 301 an old handle, but **usernames are
+immutable in this backend**: the only `SET username` is the anonymiser in
+`lib/accountLifecycle.ts` on permanent delete, which must NOT write history (the
+account is gone, and the anonymised row 404s correctly via `deleted_at`). If a
+rename feature is ever added, writing `handle_history` is part of it.
+
 ## Routes
 
 30 modules in `src/routes/`, all registered under `/api/v1` in `server.ts`.
@@ -85,6 +144,7 @@ job.** Scaling horizontally needs this addressed first.
 | Content | `posts` (964), `replies`, `interactions`, `trending` |
 | Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
+| SEO | `seo` — read-only `/seo/*` for the web page renderer; key-gated, see "SEO API" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
 | Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |

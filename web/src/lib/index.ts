@@ -52,6 +52,13 @@ export interface User {
   isVerified: boolean;
   isPremium?: boolean;
   isPrivate?: boolean;
+  /**
+   * "Show my profile in search engines" (`users.search_visible`, migration
+   * 055). Owner-only — the API returns it from `selfUser`, never `publicUser`,
+   * so it is undefined on anyone else's profile. Undefined means "never asked",
+   * which is treated as on.
+   */
+  searchVisible?: boolean;
   whoCanMessage?: "everyone" | "following" | "followers";
   joinedDate: string;
   location?: string;

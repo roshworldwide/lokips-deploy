@@ -40,7 +40,7 @@ describe('public route matching', () => {
   it('matches a post and builds its API path', () => {
     const hit = matchPublicRoute('/post/abc123');
     expect(hit?.route.kind).toBe('post');
-    expect(hit?.route.api?.(hit!.m)).toBe('/v1/seo/post/abc123');
+    expect(hit?.route.api?.(hit!.m)).toBe('/api/v1/seo/post/abc123');
   });
 
   it('percent-encodes the API path parameter', () => {
@@ -48,7 +48,7 @@ describe('public route matching', () => {
     // not be the weak link if a pattern is ever widened.
     const hit = matchPublicRoute('/profile/bapu');
     expect(hit?.route.api?.(['', 'a/b'] as unknown as RegExpMatchArray)).toBe(
-      '/v1/seo/profile/a%2Fb',
+      '/api/v1/seo/profile/a%2Fb',
     );
   });
 

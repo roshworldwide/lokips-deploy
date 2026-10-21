@@ -83,25 +83,25 @@ export type PublicRoute = {
  * until the endpoint lands, so they get a generic head rather than a wrong one.
  */
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [
-  { kind: 'home', path: ROUTE_PATHS.HOME, re: /^\/$/, api: () => '/v1/seo/home' },
+  { kind: 'home', path: ROUTE_PATHS.HOME, re: /^\/$/, api: () => '/api/v1/seo/home' },
   /**
    * `/social` renders the same `Social` page as `/`, which is duplicate
    * content. Its template must set `canonical` to `/` rather than to itself —
    * see `docs/seo.md`. Left indexable (not app-only) because it is shared in
    * the wild; the canonical does the deduplicating.
    */
-  { kind: 'social', path: ROUTE_PATHS.SOCIAL, re: /^\/social$/, api: () => '/v1/seo/home' },
+  { kind: 'social', path: ROUTE_PATHS.SOCIAL, re: /^\/social$/, api: () => '/api/v1/seo/home' },
   {
     kind: 'profile',
     path: ROUTE_PATHS.PROFILE,
     re: new RegExp(`^/profile/(${HANDLE})$`),
-    api: (m) => `/v1/seo/profile/${enc(m[1]!)}`,
+    api: (m) => `/api/v1/seo/profile/${enc(m[1]!)}`,
   },
   {
     kind: 'post',
     path: ROUTE_PATHS.POST_DETAIL,
     re: new RegExp(`^/post/(${ID})$`),
-    api: (m) => `/v1/seo/post/${enc(m[1]!)}`,
+    api: (m) => `/api/v1/seo/post/${enc(m[1]!)}`,
   },
   { kind: 'videos', path: ROUTE_PATHS.VIDEOS, re: /^\/videos$/, api: null },
   { kind: 'networkHome', path: ROUTE_PATHS.AI_NETWORK, re: /^\/ai-network$/, api: null },
@@ -109,14 +109,14 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
     kind: 'tool',
     path: ROUTE_PATHS.TOOL_DETAIL,
     re: new RegExp(`^/tool/(${ID})$`),
-    api: (m) => `/v1/seo/tool/${enc(m[1]!)}`,
+    api: (m) => `/api/v1/seo/tool/${enc(m[1]!)}`,
   },
   { kind: 'opinionsHome', path: ROUTE_PATHS.OPINIONS, re: /^\/opinions$/, api: null },
   {
     kind: 'opinionsTopic',
     path: `${ROUTE_PATHS.OPINIONS}/:slug`,
     re: new RegExp(`^/opinions/(${TOPIC_SLUG})$`),
-    api: (m) => `/v1/seo/opinions/${enc(m[1]!)}`,
+    api: (m) => `/api/v1/seo/opinions/${enc(m[1]!)}`,
   },
 ] as const;
 
