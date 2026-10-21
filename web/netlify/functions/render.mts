@@ -286,12 +286,33 @@ async function seoApi(apiPath: string, timeoutMs = 1500): Promise<SeoResult> {
       headers: { Accept: 'application/json', ...(key ? { 'X-SEO-Key': key } : {}) },
       signal: ac.signal,
     });
+    /**
+     * 401/403/404 mean the SEO API is NOT WIRED UP — a missing key, or the
+     * backend half not deployed yet (its route simply does not exist, so
+     * Fastify answers 404; a genuinely missing profile comes back as HTTP 200
+     * with `{status: 404}` in the body).
+     *
+     * That is a deployment state, not an outage, and it must NOT become a 503.
+     * Deploying this renderer before the backend would otherwise return 503
+     * to real people on every profile, post, hashtag and tool page — the
+     * renderer taking the site down for the pages it exists to improve.
+     * `NotWiredUp` is handled by serving the app instead.
+     */
+    if (res.status === 401 || res.status === 403 || res.status === 404) {
+      throw new NotWiredUp(`seo api ${res.status}`);
+    }
+    // Anything else — a 5xx, a timeout — is a real, temporary failure, and
+    // those DO deserve a 503 so Google comes back rather than indexing an
+    // empty page.
     if (!res.ok) throw new Error(`seo api ${res.status}`);
     return (await res.json()) as SeoResult;
   } finally {
     clearTimeout(timer);
   }
 }
+
+/** The SEO API is absent or rejecting us: serve the app, never a 503. */
+class NotWiredUp extends Error {}
 
 /**
  * Real head content for the public pages that have no SEO endpoint.
@@ -463,6 +484,18 @@ export async function render(rawPath: string): Promise<Res> {
     // The homepage has real copy in the template, so it can still be useful.
     if (route.kind === 'home' || route.kind === 'social') {
       return page(200, homeMeta(null), HOME_BODY, null, CACHE.homeFallback);
+    }
+    /**
+     * Not wired up yet: serve the working app with a generic head and NO
+     * canonical, exactly as the site behaved before this renderer existed —
+     * minus the wrong homepage canonical, which is an improvement, not a
+     * regression. A 503 here would be the renderer taking the site down.
+     *
+     * `private, no-cache` so the first real page is served the moment the
+     * backend appears, instead of a CDN holding this for five minutes.
+     */
+    if (err instanceof NotWiredUp) {
+      return page(200, genericMeta(null), '', null, CACHE.private);
     }
     return unavailable();
   }

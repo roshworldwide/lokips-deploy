@@ -49,6 +49,52 @@ maybe('renderer (needs dist/index.html — run npm run build first)', () => {
     expect(res.body).not.toContain('rel="canonical"');
   });
 
+  it('serves the app, NOT a 503, when the SEO API is not wired up', async () => {
+    /**
+     * The deployment hazard this guards: shipping the renderer before the
+     * backend half. The SEO API's route does not exist, so Fastify answers
+     * HTTP 404, and treating that as an outage would return 503 to real people
+     * on every profile, post and hashtag page - the renderer taking the site
+     * down for exactly the pages it exists to improve.
+     *
+     * A missing profile is different: that arrives as HTTP 200 with
+     * {status: 404} in the body, and still 404s the page.
+     */
+    const original = globalThis.fetch;
+    process.env.SEO_API_URL = 'https://api.example.invalid';
+    // @ts-expect-error - minimal stub
+    globalThis.fetch = async () => new Response('Not Found', { status: 404 });
+    try {
+      const res = await render('/profile/bapu');
+      expect(res.status).toBe(200);
+      // No canonical is correct here - a generic one would be a claim we
+      // cannot support, which is the bug this project started by deleting.
+      expect(res.body).not.toContain('rel="canonical"');
+      expect(res.body).not.toContain('noindex');
+      // And the app must still boot, so a visitor sees the real page.
+      expect(res.body).toContain('id="root"');
+    } finally {
+      globalThis.fetch = original;
+      delete process.env.SEO_API_URL;
+    }
+  });
+
+  it('still 503s a genuine upstream failure', async () => {
+    const original = globalThis.fetch;
+    process.env.SEO_API_URL = 'https://api.example.invalid';
+    // @ts-expect-error - minimal stub
+    globalThis.fetch = async () => new Response('boom', { status: 500 });
+    try {
+      const res = await render('/profile/bapu');
+      // A 5xx IS temporary, so Google should be told to come back.
+      expect(res.status).toBe(503);
+      expect(res.headers['Retry-After']).toBe('120');
+    } finally {
+      globalThis.fetch = original;
+      delete process.env.SEO_API_URL;
+    }
+  });
+
   it('404s a malformed path without calling the API', async () => {
     for (const bad of ['/a/../b', '/a%2Fb', '/%zz', '/' + 'x'.repeat(400)]) {
       const res = await render(bad);
