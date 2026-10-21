@@ -314,8 +314,10 @@ const routes: FastifyPluginAsync = async (app) => {
     }
 
     const [followers, following] = await Promise.all([
+      // followers = rows pointing AT this user. The column is `followed_id`;
+      // there is no `following_id` in this schema.
       db
-        .prepare('SELECT COUNT(*) AS n FROM follows WHERE following_id = ?')
+        .prepare('SELECT COUNT(*) AS n FROM follows WHERE followed_id = ?')
         .get<{ n: number }>(u.id)
         .catch(() => ({ n: 0 })),
       db
@@ -449,35 +451,41 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!ID_RE.test(id)) return { status: 404 };
     const db = getDb();
 
+    // Columns are the real ones: `owner_id` (not user_id), `price_inr` (not
+    // price), `is_published` — and there is NO deleted_at on tools, so a
+    // removed tool is a deleted row and 404s rather than 410s.
+    // `t.id = ? OR t.slug = ?`: the app routes by id, but tools do have a slug
+    // and `GET /tools/:id` accepts either, so a slug URL resolves here too.
     const t = await db
       .prepare(
-        `SELECT t.id, t.name, t.tagline, t.description, t.image_url, t.category, t.price,
-                t.deleted_at, t.user_id, u.username, u.name AS publisher_name
-           FROM tools t LEFT JOIN users u ON u.id = t.user_id
-          WHERE t.id = ?`,
+        `SELECT t.id, t.slug, t.name, t.tagline, t.description, t.image_url, t.category,
+                t.price_inr, t.is_published, t.owner_id, u.username, u.name AS publisher_name
+           FROM tools t LEFT JOIN users u ON u.id = t.owner_id
+          WHERE t.id = ? OR t.slug = ?`,
       )
       .get<{
         id: string;
+        slug: string | null;
         name: string;
         tagline: string | null;
         description: string | null;
         image_url: string | null;
         category: string | null;
-        price: string | null;
-        deleted_at: number | null;
-        user_id: string | null;
+        price_inr: number | null;
+        is_published: number;
+        owner_id: string | null;
         username: string | null;
         publisher_name: string | null;
-      }>(id);
+      }>(id, id);
     if (!t) return { status: 404 };
 
-    const state = toolState({ deleted_at: t.deleted_at, isLive: true });
-    if (state === 'gone') return { status: 410 };
-    if (state === 'unavailable') return { status: 404 };
+    const state = toolState({ isPublished: t.is_published === 1 });
 
     return {
       status: 200,
       robots: robotsFor(state)!,
+      // Always the id form, since that is the app's route. A slug request 301s
+      // to it via the renderer's canonicalPath comparison.
       canonicalPath: `/tool/${t.id}`,
       data: {
         id: t.id,
@@ -486,7 +494,9 @@ const routes: FastifyPluginAsync = async (app) => {
         description: t.description,
         imageUrl: t.image_url,
         category: t.category,
-        price: t.price,
+        // Rupees, as stored. Rendered as a string so the template does not have
+        // to guess a currency.
+        price: t.price_inr === null ? null : `₹${t.price_inr}`,
         publisher: t.username ? { handle: t.username, name: t.publisher_name ?? '' } : null,
       },
     };
@@ -700,7 +710,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const rows = (await db
         .prepare(
           `SELECT id, COALESCE(updated_at, created_at) AS last FROM tools
-            WHERE deleted_at IS NULL ORDER BY id LIMIT ?`,
+            WHERE is_published = 1 ORDER BY id LIMIT ?`,
         )
         .all<{ id: string; last: number }>(LIMIT)
         .catch(() => [])) as { id: string; last: number }[];

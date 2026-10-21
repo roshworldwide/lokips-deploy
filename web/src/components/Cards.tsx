@@ -1087,13 +1087,19 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
         )}
         <CardHeader className="px-3 py-3 sm:p-4 flex flex-row items-start justify-between space-y-0">
           <div className="flex gap-2 flex-1 min-w-0">
-            <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                navigate(`/profile/${author?.username}`);
-              }}
-              className="hover:opacity-80 transition-opacity flex-shrink-0"
+            {/* A real <a href>, not a button: Google only follows anchors, and
+                the feed is how it discovers profiles and posts beyond the
+                sitemap. stopPropagation keeps the card's own click from
+                double-firing; the Link navigates natively.
+                `.lk-reset` on each anchor is not optional — the legacy CSS
+                gives every `a` a 44px min-height AND min-width (index.css
+                "Better touch targets"), which would turn these inline links
+                into 44px boxes and break the single-line X-style header. See
+                context/web.md "Gotchas". */}
+            <Link
+              to={`/profile/${(author?.username ?? '').toLowerCase()}`}
+              onClick={(e) => e.stopPropagation()}
+              className="lk-reset hover:opacity-80 transition-opacity flex-shrink-0"
             >
               <UserAvatar
                 name={author?.name || 'User'}
@@ -1101,26 +1107,41 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                 size="sm"
                 className="border border-border"
               />
-            </button>
+            </Link>
             <div className="flex flex-col flex-1 min-w-0">
               {/* Name, username, and time ALL on same line - X.com style */}
               <div className="flex items-center gap-0.5 min-w-0">
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    navigate(`/profile/${author?.username}`);
-                  }}
-                  className="text-left font-bold text-sm leading-tight flex-shrink-0 hover:underline"
+                <Link
+                  to={`/profile/${(author?.username ?? '').toLowerCase()}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="lk-reset text-left font-bold text-sm leading-tight flex-shrink-0 hover:underline"
                   style={{ maxWidth: 'fit-content' }}
                 >
                   {author?.name}
-                </button>
+                </Link>
                 {(() => { const t = normalizeTier((post as any).authorSubscriptionTier) ?? getUserSubscriptionTier(post.userId || ""); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
                 {isUserVerified(post.userId) && <VerifiedBadge size={14} />}
-                <span className="text-muted-foreground text-sm leading-tight flex-shrink-0">@{author?.username}</span>
+                <Link
+                  to={`/profile/${(author?.username ?? '').toLowerCase()}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="lk-reset text-muted-foreground text-sm leading-tight flex-shrink-0 hover:underline"
+                >
+                  @{author?.username}
+                </Link>
                 <span className="text-muted-foreground/50 flex-shrink-0">·</span>
-                <span className="text-muted-foreground text-sm flex-shrink-0">{getRelativeTime(post.timestamp)}</span>
+                {/* The timestamp is the post's own permalink (spec 9.3). It was
+                    a bare <span>, which left the feed with NO crawlable path to
+                    any post — the sitemap was the only way in. <time> carries
+                    the machine-readable date for the same reason. */}
+                <Link
+                  to={`/post/${post.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="lk-reset text-muted-foreground text-sm flex-shrink-0 hover:underline"
+                >
+                  <time dateTime={new Date(post.timestamp).toISOString()}>
+                    {getRelativeTime(post.timestamp)}
+                  </time>
+                </Link>
                 
               </div>
             </div>
@@ -1214,7 +1235,10 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                     className="w-full rounded-xl"
                   />
                 ) : (
-                  <FeedImage src={mediaUrl} />
+                  <FeedImage
+                    src={mediaUrl}
+                    alt={`Photo posted by ${author?.name || author?.username || 'a Lokips user'}`}
+                  />
                 )}
               </div>
             );
@@ -1238,7 +1262,10 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
           {!post.media && (post as any).images && (post as any).images.length > 0 && (
             <div className="mt-3 grid gap-2 rounded-xl overflow-hidden">
               {(post as any).images.length === 1 ? (
-                <FeedImage src={(post as any).images[0]} alt="Post image" />
+                <FeedImage
+                  src={(post as any).images[0]}
+                  alt={`Photo posted by ${author?.name || author?.username || 'a Lokips user'}`}
+                />
               ) : (
                 // Multi-image mosaics keep `object-cover` on purpose. The media
                 // spec's "card shape follows the file ratio" rule describes ONE

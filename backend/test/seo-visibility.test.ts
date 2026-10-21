@@ -292,10 +292,11 @@ describe('other pages', () => {
     expect(opinionsTopicState(50, false)).toBe('noindex');
   });
 
-  it('410s a removed tool and noindexes one that is not live', () => {
-    expect(toolState({ deleted_at: NOW, isLive: true })).toBe('gone');
-    expect(toolState({ deleted_at: null, isLive: false })).toBe('noindex');
-    expect(toolState({ deleted_at: null, isLive: true })).toBe('index');
+  it('indexes a published tool and noindexes an unpublished one', () => {
+    expect(toolState({ isPublished: true })).toBe('index');
+    expect(toolState({ isPublished: false })).toBe('noindex');
+    // No 410 case: `tools` has no deleted_at, so a removed tool is a deleted
+    // row and is indistinguishable from one that never existed. It 404s.
   });
 
   it('indexes a category once it has a live tool', () => {

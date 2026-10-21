@@ -270,13 +270,20 @@ export function networkHomeState(): IndexableState {
 /**
  * A Web Network tool.
  *
- * `removed` is 410 rather than 404 because a tool page that was live and was
- * taken down should tell Google it is permanently gone, which drops it from
- * the index faster than a 404 does.
+ * The spec wants a removed tool to 410, because "permanently gone" drops a URL
+ * from the index faster than a 404 does. **That is not representable here:**
+ * `tools` has no `deleted_at` column, so a removed tool is a deleted row and is
+ * indistinguishable from one that never existed. Removal therefore 404s, which
+ * is correct but slower to take effect.
+ *
+ * `is_published = 0` is the only "exists but not live" state, and it is
+ * `noindex` rather than 404: the row is still there and an owner previewing
+ * their unpublished tool should see it.
+ *
+ * If a `deleted_at` is ever added to `tools`, add the `gone` branch here.
  */
-export function toolState(t: { deleted_at: number | null; isLive: boolean }): State {
-  if (t.deleted_at) return 'gone';
-  return t.isLive ? 'index' : 'noindex';
+export function toolState(t: { isPublished: boolean }): State {
+  return t.isPublished ? 'index' : 'noindex';
 }
 
 /** A tool category: indexable once it has at least one live tool. */
