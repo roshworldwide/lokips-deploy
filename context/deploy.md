@@ -21,6 +21,13 @@ describes.
 > upload) no longer applies. `stanhartley.com/` has no toml: it is plain static,
 > publish dir = the folder. Netlify has no ignore file, so `downloads.lokips.com/*.md`
 > are now publicly served.
+>
+> **`packageManager` decides the installer.** Netlify obeys a `packageManager`
+> field in `package.json` through corepack, even if the folder has no lockfile for
+> that tool. `web/` is npm (`package-lock.json`), so it has no such field. A stray
+> `pnpm@11` entry broke the first Netlify build on 2026-10-20: pnpm 11 needs
+> Node ≥ 22.13 and the site pins Node 20. `corporateview.lokips.com/` really is
+> pnpm (`pnpm@10` with a `pnpm-lock.yaml`), and pnpm 10 runs on Node 20.
 
 ## ⚠️ There are two parallel deploy configs
 
@@ -73,7 +80,7 @@ as the seeded `alex_johnson`.
 | Workflow | Trigger | Does |
 |---|---|---|
 | `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web (in `web/`) typecheck + build + **assert `dist/` < 15 MB** (fonts excluded) |
-| `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | SSH to EC2, git pull, run `01-deploy.sh` |
+| `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | SSH to EC2, git pull, run `01-deploy.sh`. **Broken since at least 2026-10-14:** every run fails in ~10 s with `missing server host` (the SSH host secret is unset), so a push does **not** deploy — run `01-deploy.sh --pull` on the box by hand until the secret is restored. |
 | `ios.yml` | push/PR touching `ios/**` | Build + unit tests on Xcode 27; backend stress test against a live seeded server. No store upload. |
 | `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, unit tests, lint, upload reports |
 

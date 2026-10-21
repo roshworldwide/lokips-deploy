@@ -84,6 +84,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -767,6 +768,48 @@ interface LokipsApi {
     @Multipart
     @POST("uploads")
     suspend fun upload(@Part file: MultipartBody.Part): UploadResponse
+
+    // ----------------------------------------------------------------------
+    // Drops (experimental; 404 unless the backend runs with DROPS_ENABLED)
+    // ----------------------------------------------------------------------
+
+    @GET("drops/mine")
+    suspend fun myDrops(): com.lokips.android.data.model.DropsEnvelope
+
+    @GET("drops/people")
+    suspend fun dropPeople(): com.lokips.android.data.model.DropPeopleEnvelope
+
+    @GET("drops/events")
+    suspend fun dropEvents(): com.lokips.android.data.model.DropEventsEnvelope
+
+    /** Text fields first, then `file` — the server reads `eventId` before storing the bytes. */
+    @Multipart
+    @POST("drops")
+    @Headers("X-Read-Timeout: 300") // up to 200 MB, buffered and stored before the server answers
+    suspend fun postDrop(@Part parts: List<MultipartBody.Part>): com.lokips.android.data.model.DropsEnvelope
+
+    @DELETE("drops/{id}")
+    suspend fun deleteDrop(@Path("id") id: String): OkResponse
+
+    @POST("drops/{id}/like")
+    suspend fun likeDrop(@Path("id") id: String, @Body body: com.lokips.android.data.model.DropLikePayload): OkResponse
+
+    @POST("drops/{id}/replies")
+    suspend fun replyToDrop(@Path("id") id: String, @Body body: com.lokips.android.data.model.DropReplyPayload): OkResponse
+
+    /** Owner only (403 otherwise). */
+    @GET("drops/{id}/viewers")
+    suspend fun dropViewers(@Path("id") id: String): com.lokips.android.data.model.DropViewersEnvelope
+
+    @POST("drops/seen")
+    suspend fun markDropsSeen(@Body body: com.lokips.android.data.model.DropSeenPayload): OkResponse
+
+    @Multipart
+    @POST("drops/events")
+    suspend fun createDropEvent(@Part parts: List<MultipartBody.Part>): com.lokips.android.data.model.DropEventEnvelope
+
+    @DELETE("drops/events/{id}")
+    suspend fun deleteDropEvent(@Path("id") id: String): OkResponse
 
     // ----------------------------------------------------------------------
     // Web Network media analysis (dev guide: video/image → Grok + OpenAI insight)

@@ -32,6 +32,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.BuildConfig
 import com.lokips.android.core.push.NotificationPermissionEffect
+import com.lokips.android.core.navigation.DropsRoute
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.BankingDetailsRoute
@@ -94,6 +98,9 @@ import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.data.model.User
 import com.lokips.android.ui.components.DrawerUser
 import com.lokips.android.ui.components.LocalDrawerUser
+import com.lokips.android.ui.feature.drops.DropsScreen
+import com.lokips.android.ui.feature.drops.DropsViewModel
+import com.lokips.android.ui.feature.drops.UploadBanner
 import com.lokips.android.ui.feature.feed.ComposePostScreen
 import com.lokips.android.ui.feature.feed.FeedScreen
 import com.lokips.android.ui.feature.feed.HashtagFeedScreen
@@ -167,6 +174,11 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         nav.navigate(route) { launchSingleTop = true }
     }
 
+    // Drops (experimental): one store per account, Activity-scoped like the other
+    // per-account VMs, so an upload keeps going after the tab is left. Null when
+    // the build has it off, which also hides the bar's middle item.
+    val drops = if (BuildConfig.DROPS_ENABLED) hiltViewModel<DropsViewModel>(key = "drops-${user.id}").store(user.id) else null
+
     // Inbox and Opinions home keep the Social lower nav bar. Taps hop between
     // the sections without stacking them: each pops back to Social first.
     @Composable
@@ -180,6 +192,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 onVideos = { hop(VideosRoute()) },
                 onOpinions = { hop(OpinionsRoute) },
                 onMessages = { hop(MessagesRoute) },
+                onDrops = drops?.let { { hop(DropsRoute) } },
             )
         }
     }
@@ -280,6 +293,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenVideos = { nav.navigate(VideosRoute()) { launchSingleTop = true } },
                     onOpenOpinions = { nav.navigate(OpinionsRoute) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) { launchSingleTop = true } },
+                    onOpenDrops = drops?.let { { nav.navigate(DropsRoute) { launchSingleTop = true } } },
                 )
             }
             composable<PostDetailRoute> { e ->
@@ -405,6 +419,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
+                    // A drop mention opens Drops (when this build has it), where the author's ring is.
+                    onOpenDrops = { if (drops != null) nav.navigate(DropsRoute) { launchSingleTop = true } },
                     onOpenSettings = { nav.navigate(SettingsRoute(section = "notifications")) },
                 )
             }
@@ -458,6 +474,18 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
             composable<CollaborationRoute> { e ->
                 CollaborationScreen(toolId = e.toRoute<CollaborationRoute>().toolId, onBack = { nav.popBackStack() })
+            }
+
+            // ── Drops (experimental) ──
+            if (drops != null) {
+                composable<DropsRoute> {
+                    WithSocialBar(SocialTab.Drops) {
+                        DropsScreen(
+                            store = drops,
+                            onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                        )
+                    }
+                }
             }
 
             // ── Opinions: L.Topics + anonymous opinions (replaced Clubs) ──
@@ -640,6 +668,13 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
         }
+        }
+
+        // A drop still uploading shows on every screen; Drops draws its own.
+        val uploading = drops?.upload?.collectAsStateWithLifecycle()?.value
+        val onDrops = nav.currentBackStackEntryAsState().value?.destination?.hasRoute<DropsRoute>() == true
+        if (uploading != null && !onDrops) {
+            UploadBanner(uploading, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         }
 
         // Add / create another account without signing out. Rendered above the

@@ -39,6 +39,8 @@ import { m052 } from './052_search_hero_cards.js';
 import { m053 } from './053_topic_categories_grok.js';
 import { m054 } from './054_user_language.js';
 import { m055 } from './055_seo_search_visibility.js';
+import { m058 } from './058_drops.js';
+import { m059 } from './059_drop_stickers.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -89,6 +91,8 @@ const ALL: Migration[] = [
   m053,
   m054,
   m055,
+  m058,
+  m059,
 ];
 ALL.sort((a, b) => a.version - b.version);
 
@@ -96,13 +100,22 @@ ALL.sort((a, b) => a.version - b.version);
 export const BASELINE_VERSION = 16;
 export const LATEST_VERSION = ALL.length ? ALL[ALL.length - 1].version : BASELINE_VERSION;
 
+/**
+ * Up to here every live database applied migrations in order, so "skip
+ * everything at or below the newest" still decides them. Above it, a version
+ * runs whenever it has no row: migration numbers are picked on separate
+ * branches, and the old rule silently skipped a lower number that merged after
+ * a higher one had deployed (052/053 on 2026-10-10; event-tracking's 055–057
+ * vs 058_drops on 2026-10-17).
+ */
+const IN_ORDER_THROUGH = 54;
+
 export async function runMigrations(db: Db): Promise<void> {
-  const row = await db
-    .prepare('SELECT MAX(version) AS v FROM schema_version')
-    .get<{ v: number | null }>();
-  const cur = row?.v ?? 0;
+  const rows = await db.prepare('SELECT version FROM schema_version').all<{ version: number }>();
+  const applied = new Set(rows.map((r) => r.version));
+  const cur = Math.max(0, ...applied);
   for (const m of ALL) {
-    if (m.version <= cur) continue;
+    if (m.version <= IN_ORDER_THROUGH ? m.version <= cur : applied.has(m.version)) continue;
     await db.transaction(async () => {
       await m.up(db);
       await db

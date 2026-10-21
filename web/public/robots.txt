@@ -28,6 +28,8 @@ Disallow: /publish
 # Per-account Opinions screens. The topic pages above them stay crawlable.
 Disallow: /opinions/my-opinions
 Disallow: /opinions/new-topic
+# Drops expire, so an indexed Drop is a guaranteed dead page (decision 2.7).
+Disallow: /drops
 
 # AI SEARCH crawlers are deliberately NOT blocked: they send visitors, and they
 # are covered by the group above. Listing them with `Allow: /` would be

@@ -451,7 +451,7 @@ internal fun XReplyModal(
  *    not a sheet with black strips.
  */
 @Composable
-private fun FullScreenDialogWindow(lightBars: Boolean) {
+internal fun FullScreenDialogWindow(lightBars: Boolean) {
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window ?: return
     DisposableEffect(window, lightBars) {

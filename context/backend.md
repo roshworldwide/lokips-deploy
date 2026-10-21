@@ -174,7 +174,7 @@ rename feature is ever added, writing `handle_history` is part of it.
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`) |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops") |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -236,7 +236,7 @@ Tests: `test/staleCache.test.ts` (no DB, fake timers).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`053` in
+migrations 001–016 already baked in. Migrations `017`–`054` and `058` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -255,6 +255,16 @@ re-runs 052's idempotent body). Before numbering a migration, check
 that branch merged into `main` (2026-10-10) its file became
 `054_user_language` — idempotent `ADD COLUMN IF NOT EXISTS`, so production
 (which already has the column) just records 54, and fresh DBs get it after 053.
+
+**Since 2026-10-17 the runner applies any missing version above 54**
+(`IN_ORDER_THROUGH` in `migrations/index.ts`); at or below 54 the old "skip
+≤ highest" rule still holds, because every live database applied those in
+order. It happened again: Drops shipped as `055` (main `5a51080`, auto-deployed)
+while `feat/event-tracking-v3` held `055`–`057`. Drops moved to `058`, the
+branch kept its numbers, and `058_drops` deletes schema_version row 55 when
+the drops tables already exist (a database that ran it as 055), so the
+branch's 055 runs when it merges. Still check the other branches before
+numbering — two migrations with the same number can't both run.
 
 **`CREATE TABLE IF NOT EXISTS` keeps a stale table.** Production RDS had an
 `opinion_votes` from an earlier hand-built Opinions design (`value`/`voted_at`)
@@ -516,6 +526,61 @@ unset means no network call. Rows with `source = 'manual'` are never
 overwritten. Tests: `test/hero-cards.test.ts`, `test/topicCategories.test.ts`
 (no DB).
 
+### Drops (migration 058, experimental, 2026-10-17)
+
+Stories-style photos/videos in rings, from the "Drops product contract"
+(Android handoff `PRODUCT.md`). `routes/drops.routes.ts`, registered at
+`/drops` **only when `DROPS_ENABLED`** (default **on**; `false` → 404). All `requireUser`.
+
+- Tables `drop_events`, `drops`, `drop_likes`, `drop_views`, `drop_replies`
+  (all in `OWNED_BY_USER`). Every row carries `expires_at`, so "live" is one
+  comparison: a personal drop lives **24 h** (the contract doesn't say; picked
+  as the stories convention), an event its 12/18/24/36/48 h, a drop in an
+  event takes the event's expiry. Expired rows are never swept — reads just
+  skip them.
+- `POST /drops` and `POST /drops/events` are **multipart with text fields
+  before the file** (`eventId`, `duration` / `name`, `location`, `hours`), so
+  a dead event is refused before the bytes are stored. Drops take `.jpg`,
+  `.mp4`, `.mov`, `.webm` up to **200 MB** (a per-request multipart limit —
+  the global cap stays 50 MB), magic bytes checked, stored with `putObject`.
+  The file is buffered in memory, so a 200 MB upload holds 200 MB of RAM.
+- A video is stored once and split into one `drops` row per 59 s window
+  sharing `media_url` (`splitSegments`). The length is the **client's**
+  `duration` field (no demuxer here); missing → one 59 s window played to EOF.
+- People = accounts the viewer follows with live drops **outside** events;
+  events = every live event (unpaginated). Blocks hide both ways, inactive
+  authors are skipped. `POST /drops/seen { ring }` (a user id or
+  `event:<id>`) inserts a view row for every live drop in that ring; a ring is
+  `unseen` while any non-own drop lacks one.
+- `likeCount` / `viewCount` are non-null **only on the viewer's own drops**.
+  The owner can't like or reply to their own drop (403); replying to a private
+  account needs a follow (403; `canReply` tells clients up front).
+  `GET /drops/:id/replies` is owner-only.
+- **Composer extras (migration 059, 2026-10-19).** `POST /drops` also takes
+  `stickers` (a JSON array, validated by `Stickers` in the route: text, gif,
+  poll, time, hashtag, location, mention, link, graphic; max 20, every field
+  bounded, a GIF is a bundled id never a URL, a link's `href` must be http(s))
+  and `repliesOff` (`"true"`), both before the file. Stored as
+  `drops.stickers_json` / `drops.replies_off` on every window of a split video.
+  Each drop now carries `stickers` (`[]` when none) and `repliesOff`; replies to
+  such a drop are 403 and `canReply` is false. Additive — older Android builds
+  ignore both. Android is the only client that draws stickers.
+- **`GET /drops/:id/viewers`** (2026-10-20), owner-only like replies (403
+  otherwise): `{ viewers: [{ id, name, handle, avatar, liked, viewedAt }] }`,
+  everyone with a `drop_views` row plus anyone who liked without one, newest
+  first; blocked and inactive accounts are left out. A view row is written per
+  **ring** open (`/drops/seen`), so "viewed" means "opened that ring".
+- **Mention stickers notify** (2026-10-20): after `POST /drops` stores the
+  rows, every distinct `mention` handle (case-insensitive, `@` stripped) that
+  is a live account other than the author and not blocked either way gets one
+  `notifications` row, type **`drop_mention`** (`payload.dropId`, plus
+  `payload.message` for clients that don't know the type — web prints it), and
+  a push (category `replies`). It is listed under the `comments` (Mentions)
+  filter. The mention does **not** let a non-follower see the drop: People is
+  still followers-only.
+- Tests: `test/drops.test.ts`. Locally they need `S3_BUCKET=` (empty) so uploads
+  go to disk, or every upload 500s on missing AWS credentials.
+
 ## Auth
 
 - JWT payload `{ sub, username, sid }`, HS256, **60-day expiry** — long on
@@ -623,8 +688,14 @@ createdb lokips_test
 TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 ```
 
-`vitest.config.ts` injects `NODE_ENV`, test secrets, and `WORK_ENABLED=true`
-(so the flagged-off jobs code stays covered) before `env.ts` is imported.
+`vitest.config.ts` injects `NODE_ENV`, test secrets, `WORK_ENABLED=true` and
+`DROPS_ENABLED=true` (so flagged code stays covered whatever `.env` says) before `env.ts` is
+imported.
+
+> It also loads `.env`, and a local `.env` with `S3_BUCKET` set sends every
+> upload test to real S3 — without AWS credentials they 500 with
+> `CredentialsProviderError`. Run upload tests with `S3_BUCKET=` (empty) in the
+> environment; `loadEnvFile` doesn't override variables already set.
 
 > **In CI** these run against a `postgres:16` service container in
 > `.github/workflows/ci.yml` (added 2026-09-30). See

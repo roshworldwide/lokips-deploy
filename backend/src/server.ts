@@ -55,6 +55,7 @@ import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
+import dropsRoutes from './routes/drops.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
 
@@ -384,6 +385,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       // with SEO_API_KEY unset every route answers 401 (see env.ts).
       await api.register(seoRoutes, { prefix: '/seo' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
+      if (env.DROPS_ENABLED) await api.register(dropsRoutes, { prefix: '/drops' });
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });

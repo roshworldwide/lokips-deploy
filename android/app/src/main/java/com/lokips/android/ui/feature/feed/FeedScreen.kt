@@ -98,6 +98,8 @@ fun FeedScreen(
     onOpenHashtag: (String) -> Unit,
     onOpenVideo: (String) -> Unit = {},
     onOpenVideos: () -> Unit = {},
+    // Drops (experimental): null hides the bar's middle item.
+    onOpenDrops: (() -> Unit)? = null,
     onOpenOpinions: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
@@ -137,6 +139,7 @@ fun FeedScreen(
         newPosts = newPosts,
         onShowNewPosts = { viewModel.showNewPosts() },
         onOpenVideos = onOpenVideos,
+        onOpenDrops = onOpenDrops,
         onOpenOpinions = onOpenOpinions,
         onOpenMessages = onOpenMessages,
         listState = listState,
@@ -166,6 +169,8 @@ internal fun FeedContent(
     onShowNewPosts: () -> Unit = {},
     // Bottom bar destinations (Home opens the drawer via onOpenDrawer).
     onOpenVideos: () -> Unit = {},
+    // Drops (experimental): null hides the bar's middle item.
+    onOpenDrops: (() -> Unit)? = null,
     onOpenOpinions: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     // Hoisted so a fresh batch / the pill can scroll to the top; it is saveable,
@@ -324,6 +329,7 @@ internal fun FeedContent(
         SocialBottomBar(
             onHome = onOpenDrawer,
             onVideos = onOpenVideos,
+            onDrops = onOpenDrops,
             onOpinions = onOpenOpinions,
             onMessages = onOpenMessages,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -333,7 +339,7 @@ internal fun FeedContent(
 
 internal val SocialBarHeight = 64.dp
 
-enum class SocialTab { Home, Clips, Opinions, Messages }
+enum class SocialTab { Home, Clips, Drops, Opinions, Messages }
 
 /**
  * The lower nav bar (client design 2026-09-30) — only on this landing Social
@@ -342,6 +348,9 @@ enum class SocialTab { Home, Clips, Opinions, Messages }
  * navigating. Clips / Opinions / Messages open their sections. Since
  * 2026-10-06 it also sits under the Inbox and the Opinions home (`selected`
  * highlights the current tab; MainScaffold wires the taps there).
+ *
+ * Drops (experimental, 2026-10-17) sits in the middle when [onDrops] is given;
+ * MainScaffold passes null unless BuildConfig.DROPS_ENABLED.
  */
 @Composable
 internal fun SocialBottomBar(
@@ -351,6 +360,7 @@ internal fun SocialBottomBar(
     onOpinions: () -> Unit,
     onMessages: () -> Unit,
     modifier: Modifier = Modifier,
+    onDrops: (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Column(modifier.fillMaxWidth().height(SocialBarHeight).background(colors.background)) {
@@ -358,6 +368,7 @@ internal fun SocialBottomBar(
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
             SocialBarItem(LokipsIcons.House, "Home", selected = selected == SocialTab.Home, onClick = onHome)
             SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = selected == SocialTab.Clips, onClick = onVideos)
+            if (onDrops != null) SocialBarItem(LokipsIcons.Drops, "Drops", selected = selected == SocialTab.Drops, onClick = onDrops)
             SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = selected == SocialTab.Opinions, onClick = onOpinions)
             SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = selected == SocialTab.Messages, onClick = onMessages)
         }

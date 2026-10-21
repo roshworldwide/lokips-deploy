@@ -184,12 +184,13 @@ applies no messaging rules. See [backend.md](backend.md).
 
 ## Feature flags
 
-All default **off**, all live in `backend/src/env.ts`. A flag that's off means
+All default **off** except `DROPS_ENABLED`, all live in `backend/src/env.ts`. A flag that's off means
 the routes are never registered, so the endpoint 404s rather than erroring.
 
 | Flag | Effect when off |
 |---|---|
 | `WORK_ENABLED` | Jobs/Work is hidden — routes unregistered (`server.ts:302`), search bucket skipped, job credits disabled. **Being sunset (2026-09-12); rows retained pending sign-off.** |
+| `DROPS_ENABLED` | **Defaults on.** Drops (experimental, 2026-10-17) — when set `false`, `/drops` routes are unregistered (404). Android shows the Drops tab when `BuildConfig.DROPS_ENABLED` (on in debug and release); turn both off together. See [backend.md](backend.md) "Drops". |
 | `PAYMENTS_ENABLED` | A dev payment provider auto-confirms every order **free**. Deploying production without Razorpay keys logs an error but does **not** block boot. |
 | `SMS_ENABLED` | Phone OTPs log to stdout instead of sending |
 | `EMAIL_ENABLED` | Verification/reset emails log to stdout instead of sending |

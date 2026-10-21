@@ -62,6 +62,11 @@ const OWNED_BY_USER: { table: string; column: string }[] = [
   { table: 'opinion_view_log', column: 'user_id' },
   { table: 'opinions', column: 'user_id' },
   { table: 'ltopics', column: 'user_id' },
+  { table: 'drop_replies', column: 'user_id' },
+  { table: 'drop_likes', column: 'user_id' },
+  { table: 'drop_views', column: 'user_id' },
+  { table: 'drops', column: 'user_id' },
+  { table: 'drop_events', column: 'user_id' },
 ];
 
 /**

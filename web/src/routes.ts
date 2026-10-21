@@ -193,6 +193,17 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
     robots: 'noindex, follow',
   },
 
+  /**
+   * Drops (spec section 3.2, decision 2.7): never indexed, and `nofollow`
+   * because every link out of a Drop leads to more ephemeral content.
+   *
+   * Listed BEFORE a web route for them exists (Drops are backend + Android
+   * today, migrations 058/059). That is deliberate: without an entry here the
+   * renderer would answer 404 the moment someone adds `/drops` to the web app,
+   * and the person adding a page is not the person thinking about crawlers.
+   */
+  { path: '/drops/*', re: /^\/drops(\/.*)?$/, robots: 'noindex, nofollow' },
+
   // Auth and onboarding.
   { path: '/auth', re: /^\/auth$/, robots: 'noindex, follow' },
   { path: '/login', re: /^\/login$/, robots: 'noindex, follow' },

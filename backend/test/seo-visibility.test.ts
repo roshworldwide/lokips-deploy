@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   authorEligible,
+  dropState,
   clipHasThumbnail,
   embedState,
   graphemeLength,
@@ -321,6 +322,28 @@ describe('other pages', () => {
   it('indexes a category once it has a live tool', () => {
     expect(toolCategoryState(1)).toBe('index');
     expect(toolCategoryState(0)).toBe('noindex');
+  });
+});
+
+describe('dropState (decision 2.7)', () => {
+  it('is noindex, nofollow while live', () => {
+    // nofollow too, not merely noindex: every link out of a Drop leads to more
+    // ephemeral content.
+    expect(dropState({ expires_at: NOW + 60_000 }, NOW)).toBe('noindex-nofollow');
+    expect(robotsFor('noindex-nofollow')).toBe(ROBOTS['noindex-nofollow']);
+  });
+
+  it('is gone once expired', () => {
+    // 410, not 404: it did exist, and 410 drops it from the index faster.
+    expect(dropState({ expires_at: NOW }, NOW)).toBe('gone');
+    expect(dropState({ expires_at: NOW - 1 }, NOW)).toBe('gone');
+    expect(statusFor('gone')).toBe(410);
+  });
+
+  it('is never index, at any expiry', () => {
+    for (const d of [NOW - 1e9, NOW, NOW + 1e9]) {
+      expect(dropState({ expires_at: d }, NOW)).not.toBe('index');
+    }
   });
 });
 

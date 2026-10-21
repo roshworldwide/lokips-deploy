@@ -26,9 +26,12 @@
  *
  * Two consequences worth stating plainly:
  *
- *  - **`dropState` is not implemented**, because there are no Drops. If Drops
- *    ever land, they must be `noindex, nofollow` while live and 410 once
- *    expired, and must never appear in any SEO list or sitemap (decision 2.7).
+ *  - **Drops now exist** (migrations 058/059), in their own `drops` table with
+ *    an `expires_at` — not in `posts`. They are backend + Android only, so
+ *    there is no web URL for one yet and `dropState` has no caller; it is
+ *    written anyway so the rule is executable rather than prose, because
+ *    "never index Drops" is exactly the kind of decision that gets lost.
+ *    No SEO endpoint touches the `drops` table, and none should.
  *  - **Moderation removal cannot 410.** A post removed by a moderator is
  *    indistinguishable from a live one here. When a `removed_at` column
  *    arrives, add it to `postState` before `deleted_at`.
@@ -305,6 +308,24 @@ export function toolState(t: { isPublished: boolean }): State {
 /** A tool category: indexable once it has at least one live tool. */
 export function toolCategoryState(liveToolCount: number): IndexableState {
   return liveToolCount >= 1 ? 'index' : 'noindex';
+}
+
+/**
+ * A Drop (decision 2.7): **never listed in search.**
+ *
+ * `noindex, nofollow` while live — not merely `noindex` — because every link
+ * out of a Drop leads to more ephemeral content, so there is nothing worth
+ * following. Once expired it is `gone` (410) rather than 404: it did exist,
+ * and 410 drops it from the index faster.
+ *
+ * Drops live in their own `drops` table with `expires_at`, so this never
+ * reaches `postState`. It has **no caller today** — Drops are backend and
+ * Android only, with no web URL. When a web route lands, call this; the
+ * matching `noindex, nofollow` route entry is already in
+ * `web/src/routes.ts`.
+ */
+export function dropState(d: { expires_at: number }, now: number): State {
+  return d.expires_at <= now ? 'gone' : 'noindex-nofollow';
 }
 
 /** Map a state to its HTTP status. */

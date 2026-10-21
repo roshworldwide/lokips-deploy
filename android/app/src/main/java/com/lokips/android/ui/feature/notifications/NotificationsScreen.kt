@@ -97,6 +97,7 @@ fun NotificationsScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMessages: () -> Unit,
+    onOpenDrops: () -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
@@ -108,7 +109,7 @@ fun NotificationsScreen(
         ui = ui,
         onOpenDrawer = onOpenDrawer,
         onSelectFilter = { viewModel.selectFilter(it) },
-        onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages) },
+        onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages, onOpenDrops) },
         onSeen = { viewModel.markSeen(it) },
         onOpenProfile = onOpenProfile,
         onAccept = { viewModel.respond(it, accept = true) },
@@ -419,6 +420,7 @@ private fun typeIcon(type: NotificationType, colors: LokipsColors): Pair<ImageVe
     NotificationType.FOLLOW_ACCEPTED -> Icons.Filled.Person to colors.blue
     NotificationType.REPLY -> LokipsIcons.Reply to colors.blue
     NotificationType.MESSAGE -> Icons.Outlined.Mail to colors.blue
+    NotificationType.DROP_MENTION -> LokipsIcons.Drops to colors.blue
     NotificationType.COLLABORATION_REQUEST,
     NotificationType.COLLABORATION_ACCEPTED,
     NotificationType.COLLABORATION_INVITE -> Icons.Filled.Group to colors.success
@@ -440,6 +442,7 @@ private fun actionText(note: LokipsNotification, count: Int): String? = when (no
     NotificationType.FOLLOW_ACCEPTED -> "accepted your follow request"
     NotificationType.REPLY -> "replied to your post"
     NotificationType.MESSAGE -> if (count > 1) "sent you $count messages" else "sent you a message"
+    NotificationType.DROP_MENTION -> "mentioned you in their drop"
     else -> note.summary.takeIf { it.startsWith(note.actorName) }?.removePrefix(note.actorName)?.trim()
 }
 
@@ -590,6 +593,7 @@ class NotificationsViewModel @Inject constructor(
         onOpenPost: (String) -> Unit,
         onOpenProfile: (String) -> Unit,
         onOpenMessages: () -> Unit,
+        onOpenDrops: () -> Unit,
     ) {
         val note = group.firstOrNull() ?: return
         markSeen(group.map { it.id })
@@ -599,6 +603,7 @@ class NotificationsViewModel @Inject constructor(
             NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
                 note.payload?.userHandle?.let(onOpenProfile)
             NotificationType.MESSAGE -> onOpenMessages()
+            NotificationType.DROP_MENTION -> onOpenDrops()
             else -> Unit // tools / account rows have no screen to open yet
         }
     }

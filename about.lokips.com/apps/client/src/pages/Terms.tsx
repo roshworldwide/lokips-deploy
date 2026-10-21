@@ -23,8 +23,8 @@ export default function Terms() {
     title: "Eligibility",
     body: <>
               <p>
-                You must be at least 18 years of age to create an account on Lokips.
-                By registering, you represent and warrant that you are at least 18
+                You must be at least 13 years of age to create an account on Lokips.
+                By registering, you represent and warrant that you are at least 13
                 years old, you have the legal capacity to enter into these Terms,
                 and all registration information you provide is accurate and
                 truthful.

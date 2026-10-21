@@ -52,6 +52,17 @@ object LokipsIcons {
         stroked("Opinions", CIRCLE, "M9.5 17V7", "M6.5 10l3-3 3 3", "M14.5 7v10", "M11.5 14l3 3 3-3")
     }
 
+    /** A drop with a plus inside a ring broken on the diagonals — Drops, the bottom bar's middle item. */
+    val Drops: ImageVector by lazy {
+        stroked(
+            "Drops",
+            "M7 3.34A10 10 0 0 1 17 3.34", "M20.66 7A10 10 0 0 1 20.66 17",
+            "M17 20.66A10 10 0 0 1 7 20.66", "M3.34 17A10 10 0 0 1 3.34 7",
+            "M12 6C10.5 8 7.5 10.9 7.5 13.5a4.5 4.5 0 0 0 9 0C16.5 10.9 13.5 8 12 6z",
+            "M12 12.25v2.5", "M10.75 13.5h2.5",
+        )
+    }
+
     /** Round speech bubble, tail bottom-left — Messages. */
     val MessageCircle: ImageVector by lazy { stroked("MessageCircle", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z") }
 
@@ -67,7 +78,7 @@ object LokipsIcons {
 
 private const val CIRCLE = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z"
 
-private fun stroked(name: String, vararg paths: String): ImageVector =
+internal fun stroked(name: String, vararg paths: String): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,
