@@ -7,13 +7,40 @@ import {
   ownPostEmbedState,
   postState,
   robotsFor,
-  statusFor,
   toolState,
   userState,
   opinionsTopicState,
   type SeoPost,
   type SeoUser,
 } from '../lib/seoVisibility.js';
+import {
+  authorActiveSql,
+  publishedSql,
+  MEDIA_LIVE_SQL,
+  THREAD_HEAD_SQL,
+} from './posts.routes.js';
+
+/**
+ * The predicate every public post surface in this backend already uses.
+ *
+ * Reused rather than rewritten, deliberately: hand-rolling it here is how the
+ * first draft of this file ended up with `scheduled_at IS NULL` (which hides a
+ * post scheduled in the PAST, contradicting `isPublished`) and with no
+ * `club_id IS NULL` at all — club posts are club-only and were one query away
+ * from being indexed. `posts.routes.ts` is the source of truth for "a post the
+ * public may see"; if that rule changes, this follows automatically.
+ *
+ * - `club_id IS NULL`      — club posts are not public (Clubs is iOS-only).
+ * - `publishedSql`         — unscheduled, or scheduled in the past.
+ * - `authorActiveSql`      — author not deactivated / pending deletion.
+ * - `THREAD_HEAD_SQL`      — a thread continuation is not its own page.
+ * - `MEDIA_LIVE_SQL`       — excludes posts whose media is a dead Supabase URL.
+ */
+const PUBLIC_POST_SQL = `p.deleted_at IS NULL AND p.club_id IS NULL
+  AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${MEDIA_LIVE_SQL}`;
+
+/** `PUBLIC_POST_SQL` plus "is its own page", for anything addressable. */
+const PUBLIC_TOP_LEVEL_POST_SQL = `${PUBLIC_POST_SQL} AND ${THREAD_HEAD_SQL}`;
 
 /**
  * The SEO read API.
@@ -50,13 +77,54 @@ const SITEMAP_NAME_RE = /^[a-z0-9-]{1,40}$/;
 
 /** The public user columns, and nothing else. */
 const USER_COLS = `u.id, u.username, u.name, u.bio, u.status, u.deleted_at,
-  u.is_private, COALESCE(u.is_bot, 0) AS is_bot,
-  COALESCE(u.search_visible, 1) AS search_visible,
+  u.is_private, u.is_bot, u.search_visible,
   u.avatar_url, u.website, u.is_verified, u.created_at, u.updated_at`;
+
+/**
+ * The same user columns, every one prefixed, for a SELECT that also pulls post
+ * columns.
+ *
+ * **This is not a style choice.** `users` and `posts` share `id`, `created_at`
+ * and `deleted_at`. Selecting both unprefixed emits duplicate output names and
+ * node-postgres keeps the LAST value, so `row.id` silently became the author's
+ * user id and `row.deleted_at` the author's deletion time — producing reply
+ * links to `/post/<userId>` and a deleted-check against the wrong column. The
+ * prefix makes the collision impossible rather than merely unlikely.
+ *
+ * `is_bot` and `search_visible` are no longer wrapped in COALESCE: migration
+ * 055 declares both NOT NULL DEFAULT, and the wrapper stopped Postgres
+ * matching the partial indexes that same migration creates.
+ */
+const USER_COLS_PREFIXED = `u.id AS au_id, u.username AS au_username, u.name AS au_name,
+  u.bio AS au_bio, u.status AS au_status, u.deleted_at AS au_deleted_at,
+  u.is_private AS au_is_private, u.is_bot AS au_is_bot,
+  u.search_visible AS au_search_visible, u.avatar_url AS au_avatar_url,
+  u.website AS au_website, u.is_verified AS au_is_verified,
+  u.created_at AS au_created_at, u.updated_at AS au_updated_at`;
+
+/** Rebuild a `SeoUser`-shaped author from an `au_`-prefixed joined row. */
+function authorFromPrefixed(r: Record<string, unknown>): UserRow {
+  return {
+    id: r.au_id as string,
+    username: r.au_username as string,
+    name: r.au_name as string,
+    bio: (r.au_bio as string) ?? null,
+    status: r.au_status as string,
+    deleted_at: (r.au_deleted_at as number) ?? null,
+    is_private: (r.au_is_private as number) ?? 0,
+    is_bot: (r.au_is_bot as number) ?? 0,
+    search_visible: (r.au_search_visible as number) ?? 1,
+    avatar_url: (r.au_avatar_url as string) ?? null,
+    website: (r.au_website as string) ?? null,
+    is_verified: (r.au_is_verified as number) ?? 0,
+    created_at: r.au_created_at as number,
+    updated_at: r.au_updated_at as number,
+  };
+}
 
 /** The public post columns, and nothing else. */
 const POST_COLS = `p.id, p.user_id, p.content, p.media_json, p.media_meta_json, p.media_type,
-  p.created_at, p.deleted_at, p.scheduled_at, p.parent_id,
+  p.created_at, p.deleted_at, p.scheduled_at, p.parent_id, p.club_id,
   p.likes_count, p.replies_count, p.reposts_count`;
 
 type UserRow = SeoUser & {
@@ -78,6 +146,7 @@ type PostRow = {
   deleted_at: number | null;
   scheduled_at: number | null;
   parent_id: string | null;
+  club_id: string | null;
   likes_count: number;
   replies_count: number;
   reposts_count: number;
@@ -108,6 +177,7 @@ const toSeoPost = (p: PostRow): SeoPost => ({
   deleted_at: p.deleted_at,
   scheduled_at: p.scheduled_at,
   parent_id: p.parent_id,
+  club_id: p.club_id,
 });
 
 /** ISO 8601 with the IST offset, which is what the templates render. */
@@ -158,7 +228,11 @@ function buildMedia(p: PostRow) {
       alt: null,
       // No thumbnail column either: the player derives a poster from the
       // video. See clipHasThumbnail in lib/seoVisibility.ts.
-      thumbnailUrl: isVideo && i === 0 ? url : null,
+      // NOT the video's own URL: both consumers treat thumbnailUrl as an
+      // image (og:image, <img src>), and handing them an .mp4 produces a
+      // broken link preview. There is no thumbnail column; until there is,
+      // honestly null.
+      thumbnailUrl: null,
     };
   });
 }
@@ -225,11 +299,10 @@ const routes: FastifyPluginAsync = async (app) => {
            FROM posts p
            JOIN users u ON u.id = p.user_id,
                 LATERAL jsonb_array_elements_text(p.hashtags_json::jsonb) AS tag
-          WHERE p.deleted_at IS NULL AND p.scheduled_at IS NULL
+          WHERE ${PUBLIC_TOP_LEVEL_POST_SQL}
             AND p.created_at >= ?
-            AND COALESCE(u.is_bot, 0) = 0 AND u.is_private = 0
-            AND COALESCE(u.search_visible, 1) = 1
-            AND u.status = 'active'
+            AND u.is_bot = 0 AND u.is_private = 0
+            AND u.search_visible = 1
           GROUP BY lower(tag)
           ORDER BY n DESC
           LIMIT 10`,
@@ -240,7 +313,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const cats = (await db
       .prepare(
         `SELECT DISTINCT category AS name FROM tools
-          WHERE deleted_at IS NULL AND category IS NOT NULL AND category <> ''
+          WHERE is_published = 1 AND category IS NOT NULL AND category <> ''
           ORDER BY category LIMIT 40`,
       )
       .all<{ name: string }>()
@@ -268,7 +341,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
 
     const u = await db
-      .prepare(`SELECT ${USER_COLS} FROM users u WHERE lower(u.username) = ?`)
+      // `username` is citext, so `=` is already case-insensitive and uses the
+      // unique index. lower() on both sides defeated it.
+      .prepare(`SELECT ${USER_COLS} FROM users u WHERE u.username = ?`)
       .get<UserRow>(handle);
 
     if (!u) {
@@ -289,8 +364,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const countRow = await db
       .prepare(
         `SELECT COUNT(*) AS n FROM posts p
-          WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.scheduled_at IS NULL
-            AND p.parent_id IS NULL`,
+          WHERE p.user_id = ? AND ${PUBLIC_TOP_LEVEL_POST_SQL}`,
       )
       .get<{ n: number }>(u.id);
     const publicPostCount = countRow?.n ?? 0;
@@ -331,7 +405,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await db
       .prepare(
         `SELECT ${POST_COLS} FROM posts p
-          WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.parent_id IS NULL
+          WHERE p.user_id = ? AND ${PUBLIC_TOP_LEVEL_POST_SQL}
           ORDER BY p.created_at DESC LIMIT 20`,
       )
       .all<PostRow>(u.id)) as PostRow[];
@@ -383,47 +457,96 @@ const routes: FastifyPluginAsync = async (app) => {
     if (state === 'gone') return { status: 410 };
     if (state === 'unavailable' || !author) return { status: 404 };
 
-    // Replies, in display order, each with its own embed state.
+    /**
+     * Replies live in their own `replies` table — NOT in `posts`.
+     *
+     * The first draft queried `posts WHERE parent_id = ?`, which is the THREAD
+     * feature (a self-reply chain: `thread_id` + `is_thread_head` +
+     * `parent_id`), an entirely different concept. The result was that
+     * `replies` came back empty on every post while `replyCount` — read from
+     * the trigger-maintained `posts.replies_count`, which counts rows in
+     * `replies` — still said "12 replies". A page claiming replies it does not
+     * show breaks the spec's "every count must match the body" rule.
+     *
+     * `is_hidden = 0` is moderation: `replies` DOES have a removal flag even
+     * though `posts` does not, so a hidden reply is excluded here.
+     *
+     * A reply has no media and no engagement counts of its own, so it is built
+     * by hand rather than through `buildPost`.
+     */
     const replyRows = (await db
       .prepare(
-        `SELECT ${POST_COLS}, ${USER_COLS} FROM posts p
-           JOIN users u ON u.id = p.user_id
-          WHERE p.parent_id = ? AND p.deleted_at IS NULL
-          ORDER BY p.created_at ASC LIMIT 20`,
+        `SELECT r.id, r.content, r.created_at, r.user_id, ${USER_COLS_PREFIXED}
+           FROM replies r JOIN users u ON u.id = r.user_id
+          WHERE r.post_id = ? AND r.is_hidden = 0
+          ORDER BY r.created_at ASC LIMIT 20`,
       )
-      .all<PostRow & UserRow>(p.id)) as (PostRow & UserRow)[];
+      .all<Record<string, unknown>>(p.id)) as Record<string, unknown>[];
 
     const replies = replyRows
       .map((r) => {
-        const es = embedState(toSeoPost(r), r, now);
+        const replyAuthor = authorFromPrefixed(r);
+        // A reply is judged by its AUTHOR's eligibility (section 4.3): the
+        // reply itself has no media, schedule or club to disqualify it.
+        const asPost: SeoPost = {
+          id: r.id as string,
+          user_id: r.user_id as string,
+          content: (r.content as string) ?? '',
+          media: [],
+          media_type: null,
+          created_at: r.created_at as number,
+          deleted_at: null,
+          scheduled_at: null,
+          parent_id: p.id,
+          // A reply inherits its post's reach: `replies` has no club_id, and a
+          // club post never reaches here because `postState` 404s it above.
+          club_id: null,
+        };
+        const es = embedState(asPost, replyAuthor, now);
         if (es === 'unavailable') return null;
-        if (es === 'link') return { embedState: 'link', path: `/post/${r.id}` };
-        return { embedState: 'full', ...buildPost(r, r) };
+        // A reply is not addressable on its own in the web app, so a `link`
+        // embed points at the post it belongs to, not at the reply.
+        if (es === 'link') return { embedState: 'link', path: `/post/${p.id}` };
+        return {
+          embedState: 'full',
+          id: r.id as string,
+          text: asPost.content,
+          createdAt: iso(asPost.created_at),
+          author: authorOf(replyAuthor),
+        };
       })
       .filter(Boolean);
 
+    /**
+     * The previous post in a THREAD, when this post is a continuation.
+     * `posts.parent_id` is the thread link, not a reply link (see above).
+     */
     let parent: unknown = null;
     if (p.parent_id) {
       const pr = await db
         .prepare(
-          `SELECT ${POST_COLS}, ${USER_COLS} FROM posts p JOIN users u ON u.id = p.user_id
+          `SELECT ${POST_COLS}, ${USER_COLS_PREFIXED} FROM posts p JOIN users u ON u.id = p.user_id
             WHERE p.id = ?`,
         )
-        .get<PostRow & UserRow>(p.parent_id);
-      const es = embedState(pr ? toSeoPost(pr) : null, pr ?? null, now);
+        .get<Record<string, unknown>>(p.parent_id);
+      const parentAuthor = pr ? authorFromPrefixed(pr) : null;
+      const parentPost = pr ? toSeoPost(pr as unknown as PostRow) : null;
+      const es = embedState(parentPost, parentAuthor, now);
       parent =
         es === 'unavailable'
           ? { embedState: 'unavailable' }
           : es === 'link'
-            ? { embedState: 'link', path: `/post/${pr!.id}` }
-            : { embedState: 'full', ...buildPost(pr!, pr!) };
+            ? { embedState: 'link', path: `/post/${parentPost!.id}` }
+            : { embedState: 'full', ...buildPost(pr as unknown as PostRow, parentAuthor!) };
     }
 
+    // `PUBLIC_TOP_LEVEL_POST_SQL`, not a hand-written filter: the first draft
+    // used `scheduled_at IS NULL`, which hides a post scheduled in the PAST
+    // even though it is published, and omitted `club_id IS NULL` entirely.
     const moreRows = (await db
       .prepare(
         `SELECT p.id, p.content FROM posts p
-          WHERE p.user_id = ? AND p.id <> ? AND p.deleted_at IS NULL
-            AND p.scheduled_at IS NULL AND p.parent_id IS NULL
+          WHERE p.user_id = ? AND p.id <> ? AND ${PUBLIC_TOP_LEVEL_POST_SQL}
           ORDER BY p.created_at DESC LIMIT 5`,
       )
       .all<{ id: string; content: string }>(p.user_id, p.id)) as {
@@ -460,7 +583,11 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT t.id, t.slug, t.name, t.tagline, t.description, t.image_url, t.category,
                 t.price_inr, t.is_published, t.owner_id, u.username, u.name AS publisher_name
-           FROM tools t LEFT JOIN users u ON u.id = t.owner_id
+           FROM tools t
+           LEFT JOIN users u
+             ON u.id = t.owner_id
+            AND u.status = 'active' AND u.deleted_at IS NULL
+            AND u.is_private = 0
           WHERE t.id = ? OR t.slug = ?`,
       )
       .get<{
@@ -595,6 +722,28 @@ const routes: FastifyPluginAsync = async (app) => {
   const sendXml = (reply: FastifyReply, body: string) =>
     reply.header('Content-Type', 'application/xml; charset=utf-8').send(body);
 
+  /**
+   * An epoch-millis column as an IST calendar bucket.
+   *
+   * `to_char(to_timestamp(x / 1000), ...)` formats in the SERVER's `TimeZone`,
+   * which is UTC on RDS - so "today's posts" was a UTC day while the spec and
+   * the product both mean IST. A post made at 02:00 IST landed in the previous
+   * day's bucket. `AT TIME ZONE` makes it explicit and independent of server
+   * configuration. India has no DST, so a fixed zone name is safe.
+   */
+  const istBucket = (col: string, fmt: string): string =>
+    `to_char(to_timestamp(${col} / 1000) AT TIME ZONE 'Asia/Kolkata', '${fmt}')`;
+
+  /**
+   * The user predicate the profile sitemap and `userState` must agree on.
+   *
+   * Shared so the index, the bucket file and the page cannot drift: a URL in a
+   * sitemap that its own page answers `noindex` for is a crawl budget leak and
+   * a Search Console warning.
+   */
+  const SITEMAP_USER_SQL = `u.is_bot = 0 AND u.is_private = 0
+    AND u.search_visible = 1 AND u.status = 'active' AND u.deleted_at IS NULL`;
+
   app.get('/sitemaps/index.xml', async (_req, reply) => {
     const db = getDb();
     const files: { name: string; lastmod: number | null }[] = [{ name: 'pages', lastmod: Date.now() }];
@@ -602,10 +751,12 @@ const routes: FastifyPluginAsync = async (app) => {
     // Only buckets that actually have something in them (section 8.3).
     const months = (await db
       .prepare(
-        `SELECT to_char(to_timestamp(created_at / 1000), 'YYYY-MM') AS m, MAX(created_at) AS last
-           FROM users
-          WHERE COALESCE(is_bot, 0) = 0 AND is_private = 0
-            AND COALESCE(search_visible, 1) = 1 AND status = 'active' AND deleted_at IS NULL
+        `SELECT ${istBucket('u.created_at', 'YYYY-MM')} AS m, MAX(u.created_at) AS last
+           FROM users u
+          WHERE ${SITEMAP_USER_SQL}
+            AND (COALESCE(btrim(u.bio), '') <> ''
+                 OR EXISTS (SELECT 1 FROM posts p
+                             WHERE p.user_id = u.id AND ${PUBLIC_TOP_LEVEL_POST_SQL}))
           GROUP BY m ORDER BY m`,
       )
       .all<{ m: string; last: number }>()
@@ -614,11 +765,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const days = (await db
       .prepare(
-        `SELECT to_char(to_timestamp(p.created_at / 1000), 'YYYY-MM-DD') AS d, MAX(p.created_at) AS last
+        `SELECT ${istBucket('p.created_at', 'YYYY-MM-DD')} AS d, MAX(p.created_at) AS last
            FROM posts p JOIN users u ON u.id = p.user_id
-          WHERE p.deleted_at IS NULL AND p.scheduled_at IS NULL AND p.parent_id IS NULL
-            AND COALESCE(u.is_bot, 0) = 0 AND u.is_private = 0
-            AND COALESCE(u.search_visible, 1) = 1 AND u.status = 'active'
+          WHERE ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SITEMAP_USER_SQL}
           GROUP BY d ORDER BY d DESC LIMIT 400`,
       )
       .all<{ d: string; last: number }>()
@@ -658,27 +807,31 @@ const routes: FastifyPluginAsync = async (app) => {
     if (monthly) {
       const rows = (await db
         .prepare(
-          `SELECT u.username, u.updated_at,
-                  (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id
-                     AND p.deleted_at IS NULL AND p.scheduled_at IS NULL AND p.parent_id IS NULL) AS n
+          `SELECT ${USER_COLS},
+                  (SELECT COUNT(*) FROM posts p
+                    WHERE p.user_id = u.id AND ${PUBLIC_TOP_LEVEL_POST_SQL}) AS n
              FROM users u
-            WHERE to_char(to_timestamp(u.created_at / 1000), 'YYYY-MM') = ?
-              AND COALESCE(u.is_bot, 0) = 0 AND u.is_private = 0
-              AND COALESCE(u.search_visible, 1) = 1 AND u.status = 'active'
-              AND u.deleted_at IS NULL
+            WHERE ${istBucket('u.created_at', 'YYYY-MM')} = ? AND ${SITEMAP_USER_SQL}
             ORDER BY u.id LIMIT ?`,
         )
-        .all<{ username: string; updated_at: number; n: number }>(
-          `${monthly[1]}-${monthly[2]}`,
-          LIMIT,
-        )) as { username: string; updated_at: number; n: number }[];
-      // Only indexable profiles: an empty one is noindex, so listing it would
-      // be telling Google to fetch a page we have asked it not to list.
+        .all<UserRow & { n: number }>(`${monthly[1]}-${monthly[2]}`, LIMIT)) as (UserRow & {
+        n: number;
+      })[];
+      /**
+       * Decided by `userState`, the same function the PAGE uses - not by a
+       * second filter written in SQL.
+       *
+       * The first version kept only rows with at least one post, which
+       * silently dropped every public account that has a bio and no posts.
+       * `userState` indexes those (section 4.1), so the sitemap was
+       * contradicting the page. Running the real function is the only way the
+       * two provably agree.
+       */
       return sendXml(
         reply,
         urlset(
           rows
-            .filter((r) => r.n > 0)
+            .filter((r) => userState(r, r.n) === 'index')
             .map((r) => ({ path: `/profile/${r.username.toLowerCase()}`, lastmod: r.updated_at })),
         ),
       );
@@ -688,21 +841,32 @@ const routes: FastifyPluginAsync = async (app) => {
     if (daily) {
       const rows = (await db
         .prepare(
-          `SELECT p.id, p.created_at FROM posts p JOIN users u ON u.id = p.user_id
-            WHERE to_char(to_timestamp(p.created_at / 1000), 'YYYY-MM-DD') = ?
-              AND p.deleted_at IS NULL AND p.scheduled_at IS NULL AND p.parent_id IS NULL
-              AND COALESCE(u.is_bot, 0) = 0 AND u.is_private = 0
-              AND COALESCE(u.search_visible, 1) = 1 AND u.status = 'active'
-              AND (length(p.content) >= 20 OR p.media_json <> '[]')
+          `SELECT ${POST_COLS}, ${USER_COLS_PREFIXED}
+             FROM posts p JOIN users u ON u.id = p.user_id
+            WHERE ${istBucket('p.created_at', 'YYYY-MM-DD')} = ?
+              AND ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SITEMAP_USER_SQL}
             ORDER BY p.id LIMIT ?`,
         )
-        .all<{ id: string; created_at: number }>(daily[1], LIMIT)) as {
-        id: string;
-        created_at: number;
-      }[];
+        .all<Record<string, unknown>>(daily[1], LIMIT)) as Record<string, unknown>[];
+      /**
+       * Decided by `postState`, the same function the page uses.
+       *
+       * Replicating the thin-content rule in SQL does not work: `length()`
+       * counts code points while the page counts GRAPHEMES, and graphemes are
+       * always fewer - so `length(content) >= 20` over-includes, listing posts
+       * whose own page answers `noindex`. Running the function is exact.
+       */
+      const nowMs = Date.now();
       return sendXml(
         reply,
-        urlset(rows.map((r) => ({ path: `/post/${r.id}`, lastmod: r.created_at }))),
+        urlset(
+          rows
+            .filter((r) => {
+              const post = toSeoPost(r as unknown as PostRow);
+              return postState(post, authorFromPrefixed(r), nowMs) === 'index';
+            })
+            .map((r) => ({ path: `/post/${r.id as string}`, lastmod: r.created_at as number })),
+        ),
       );
     }
 

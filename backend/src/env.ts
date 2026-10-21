@@ -120,7 +120,17 @@ const EnvSchema = z
     // opinion pages are never indexed. Turning this off pulls the whole
     // surface out of search in one move, if the anonymity trade-off is ever
     // reconsidered.
-    SEO_INDEX_OPINIONS: z.coerce.boolean().default(true),
+    //
+    // NOT z.coerce.boolean(): that is `Boolean(value)`, and `Boolean('false')`
+    // is TRUE — so `SEO_INDEX_OPINIONS=false` would have switched Opinions
+    // indexing ON. The one env var whose whole purpose is to withdraw an
+    // anonymous surface from search must not fail in the permissive direction.
+    // Same shape as PGSSL above.
+    SEO_INDEX_OPINIONS: z.preprocess((v) => {
+      if (v === undefined || v === null || v === '') return true; // default on
+      if (typeof v === 'string') return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
+      return Boolean(v);
+    }, z.boolean()),
     GROK_API_KEY: z.string().optional(),
     GROK_API_BASE_URL: z.string().default('https://api.x.ai/v1'),
     // Dev guide §5 writes this "grok-4-3" (dash) — that id 400s on xAI

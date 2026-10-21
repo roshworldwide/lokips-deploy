@@ -86,8 +86,21 @@ export type SeoPost = {
   deleted_at: number | null;
   /** Epoch millis; non-null and in the future means not yet published. */
   scheduled_at: number | null;
-  /** Non-null for a reply. */
+  /**
+   * Non-null when this post is a continuation of a THREAD.
+   *
+   * It is not a reply link: replies live in their own `replies` table. The
+   * thread chain is `thread_id` + `is_thread_head` + `parent_id`.
+   */
   parent_id: string | null;
+  /**
+   * Non-null for a post made inside a Club.
+   *
+   * Club posts are NOT public: every public surface in `posts.routes.ts`
+   * filters `club_id IS NULL`, and Clubs is an iOS-only feature. Without this
+   * the SEO API would have indexed club content.
+   */
+  club_id: string | null;
 };
 
 const truthy = (n: number | null | undefined): boolean => n === 1;
@@ -197,6 +210,9 @@ export function isPublished(p: SeoPost, now: number): boolean {
 export function postState(p: SeoPost, author: SeoUser | null, now: number): State {
   if (p.deleted_at) return 'gone';
   if (!author) return 'unavailable';
+  // A club post is not public content. 404, not a stub: it must not confirm
+  // that a given post exists inside a club.
+  if (p.club_id) return 'unavailable';
   if (!isPublished(p, now)) return 'unavailable';
   if (!isActive(author) || truthy(author.is_private)) return 'unavailable';
   if (truthy(author.is_bot) || !truthy(author.search_visible)) return 'noindex';

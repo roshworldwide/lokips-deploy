@@ -57,6 +57,7 @@ const post = (over: Partial<SeoPost> = {}): SeoPost => ({
   deleted_at: null,
   scheduled_at: null,
   parent_id: null,
+  club_id: null,
   ...over,
 });
 
@@ -218,6 +219,18 @@ describe('postState — posts, replies and clips', () => {
     expect(postState(post({ scheduled_at: NOW - 1 }), user(), NOW)).toBe('index');
   });
 
+  it('404s a club post', () => {
+    // Club posts are club-only: every public surface in posts.routes.ts
+    // filters club_id IS NULL. 404 rather than a stub, so it does not confirm
+    // the post exists inside a club.
+    expect(postState(post({ club_id: 'club-1' }), user(), NOW)).toBe('unavailable');
+  });
+
+  it('410s a deleted club post rather than hiding the deletion', () => {
+    // Deletion is still checked first - the content is gone either way.
+    expect(postState(post({ club_id: 'c1', deleted_at: NOW }), user(), NOW)).toBe('gone');
+  });
+
   it('404s when the author row is missing', () => {
     expect(postState(post(), null, NOW)).toBe('unavailable');
   });
@@ -255,6 +268,12 @@ describe('embedState — posts inside other pages', () => {
     ['not yet published', post({ scheduled_at: NOW + 1 }), user()],
   ])('marks a post %s unavailable', (_label, p, u) => {
     expect(embedState(p, u, NOW)).toBe('unavailable');
+  });
+
+  it('marks a club post unavailable as an embed too', () => {
+    // Otherwise a club post could be rendered in full as someone's reply or
+    // quoted post, which is the leak the page-level 404 exists to prevent.
+    expect(embedState(post({ club_id: 'c1' }), user(), NOW)).toBe('unavailable');
   });
 
   it('marks a missing post or author unavailable', () => {
