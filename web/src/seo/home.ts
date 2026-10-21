@@ -44,3 +44,36 @@ export const ORG_SAME_AS: readonly string[] = [APP_STORE_URL, PLAY_STORE_URL, AB
 export const TWITTER_SITE: string | null = null;
 
 export const ORG_LEGAL_NAME = 'Lenn Chartered Private Limited';
+
+/**
+ * The homepage's readable body, for the first HTML response.
+ *
+ * It lives here, not in `index.html`, and that is the point. It used to be the
+ * `#root` placeholder, which meant it flashed on screen on EVERY page load for
+ * as long as the bundle took to parse — someone opening a profile saw a
+ * product pitch first. `index.html` now holds a neutral loader, and this copy
+ * is injected by the renderer for `/` ALONE, where a description of the
+ * product is the right content rather than an interruption.
+ *
+ * Kept in sync with nothing: this IS the source. The renderer appends the
+ * trending-hashtag and category links to it (`homeBody` in
+ * `render-body.mjs`), so a crawler can walk from the homepage to the hubs.
+ */
+export const HOME_SEO_BODY = `<main class="lk-seo">
+  <img src="${OG_IMAGE}" alt="Lokips" width="72" height="72" style="border-radius:50%">
+  <h1>Lokips</h1>
+  <p>A microblogging and AI platform: post, watch clips, connect and discuss
+     what's happening around us.</p>
+  <ul>
+    <li><strong>Post</strong> — share your thoughts, follow creators and see what is trending in India.</li>
+    <li><strong>Clips</strong> — watch short videos from creators you follow and new voices.</li>
+    <li><strong>Connect &amp; discuss</strong> — talk about what is happening around us, including anonymous Opinions on trending topics.</li>
+    <li><strong>Web Network</strong> — Lokips' integrated AI platform: an AI tools marketplace to discover, review and publish AI tools.</li>
+  </ul>
+  <p><strong>Join Lokips today</strong> and be part of India's leading social media platform.</p>
+  <p><a href="${APP_STORE_URL}">Download on the App Store</a> ·
+     <a href="${PLAY_STORE_URL}">Get it on Google Play</a></p>
+  <p><a href="${ABOUT_URL}">About Lokips</a> ·
+     <a href="${ABOUT_URL}terms">Terms</a> ·
+     <a href="${ABOUT_URL}privacy">Privacy</a></p>
+</main>`;
