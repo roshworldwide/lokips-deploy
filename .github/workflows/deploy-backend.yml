@@ -16,15 +16,82 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Why this step exists: every run of this workflow failed in ~10 seconds
+      # from 2026-10-14 with `missing server host`, because `secrets.EC2_HOST`
+      # was unset. appleboy/ssh-action reports that from deep inside the
+      # action, so a red X looked like a flaky deploy rather than a missing
+      # setting — and it went unnoticed for a week while pushes to main
+      # silently did not deploy. Fail loudly, at the top, with the fix.
+      - name: Check the deploy is configured
+        env:
+          KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error title=EC2_SSH_KEY is not set::The backend cannot be deployed without the SSH key."
+            echo ""
+            echo "Add it at: Settings -> Secrets and variables -> Actions -> New repository secret"
+            echo "  Name:  EC2_SSH_KEY"
+            echo "  Value: the full contents of the lokips-api .pem, including the"
+            echo "         -----BEGIN/END----- lines and a trailing newline."
+            echo ""
+            echo "The HOST no longer needs a secret — it defaults to api.lokips.com."
+            echo "Until the key is set, deploy by hand on the box:"
+            echo "  cd ~/lokips && bash deploy/ec2/01-deploy.sh --pull"
+            exit 1
+          fi
+          echo "EC2_SSH_KEY is present."
+
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ubuntu
+          # The host is PUBLIC — api.lokips.com resolves to this box, so it was
+          # never a secret worth guarding, and making the deploy depend on one
+          # is what broke it. A repo secret or variable still wins if set, so
+          # moving the box needs no code change.
+          host: ${{ secrets.EC2_HOST || vars.EC2_HOST || 'api.lokips.com' }}
+          username: ${{ vars.EC2_USER || 'ubuntu' }}
           key: ${{ secrets.EC2_SSH_KEY }}
+          # The build can take a few minutes; the action's default would cut it
+          # off mid-deploy and leave the containers half-replaced.
+          command_timeout: 15m
           script: |
-            set -e
+            set -euo pipefail
             cd ~/lokips
             git fetch origin main
             git reset --hard origin/main
-            bash deploy/ec2/01-deploy.sh --pull
+            # 01-deploy.sh validates the compose config, rebuilds, restarts and
+            # waits for /health. Migrations run on backend boot (runMigrations
+            # in server.ts), so a schema change needs no separate step.
+            bash deploy/ec2/01-deploy.sh
+
+      # Non-destructive. deploy/ec2/smoke.sh is deliberately NOT used here: it
+      # signs up a real account and creates a real post, so running it on every
+      # deploy would litter production — and since profiles became indexable,
+      # a smoke account with one post is an indexable profile. Keep smoke.sh as
+      # the manual tool it is; verify here with reads only.
+      - name: Verify the deploy (read-only)
+        run: |
+          set -euo pipefail
+          BASE="https://api.lokips.com"
+
+          echo "▶ /health"
+          code=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health")
+          test "$code" = "200" || { echo "::error::/health returned $code"; exit 1; }
+          echo "  ✓ 200"
+
+          echo "▶ the API is actually serving v1"
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/api/v1/feed")
+          test "$code" = "200" || { echo "::error::/api/v1/feed returned $code"; exit 1; }
+          echo "  ✓ 200"
+
+          # The SEO routes are key-gated, so 401 means "deployed and refusing an
+          # unauthenticated caller" — which is the correct, healthy answer. A 404
+          # means this build does not have them, i.e. the deploy did not land.
+          echo "▶ the SEO API is present"
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/api/v1/seo/home")
+          case "$code" in
+            401|403) echo "  ✓ $code (deployed, key-gated as expected)" ;;
+            200)     echo "  ✓ 200 (deployed and a key is configured)" ;;
+            404)     echo "::error title=SEO API missing::/api/v1/seo/home returned 404 — this build predates the SEO routes, so the deploy did not land."; exit 1 ;;
+            *)       echo "::warning::/api/v1/seo/home returned $code" ;;
+          esac
