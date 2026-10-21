@@ -79,10 +79,69 @@ as the seeded `alex_johnson`.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web (in `web/`) typecheck + build + **assert `dist/` < 15 MB** (fonts excluded) |
-| `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | SSH to EC2, git pull, run `01-deploy.sh`. **Broken since at least 2026-10-14:** every run fails in ~10 s with `missing server host` (the SSH host secret is unset), so a push does **not** deploy — run `01-deploy.sh --pull` on the box by hand until the secret is restored. |
+| `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web typecheck + build (which runs `check-seo-template`) + **tests** + **assert `dist/` < 15 MB** (fonts excluded) |
+| `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | Preflight the config, SSH to EC2, git reset to `origin/main`, run `01-deploy.sh`, then verify read-only. **Was broken 2026-10-14 → 2026-10-21** (`missing server host`); fixed — see "The backend deploy" below. Still needs `EC2_SSH_KEY` set by hand. |
 | `ios.yml` | push/PR touching `ios/**` | Build + unit tests on Xcode 27; backend stress test against a live seeded server. No store upload. |
 | `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, unit tests, lint, upload reports |
+
+### The web job did not run its tests
+
+Until 2026-10-21 the `web` job did typecheck + build + the size assert and
+**never ran `npm test`** — so all 355 web tests were invisible to CI, including
+the guards that stop the SEO work silently regressing (the feed's crawlable
+`<a href>` links, the HTML escaping, the "never invent a canonical" rule).
+
+`npm test` now runs, and deliberately **after** the build:
+`src/seo/renderer.smoke.test.ts` drives the real Netlify function, which reads
+`dist/index.html` at load time and skips itself when that file is absent.
+Running tests first would leave the end-to-end renderer checks permanently
+skipped — green, and meaningless.
+
+The build step also gets `VITE_API_URL`, the same public value `netlify.toml`
+uses, so the artifact the tests run against is representative.
+
+## The backend deploy, and why it was broken
+
+From ~2026-10-14 every run of `deploy-backend.yml` failed in about ten seconds
+with `missing server host`: `secrets.EC2_HOST` was unset. The damage was not
+the missing value, it was the **failure mode** — `appleboy/ssh-action` reports
+that from inside the action, so the run read as a flaky deploy rather than a
+missing setting, and it went unnoticed for a week while pushes to `main`
+silently did not deploy the backend.
+
+Three changes:
+
+1. **The host no longer needs a secret.** It defaults to `api.lokips.com`,
+   which is public — it is in DNS. `secrets.EC2_HOST` or `vars.EC2_HOST` still
+   wins if set, so moving the box needs no code change. A deploy can no longer
+   break because a non-secret value is missing.
+2. **A preflight step** fails at the top, with the exact fix, if
+   `EC2_SSH_KEY` is missing — the only genuine secret here.
+3. **A read-only post-deploy verification**: `/health`, `/api/v1/feed` and
+   `/api/v1/seo/home`. The last is the useful signal: those routes are
+   key-gated, so **401 means deployed and correctly refusing an
+   unauthenticated caller**, while **404 means the deploy did not land**. A
+   silent no-op deploy now fails the run instead of reporting success.
+
+**`deploy/ec2/smoke.sh` is deliberately NOT in the workflow.** It signs up a
+real account and creates a real post against whatever it targets, so running it
+on every deploy would litter production — and since profiles became indexable
+(`docs/seo.md`), a smoke account with one post is an *indexable profile*. It
+stays a manual tool, run deliberately.
+
+### Two gaps left open on purpose
+
+- **CI tests against `postgres:16`; production runs `18.3`** (verified on the
+  box, 2026-10-21). Everything the SEO work uses is standard on both, but
+  testing a different major than you run is a real gap. Bumping the service
+  image is the fix — not done here because it cannot be verified locally (no
+  Postgres on the dev machine), and a change whose only test is turning `main`
+  red is the wrong way round. Do it in a PR, where the run IS the test.
+- **`EC2_SSH_KEY` must still be set by hand**: Settings → Secrets and variables
+  → Actions → New repository secret. The value is the full `.pem` contents,
+  `-----BEGIN/END-----` lines included, with a trailing newline. Until then the
+  preflight fails fast and the manual path is
+  `cd ~/lokips && bash deploy/ec2/01-deploy.sh --pull`.
 
 ### Backend tests in CI
 
