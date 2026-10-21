@@ -38,7 +38,7 @@ import { m051 } from './051_pending_signup_username_not_unique.js';
 import { m052 } from './052_search_hero_cards.js';
 import { m053 } from './053_topic_categories_grok.js';
 import { m054 } from './054_user_language.js';
-import { m055 } from './055_analytics_events_v3.js';
+import { m060 } from './060_analytics_events_v3.js';
 import { m056 } from './056_analytics_reporting_views.js';
 import { m057 } from './057_notifications_v3.js';
 
@@ -90,9 +90,9 @@ const ALL: Migration[] = [
   m052,
   m053,
   m054,
-  m055,
   m056,
   m057,
+  m060,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

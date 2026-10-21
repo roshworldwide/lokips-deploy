@@ -35,8 +35,21 @@ import type { Migration } from './helpers.js';
  * destroys data because a new design arrived is not reversible. Its rows are
  * copied forward on a best-effort basis so v3 reports have history to stand on.
  */
-export const m055: Migration = {
-  version: 55,
+export const m060: Migration = {
+  /**
+   * 60, not 55. `055` was taken by `055_seo_search_visibility` on main, and two
+   * migrations with the same version is a silent data-loss hazard: whichever
+   * fails between the two leaves a `schema_version` row claiming 55 is done, so
+   * the other is skipped forever.
+   *
+   * Only this one moved. 056 and 057 are still free and still apply, because
+   * `IN_ORDER_THROUGH = 54` means anything above 54 runs whenever it has no
+   * `schema_version` row rather than being skipped for sitting below the
+   * high-water mark. Shifting the whole 055-057 range upward is what the
+   * reverted "Renumber event-tracking migrations 055-057 to 056-058" tried,
+   * and it collided with `058_drops`.
+   */
+  version: 60,
   name: 'analytics_events_v3',
   async up(db: Db): Promise<void> {
     // Nothing here is destructive, and every step is IF (NOT) EXISTS, so a
