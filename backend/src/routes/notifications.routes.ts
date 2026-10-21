@@ -21,7 +21,7 @@ const ListQuery = z
 const FILTER_TYPES: Record<string, string[]> = {
   all: [],
   interactions: ['like', 'repost', 'tool_like'],
-  comments: ['comment', 'reply', 'mention'],
+  comments: ['comment', 'reply', 'mention', 'drop_mention'],
   follows: ['follow', 'follow_request', 'follow_accepted'],
   messages: ['message'],
   // Product nudges from lib/campaigns.ts. They have no actor, so they belong

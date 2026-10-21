@@ -62,6 +62,8 @@ enum class NotificationType {
     @SerialName("tool_version_rejected") TOOL_VERSION_REJECTED,
     @SerialName("resume_parse_failed") RESUME_PARSE_FAILED,
     @SerialName("subscription_cancelled") SUBSCRIPTION_CANCELLED,
+    /** A Drops Mention sticker named you (payload.dropId). */
+    @SerialName("drop_mention") DROP_MENTION,
     // Push-only nudges (lib/campaigns.ts, lib/notifCrons.ts) — see [persistsInApp].
     @SerialName("campaign") CAMPAIGN,
     @SerialName("post_low_reach") POST_LOW_REACH,

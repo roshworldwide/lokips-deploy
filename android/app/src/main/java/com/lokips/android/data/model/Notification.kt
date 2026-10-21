@@ -71,6 +71,7 @@ data class LokipsNotification(
                 NotificationType.TOOL_VERSION_REJECTED -> "Your update to ${tool ?: "your tool"} needs changes"
                 NotificationType.RESUME_PARSE_FAILED -> "We couldn't read your resume — try uploading it again"
                 NotificationType.SUBSCRIPTION_CANCELLED -> "Your subscription has been cancelled"
+                NotificationType.DROP_MENTION -> "$actor mentioned you in their drop"
                 // Push-only — filtered out of the list by persistsInApp; never shown.
                 NotificationType.CAMPAIGN, NotificationType.POST_LOW_REACH,
                 NotificationType.COLLAB_PENDING, NotificationType.VIDEO_FOLLOW_DISPATCHED,

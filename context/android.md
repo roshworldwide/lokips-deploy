@@ -155,9 +155,9 @@ existing campaigns still decode, but the wizard no longer offers it.
 
 ## Drops (experimental, 2026-10-17)
 
-`ui/feature/drops/` is the Drops handoff module (`Lokips_Drops_Android`,
+`ui/feature/drops/` started as the Drops handoff module (`Lokips_Drops_Android`,
 package renamed from `com.lokips.drops`; its `PRODUCT.md` is the behaviour
-contract and the screens match iOS). Gated by `BuildConfig.DROPS_ENABLED` —
+contract). Gated by `BuildConfig.DROPS_ENABLED` —
 **on in debug and release** (`app/build.gradle.kts`); the backend's
 `DROPS_ENABLED` (default on) must be on too, or every load 404s into an empty screen.
 
@@ -171,16 +171,81 @@ contract and the screens match iOS). Gated by `BuildConfig.DROPS_ENABLED` —
   with a 300 s read timeout (`X-Read-Timeout`); a video's `duration` comes from
   `MediaMetadataRetriever`. Relative media URLs (dev server on local disk) are
   resolved against `API_BASE_URL`.
-- Changes from the handoff: `onOpenProfile` gets the author's **handle**
-  (`ProfileRoute` takes a username); the heart starts from the server's
-  `isLiked`; own drops show like/view counts; `canReply = false` hides the
-  reply field (private account, not following); `readJpeg` rotates by EXIF
-  below API 28 (`BitmapFactory` ignores it, and minSdk is 24); the upload pill
-  (`UploadBanner`) also shows over other screens, from MainScaffold.
-- Media comes from the system photo picker — no storage permission, by design.
-  Video plays in a platform `VideoView`, not ExoPlayer.
-- Still not built (handoff list): composer tools (text/music/stickers/mention/
-  disable replies), cover from a chosen frame, swipe between people.
+- **The UI is the Grok "Lokips Drops" web prototype** (`drops-page.tsx`,
+  `viewer.tsx`, `upload-sheet.tsx`, `event-sheets.tsx`, `text-editor.tsx`,
+  `sticker-*.tsx`; its `LOCKED.md` is the copy contract), rebuilt 2026-10-19
+  over the iOS-style handoff screens. Android tweaks: the home screen's
+  paper/ink/muted follow the app theme (dark mode); Material icons except the
+  lucide paths in `DropsIcons`; Inter instead of Plus Jakarta Sans and the
+  system cursive face for "New event!"; delete asks for confirmation; video
+  plays with sound (toggle in the viewer); the composer closes as soon as you
+  drop and the banner carries the upload; no Share item (there is no drop URL).
+- Files: `DropsScreen` (home), `DropViewer` (pager over a ring queue: tap
+  zones 30/70 %, swipe sideways between people, down to close, keyboard lift),
+  `DropsComposer` (Your media + access card + camera + multi drop + tool
+  rail), `DropsStickers` (sticker model/JSON, `StickerStage` gestures, faces,
+  text looks), `DropsStickerSheets`, `DropsTextEditor`, `DropsEvents` (create /
+  drop in event), `DropsMedia` (ring, avatar, `SegmentVideo`, `UploadBanner`,
+  `DropsDialog`). Full-screen layers are `DropsDialog`s built on feed's
+  `FullScreenDialogWindow`; their `BackHandler`s must sit **inside** the
+  dialog content or the dialog just closes.
+- **Stickers and "Disable reply" are stored server-side** (backend migration
+  059): `stickers` (JSON, `encodeStickers`) and `repliesOff` go up as text
+  parts of `POST /drops`; each drop comes back with them. `DropDto.stickers`
+  stays a raw `JsonArray` and `decodeStickers` skips any sticker it can't read,
+  so a new sticker type on the server never breaks the list. Keep the Kotlin
+  sticker model and the backend's `Stickers` Zod schema in step. GIFs are the
+  18 bundled in `assets/drops/gifs/` (animated from API 28), sent by id. (A
+  GIF search was asked for on Tenor, but Google shut the Tenor API down on
+  30 June 2026; GIPHY or KLIPY would need a key and a backend proxy.)
+- A **Mention sticker notifies** the account it names (`drop_mention`, see
+  backend.md "Drops"): `NotificationType.DROP_MENTION`, "mentioned you in their
+  drop", in the Mentions tab; a tap opens Drops (`onOpenDrops`).
+- Locked rules kept: photos last **15 s** (`DropRules.PHOTO_SECONDS`; the
+  server stores photos as 0–0), "`1 results for “x”`" keeps its plural, no
+  sample content, your own events only in the top row.
+- Kept from the handoff integration: `onOpenProfile` gets the author's
+  **handle**; own drops show the server's like/view counts (heart + eye);
+  `canReply = false` leaves only the heart, with "Replies are off" / "Only
+  followers can reply"; `readJpeg` rotates by EXIF below API 28;
+  `UploadBanner` also shows over other screens, from MainScaffold.
+- **The heart is the store's `DropSegment.isLiked`** (2026-10-20):
+  `DropsStore.setLiked` patches the segment in `people`/`events` (undone if the
+  call fails). It used to live in a set the viewer built on open, so a like
+  vanished the next time the drop was opened and could be sent again.
+- **Your drop's viewers** (2026-10-20): tap the heart/eye counts, or swipe up,
+  on your own drop → `ViewersSheet` (`GET /drops/:id/viewers`): who opened
+  it, newest first, a blue heart by who liked it; a row opens the profile.
+- **The viewer is a page, not a pop-up** (2026-10-20): it opens in place with
+  a short fade (the prototype's slide-up read as a sheet over Drops). Video is
+  **ExoPlayer on a TextureView** (`res/layout/drops_player.xml`) — it was a
+  platform `VideoView`, a SurfaceView, which punches a hole through the dialog
+  window: until the first frame, the Drops page and the bottom bar showed
+  through the drop. Don't swap it back to a SurfaceView inside `DropsDialog`.
+- **Media is shaped by `MediaAspect`** like the feed and Clips: `DropPhoto` /
+  `SegmentVideo` fill only a vertical file, and fit anything wider — in the
+  viewer and in the composer's preview, so a drop looks the same before and
+  after upload. Thumbnails (rings, the media grid) still crop.
+- Media comes from the system photo picker, or the system camera app through
+  the `${applicationId}.drops` FileProvider — still no storage or CAMERA
+  permission (declaring CAMERA would make the camera intent throw). The
+  access card is **asked once per account** (`DropsStore.mediaAccess`, prefs
+  `lokips_drops`); "Don't allow" leaves the media page empty with Allow /
+  Select buttons. **"Your media" persists** (`DropsStore.library`, newest 60):
+  picker URIs are taken with `takePersistableUriPermission` (released when
+  evicted) and unreadable ones are pruned on open. Without
+  `READ_MEDIA_IMAGES/VIDEO` there is no whole-gallery view — "Allow full
+  access" still opens the picker; adding those needs a Play declaration.
+- Ring colour: people use the server's `unseen`; an event is blue while it has
+  an unwatched drop by someone else, or (with none yet) until opened this
+  session (`DropsStore.eventFresh`). **"Your drop" is blue while you have a
+  drop newer than the last one you watched yourself** (`mineSeenAt`, server
+  time, persisted per account) — someone else viewing it never changes it. It
+  used to be an in-memory flag, false after every restart.
+- Not built: Music (disabled, as in the prototype), cover from a chosen frame,
+  GIF search (see above).
+- Tests: `DropsLogicTest` (search, locked copy, sticker JSON); the viewers and
+  mention endpoints are covered in backend `test/drops.test.ts`.
 
 ## Search
 
@@ -221,7 +286,8 @@ follow the mock too. Dark mode keeps the theme tokens and dims the sky.
 
 ## Notifications
 
-`NotificationType` models every type the backend writes (same set as iOS);
+`NotificationType` models every type the backend writes (same set as iOS, plus
+`DROP_MENTION`, which iOS — no Drops — reads as `unknown` and hides);
 `persistsInApp` hides the push-only nudges and `UNKNOWN` from the list, and the
 ViewModel marks hidden unread rows seen (`retireTransient`) so the bell clears.
 Before 2026-10-10 only 9 types were modelled and the rest rendered as "You have

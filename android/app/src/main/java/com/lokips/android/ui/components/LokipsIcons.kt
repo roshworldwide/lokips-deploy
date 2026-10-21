@@ -78,7 +78,7 @@ object LokipsIcons {
 
 private const val CIRCLE = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z"
 
-private fun stroked(name: String, vararg paths: String): ImageVector =
+internal fun stroked(name: String, vararg paths: String): ImageVector =
     ImageVector.Builder(
         name = name,
         defaultWidth = 24.dp,

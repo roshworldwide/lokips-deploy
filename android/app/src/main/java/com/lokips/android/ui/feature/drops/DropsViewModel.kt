@@ -34,11 +34,19 @@ import javax.inject.Singleton
  * going after the Drops tab is left, and an account switch gets its own store.
  */
 @HiltViewModel
-class DropsViewModel @Inject constructor(private val repository: ApiDropsRepository) : ViewModel() {
+class DropsViewModel @Inject constructor(
+    private val repository: ApiDropsRepository,
+    @ApplicationContext private val context: Context,
+) : ViewModel() {
     private var store: DropsStore? = null
 
     fun store(meId: String): DropsStore =
-        store ?: DropsStore(meId = meId, repository = repository, scope = viewModelScope).also { store = it }
+        store ?: DropsStore(
+            meId = meId,
+            repository = repository,
+            scope = viewModelScope,
+            prefs = context.getSharedPreferences("lokips_drops", Context.MODE_PRIVATE),
+        ).also { store = it }
 }
 
 /** [DropsRepository] over `/api/v1/drops`. */
@@ -78,10 +86,19 @@ class ApiDropsRepository @Inject constructor(
         apiCall(json) { api.deleteDropEvent(id) }
     }
 
-    override suspend fun postDrop(uri: Uri, kind: DropMediaKind, eventId: String?): List<DropSegment> {
+    override suspend fun postDrop(
+        uri: Uri,
+        kind: DropMediaKind,
+        eventId: String?,
+        stickers: List<DropSticker>,
+        repliesOff: Boolean,
+    ): List<DropSegment> {
         val resolver = context.contentResolver
+        // Text parts before the file: the server validates them before storing any bytes.
         val parts = buildList {
             eventId?.let { add(MultipartBody.Part.createFormData("eventId", it)) }
+            if (stickers.isNotEmpty()) add(MultipartBody.Part.createFormData("stickers", encodeStickers(stickers)))
+            if (repliesOff) add(MultipartBody.Part.createFormData("repliesOff", "true"))
             val file = if (kind == DropMediaKind.PHOTO) {
                 MultipartBody.Part.createFormData("file", "drop.jpg", streamed(uri, JPEG))
             } else {
@@ -115,6 +132,19 @@ class ApiDropsRepository @Inject constructor(
     override suspend fun markSeen(ringId: String) {
         apiCall(json) { api.markDropsSeen(DropSeenPayload(ringId)) }
     }
+
+    override suspend fun searchPeople(query: String): List<MentionHit> {
+        val q = query.trim().removePrefix("@").trim()
+        if (q.isEmpty()) return emptyList()
+        return apiCall(json) { api.searchUsers(q, 20) }.users.map { user ->
+            MentionHit(id = user.id, name = user.name, handle = user.username, avatarUri = user.avatar?.let { mediaUri(it) })
+        }
+    }
+
+    override suspend fun viewers(segmentId: String): List<DropViewerEntry> =
+        apiCall(json) { api.dropViewers(segmentId) }.viewers.map { v ->
+            DropViewerEntry(id = v.id, name = v.name, handle = v.handle, avatarUri = v.avatar?.let { mediaUri(it) }, liked = v.liked)
+        }
 
     /** Streams from the ContentResolver, so a 200 MB video is never held in memory. */
     private fun streamed(uri: Uri, type: okhttp3.MediaType?) = object : RequestBody() {
@@ -151,8 +181,10 @@ class ApiDropsRepository @Inject constructor(
         isMine = d.isMine,
         isLiked = d.isLiked,
         canReply = d.canReply,
+        repliesOff = d.repliesOff,
         likeCount = d.likeCount,
         viewCount = d.viewCount,
+        stickers = decodeStickers(d.stickers),
     )
 
     private fun event(e: DropEventDto) = DropEvent(

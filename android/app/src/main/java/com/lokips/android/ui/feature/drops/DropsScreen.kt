@@ -6,28 +6,31 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,21 +42,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.lokips.android.ui.theme.LokipsTheme
 import kotlinx.coroutines.delay
+
+/** The Drops ring and the circles' width, `4.85rem` in the prototype. */
+private val TileWidth = 77.6.dp
 
 /**
  * The Drops screen. Show it from the existing Drops tab. It has no bottom bar of its own.
+ * Built from the Lokips Drops prototype (`drops-page.tsx`); paper, ink and muted
+ * follow the app theme so it sits right in dark mode too.
  *
- * @param onOpenProfile receives the author's handle when someone taps "by @handle" in the viewer.
+ * @param onOpenProfile receives an author's handle from the viewer.
  */
 @Composable
 fun DropsScreen(
@@ -64,222 +77,351 @@ fun DropsScreen(
     val people by store.people.collectAsState()
     val events by store.events.collectAsState()
     val mine by store.mine.collectAsState()
-    val mineUnseen by store.mineUnseen.collectAsState()
+    val mineSeenAt by store.mineSeenAt.collectAsState()
+    val viewed by store.viewed.collectAsState()
     val notice by store.notice.collectAsState()
-    val uploading by store.uploadingLabel.collectAsState()
-    val context = LocalContext.current
+    val upload by store.upload.collectAsState()
+    val colors = LokipsTheme.colors
 
     var showMore by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var composing by remember { mutableStateOf(false) }
-    var viewer by remember { mutableStateOf<ViewerRoute?>(null) }
+    // Non-null while the media page is open: which event it drops into (null id = your drops).
+    var composer by remember { mutableStateOf<ComposerTarget?>(null) }
+    var viewer by remember { mutableStateOf<List<ViewerRoute>?>(null) }
 
     LaunchedEffect(store) { store.refresh() }
     LaunchedEffect(notice) {
         if (notice != null) {
-            delay(2_500)
+            delay(2_800)
             store.clearNotice()
         }
     }
 
-    val ordered = remember(people) { people.sortedByDescending { it.unseen } }
+    // Unseen people before seen people; sortedBy is stable, so the server's "most recent first" holds within each.
+    val ordered = remember(people) { people.sortedBy { !it.unseen } }
     val shownPeople = if (showMore) ordered else ordered.take(DropRules.PEOPLE_PAGE)
     val myEvents = remember(events, store.meId) { events.filter { it.ownerId == store.meId } }
+    val otherEvents = remember(events, store.meId) { events.filter { it.ownerId != store.meId } }
+    val latest = mine.lastOrNull()
+    val mineFresh = mine.any { it.postedAtEpochMs > mineSeenAt }
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
         ) {
-            Text(
-                "Drops",
-                color = DropsPalette.Blue,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text("Drops", color = DropsPalette.Blue, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em)
+            }
 
             // One row that scrolls sideways. It never wraps onto a second line.
             LazyRow(
+                modifier = Modifier.padding(top = 8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(13.6.dp),
             ) {
-                if (mine.isNotEmpty()) {
-                    item(key = "me") {
-                        RingItem("Your drop", mine.last().mediaUri, mineUnseen) { viewer = ViewerRoute.Mine }
+                item(key = "me") {
+                    if (latest != null) {
+                        Tile("Your drop", "Open your drop", Modifier.width(TileWidth), onClick = { viewer = listOf(ViewerRoute.Mine) }) {
+                            DropRing(fresh = mineFresh, gap = colors.background) { RingPicture(latest.mediaUri) }
+                        }
+                    } else {
+                        Tile("Your drop", "Your drop. Add a photo or video.", Modifier.width(TileWidth), onClick = { composer = ComposerTarget(null) }) {
+                            PlusMark(colors.background)
+                        }
                     }
                 }
                 items(myEvents, key = { "event:" + it.id }) { event ->
-                    RingItem(event.name, event.coverUri, event.unseen) { viewer = ViewerRoute.Event(event.id) }
+                    Tile(event.name, "Open ${event.name}", Modifier.width(TileWidth), onClick = { viewer = listOf(ViewerRoute.Event(event.id)) }) {
+                        DropRing(fresh = store.eventFresh(event, viewed), gap = colors.background) { RingPicture(event.coverUri) }
+                    }
                 }
-                item(key = "add") { AddItem("+ Drop", Icons.Filled.Add) { composing = true } }
-                item(key = "new") { AddItem("New event", Icons.Filled.Add) { creating = true } }
-                item(key = "in") { AddItem("Drop in", Icons.Filled.DateRange) { picking = true } }
+                if (latest != null) {
+                    item(key = "add") {
+                        Tile("+ Drop", "Add a drop", Modifier.width(TileWidth), onClick = { composer = ComposerTarget(null) }) {
+                            PlusMark(colors.background)
+                        }
+                    }
+                }
+                item(key = "new") {
+                    Tile("New event", "Create event", Modifier.width(TileWidth), onClick = { creating = true }) {
+                        NewEventMark(ink = colors.ink, paper = colors.background)
+                    }
+                }
+                item(key = "in") {
+                    Tile("Drop in event", "Drop in event", Modifier.width(TileWidth), onClick = { picking = true }) {
+                        DropInEventMark(ink = colors.ink, paper = colors.background)
+                    }
+                }
             }
 
             Text(
                 "drop your moments",
+                color = colors.muted,
                 fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp, bottom = 22.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
             )
+            notice?.let {
+                Text(
+                    it,
+                    color = DropsPalette.Blue,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                )
+            }
 
-            RingGrid(shownPeople) { person ->
-                RingItem(person.name, person.avatarUri, person.unseen) { viewer = ViewerRoute.Person(person.id) }
+            if (shownPeople.isNotEmpty()) {
+                TileGrid(shownPeople, Modifier.padding(top = 32.dp)) { person ->
+                    Tile(person.name, "Open ${person.name}'s drop", onClick = {
+                        val start = ordered.indexOfFirst { it.id == person.id }.coerceAtLeast(0)
+                        viewer = ordered.drop(start).map { ViewerRoute.Person(it.id) }
+                    }) {
+                        DropRing(fresh = person.unseen, gap = colors.background) {
+                            DropAvatar(person.avatarUri, person.name, Modifier.fillMaxSize())
+                        }
+                    }
+                }
             }
             if (ordered.size > DropRules.PEOPLE_PAGE) {
-                TextButton(onClick = { showMore = !showMore }, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    Text(if (showMore) "Less" else "More", fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier
+                        .padding(top = 16.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(colors.hover)
+                        .clickable(role = Role.Button) { showMore = !showMore }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(if (showMore) "Less" else "More", color = colors.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = colors.ink,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer { rotationZ = if (showMore) 180f else 0f },
+                    )
                 }
             }
 
-            if (events.isNotEmpty()) {
+            // The user's own events sit in the top row only, never here too.
+            if (otherEvents.isNotEmpty()) {
                 Text(
-                    "Event drops",
-                    fontSize = 17.sp,
+                    "EVENT DROPS",
+                    color = colors.muted,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 12.dp),
+                    letterSpacing = 0.16.em,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp),
                 )
-                RingGrid(events) { event ->
-                    RingItem(event.name, event.coverUri, event.unseen, caption = event.dropCountLabel) {
-                        viewer = ViewerRoute.Event(event.id)
+                TileGrid(otherEvents, Modifier.padding(top = 12.dp)) { event ->
+                    Tile(event.name, "Open ${event.name}", caption = event.dropCountLabel, onClick = {
+                        viewer = listOf(ViewerRoute.Event(event.id))
+                    }) {
+                        DropRing(fresh = store.eventFresh(event, viewed), gap = colors.background) { RingPicture(event.coverUri) }
                     }
                 }
             }
         }
 
-        uploading?.let { label -> UploadBanner(label, Modifier.align(Alignment.TopCenter)) }
-
-        notice?.let { text ->
-            Text(
-                text,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp)
-                    .background(DropsPalette.Ink, CircleShape)
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-            )
-        }
+        upload?.let { UploadBanner(it, Modifier.align(Alignment.TopCenter)) }
     }
 
     if (creating) {
-        CreateEventSheet(store = store, onClose = { creating = false })
+        CreateEventScreen(store = store, onClose = { creating = false })
     }
     if (picking) {
-        PickEventSheet(
+        PickEventScreen(
             store = store,
             onOpen = { id ->
                 picking = false
-                viewer = ViewerRoute.Event(id)
+                viewer = listOf(ViewerRoute.Event(id))
             },
             onClose = { picking = false },
         )
     }
-    if (composing) {
-        ComposerSheet(
-            eventId = null,
-            onPost = { uri, kind -> store.post(context, uri, kind, null) },
-            onClose = { composing = false },
-        )
+    composer?.let { target ->
+        DropComposer(store = store, eventId = target.eventId, onClose = { composer = null })
     }
-    viewer?.let { route ->
-        key(route) {
+    viewer?.let { queue ->
+        key(queue) {
             DropViewer(
                 store = store,
-                route = route,
+                queue = queue,
                 onClose = { viewer = null },
-                onOpenProfile = { id ->
+                onOpenProfile = { handle ->
                     viewer = null
-                    onOpenProfile(id)
+                    onOpenProfile(handle)
+                },
+                onDropIn = { eventId ->
+                    // The prototype closes the viewer and opens the media page for that event.
+                    viewer = null
+                    composer = ComposerTarget(eventId)
                 },
             )
         }
     }
 }
 
-/** "Uploading your drop" pill. MainScaffold shows it over the other screens too. */
-@Composable
-fun UploadBanner(label: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .padding(top = 8.dp)
-            .background(DropsPalette.Ink, CircleShape)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
+private data class ComposerTarget(val eventId: String?)
 
-/** Four per row, inside the screen's vertical scroll (so no lazy grid). */
+/** Four per row inside the screen's vertical scroll (so no lazy grid): `.drop-tray`. */
 @Composable
-private fun <T> RingGrid(items: List<T>, content: @Composable (T) -> Unit) {
+private fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     Column(
-        Modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.4.dp),
     ) {
         items.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { item ->
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { content(item) }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.4.dp)) {
+                row.forEach { item -> Box(Modifier.weight(1f)) { content(item) } }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
+/** A circle and its 11 sp label (two lines at most), with an optional caption. */
 @Composable
-private fun RingItem(
-    title: String,
-    image: Uri?,
-    unseen: Boolean,
+private fun Tile(
+    label: String,
+    clickLabel: String,
+    modifier: Modifier = Modifier,
     caption: String? = null,
     onClick: () -> Unit,
+    mark: @Composable () -> Unit,
 ) {
+    val colors = LokipsTheme.colors
     Column(
-        Modifier
-            .width(76.dp)
-            .clickable(onClickLabel = title, role = Role.Button, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        RingImage(image = image, unseen = unseen, size = 76.dp)
-        Text(title, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        if (caption != null) {
-            Text(caption, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun AddItem(title: String, icon: ImageVector, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .width(76.dp)
-            .clickable(onClickLabel = title, role = Role.Button, onClick = onClick),
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
-                .size(76.dp)
-                .border(2.dp, DropsPalette.Blue, CircleShape),
+                .widthIn(max = TileWidth)
+                .fillMaxWidth(),
+        ) { mark() }
+        Text(
+            label,
+            color = colors.ink,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 13.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (caption != null) {
+            Text(caption, color = colors.muted, fontSize = 10.sp, modifier = Modifier.offset(y = (-4).dp))
+        }
+    }
+}
+
+@Composable
+private fun RingPicture(image: Uri?) {
+    if (image != null) {
+        AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** `.drop-add`: a blue 3 dp circle with a plus. */
+@Composable
+private fun PlusMark(paper: Color) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(paper, CircleShape)
+            .border(3.dp, DropsPalette.Blue, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = null, tint = DropsPalette.Blue, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** `.event-mark`: "New event!" handwritten on two lines, tilted, with the plus in the lower middle. */
+@Composable
+private fun NewEventMark(ink: Color, paper: Color) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(paper, CircleShape)
+            .border(3.dp, ink, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "New\nevent!",
+            color = ink,
+            style = TextStyle(
+                fontFamily = HandFamily,
+                fontSize = 16.8.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.03).em,
+                lineHeight = 0.78.em,
+                textAlign = TextAlign.Center,
+            ),
+            modifier = Modifier
+                .width(56.dp)
+                .graphicsLayer {
+                    rotationZ = -7f
+                    translationY = -6.7.dp.toPx()
+                },
+        )
+        Icon(
+            Icons.Filled.Add,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = maxHeight * 0.76f - 10.dp)
+                .size(20.dp),
+        )
+    }
+}
+
+/** `.event-party`: a filled circle with a party popper and a small blue plus. */
+@Composable
+private fun DropInEventMark(ink: Color, paper: Color) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(ink, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(DropsIcons.PartyPopper, contentDescription = null, tint = paper, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 5.6.dp, bottom = 5.6.dp)
+                .size(14.dp)
+                .background(DropsPalette.Blue, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = DropsPalette.Blue)
+            Icon(Icons.Filled.Add, contentDescription = null, tint = DropsPalette.Paper, modifier = Modifier.size(12.dp))
         }
-        Text(title, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
     }
 }

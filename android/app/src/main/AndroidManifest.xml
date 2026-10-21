@@ -16,9 +16,14 @@
       all media selection (compose, avatars, banners, DM attachments) uses the
       permissionless Android Photo Picker (`ActivityResultContracts.PickVisualMedia`,
       Google's recommended API), which grants a scoped read to only the picked URI.
-      The app has no camera-capture or voice/mic feature — matching iOS, whose media
-      flow is the equally permissionless SwiftUI `PhotosPicker`. Declaring unused
-      permissions would only hurt Play review + the Data Safety form.
+      The app has no voice/mic feature — matching iOS, whose media flow is the
+      equally permissionless SwiftUI `PhotosPicker`. Declaring unused permissions
+      would only hurt Play review + the Data Safety form.
+
+      The Drops media page's camera cell hands off to the system camera app
+      (ACTION_IMAGE_CAPTURE via ActivityResultContracts.TakePicture), which needs
+      no CAMERA permission as long as the app doesn't declare it — so don't. The
+      shot is written through the `.drops` FileProvider below.
     -->
 
     <application
@@ -97,5 +102,16 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/ic_launcher_background" />
+
+        <!-- Drops camera: the system camera writes into cache/drops-camera/ (DropsComposer.cameraFileUri). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.drops"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/drops_camera_paths" />
+        </provider>
     </application>
 </manifest>

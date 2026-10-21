@@ -4,10 +4,12 @@ import { extname } from 'node:path';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
+import { activeUserSql } from '../lib/accountStatus.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
 import { sanitizeFilename } from '../lib/filenames.js';
 import { makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 import { putObject } from '../lib/storage.js';
 import { parse, parseBody, parseParams, IdParam } from '../lib/validate.js';
 import { authorActiveSql } from './posts.routes.js';
@@ -24,6 +26,7 @@ import { authorActiveSql } from './posts.routes.js';
  *   POST   /drops/:id/like          { liked }
  *   POST   /drops/:id/replies       { text } → { reply }
  *   GET    /drops/:id/replies       own drop only
+ *   GET    /drops/:id/viewers       own drop only: who saw it, and who liked it
  *   POST   /drops/seen              { ring: <userId> | "event:<id>" }
  *   POST   /drops/events            multipart: cover (+ name, location, hours)
  *   DELETE /drops/events/:id        the event's creator only; takes its drops
@@ -268,6 +271,61 @@ function stickersField(raw: string | undefined): string | null {
   return stickers.length > 0 ? JSON.stringify(stickers) : null;
 }
 
+/**
+ * Each account a Mention sticker names gets a `drop_mention` notification and a
+ * push — once per post (a split video is one post), never the author, never
+ * across a block, live accounts only. `payload.message` is what web and older
+ * clients that don't know the type print after the name.
+ */
+async function notifyMentions(me: string, dropId: string, stickersJson: string | null) {
+  const handles = [
+    ...new Set(
+      ((stickersJson ? JSON.parse(stickersJson) : []) as { type: string; handle?: string }[])
+        .filter((s) => s.type === 'mention' && s.handle)
+        .map((s) => s.handle!.replace(/^@/, '').toLowerCase()),
+    ),
+  ];
+  if (handles.length === 0) return;
+  const db = getDb();
+  const named = (await db
+    .prepare(`SELECT u.id FROM users u WHERE lower(u.username) = ANY(?::text[]) AND u.id <> ? AND ${activeUserSql('u')}`)
+    .all(handles, me)) as { id: string }[];
+  if (named.length === 0) return;
+  const actor = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as {
+    name: string;
+    username: string;
+    avatar_url: string | null;
+  };
+  const name = actor.name || actor.username;
+  for (const { id } of named) {
+    if (await isBlockedEitherWay(me, id)) continue;
+    const notificationId = makeId('ntf');
+    await db
+      .prepare(`INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(
+        notificationId,
+        id,
+        me,
+        'drop_mention',
+        JSON.stringify({
+          userName: name,
+          userHandle: actor.username,
+          userAvatar: actor.avatar_url,
+          dropId,
+          message: `${name} mentioned you in their drop`,
+        }),
+        Date.now(),
+      );
+    void pushTo(id, {
+      title: `${name} mentioned you in their drop`,
+      body: 'Open Drops to see it before it’s gone.',
+      type: 'drop_mention',
+      actorId: me,
+      notificationId,
+    });
+  }
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/mine', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
@@ -368,6 +426,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const rows = (await db
         .prepare(`${DROP_SELECT} WHERE d.id IN (${ph}) ${ORDER}`)
         .all(me, me, me, me, me, ...ids)) as DropRow[];
+      await notifyMentions(me, ids[0], stickers);
       reply.code(201);
       return { drops: rows.map((r) => serializeDrop(r, me)) };
     },
@@ -457,6 +516,35 @@ const routes: FastifyPluginAsync = async (app) => {
       replies: rows
         .filter((r) => !hidden.has(r.user_id))
         .map((r) => ({ id: r.id, segmentId: id, authorName: r.name || r.username, text: r.body, createdAt: r.created_at })),
+    };
+  });
+
+  // The owner's "who saw it": everyone with a view row, plus a like without one
+  // (a like means they saw it), newest first. Same owner-only rule as replies.
+  app.get('/:id/viewers', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const db = getDb();
+    const owner = (await db.prepare('SELECT user_id FROM drops WHERE id = ?').get(id)) as { user_id: string } | undefined;
+    if (!owner) throw NotFound('This drop is no longer available.');
+    if (owner.user_id !== me) throw Forbidden('Only the person who dropped it can see who viewed it.');
+    const hidden = await hiddenUserIds(me);
+    const rows = (await db
+      .prepare(
+        `SELECT u.id, u.name, u.username, u.avatar_url, MAX(x.created_at) AS seen_at, BOOL_OR(x.liked) AS liked
+           FROM (SELECT user_id, created_at, false AS liked FROM drop_views WHERE drop_id = ?
+                 UNION ALL
+                 SELECT user_id, created_at, true AS liked FROM drop_likes WHERE drop_id = ?) x
+           JOIN users u ON u.id = x.user_id
+          WHERE ${activeUserSql('u')}
+          GROUP BY u.id, u.name, u.username, u.avatar_url
+          ORDER BY seen_at DESC`,
+      )
+      .all(id, id)) as { id: string; name: string; username: string; avatar_url: string | null; seen_at: number; liked: boolean }[];
+    return {
+      viewers: rows
+        .filter((r) => !hidden.has(r.id))
+        .map((r) => ({ id: r.id, name: r.name || r.username, handle: r.username, avatar: r.avatar_url, liked: r.liked, viewedAt: r.seen_at })),
     };
   });
 

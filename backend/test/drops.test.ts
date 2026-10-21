@@ -188,6 +188,33 @@ describe('drops', () => {
     expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remote) })).statusCode).toBe(400);
   });
 
+  it('lists who viewed and liked a drop, to its owner only', async () => {
+    const [drop] = (await upload('/drops', a, 'p.jpg', JPEG)).json().drops;
+    expect((await get(`/drops/${drop.id}/viewers`, a)).json().viewers).toEqual([]);
+    await post('/drops/seen', b, { ring: a.user.id });
+    await post(`/drops/${drop.id}/like`, b, { liked: true });
+    expect((await get(`/drops/${drop.id}/viewers`, a)).json().viewers).toEqual([
+      expect.objectContaining({ id: b.user.id, handle: b.user.username, liked: true }),
+    ]);
+    expect((await get(`/drops/${drop.id}/viewers`, b)).statusCode).toBe(403);
+  });
+
+  it('notifies the account a Mention sticker names, once, and never the author', async () => {
+    const mention = (handle: string, id: string) => ({ id, x: 50, y: 50, scale: 1, rotation: 0, type: 'mention', handle, name: '' });
+    const stickers = [mention(b.user.username.toUpperCase(), 'm1'), mention(`@${b.user.username}`, 'm2'), mention(a.user.username, 'm3')];
+    const res = await upload('/drops', a, 'v.mp4', MP4, { duration: '70', stickers: JSON.stringify(stickers) });
+    expect(res.statusCode).toBe(201);
+    const rows = (await getDb()
+      .prepare(`SELECT user_id, actor_id, payload_json FROM notifications WHERE type = 'drop_mention'`)
+      .all()) as { user_id: string; actor_id: string; payload_json: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ user_id: b.user.id, actor_id: a.user.id });
+    expect(JSON.parse(rows[0].payload_json).dropId).toBe(res.json().drops[0].id);
+    // It lands under the Mentions tab.
+    const listed = (await get('/notifications?filter=comments', b)).json().notifications;
+    expect(listed.some((n: { type: string }) => n.type === 'drop_mention')).toBe(true);
+  });
+
   it('lets only the author delete a drop', async () => {
     const [drop] = (await upload('/drops', a, 'p.jpg', JPEG)).json().drops;
     expect((await del(`/drops/${drop.id}`, b)).statusCode).toBe(403);

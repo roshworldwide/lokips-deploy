@@ -797,6 +797,10 @@ interface LokipsApi {
     @POST("drops/{id}/replies")
     suspend fun replyToDrop(@Path("id") id: String, @Body body: com.lokips.android.data.model.DropReplyPayload): OkResponse
 
+    /** Owner only (403 otherwise). */
+    @GET("drops/{id}/viewers")
+    suspend fun dropViewers(@Path("id") id: String): com.lokips.android.data.model.DropViewersEnvelope
+
     @POST("drops/seen")
     suspend fun markDropsSeen(@Body body: com.lokips.android.data.model.DropSeenPayload): OkResponse
 

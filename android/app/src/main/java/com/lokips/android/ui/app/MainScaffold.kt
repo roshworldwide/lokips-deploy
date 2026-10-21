@@ -419,6 +419,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
+                    // A drop mention opens Drops (when this build has it), where the author's ring is.
+                    onOpenDrops = { if (drops != null) nav.navigate(DropsRoute) { launchSingleTop = true } },
                     onOpenSettings = { nav.navigate(SettingsRoute(section = "notifications")) },
                 )
             }
@@ -669,7 +671,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         }
 
         // A drop still uploading shows on every screen; Drops draws its own.
-        val uploading = drops?.uploadingLabel?.collectAsStateWithLifecycle()?.value
+        val uploading = drops?.upload?.collectAsStateWithLifecycle()?.value
         val onDrops = nav.currentBackStackEntryAsState().value?.destination?.hasRoute<DropsRoute>() == true
         if (uploading != null && !onDrops) {
             UploadBanner(uploading, Modifier.align(Alignment.TopCenter).statusBarsPadding())

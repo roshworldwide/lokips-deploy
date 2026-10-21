@@ -481,7 +481,21 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   Each drop now carries `stickers` (`[]` when none) and `repliesOff`; replies to
   such a drop are 403 and `canReply` is false. Additive — older Android builds
   ignore both. Android is the only client that draws stickers.
-- Tests: `test/drops.test.ts`.
+- **`GET /drops/:id/viewers`** (2026-10-20), owner-only like replies (403
+  otherwise): `{ viewers: [{ id, name, handle, avatar, liked, viewedAt }] }`,
+  everyone with a `drop_views` row plus anyone who liked without one, newest
+  first; blocked and inactive accounts are left out. A view row is written per
+  **ring** open (`/drops/seen`), so "viewed" means "opened that ring".
+- **Mention stickers notify** (2026-10-20): after `POST /drops` stores the
+  rows, every distinct `mention` handle (case-insensitive, `@` stripped) that
+  is a live account other than the author and not blocked either way gets one
+  `notifications` row, type **`drop_mention`** (`payload.dropId`, plus
+  `payload.message` for clients that don't know the type — web prints it), and
+  a push (category `replies`). It is listed under the `comments` (Mentions)
+  filter. The mention does **not** let a non-follower see the drop: People is
+  still followers-only.
+- Tests: `test/drops.test.ts`. Locally they need `S3_BUCKET=` (empty) so uploads
+  go to disk, or every upload 500s on missing AWS credentials.
 
 ## Auth
 
