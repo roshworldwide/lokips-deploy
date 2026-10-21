@@ -3,8 +3,33 @@ import { feedCardAspect } from '@/lib/mediaAspect';
 
 interface FeedImageProps {
   src: string;
-  alt?: string;
+  /**
+   * Required by spec section 9.7. Pass the user's own alt text when there is
+   * one, else `Photo posted by {name}` — NOT a generic "Post image", and never
+   * the empty string, which tells a screen reader the image is decorative and
+   * gives a crawler nothing.
+   */
+  alt: string;
   className?: string;
+  /**
+   * The file's intrinsic size, when known (posts carry it in
+   * `media_meta_json`, migration 050).
+   *
+   * Supplying it removes the layout shift entirely: the wrapper gets the right
+   * aspect ratio on the first paint instead of after `onLoad`. Without it the
+   * component still measures and settles, which is correct but counts against
+   * Cumulative Layout Shift.
+   */
+  width?: number;
+  height?: number;
+  /**
+   * Defaults to lazy: a feed image is almost always below the first screen.
+   * Pass `'eager'` for the main image of a post page, together with
+   * `fetchPriority="high"` — there it IS the Largest Contentful Paint element,
+   * and lazy-loading it delays the metric it defines.
+   */
+  loading?: 'lazy' | 'eager';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 /**
@@ -23,11 +48,23 @@ interface FeedImageProps {
  *
  * Multi-image grids do NOT use this — see the note at their call site.
  */
-export function FeedImage({ src, alt = '', className = '' }: FeedImageProps) {
-  // Null until the image decodes. Unlike <video> (which reports an intrinsic
-  // 2:1 before metadata) an <img> simply has no size yet, so there is nothing
-  // to jitter away from and we can let it flow until measured.
-  const [cardAspect, setCardAspect] = useState<number | null>(null);
+export function FeedImage({
+  src,
+  alt,
+  className = '',
+  width,
+  height,
+  loading = 'lazy',
+  fetchPriority,
+}: FeedImageProps) {
+  // Seeded from the known dimensions when the caller has them, so the card is
+  // the right shape on the first paint. Otherwise null until the image decodes:
+  // unlike <video> (which reports an intrinsic 2:1 before metadata) an <img>
+  // simply has no size yet, so there is nothing to jitter away from and we can
+  // let it flow until measured.
+  const [cardAspect, setCardAspect] = useState<number | null>(
+    width && height ? feedCardAspect(width, height) : null,
+  );
 
   return (
     <div
@@ -37,6 +74,13 @@ export function FeedImage({ src, alt = '', className = '' }: FeedImageProps) {
       <img
         src={src}
         alt={alt}
+        // Intrinsic size when known. Together with the wrapper's aspectRatio
+        // this is what lets the browser reserve the right box before the bytes
+        // arrive (spec 9.7).
+        width={width}
+        height={height}
+        loading={loading}
+        fetchPriority={fetchPriority}
         onLoad={(e) => {
           const el = e.currentTarget;
           setCardAspect(feedCardAspect(el.naturalWidth, el.naturalHeight));

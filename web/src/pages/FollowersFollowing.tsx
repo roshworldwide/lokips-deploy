@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Users, Lock, Check, X, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -51,6 +52,7 @@ async function fetchFollowing(userId: string): Promise<UserListItem[]> {
 }
 
 export default function FollowersFollowing() {
+  const { t } = useLanguage();
   const { username } = useParams<{ username: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -148,7 +150,7 @@ export default function FollowersFollowing() {
   if (!profileUser) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <p className="text-muted-foreground">User not found</p>
+        <p className="text-muted-foreground">{t('profile.user_not_found', 'User not found')}</p>
       </div>
     );
   }
@@ -233,7 +235,7 @@ export default function FollowersFollowing() {
   const privateGate = (
     <div className="py-16 text-center px-6">
       <Lock className="w-12 h-12 mx-auto mb-4 text-muted-foreground/40" />
-      <h3 className="text-lg font-semibold mb-2">This account is private</h3>
+      <h3 className="text-lg font-semibold mb-2">{t('profile.account_private', 'This account is private')}</h3>
       <p className="text-sm text-muted-foreground max-w-sm mx-auto">
         Follow @{profileUser.username} to see their followers and following.
       </p>
@@ -292,7 +294,7 @@ export default function FollowersFollowing() {
               ) : (
                 <div className="py-16 text-center">
                   <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" />
-                  <h3 className="text-xl font-semibold mb-2">No followers</h3>
+                  <h3 className="text-xl font-semibold mb-2">{t('profile.no_followers', 'No followers')}</h3>
                   <p className="text-muted-foreground">
                     When someone follows this account, they'll show up here.
                   </p>
@@ -310,7 +312,7 @@ export default function FollowersFollowing() {
               ) : (
                 <div className="py-16 text-center">
                   <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" />
-                  <h3 className="text-xl font-semibold mb-2">Not following anyone</h3>
+                  <h3 className="text-xl font-semibold mb-2">{t('profile.not_following', 'Not following anyone')}</h3>
                   <p className="text-muted-foreground">
                     When this account follows someone, they'll show up here.
                   </p>
@@ -325,8 +327,8 @@ export default function FollowersFollowing() {
                 {pendingRequests.length === 0 ? (
                   <div className="py-16 text-center">
                     <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" />
-                    <h3 className="text-xl font-semibold mb-2">No pending requests</h3>
-                    <p className="text-muted-foreground">When someone asks to follow you, they'll show up here.</p>
+                    <h3 className="text-xl font-semibold mb-2">{t('profile.no_requests', 'No pending requests')}</h3>
+                    <p className="text-muted-foreground">{t('profile.requests_hint', "When someone asks to follow you, they'll show up here.")}</p>
                   </div>
                 ) : (
                   pendingRequests.map((req) => (
@@ -346,8 +348,8 @@ export default function FollowersFollowing() {
                         </div>
                         <div className="flex gap-2 flex-shrink-0">
                           <button
-                            aria-label="Accept and follow back"
-                            title="Accept & follow back"
+                            aria-label={t('profile.accept_follow_back', 'Accept & follow back')}
+                            title={t('profile.accept_follow_back', 'Accept & follow back')}
                             onClick={() => handleAccept(req)}
                             disabled={!!pendingBusy[req.id]}
                             className="w-9 h-9 rounded-full bg-[#1D9BF0] text-white flex items-center justify-center disabled:opacity-50 hover:bg-[#1a8cd8] transition-colors"
@@ -355,8 +357,8 @@ export default function FollowersFollowing() {
                             <Check className="w-5 h-5" />
                           </button>
                           <button
-                            aria-label="Decline"
-                            title="Decline"
+                            aria-label={t('profile.decline', 'Decline')}
+                            title={t('profile.decline', 'Decline')}
                             onClick={() => handleDecline(req)}
                             disabled={!!pendingBusy[req.id]}
                             className="w-9 h-9 rounded-full bg-muted text-foreground flex items-center justify-center disabled:opacity-50 hover:bg-muted/70 transition-colors"

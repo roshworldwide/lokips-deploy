@@ -320,6 +320,7 @@ function inferCategory(type: string): PushCategory {
       return 'likes';
     case 'reply':
     case 'tool_version':
+    case 'drop_mention':
       return 'replies';
     case 'repost':
       return 'reposts';

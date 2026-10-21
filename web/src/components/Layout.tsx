@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLanguage } from '@/contexts/LanguageContext';
 import {
   Search,
   Home,
@@ -29,6 +30,7 @@ interface LayoutProps {
 }
 
 export function Layout({ children }: LayoutProps) {
+  const { t } = useLanguage();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,10 +54,10 @@ export function Layout({ children }: LayoutProps) {
   }, []);
 
   const navItems = [
-    { label: 'Home', path: ROUTE_PATHS.HOME, icon: Home },
+    { label: t('nav.home', 'Home'), path: ROUTE_PATHS.HOME, icon: Home },
     { label: 'Web Network', path: ROUTE_PATHS.HOME, icon: Globe },
-    { label: 'Social', path: ROUTE_PATHS.SOCIAL, icon: Users },
-    { label: 'Messages', path: ROUTE_PATHS.MESSAGES, icon: MessageSquare },
+    { label: t('nav.social', 'Social'), path: ROUTE_PATHS.SOCIAL, icon: Users },
+    { label: t('nav.messages', 'Messages'), path: ROUTE_PATHS.MESSAGES, icon: MessageSquare },
   ];
 
   const trendingTopics = [
@@ -91,6 +93,9 @@ export function Layout({ children }: LayoutProps) {
                   <Search className="text-muted-foreground mr-2" size={18} />
                   <input
                     type="text"
+                    // Web Network's own search bar. The multilingual spec
+                    // excludes all of Web Network, so this stays English even
+                    // when the account language is set to Hindi.
                     placeholder="Search tools, models, or people..."
                     className="bg-transparent border-none outline-none text-sm w-full placeholder:text-muted-foreground"
                     onFocus={() => setIsSearchFocused(true)}
@@ -127,7 +132,7 @@ export function Layout({ children }: LayoutProps) {
                 className="hidden lg:flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-full text-sm font-semibold hover:opacity-90 transition-opacity shadow-md shadow-primary/20"
               >
                 <PlusSquare size={18} />
-                <span>Publish</span>
+                <span>{t('nav.publish', 'Publish')}</span>
               </button>
 
               <button className="relative p-2 text-muted-foreground hover:text-foreground transition-colors">
@@ -205,7 +210,7 @@ export function Layout({ children }: LayoutProps) {
                 className="flex items-center gap-4 p-4 rounded-xl bg-primary text-primary-foreground w-full text-left"
               >
                 <PlusSquare size={22} />
-                <span className="font-semibold">Publish</span>
+                <span className="font-semibold">{t('nav.publish', 'Publish')}</span>
               </button>
             </div>
           </div>
@@ -262,7 +267,7 @@ export function Layout({ children }: LayoutProps) {
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg mx-4 shadow-2xl animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-6 border-b border-border">
-              <h2 className="text-xl font-bold">What would you like to publish?</h2>
+              <h2 className="text-xl font-bold">{t('compose.what_publish', 'What would you like to publish?')}</h2>
               <button 
                 onClick={() => setShowPublishOptions(false)}
                 className="rounded-full w-8 h-8 p-0 hover:bg-accent transition-colors flex items-center justify-center text-xl font-bold"
@@ -284,6 +289,8 @@ export function Layout({ children }: LayoutProps) {
                   <Upload className="w-7 h-7" />
                 </div>
                 <div className="text-left flex-1">
+                  {/* Web Network project upload: excluded from translation by
+                      the multilingual spec. Deliberately left in English. */}
                   <h3 className="font-bold text-lg">Publish Your AI Tools/Projects</h3>
                   <p className="text-sm opacity-90">Publish Your AI Tools & Projects to Web Network or Profile</p>
                 </div>
@@ -300,8 +307,8 @@ export function Layout({ children }: LayoutProps) {
                   <PlusCircle className="w-7 h-7" />
                 </div>
                 <div className="text-left flex-1">
-                  <h3 className="font-bold text-lg">Post</h3>
-                  <p className="text-sm text-muted-foreground">Share your thoughts, updates, insights with Everyone</p>
+                  <h3 className="font-bold text-lg">{t('compose.post', 'Post')}</h3>
+                  <p className="text-sm text-muted-foreground">{t('compose.post_subtitle', 'Share your thoughts, updates, insights with Everyone')}</p>
                 </div>
               </button>
             </div>
@@ -315,7 +322,7 @@ export function Layout({ children }: LayoutProps) {
           <div className="bg-card border border-border rounded-2xl w-full max-w-2xl mx-4 shadow-2xl animate-in slide-in-from-top-4 duration-300">
             {/* Modal Header */}
             <div className="flex items-center justify-between p-6 border-b border-border">
-              <h2 className="text-xl font-bold">Create Post</h2>
+              <h2 className="text-xl font-bold">{t('compose.create_post', 'Create Post')}</h2>
               <button 
                 onClick={() => setShowCreatePost(false)}
                 className="rounded-full w-8 h-8 p-0 hover:bg-accent transition-colors flex items-center justify-center text-xl font-bold"
@@ -378,7 +385,7 @@ export function Layout({ children }: LayoutProps) {
       <button
         className="mobile-hamburger"
         onClick={() => setIsMobileMenuOpen(true)}
-        aria-label="Open menu"
+        aria-label={t('nav.open_menu', 'Open menu')}
       >
         <Menu size={24} />
       </button>
@@ -506,7 +513,7 @@ export function Layout({ children }: LayoutProps) {
             className="flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-foreground hover:bg-accent w-full text-left"
           >
             <Upload size={22} />
-            <span className="font-medium">Publish</span>
+            <span className="font-medium">{t('nav.publish', 'Publish')}</span>
           </button>
 
           <button
@@ -542,7 +549,7 @@ export function Layout({ children }: LayoutProps) {
           }
         >
           <Search className="icon" />
-          <span>Search</span>
+          <span>{t('nav.search', 'Search')}</span>
         </NavLink>
 
         <button
@@ -560,7 +567,7 @@ export function Layout({ children }: LayoutProps) {
           }}
         >
           <Bell className="icon" />
-          <span>Notifs</span>
+          <span>{t('nav.notifs_short', 'Notifs')}</span>
         </button>
 
         {user && (

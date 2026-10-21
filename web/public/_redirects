@@ -1,1 +1,25 @@
-/*    /index.html   200
+# Netlify redirect rules, served from dist/.
+#
+# The SPA fallback that used to live here (`/*  /index.html  200`) is GONE on
+# purpose. It is what made every URL return the homepage HTML: `/profile/bapu`
+# answered with the homepage title, description and landing copy, and with a
+# canonical pointing at `/`. See docs/seo.md section 1.
+#
+# The catch-all now goes to the SEO renderer, which returns the SAME built
+# index.html with that page's head and a readable copy of its content filled
+# in. The React app then boots exactly as before.
+#
+# Ordering: Netlify reads `_redirects` before netlify.toml, and takes the FIRST
+# match. Real files in dist/ still win over a 200-rewrite, so /assets/... and
+# /favicon.ico are served statically without needing a rule here. The renderer
+# also declares `excludedPath` for those (netlify/functions/render.mts), which
+# is the belt to this braces.
+#
+# Sitemaps are listed first so they can never be answered with HTML — HTML in a
+# sitemap slot makes Search Console reject the whole submission.
+
+/sitemap.xml        /.netlify/functions/render  200
+/sitemaps/*         /.netlify/functions/render  200
+
+# Everything else: the app, via the renderer.
+/*                  /.netlify/functions/render  200

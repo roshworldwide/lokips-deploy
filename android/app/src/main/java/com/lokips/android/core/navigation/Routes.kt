@@ -83,6 +83,8 @@ import kotlinx.serialization.Serializable
 
 // "More" destinations (iOS MoreRoute)
 @Serializable data object OpinionsRoute
+/** Drops (experimental) — the Social bar's middle item, only when BuildConfig.DROPS_ENABLED. */
+@Serializable data object DropsRoute
 @Serializable data object ToolsRoute
 @Serializable data object InnovationRoute
 @Serializable data object ManageProjectsRoute

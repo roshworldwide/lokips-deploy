@@ -5,16 +5,36 @@
   command = "npm run build"
   publish = "dist"
 
+# The SEO renderer. It bundles the built index.html as its template so a warm
+# instance can never serve a template naming asset hashes a newer deploy has
+# deleted (spec section 5.6). It also imports from src/, which the esbuild
+# bundler follows on its own.
+[functions."render"]
+  included_files = ["dist/index.html"]
+  node_bundler = "esbuild"
+
 [build.environment]
   NODE_VERSION = "20"
   # Public by design (VITE_ vars are baked into the bundle). Must include /api/v1.
   VITE_API_URL = "https://api.lokips.com/api/v1"
 
-# SPA fallback. Not forced, so real files in dist/ still win.
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+# Routing lives in public/_redirects, which Netlify reads BEFORE this file.
+#
+# The SPA fallback that used to be here (`/* -> /index.html 200`) is removed on
+# purpose: it is what made every URL return the homepage HTML, canonical
+# included. The catch-all now goes to the SEO renderer
+# (netlify/functions/render.mts), which fills in each page's own head and a
+# readable copy of its content. See docs/seo.md.
+#
+# Required environment variables, set in the Netlify UI (Site configuration →
+# Environment variables), NOT here — this file is committed:
+#
+#   SEO_API_URL   https://api.lokips.com
+#   SEO_API_KEY   the backend's X-SEO-Key value
+#
+# Neither may ever take a VITE_ prefix: that would bake the key into the
+# browser bundle. With them unset the renderer still serves the app, falling
+# back to a generic head rather than failing.
 
 [[headers]]
   for = "/*"

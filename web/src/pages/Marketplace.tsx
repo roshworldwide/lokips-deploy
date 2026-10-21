@@ -514,28 +514,21 @@ export default function Marketplace() {
 
   // featuredTools removed — promoted tools via ads now use AIToolCard directly
 
-  // Force complete meta tag refresh to override any caching
-  useEffect(() => {
-    // Clear and reset document title
-    document.title = 'Web Network | Lokips';
-    
-    // Force refresh of all meta tags by removing and re-adding them
-    const metaTags = document.querySelectorAll('meta[name="description"], meta[property="og:title"], meta[property="og:description"]');
-    metaTags.forEach(tag => tag.remove());
-    
-    // Force a re-render of the SEO component
-    setTimeout(() => {
-      window.dispatchEvent(new Event('resize'));
-    }, 100);
-  }, []);
+  // The "force a complete meta tag refresh" effect that used to sit here is
+  // gone. It REMOVED meta[name=description], og:title and og:description on
+  // mount and then dispatched a fake resize event to "force a re-render of the
+  // SEO component". On a server-rendered page that deleted the renderer's
+  // correct head for /ai-network, leaving the page with no description at all
+  // for any crawler reading the DOM. <SEO> below already owns the title and
+  // description, and does nothing on the first page load so the server's head
+  // survives.
 
   return (
     <div className="min-h-screen bg-background">
-      <SEO 
+      <SEO
         title="Web Network"
         description="Web Network is the AI tools marketplace on Lokips. Discover cutting-edge AI tools, websites, projects, APIs and services, and find the right solution for your project."
-        keywords="AI tools, websites, projects, web development, artificial intelligence, machine learning, Web Network, AI APIs, AI services, neural networks, deep learning, AI solutions"
-        canonical={`${window.location.origin}/ai-network`}
+        canonical="https://lokips.com/ai-network"
       />
       {/* Header with Tabs - X.com Style */}
       {/* On mobile: NOT sticky — scrolls with page.

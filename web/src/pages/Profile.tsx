@@ -1,3 +1,4 @@
+import { SITE } from '@/seo/home';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -117,7 +118,11 @@ export default function Profile() {
 
   // Handle share profile functionality
   const handleShareProfile = async () => {
-    const profileUrl = `${window.location.origin}/profile/${profileUser?.username}`;
+    // The canonical origin, not window.location.origin: a share from a Netlify
+    // preview deploy (or localhost) would otherwise hand out a URL nobody else
+    // can open. Handles are stored lowercase, so that is the canonical casing
+    // (spec sections 3.4 and 9.9).
+    const profileUrl = `${SITE}/profile/${(profileUser?.username ?? '').toLowerCase()}`;
     const shareData = {
       title: `${profileUser?.name} - Lokips Profile`,
       text: `Check out ${profileUser?.name}'s profile on Lokips`,

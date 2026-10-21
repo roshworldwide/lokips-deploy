@@ -38,6 +38,15 @@ console.error = (...args) => {
   originalError.apply(console, args);
 };
 
+// Old shared links used the hash router: lokips.com/#/profile/bapu. The part
+// after `#` is never sent to the server, so neither the page renderer nor
+// Google ever sees that path — only the app can rescue it. Rewrite it to a real
+// path BEFORE React Router starts, so the router reads the right URL and the
+// address bar is the canonical one people can share again (spec section 9.1).
+if (location.hash.startsWith('#/')) {
+  history.replaceState(null, '', location.hash.slice(1));
+}
+
 // Apply theme on initial load
 const applyInitialTheme = () => {
   const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');

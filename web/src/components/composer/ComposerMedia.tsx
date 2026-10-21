@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { Image as ImageIcon, Smile, X, Loader2, Plus } from 'lucide-react';
 import { CodeEditorModal, CodeSnippetPreview } from '@/components/CodeSnippet';
 import { EmojiPicker } from '@/components/EmojiPicker';
@@ -13,6 +14,7 @@ import type { ComposerMediaState } from './useComposerMedia';
 
 /** Previews for whatever is currently attached (images, video, code). */
 export function ComposerAttachments({ media }: { media: ComposerMediaState }) {
+  const { t } = useLanguage();
   return (
     <>
       {media.images.length > 0 && (
@@ -27,7 +29,7 @@ export function ComposerAttachments({ media }: { media: ComposerMediaState }) {
               <button
                 type="button"
                 onClick={() => media.removeImage(index)}
-                aria-label="Remove image"
+                aria-label={t('compose.remove_image', 'Remove image')}
                 className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80"
               >
                 <X className="w-4 h-4" />
@@ -45,7 +47,7 @@ export function ComposerAttachments({ media }: { media: ComposerMediaState }) {
               <button
                 type="button"
                 onClick={() => media.removeVideo(index)}
-                aria-label="Remove video"
+                aria-label={t('compose.remove_video', 'Remove video')}
                 className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80 z-10"
               >
                 <X className="w-4 h-4" />
@@ -105,6 +107,7 @@ export function ComposerToolbar({
   children,
   className = '',
 }: ComposerToolbarProps) {
+  const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showCodeEditor, setShowCodeEditor] = useState(false);
@@ -116,8 +119,8 @@ export function ComposerToolbar({
         type="button"
         onClick={() => fileInputRef.current?.click()}
         className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-        title="Add photos or videos"
-        aria-label="Add photos or videos"
+        title={t('compose.add_photos_videos', 'Add photos or videos')}
+        aria-label={t('compose.add_photos_videos', 'Add photos or videos')}
       >
         <ImageIcon className="w-5 h-5" />
       </button>
@@ -139,8 +142,8 @@ export function ComposerToolbar({
         type="button"
         onClick={() => setShowEmojiPicker(true)}
         className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-        title="Add emoji"
-        aria-label="Add emoji"
+        title={t('compose.add_emoji', 'Add emoji')}
+        aria-label={t('compose.add_emoji', 'Add emoji')}
       >
         <Smile className="w-5 h-5" />
       </button>
@@ -150,8 +153,8 @@ export function ComposerToolbar({
         type="button"
         onClick={() => setShowCodeEditor(true)}
         className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-        title="Add code snippet"
-        aria-label="Add code snippet"
+        title={t('compose.code_snippet', 'Add code snippet')}
+        aria-label={t('compose.code_snippet', 'Add code snippet')}
         style={{ fontSize: 14, fontFamily: 'monospace', fontWeight: 700 }}
       >
         &lt;/&gt;
@@ -167,7 +170,7 @@ export function ComposerToolbar({
             addToThreadDisabled ? 'text-muted-foreground cursor-not-allowed opacity-50' : 'text-primary'
           }`}
           title={addToThreadTitle ?? 'Add to thread'}
-          aria-label="Add to thread"
+          aria-label={t('compose.add_to_thread', 'Add to thread')}
         >
           <Plus className="w-5 h-5" />
         </button>

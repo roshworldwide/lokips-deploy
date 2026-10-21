@@ -1,0 +1,22 @@
+{
+  "//": "Typechecks the SEO renderer. tsconfig.app.json only includes src/, so without this the Netlify Function is never typechecked and a type error would only surface in production. `npm run typecheck` runs both.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": ["netlify", "src/seo", "src/routes.ts"],
+  "//exclude": "landing.ts and usePageMeta.ts are CLIENT-only (Vite import.meta.env, React, the DOM). The renderer never imports them, but `include: src/seo` would pull them in and demand vite/client types the function has no business having. tsconfig.app.json covers them.",
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/seo/landing.ts", "src/seo/usePageMeta.ts"]
+}

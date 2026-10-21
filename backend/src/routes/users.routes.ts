@@ -20,6 +20,17 @@ import { pushTo } from '../lib/pushNotify.js';
 import { followerCount, followState } from '../lib/follows.js';
 import { publishedSql, authorActiveSql } from './posts.routes.js';
 
+/**
+ * The interface languages the multilingual spec defines. English is the source
+ * language and the fallback, so it is both a real choice and the default.
+ *
+ * Validated here rather than in the database on purpose: `users.language` is a
+ * plain `text` column (migration 054), so adding the eighth language is a
+ * backend deploy instead of an ALTER on a table with every user in it. Clients
+ * already fall back to English for any code they do not recognise.
+ */
+export const LANGUAGE_CODES = ['en', 'hi', 'mr', 'bn', 'ta', 'te', 'kn'] as const;
+
 const UpdateMeBody = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
@@ -49,6 +60,16 @@ const UpdateMeBody = z
      *  those only — likes, replies, follows and messages keep pushing. */
     campaignNotifications: z.boolean().optional(),
     interests: z.array(z.string().min(1).max(60)).max(50).optional(),
+    /**
+     * "Show my profile in search engines" (SEO spec sections 9.10, 10.4).
+     * Off means the profile and the owner's posts go `noindex` and drop out of
+     * the sitemaps. Their replies on other people's public posts are part of
+     * THOSE posts, so they can still appear in search results there — the
+     * settings copy says so.
+     */
+    searchVisible: z.boolean().optional(),
+
+    language: z.enum(LANGUAGE_CODES).optional(),
   })
   .strict();
 
@@ -67,6 +88,7 @@ const IdParam = z.object({ id: z.string().min(1).max(128) }).strict();
 
 const COL_MAP: Record<string, string> = {
   name: 'name',
+  language: 'language',
   bio: 'bio',
   avatar: 'avatar_url',
   banner: 'banner_url',
@@ -81,6 +103,7 @@ const COL_MAP: Record<string, string> = {
   professionalCompany: 'professional_company',
   companyLink: 'company_link',
   website: 'website',
+  searchVisible: 'search_visible',
   location: 'location',
   phone: 'phone',
   // phoneVerified intentionally NOT mapped: phone_verified can only be set via
@@ -312,6 +335,12 @@ const routes: FastifyPluginAsync = async (app) => {
       if (sets.length > 0) {
         sets.push('updated_at = ?');
         vals.push(Date.now());
+        // Date the search-visibility choice, so support can tell "never asked"
+        // (NULL) from "deliberately turned off".
+        if (body.searchVisible !== undefined) {
+          sets.push('search_visible_changed_at = ?');
+          vals.push(Date.now());
+        }
         await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, userId);
       }
       if (body.interests) {

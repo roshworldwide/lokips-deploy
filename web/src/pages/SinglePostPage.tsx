@@ -1,3 +1,4 @@
+import { markNotFound } from '@/seo/usePageMeta';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Eye } from 'lucide-react';
@@ -43,7 +44,21 @@ export default function SinglePostPage() {
       // Fire-and-forget impression log so view counts increment.
       void logImpression(postId);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load post'));
+      const e =
+        err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load post');
+      setError(e);
+      /**
+       * Spec section 9.5. A direct load of a dead post already gets 404 or 410
+       * from the renderer, with noindex in the response. This covers the other
+       * route in: an in-app navigation to a post that turns out to be gone.
+       * Without it, a crawler rendering the app would index the "doesn't exist"
+       * view under a canonical still pointing at the post.
+       *
+       * Only for a genuine not-found/gone — a network blip or a 5xx is
+       * temporary, and telling Google noindex because our API hiccuped is the
+       * mistake the renderer's 503 path exists to avoid.
+       */
+      if (e.status === 404 || e.status === 410) markNotFound();
     } finally {
       setIsLoading(false);
     }

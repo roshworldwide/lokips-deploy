@@ -34,6 +34,7 @@ import messagesRoutes from './routes/messages.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import clubsRoutes from './routes/clubs.routes.js';
 import opinionsRoutes from './routes/opinions.routes.js';
+import seoRoutes from './routes/seo.routes.js';
 import toolsRoutes from './routes/tools.routes.js';
 import jobsRoutes from './routes/jobs.routes.js';
 import companiesRoutes from './routes/companies.routes.js';
@@ -54,6 +55,7 @@ import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
+import dropsRoutes from './routes/drops.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
 
@@ -379,7 +381,11 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(clubsRoutes, { prefix: '/clubs' });
       await api.register(opinionsRoutes, { prefix: '/opinions' });
       await api.register(toolsRoutes, { prefix: '/tools' });
+      // Read-only SEO API for the page renderer. Key-gated inside the module;
+      // with SEO_API_KEY unset every route answers 401 (see env.ts).
+      await api.register(seoRoutes, { prefix: '/seo' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
+      if (env.DROPS_ENABLED) await api.register(dropsRoutes, { prefix: '/drops' });
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });

@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Eye } from 'lucide-react';
@@ -34,7 +35,7 @@ interface InlinePostDetailProps {
   onComment: (content: string) => void;
 }
 
-export function InlinePostDetail({ 
+export function InlinePostDetail({
   post, 
   onBack, 
   onLike, 
@@ -42,6 +43,7 @@ export function InlinePostDetail({
   onShare, 
   onComment 
 }: InlinePostDetailProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const { getRepliesForPost, addReply, getReplyCount, loadReplies } = useReplies();
   const navigate = useNavigate();
@@ -359,7 +361,7 @@ export function InlinePostDetail({
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div>
-              <h1 className="font-semibold text-lg">Post</h1>
+              <h1 className="font-semibold text-lg">{t('compose.post', 'Post')}</h1>
             </div>
           </div>
         </div>
@@ -575,7 +577,7 @@ export function InlinePostDetail({
                     value={newReply}
                     onChange={(e) => setNewReply(e.target.value)}
                     onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'center' })}
-                    placeholder="Post your reply"
+                    placeholder={t('reply.placeholder', 'Post your reply')}
                     className="min-h-[52px] text-xl resize-none border-none shadow-none p-0 focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
                     style={{ outline: 'none', boxShadow: 'none', fontSize: '20px', lineHeight: '1.4' }}
                     autoFocus
@@ -661,8 +663,8 @@ export function InlinePostDetail({
         {replies.length === 0 && (
           <div className="p-12 text-center text-muted-foreground">
             <ReplyIcon className="w-16 h-16 mx-auto mb-4 opacity-30" />
-            <p className="text-lg mb-2">No replies yet</p>
-            <p className="text-sm">Be the first to reply!</p>
+            <p className="text-lg mb-2">{t('reply.no_replies', 'No replies yet')}</p>
+            <p className="text-sm">{t('reply.be_first', 'Be the first to reply.')}</p>
           </div>
         )}
       </div>

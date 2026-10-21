@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, Eye, Loader2, MoreHorizontal, Share, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -154,6 +155,7 @@ function OpinionBody({ text }: { text: string }) {
 }
 
 function OpinionActions({ id, slug }: { id: string; slug: string }) {
+  const { t } = useLanguage();
   const opinion = useOpinions((s) => s.opinions[id]);
   const vote = useOpinions((s) => s.vote);
   const toggleSave = useOpinions((s) => s.toggleSaveOpinion);
@@ -201,7 +203,7 @@ function OpinionActions({ id, slug }: { id: string; slug: string }) {
         {formatCount(opinion.views)}
       </span>
       <div className="-mr-2 ml-auto flex items-center">
-        <button type="button" aria-label="Share opinion" onClick={() => share(opinionPath(slug, id))} className={ICON_BTN}>
+        <button type="button" aria-label={t('opinions.share_opinion', 'Share opinion')} onClick={() => share(opinionPath(slug, id))} className={ICON_BTN}>
           <Share className="size-[18px]" strokeWidth={1.75} />
         </button>
         <button
@@ -223,12 +225,13 @@ function OpinionActions({ id, slug }: { id: string; slug: string }) {
  * anonymous content needs a report path (Play Store UGC policy).
  */
 function OpinionMenu({ id }: { id: string }) {
+  const { t } = useLanguage();
   const isMine = useOpinions((s) => s.opinions[id]?.isMine);
   const removeOpinion = useOpinions((s) => s.removeOpinion);
   const report = useOpinions((s) => s.report);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Opinion options" className={cn(ICON_BTN, '-my-1.5 -mr-2 size-8')}>
+      <DropdownMenuTrigger aria-label={t('opinions.opinion_options', 'Opinion options')} className={cn(ICON_BTN, '-my-1.5 -mr-2 size-8')}>
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -237,7 +240,7 @@ function OpinionMenu({ id }: { id: string }) {
             Delete opinion
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem onClick={() => report(id)}>Report opinion</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => report(id)}>{t('opinions.report', 'Report opinion')}</DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -251,6 +254,7 @@ function OpinionMenu({ id }: { id: string }) {
  * store has dropped it from every list.
  */
 export function TopicMenu({ id, onDeleted, className }: { id: string; onDeleted?: () => void; className?: string }) {
+  const { t } = useLanguage();
   const isMine = useOpinions((s) => !!s.topics[id]?.isMine);
   const name = useOpinions((s) => s.topics[id]?.name);
   const removeTopic = useOpinions((s) => s.removeTopic);
@@ -259,7 +263,7 @@ export function TopicMenu({ id, onDeleted, className }: { id: string; onDeleted?
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label="Topic options" className={cn(ICON_BTN, 'size-8', className)}>
+        <DropdownMenuTrigger aria-label={t('opinions.topic_options', 'Topic options')} className={cn(ICON_BTN, 'size-8', className)}>
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -277,7 +281,7 @@ export function TopicMenu({ id, onDeleted, className }: { id: string; onDeleted?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel', 'Cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
               onClick={async () => {
@@ -355,11 +359,12 @@ export function CreatorHandle({ handle }: { handle: string }) {
 }
 
 export function TopicShare({ slug }: { slug: string }) {
+  const { t } = useLanguage();
   const share = useOpinions((s) => s.share);
   return (
     <button
       type="button"
-      aria-label="Share topic"
+      aria-label={t('opinions.share_topic', 'Share topic')}
       onClick={(event) => {
         event.stopPropagation();
         share(topicPath(slug));
@@ -476,6 +481,7 @@ function useDismiss(onClose: () => void) {
  * goes out under the right ID: the server stamps it).
  */
 export function ComposeIdentity({ seed }: { seed: string }) {
+  const { t } = useLanguage();
   const viewer = useOpinions((s) => s.viewer);
   const status = useOpinions((s) => s.viewerStatus);
   const ensureViewer = useOpinions((s) => s.ensureViewer);
@@ -492,14 +498,14 @@ export function ComposeIdentity({ seed }: { seed: string }) {
             You'll appear as <span className="font-bold text-foreground">{viewer.opinionId}</span>.
           </p>
         ) : status === 'error' ? (
-          <p>You'll appear under your anonymous opinion ID.</p>
+          <p>{t('opinions.appear_under_id', "You'll appear under your anonymous opinion ID.")}</p>
         ) : (
           <p className="flex items-center gap-1.5 text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             Loading your opinion ID…
           </p>
         )}
-        <p className="text-muted-foreground">Anonymous to others, always.</p>
+        <p className="text-muted-foreground">{t('opinions.anonymous_always', 'Anonymous to others, always.')}</p>
       </div>
       {!viewer && status === 'error' ? (
         <Button variant="ghost" size="sm" className="shrink-0 rounded-full text-primary" onClick={() => void ensureViewer()}>
@@ -519,6 +525,7 @@ export function ComposeModal() {
 }
 
 function ComposeSheet({ topic }: { topic: ApiLTopic }) {
+  const { t } = useLanguage();
   const closeCompose = useOpinions((s) => s.closeCompose);
   const postOpinion = useOpinions((s) => s.postOpinion);
   const [text, setText] = useState('');
@@ -583,9 +590,9 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-3 sm:py-4">
           <h2 id={titleId} className="text-xl font-bold">
-            Write your opinion
+            {t('opinions.write_your_opinion', 'Write your opinion')}
           </h2>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={closeCompose} className="-mr-2 rounded-full">
+          <Button variant="ghost" size="icon" aria-label={t('common.close', 'Close')} onClick={closeCompose} className="-mr-2 rounded-full">
             <X />
           </Button>
         </div>
@@ -602,8 +609,8 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
             ref={areaRef}
             value={text}
             rows={6}
-            aria-label="Your opinion"
-            placeholder="What do you think? Speak freely."
+            aria-label={t('opinions.your_opinion', 'Your opinion')}
+            placeholder={t('opinions.write_placeholder', 'What do you think? Speak freely.')}
             onChange={(event) => onChange(event.target.value)}
             className={`mt-4 w-full resize-none bg-transparent ${TEXT_BODY} outline-none placeholder:text-muted-foreground`}
           />
@@ -660,6 +667,7 @@ export function UserLTopics({ userId }: { userId: string }) {
 }
 
 function UserLTopicsList({ userId }: { userId: string }) {
+  const { t } = useLanguage();
   const putTopics = useOpinions((s) => s.putTopics);
   const [ids, setIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -688,7 +696,7 @@ function UserLTopicsList({ userId }: { userId: string }) {
   return (
     <div className="op-root">
       {ids.length === 0 ? (
-        <div className="rounded-xl border bg-muted/20 py-12 text-center text-muted-foreground">No L.Topics yet.</div>
+        <div className="rounded-xl border bg-muted/20 py-12 text-center text-muted-foreground">{t('opinions.no_topics', 'No L.Topics yet.')}</div>
       ) : (
         <div className="grid grid-cols-2 gap-4">
           {ids.map((id) => (

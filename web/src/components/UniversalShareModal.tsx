@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -56,6 +57,7 @@ export function UniversalShareModal(props: UniversalShareModalProps) {
 }
 
 function GenericShareModal({ isOpen, onClose, item, itemType, title }: UniversalShareModalProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [shareText, setShareText] = useState('');
   const [copied, setCopied] = useState(false);
@@ -213,7 +215,7 @@ function GenericShareModal({ isOpen, onClose, item, itemType, title }: Universal
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b">
-            <h2 className="text-lg font-semibold">Share</h2>
+            <h2 className="text-lg font-semibold">{t('share.share', 'Share')}</h2>
             <Button variant="ghost" size="sm" onClick={onClose}>
               <X className="w-4 h-4" />
             </Button>
@@ -261,7 +263,7 @@ function GenericShareModal({ isOpen, onClose, item, itemType, title }: Universal
                 <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
                   <Send className="w-4 h-4 text-primary" />
                 </div>
-                <span className="text-xs">Send</span>
+                <span className="text-xs">{t('share.send', 'Send')}</span>
               </Button>
 
               {/* Bookmark */}
@@ -273,7 +275,7 @@ function GenericShareModal({ isOpen, onClose, item, itemType, title }: Universal
                 <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
                   <Bookmark className="w-4 h-4 text-primary" />
                 </div>
-                <span className="text-xs">Save</span>
+                <span className="text-xs">{t('common.save', 'Save')}</span>
               </Button>
 
               {/* Download */}
@@ -285,7 +287,7 @@ function GenericShareModal({ isOpen, onClose, item, itemType, title }: Universal
                 <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center">
                   <Download className="w-4 h-4 text-primary" />
                 </div>
-                <span className="text-xs">Download</span>
+                <span className="text-xs">{t('share.download', 'Download')}</span>
               </Button>
             </div>
 
@@ -345,7 +347,7 @@ function GenericShareModal({ isOpen, onClose, item, itemType, title }: Universal
               <div className="w-8 h-8 bg-gray-500/10 rounded-full flex items-center justify-center">
                 <Mail className="w-4 h-4 text-gray-600" />
               </div>
-              <span>Share via Email</span>
+              <span>{t('share.via_email', 'Share via Email')}</span>
             </Button>
 
             {/* Native Share (Mobile) */}

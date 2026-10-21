@@ -37,6 +37,65 @@ loudly rather than silently calling localhost.
 | `src/hooks/` | 19 hooks |
 | `src/data/` | Static taxonomies (countries, industries, companies) |
 
+## SEO: the page renderer
+
+**Since 2026-10-20 the SPA fallback is gone.** `public/_redirects` sends every
+request to `netlify/functions/render.mts`, which fetches the page's public data
+from the backend `/v1/seo/*` API, fills the head and a readable copy of the
+content into the built `index.html`, and returns it with the right status. React
+then boots and replaces `#root` exactly as before.
+
+Before this, `/* -> /index.html 200` returned the homepage HTML for every path,
+canonical included, so Google folded every URL into the homepage and link-preview
+bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](../docs/seo.md).
+
+- `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
+  routes a path it does not know, because the renderer 404s anything unlisted.
+- **Two NEW public pages**, both hub pages whose job is outbound links:
+  `pages/HashtagPage.tsx` (`/hashtag/:tag`) and `pages/TrendingPage.tsx`
+  (`/trending`). The hashtag one was not optional — `linkify` points every
+  `#tag` in every post, bio and tool description at `/hashtag/<tag>`, so
+  without the route the renderer 404'd all of them and the site emitted dead
+  internal links at scale. Do not confuse `HashtagPage` with
+  `pages/HashtagSearch.tsx`, which is mounted at `/search`, built on
+  `demoPosts` fixtures, and noindex.
+- **Feed links must stay real `<a href>`.** `PostCard`'s author name, avatar,
+  `@handle` and timestamp are `<Link>`s; they were `onClick` buttons and bare
+  `<span>`s, which left a crawler with no path from the feed to any post or
+  profile. Each carries `.lk-reset` because the legacy CSS gives every `a` a
+  44px min-height AND min-width, which would break the single-line header, and
+  `stopPropagation` because the whole card is clickable.
+  `Cards.crawlable.test.ts` asserts all of that.
+- `seo/landing.ts` fires `web_landing` once per session. It sends a coarse
+  referrer CATEGORY only — never the referrer URL or query string, which can
+  carry someone's search terms.
+- `src/seo/` is shared by the renderer and the app: `escape.ts` (escaping,
+  grapheme truncation, linkify), `meta.ts` (per-page meta + `headHtml`),
+  `home.ts` (the constants `index.html` and `homeMeta()` both build from).
+- `index.html` carries five markers the renderer slices on. `npm run build`
+  runs `scripts/check-seo-template.mjs`, which fails the build if one is
+  missing, if a hard-coded `canonical`/`og:url`/`robots` creeps back in, or if
+  the home title drifts from `src/seo/home.ts`.
+- `npm run typecheck` now runs two projects: `tsconfig.app.json` (src) and
+  `tsconfig.netlify.json` (the renderer). The app config only includes `src/`,
+  so without the second the function would never be typechecked.
+- Netlify env vars, server-side only, never `VITE_`-prefixed: `SEO_API_URL`,
+  `SEO_API_KEY`.
+
+**`components/SEO.tsx` must not run on the first page load.** It is a wrapper
+over `seo/usePageMeta.ts`, which deliberately no-ops on the landing page
+because the renderer already set the head there, and never invents a canonical
+from `window.location`. It used to do both, which silently undid the renderer —
+see docs/seo.md section 5 for the four other places that were overwriting the
+server's head. `seo/preload.ts` reads the renderer's `#lokips-preload` payload
+so a page can render without refetching.
+
+**The phone gate must never fire for a crawler.** `detectPhone`
+(`lib/mobile/device.ts`) redirects phone UAs to the app stores, and Googlebot's
+smartphone UA contains both `Android` and `Mobile`, so it was being redirected
+to Google Play — which alone made the whole site unindexable. `isCrawler` now
+exempts crawlers. Don't remove that without reading docs/seo.md section 4.
+
 ## Routing
 
 `BrowserRouter` — **not** HashRouter, whatever the root `README.md` says
@@ -381,6 +440,49 @@ and tools reach crawlers through the edge meta documents ([edge.md](edge.md)).
 `/auth` (`?action=login|signup`); `/login`, `/signup`, `/auth/login` and
 `/auth/signup` redirect there (2026-10-10 — the separate Login/Signup pages
 were deleted).
+
+## Multilingual
+
+Seven languages: English plus Hindi, Marathi, Bengali, Tamil, Telugu and Kannada.
+English is both the source language and the fallback.
+
+| Piece | Where |
+|---|---|
+| Catalogue (all 7 dictionaries) | `lib/translations.ts` |
+| Provider + `t()` | `contexts/LanguageContext.tsx` |
+| Parity guard | `lib/translations.test.ts` |
+| Picker | `pages/Settings.tsx` |
+| Column | `users.language`, migration 054 |
+
+`t(key, englishDefault?)` resolves chosen language -> English -> the inline
+default -> a humanized key. **It never returns the raw key**: the spec forbids
+showing one, so the last resort renders `nav.help_centre` as "Help centre" and
+warns in dev.
+
+> **`translations.test.ts` is the thing that keeps this honest.** Because
+> English is the fallback, a key missing from one of the six is invisible in
+> testing -- that label just renders English and nobody notices. The test
+> asserts all seven dictionaries hold identical key sets, no blank values,
+> matching `{placeholders}`, and that bare product names stay untranslated. Add
+> a key to English without the other six and it fails.
+
+- **The account owns the language**, not the browser. `setLanguage` writes
+  localStorage *and* PATCHes `/users/me`; `useAuth.writeCachedUser` broadcasts
+  `lokips-account-language` on every profile load so signing in on a new device
+  adopts the account's choice. A local pick outranks an incoming account value
+  for 8 s, so a refetch carrying the pre-change value cannot yank the UI back.
+- **Web Network stays English** -- all of it, deliberately, per the spec: tool
+  search, filters, results, insight, guidance, tool cards, tool pages, project
+  upload, collaboration, library. Only the Developer Help booking flow inside
+  `Services.tsx` is translated (`devhelp.*`). Product names -- Lokips, Web
+  Network, Developer Help, Clips, Opinions, Portfolio, Bureaucrat -- are never
+  translated anywhere.
+- **Layout rule: never shrink the font to fit a translation.** Let a row grow.
+  Verified in-browser: nav font stays 20px across en/hi/kn/ta while the drawer
+  row grows 44px -> 68px (Kannada) -> 92px (Tamil), with nothing clipped.
+- **Coverage is partial.** 31 of ~153 components read from the catalogue; the
+  rest still hold English literals and simply render English. Run the audit in
+  this file's history or grep for hardcoded JSX text to find the remainder.
 
 ## Gotchas
 

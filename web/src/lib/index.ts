@@ -52,6 +52,13 @@ export interface User {
   isVerified: boolean;
   isPremium?: boolean;
   isPrivate?: boolean;
+  /**
+   * "Show my profile in search engines" (`users.search_visible`, migration
+   * 055). Owner-only — the API returns it from `selfUser`, never `publicUser`,
+   * so it is undefined on anyone else's profile. Undefined means "never asked",
+   * which is treated as on.
+   */
+  searchVisible?: boolean;
   whoCanMessage?: "everyone" | "following" | "followers";
   joinedDate: string;
   location?: string;
@@ -82,6 +89,12 @@ export interface User {
   // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
   interests?: string[];
+  /**
+   * Interface language (migration 054), one of `SupportedLanguage` in
+   * `lib/translations`. Typed as a plain string here so this barrel does not
+   * have to import the translation tables; unknown values fall back to English.
+   */
+  language?: string;
   followingList?: string[];
 }
 
