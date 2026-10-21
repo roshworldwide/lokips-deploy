@@ -108,6 +108,10 @@ export type SeoHashtag = {
   posts?: SeoPost[];
 };
 
+export type SeoTrending = {
+  tags: { rank: number; tag: string; postCount: number }[];
+};
+
 export type SeoOpinionsTopic = {
   topicId: string;
   name: string;
@@ -424,6 +428,33 @@ export function postMeta(r: SeoOk<SeoPost>): PageMeta {
     meta.jsonLd = [posting];
   }
   return meta;
+}
+
+/**
+ * `/trending`.
+ *
+ * No structured data, for the same reason as the hashtag page: an `ItemList`
+ * of tags is markup Google does nothing with, and the links are the value.
+ */
+export function trendingMeta(r: SeoOk<SeoTrending>): PageMeta {
+  const canonical = abs(r.canonicalPath);
+  const top = (r.data.tags ?? []).slice(0, 5).map((t) => `#${t.tag}`);
+  const title = truncate('Trending on Lokips — what India is talking about', TITLE_MAX);
+  const description = truncate(
+    top.length
+      ? `Trending on Lokips right now: ${top.join(', ')}. See what people across India are posting about.`
+      : 'The topics trending on Lokips right now, ranked by how many people are posting about them.',
+    DESCRIPTION_MAX,
+  );
+  return {
+    title,
+    description,
+    canonical,
+    robots: r.robots,
+    og: baseOg({ type: 'website', title, description, canonical, image: OG_IMAGE }),
+    twitter: baseTwitter({ card: 'summary', title, description, image: OG_IMAGE }),
+    jsonLd: [],
+  };
 }
 
 /**

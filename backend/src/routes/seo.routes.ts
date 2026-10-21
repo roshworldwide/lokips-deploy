@@ -11,6 +11,7 @@ import {
   userState,
   opinionsTopicState,
   hashtagState,
+  trendingState,
   type SeoPost,
   type SeoUser,
 } from '../lib/seoVisibility.js';
@@ -705,6 +706,45 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
+   * `/trending` — the ranked tags (sections 3.1, 6.6).
+   *
+   * Always indexable (`trendingState`): it is a hub page, and its value is the
+   * outbound links. Only tags whose OWN page would be indexable are listed, so
+   * this page never points at a `noindex` one — the same `>= 3 indexable posts
+   * in 30 days` rule `hashtagState` applies.
+   */
+  app.get('/trending', async (): Promise<Envelope> => {
+    const db = getDb();
+    const since = Date.now() - 30 * 24 * 3600_000;
+    const rows = (await db
+      .prepare(
+        `SELECT lower(t) AS tag, COUNT(*) AS n
+           FROM posts p JOIN users u ON u.id = p.user_id,
+                LATERAL jsonb_array_elements_text(p.hashtags_json::jsonb) AS t
+          WHERE ${PUBLIC_TOP_LEVEL_POST_SQL} AND ${SEO_AUTHOR_SQL}
+            AND p.created_at >= ?
+          GROUP BY lower(t)
+          HAVING COUNT(*) >= 3
+          ORDER BY n DESC, tag ASC
+          LIMIT 50`,
+      )
+      .all<{ tag: string; n: number }>(since)) as { tag: string; n: number }[];
+
+    return {
+      status: 200,
+      robots: robotsFor(trendingState())!,
+      canonicalPath: '/trending',
+      data: {
+        tags: rows.map((r, i) => ({
+          rank: i + 1,
+          tag: r.tag.normalize('NFC'),
+          postCount: r.n,
+        })),
+      },
+    };
+  });
+
+  /**
    * A hashtag's hub page (sections 3.1, 4.4).
    *
    * Indexable once at least 3 indexable posts carry the tag in the last 30
@@ -875,7 +915,19 @@ const routes: FastifyPluginAsync = async (app) => {
     const LIMIT = 10_000;
 
     if (name === 'pages') {
-      return sendXml(reply, urlset([{ path: '/', lastmod: Date.now() }]));
+      // The fixed hub pages. `/trending` earns its place here because it is
+      // always indexable and is the crawl path to every tag.
+      const now = Date.now();
+      return sendXml(
+        reply,
+        urlset([
+          { path: '/', lastmod: now },
+          { path: '/trending', lastmod: now },
+          { path: '/ai-network', lastmod: now },
+          { path: '/videos', lastmod: now },
+          { path: '/opinions', lastmod: now },
+        ]),
+      );
     }
 
     const monthly = name.match(/^profiles-(\d{4})-(\d{2})$/);

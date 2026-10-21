@@ -83,7 +83,12 @@ the catch-all.
 | 13 — `robots.txt` | **done** | `web/public/robots.txt` |
 | 13 — sitemap routes | **done** | `render.mts` proxies; `seo.routes.ts` serves |
 | 15 — `/hashtag/:tag` | **done** | `web/src/pages/HashtagPage.tsx` + `/seo/hashtag/:tag` + `sitemaps/hashtags.xml` |
-| 15 — `/trending` | not done | no app page; left in `PLANNED_ROUTES` |
+| 15 — `/trending` | **done** | `web/src/pages/TrendingPage.tsx` + `/seo/trending` + the `pages` sitemap |
+| 10.7 — IndexNow (P2) | **done** | `backend/src/lib/indexNow.ts`; needs `INDEXNOW_KEY` + the key file |
+| 11 — iOS / Android | **handed off** | section 7 below |
+| 12 — `web_landing` event | **done** | `web/src/seo/landing.ts`, fired from `AuthGuard` |
+| 13.2 — manual pre-submission checks | **documented** | section 6 below |
+| 17 — the route table | **done** | section 3 below |
 | — phone gate unblocked for crawlers | **done** | `web/lib/mobile/device.ts` |
 | — profiles and Opinions reopened | **done** | `web/src/lib/publicRoutes.ts` |
 | A1 — read the schema | **done** | recorded in `context/backend.md` |
@@ -93,7 +98,9 @@ the catch-all.
 | A5 — sitemap API | **done** | same file, `/seo/sitemaps/*` |
 | A6 — `search_visible` in the settings API | **done** | `users.routes.ts` (`searchVisible`), `serializers.ts` |
 | A7 — media | **already satisfied** | the `onSend` hook in `server.ts` rewrites S3 URLs to `/api/v1/media/<key>`, which is the stable non-expiring URL section 10.6 asks for. No thumbnail or share-size variants exist |
+| 9.3 — real `<a href>` links in the feed | **done** | `web/src/components/Cards.tsx` + `Cards.crawlable.test.ts` |
 | 9.4 — `usePageMeta` on in-app navigation | **done** | `web/src/seo/usePageMeta.ts` |
+| 9.7 — image alt / width / height / loading | **partly** | `FeedImage.tsx` takes them; nothing passes real dimensions yet (needs the feed read path to expose `mediaMeta`) |
 | 5.8 — the app reads the preload JSON | **done** (reader) | `web/src/seo/preload.ts`; no page consumes it yet |
 | 9.10 — "Show my profile in search engines" setting | **done** | `Settings.tsx`, `users.routes.ts` |
 | 15 — Search Console / Bing | Bapu | needs his Google and Microsoft accounts |
@@ -154,6 +161,37 @@ renderer, so they land with it.
 `web/src/routes.ts` is the single list. `routes.test.ts` fails if `App.tsx`
 routes a path the list doesn't know, because the renderer answers 404 for
 anything unlisted.
+
+### Task 17: every route, its template, its rule and its implementation
+
+| URL | Template | Visibility rule | Implemented in |
+|---|---|---|---|
+| `/` | `homeMeta` + `HOME_BODY` + hub links | always `index` | `seo/meta.ts`, `render-body.mjs` `homeBody` |
+| `/social` | — | **301 → `/`** (the API answers `canonicalPath: '/'`) | `render.mts` canonical check |
+| `/profile/{handle}` | `profileMeta` + `ProfilePage` JSON-LD | `userState` (§4.1) | `seoVisibility.ts`, `/seo/profile/:handle` |
+| `/post/{id}` | `postMeta` + `SocialMediaPosting` / `VideoObject` | `postState` (§4.2) | `seoVisibility.ts`, `/seo/post/:id` |
+| `/hashtag/{tag}` | `hashtagMeta`, no JSON-LD | `hashtagState` — 3+ indexable posts in 30 days | `/seo/hashtag/:tag`, `HashtagPage.tsx` |
+| `/trending` | `trendingMeta`, no JSON-LD | `trendingState` — always `index` | `/seo/trending`, `TrendingPage.tsx` |
+| `/opinions` | static meta | `index` (fixed page) | `STATIC_PAGE_META` in `render.mts` |
+| `/opinions/{slug}` | `opinionsMeta`, **no JSON-LD ever** | `opinionsTopicState` + `SEO_INDEX_OPINIONS` | `/seo/opinions/:slug` |
+| `/tool/{id}` | `toolMeta` + `SoftwareApplication` | `toolState` — `is_published` | `/seo/tool/:id` |
+| `/ai-network` | static meta | `index` (fixed page) | `STATIC_PAGE_META` |
+| `/videos` | static meta | `index` (fixed page) | `STATIC_PAGE_META` |
+| Profile tabs, reply-as-thread, `/u/`, `/followers/` | generic head | `noindex, follow` | `APP_ONLY_ROUTES` |
+| `/messages`, `/settings`, `/notifications`, `/saved`, dashboards, `/publish`, `/ads-office`, editors | generic head | `noindex, nofollow` + `robots.txt` | `APP_ONLY_ROUTES` + `public/robots.txt` |
+| `/search`, `/search/results` | generic head | `noindex, follow` + `robots.txt` | same |
+| `/auth`, `/login`, `/signup`, `/onboarding` | generic head | `noindex` | `APP_ONLY_ROUTES` |
+
+Sitemaps: `/sitemap.xml` (index) → `pages`, `profiles-YYYY-MM`,
+`posts-YYYY-MM-DD`, `hashtags`, `tools`, and `opinions` when
+`SEO_INDEX_OPINIONS`. The profile and post buckets run `userState` /
+`postState` over their rows, so **a sitemap entry and its page cannot
+disagree** — that is enforced by construction, not by keeping two filters in
+step.
+
+Still not built: `/tools/category/{slug}`. Categories are page state in Web
+Network, not a URL, and `tools.category` is free text with no slug — so there
+is nothing to key a canonical URL on yet. It stays in `PLANNED_ROUTES`.
 
 ### The spec's URLs vs this app's
 
@@ -323,7 +361,73 @@ Four more, each its own hazard:
 nothing for Google since 2009; dropping the prop from every caller would be
 churn, so it is swallowed in one place instead.
 
-## 6. Open questions for Bapu
+## 6. Before submitting the sitemap (section 13.2)
+
+Run these against the live site once hosting is sorted. **Do not submit
+`/sitemap.xml` to Search Console until they pass** — a sitemap full of URLs
+that answer 402, 404 or `noindex` teaches Google to distrust the file.
+
+```bash
+# 1. Each page type returns its OWN title and canonical, not the homepage's.
+for u in / /profile/<handle> /post/<id> /hashtag/cricket /trending /ai-network; do
+  echo "== $u"; curl -s "https://lokips.com$u" | grep -E '<title>|rel="canonical"' | head -2
+done
+
+# 2. robots.txt and the sitemap index are XML, not HTML.
+curl -s https://lokips.com/robots.txt | head -5
+curl -s https://lokips.com/sitemap.xml | head -5
+
+# 3. A dead post must be 410 or 404 — never 200 with an empty page.
+curl -s -o /dev/null -w '%{http_code}
+' https://lokips.com/post/definitely-not-a-real-id
+
+# 4. A mixed-case handle 301s to lowercase.
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}
+' https://lokips.com/profile/<Handle>
+
+# 5. Googlebot is NOT redirected to the Play Store (section 4).
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}
+'   -A 'Mozilla/5.0 (Linux; Android 6.0.1) AppleWebKit/537.36 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'   https://lokips.com/profile/<handle>
+```
+
+Then, by hand:
+- **Google Rich Results Test** on a profile, a post and a clip: `ProfilePage`,
+  `SocialMediaPosting` and `VideoObject` detected with no errors.
+- **Link previews**: paste a profile and a post link into WhatsApp; check the
+  Facebook Sharing Debugger and the LinkedIn Post Inspector.
+- **Lighthouse mobile** on a profile and a post: SEO 100, and the Core Web
+  Vitals targets in section 9.8.
+- **Turn a test account's "Show my profile in search engines" off**: its
+  profile should be `noindex` within ~20 minutes (5 min page cache + 10 min
+  stale-while-revalidate + 1 min API cache) and gone from the next sitemap.
+- **Deploy twice while a page is open**: no blank page, no missing assets.
+
+Monitoring once live (section 14): alarm when `seo_render_fallback` exceeds 2%
+of requests over 15 minutes, watch `seo_bad_redirect`, renderer p95 on cache
+misses (target ≤300 ms) and the 5xx rate on `/api/v1/seo/*`. **If a WAF or rate
+limit is ever added, never block Googlebot or Bingbot** — verify them by
+reverse DNS before limiting.
+
+## 7. Handed to the iOS and Android developers (section 11)
+
+Three items, none of which the web work can do:
+
+1. **Add the same "Show my profile in search engines" switch** to each app's
+   privacy settings, bound to `search_visible`. The API is ready:
+   `PATCH /api/v1/users/me` accepts `{ "searchVisible": boolean }` and
+   `GET /api/v1/auth/me` returns `searchVisible`. Use the exact copy in
+   `web/src/pages/Settings.tsx` — including the sentence about replies, which
+   is there because the setting genuinely cannot hide them.
+2. **Share sheets must share the canonical web URL** —
+   `https://lokips.com/post/{id}`, `https://lokips.com/profile/{handle}` (the
+   handle lowercased) — never a `#` link and never an app-scheme link. Shared
+   links are how Google and WhatsApp see Lokips at all.
+3. **After the hosting move, confirm `/.well-known/apple-app-site-association`
+   and `/.well-known/assetlinks.json` still load.** The renderer declares both
+   in its `excludedPath`, so they stay on the static origin — but verify after
+   the DNS cutover, because if they 404 those links stop opening the apps.
+
+## 8. Open questions for Bapu
 
 In rough order of how much they block:
 
@@ -333,20 +437,29 @@ In rough order of how much they block:
    Vercel.
 2. **Set `SEO_API_URL` and `SEO_API_KEY`** in the Netlify UI (see section 2).
    Without them the renderer serves a generic head and no page can be indexed.
-3. **Part A, the backend.** The renderer is built and tested but has nothing to
-   render: `/v1/seo/*` does not exist yet. Until it does, a profile or post
-   answers 503 and only the homepage has real content.
-4. **Decide on `/hashtag/{tag}` and `/trending`.** Both are in the spec's P1
-   list and have no app page. They stay out of `PUBLIC_ROUTES` until they do.
-5. **Does Lokips have an official X handle?** `TWITTER_SITE` in
+3. **Run migration 055, then `npm run verify:seo`.** The backend API is built
+   (`/api/v1/seo/*`) but **its SQL has never executed** — no Postgres was
+   reachable while it was written, and hand-checking against the schema found
+   six real bugs, so it should not be trusted until it runs. `verify:seo`
+   `PREPARE`s all 29 statements in a read-only transaction that is rolled back:
+   it resolves every table, column and type and executes nothing, so it is safe
+   against production. Paste me the output and I'll fix what fails.
+
+   **Never point `npm test` at production** — the backend test harness calls
+   `resetSchema` in `beforeAll` and would drop the tables.
+4. **Does Lokips have an official X handle?** `TWITTER_SITE` in
    `src/seo/home.ts` is null, so `twitter:site` is omitted. A wrong handle
    would credit every shared Lokips link to someone else's account, so it is
    better left out than guessed. Same for the Instagram, LinkedIn and YouTube
    URLs in `ORG_SAME_AS` — a wrong `sameAs` merges the Lokips entity with
    another in Google's knowledge graph.
-6. **Confirm the legal name.** `ORG_LEGAL_NAME` is "Lenn Chartered Private
+5. **Confirm the legal name.** `ORG_LEGAL_NAME` is "Lenn Chartered Private
    Limited", taken from the spec's section 6.1 example. It goes into the
    Organization structured data on the homepage, so it should be right.
+6. **IndexNow key (optional, P2).** Generate one, set `INDEXNOW_KEY` in the
+   backend env, and serve the same value at `https://lokips.com/<key>.txt`.
+   Without both halves every ping is discarded. Google ignores IndexNow
+   entirely — this is Bing, DuckDuckGo and Yahoo only.
 
 Settled on 2026-10-20:
 - Hosting: **Netlify**.

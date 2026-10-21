@@ -76,7 +76,8 @@ export type PublicRouteKind =
   | 'tool'
   | 'opinionsHome'
   | 'opinionsTopic'
-  | 'hashtag';
+  | 'hashtag'
+  | 'trending';
 
 export type PublicRoute = {
   kind: PublicRouteKind;
@@ -141,6 +142,7 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
    * `[a-z0-9]`. Lowercased and NFC-normalised by the page and the API, so one
    * visible tag is one URL.
    */
+  { kind: 'trending', path: '/trending', re: /^\/trending$/, api: () => '/api/v1/seo/trending' },
   {
     kind: 'hashtag',
     path: '/hashtag/:tag',
@@ -250,7 +252,7 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
  */
 export const PLANNED_ROUTES: readonly { path: string; note: string }[] = [
 
-  { path: '/trending', note: 'P1. No app route; trending is a sidebar widget today.' },
+
   {
     path: '/tools/category/:slug',
     note: 'P1. Web Network filters by category in page state, not by URL.',

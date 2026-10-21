@@ -42,6 +42,7 @@ import {
   homeMeta,
   opinionsMeta,
   postMeta,
+  trendingMeta,
   profileMeta,
   toolMeta,
   SEO_BODY_STYLE,
@@ -349,6 +350,8 @@ function metaFor(route: PublicRoute, r: SeoOk<unknown>): PageMeta {
       return opinionsMeta(r as SeoOk<never>);
     case 'hashtag':
       return hashtagMeta(r as SeoOk<never>);
+    case 'trending':
+      return trendingMeta(r as SeoOk<never>);
     default:
       return genericMeta(r.robots);
   }

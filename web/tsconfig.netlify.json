@@ -17,5 +17,6 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["netlify", "src/seo", "src/routes.ts"],
-  "exclude": ["**/*.test.ts", "**/*.test.tsx"]
+  "//exclude": "landing.ts and usePageMeta.ts are CLIENT-only (Vite import.meta.env, React, the DOM). The renderer never imports them, but `include: src/seo` would pull them in and demand vite/client types the function has no business having. tsconfig.app.json covers them.",
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/seo/landing.ts", "src/seo/usePageMeta.ts"]
 }

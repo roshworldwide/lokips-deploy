@@ -101,6 +101,30 @@ Three things to know before touching it:
   `test/seo-visibility.test.ts` (54 tests, every row of the spec's section 4
   tables) runs **without a Postgres**, unlike the rest of `test/`.
 
+Endpoints: `/seo/home`, `/profile/:handle`, `/post/:id`, `/hashtag/:tag`,
+`/trending`, `/tool/:id`, `/opinions/:slug`, plus `/seo/sitemaps/*`.
+
+**`PUBLIC_POST_SQL` is the one definition of "a post the public may see"**, and
+it is composed from `posts.routes.ts`'s own `publishedSql` / `authorActiveSql`
+/ `THREAD_HEAD_SQL` / `MEDIA_LIVE_SQL` plus `club_id IS NULL`. Do not hand-roll
+it again: the first draft did, and it shipped `scheduled_at IS NULL` (which
+hides a post scheduled in the PAST) and no club filter at all, which made club
+posts indexable.
+
+**Never select `POST_COLS` and `USER_COLS` in one SELECT.** `posts` and `users`
+share `id`, `created_at` and `deleted_at`; node-postgres keeps the LAST
+duplicate, so the post's id silently became the author's user id. Joined reads
+use `USER_COLS_PREFIXED` (`au_*`) with `authorFromPrefixed()`.
+
+The sitemap buckets run `userState` / `postState` over their rows rather than
+re-deriving the rules in SQL, so a sitemap entry and its page cannot disagree.
+Day and month buckets are `AT TIME ZONE 'Asia/Kolkata'` — the bare
+`to_char(to_timestamp(...))` formats in the server's TimeZone (UTC on RDS) and
+put a 02:00 IST post in the previous day.
+
+`lib/indexNow.ts` pings Bing when a URL's indexability changes (`INDEXNOW_KEY`,
+plus the key served at `/<key>.txt`). Google ignores IndexNow.
+
 `/seo/opinions/:slug` returns opinion text, vote counts and a calendar date in
 IST — **no author field of any kind**, not even `authorOpinionId`, and not the
 topic creator. An indexed page is permanent, so one leak would retroactively

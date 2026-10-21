@@ -43,6 +43,7 @@ const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.CONTACT_SUPPORT,
   '/innovation',
   ROUTE_PATHS.OPINIONS,
+  '/trending',
 ]);
 
 /**

@@ -51,6 +51,24 @@ bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](.
 
 - `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
   routes a path it does not know, because the renderer 404s anything unlisted.
+- **Two NEW public pages**, both hub pages whose job is outbound links:
+  `pages/HashtagPage.tsx` (`/hashtag/:tag`) and `pages/TrendingPage.tsx`
+  (`/trending`). The hashtag one was not optional — `linkify` points every
+  `#tag` in every post, bio and tool description at `/hashtag/<tag>`, so
+  without the route the renderer 404'd all of them and the site emitted dead
+  internal links at scale. Do not confuse `HashtagPage` with
+  `pages/HashtagSearch.tsx`, which is mounted at `/search`, built on
+  `demoPosts` fixtures, and noindex.
+- **Feed links must stay real `<a href>`.** `PostCard`'s author name, avatar,
+  `@handle` and timestamp are `<Link>`s; they were `onClick` buttons and bare
+  `<span>`s, which left a crawler with no path from the feed to any post or
+  profile. Each carries `.lk-reset` because the legacy CSS gives every `a` a
+  44px min-height AND min-width, which would break the single-line header, and
+  `stopPropagation` because the whole card is clickable.
+  `Cards.crawlable.test.ts` asserts all of that.
+- `seo/landing.ts` fires `web_landing` once per session. It sends a coarse
+  referrer CATEGORY only — never the referrer URL or query string, which can
+  carry someone's search terms.
 - `src/seo/` is shared by the renderer and the app: `escape.ts` (escaping,
   grapheme truncation, linkify), `meta.ts` (per-page meta + `headHtml`),
   `home.ts` (the constants `index.html` and `homeMeta()` both build from).

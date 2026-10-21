@@ -116,6 +116,10 @@ const EnvSchema = z
     // every profile and post is exactly what a scraper wants. Never expose
     // this to a browser.
     SEO_API_KEY: z.string().min(32).optional(),
+    // IndexNow (section 10.7, P2) — Bing and the engines sharing its index.
+    // Google does not use it; sitemaps cover Google. The same value must ALSO
+    // be served at https://lokips.com/<key>.txt. Unset = disabled.
+    INDEXNOW_KEY: z.string().min(8).optional(),
     // Whether Opinions TOPIC pages may be indexed (decision 2.4). Individual
     // opinion pages are never indexed. Turning this off pulls the whole
     // surface out of search in one move, if the anonymity trade-off is ever

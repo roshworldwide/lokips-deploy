@@ -220,6 +220,30 @@ function toolBody(r) {
 }
 
 /**
+ * `/trending` — a plain ordered list of links.
+ *
+ * `<ol>` rather than `<div>`s because the rank is real information, and a
+ * crawler reading the text gets the ordering for free.
+ */
+function trendingBody(r) {
+  const tags = Array.isArray(r.data?.tags) ? r.data.tags : [];
+  return `${SEO_BODY_STYLE}<main class="lk-seo">
+    <h1>Trending on Lokips</h1>
+    ${tags.length ? '' : '<p>Nothing is trending right now.</p>'}
+    <ol>
+      ${tags
+        .map((t) => {
+          const tag = String(t.tag ?? '').normalize('NFC').toLowerCase();
+          return `<li><a href="/hashtag/${encodeURIComponent(tag)}">#${escapeHtml(tag)}</a>
+        — ${num(t.postCount)} post${t.postCount === 1 ? '' : 's'}</li>`;
+        })
+        .join('')}
+    </ol>
+    <p><a href="/social">Go to the Lokips feed</a></p>
+  </main>`;
+}
+
+/**
  * A hashtag hub.
  *
  * Deliberately a list of real links: this page exists so a crawler can walk
@@ -288,6 +312,8 @@ export function renderBody(kind, r, { HOME_BODY = '' } = {}) {
         return toolBody(r);
       case 'hashtag':
         return hashtagBody(r);
+      case 'trending':
+        return trendingBody(r);
       case 'opinionsTopic':
         return opinionsBody(r);
       default:
