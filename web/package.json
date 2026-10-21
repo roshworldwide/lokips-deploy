@@ -16,7 +16,8 @@
     "test:edge-functions": "cd ../supabase/edge_function && deno task test",
     "seed": "cd ../backend && npm run seed",
     "backend": "cd ../backend && npm run dev",
-    "check:seo": "node scripts/check-seo-template.mjs"
+    "check:seo": "node scripts/check-seo-template.mjs",
+    "dev:netlify": "netlify dev --offline"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",

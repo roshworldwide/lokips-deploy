@@ -49,6 +49,7 @@ import {
   type PageMeta,
   type SeoOk,
 } from '../../src/seo/meta';
+import { HOME_SEO_BODY } from '../../src/seo/home';
 import { escapeHtml, safeJson, truncate } from '../../src/seo/escape';
 import { matchAppOnlyRoute, matchPublicRoute, type PublicRoute } from '../../src/routes';
 import { renderBody } from './render-body.mjs';
@@ -118,11 +119,15 @@ const template = (() => {
   throw new Error('render: no index.html template found');
 })();
 
-/** The home page's landing HTML, kept so only `/` repeats it. */
-const HOME_BODY = template.slice(
-  template.indexOf(BODY_START) + BODY_START.length,
-  template.indexOf(BODY_END),
-);
+/**
+ * The homepage's readable body.
+ *
+ * From `seo/home.ts`, NOT from the template. The template's `#root` is a
+ * neutral loader, because the marketing copy that used to live there flashed
+ * on screen on every page load until React mounted. Injected here for `/`
+ * only, so no other URL repeats the homepage text.
+ */
+const HOME_BODY = HOME_SEO_BODY;
 
 const NOT_AVAILABLE_BODY = `${SEO_BODY_STYLE}
 <main class="lk-seo">
@@ -268,12 +273,32 @@ type SeoResult =
   | { status: 404 }
   | { status: 410 };
 
+/**
+ * The SEO API is absent or rejecting us: serve the app, never a 503.
+ *
+ * Declared above `seoApi` rather than below it. A class is hoisted but sits
+ * in the temporal dead zone, so a reference that ran during module
+ * evaluation would throw ReferenceError; it only worked because `seoApi` is
+ * called per request. Not worth leaving as a trap.
+ */
+class NotWiredUp extends Error {}
+
 let warnedNoKey = false;
 
 async function seoApi(apiPath: string, timeoutMs = 1500): Promise<SeoResult> {
   const base = process.env.SEO_API_URL;
   const key = process.env.SEO_API_KEY;
-  if (!base) throw new Error('SEO_API_URL is not set');
+  /**
+   * NOT a plain Error — that falls through to `unavailable()` and 503s every
+   * profile, post, hashtag and tool page.
+   *
+   * An unset `SEO_API_URL` is the MOST likely real-world state: deploy this
+   * function to Netlify before adding the environment variable and every
+   * data-backed page starts answering 503 to real people. Caught locally by
+   * running `netlify dev` with no env at all, which is exactly that scenario.
+   * It is a deployment state, not an outage, so it serves the app.
+   */
+  if (!base) throw new NotWiredUp('SEO_API_URL is not set');
   if (!key && !warnedNoKey) {
     warnedNoKey = true;
     console.warn('seo_no_api_key: SEO_API_KEY is not set; the SEO API will reject these calls');
@@ -311,8 +336,6 @@ async function seoApi(apiPath: string, timeoutMs = 1500): Promise<SeoResult> {
   }
 }
 
-/** The SEO API is absent or rejecting us: serve the app, never a 503. */
-class NotWiredUp extends Error {}
 
 /**
  * Real head content for the public pages that have no SEO endpoint.

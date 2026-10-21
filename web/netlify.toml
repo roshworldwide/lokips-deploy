@@ -5,6 +5,28 @@
   command = "npm run build"
   publish = "dist"
 
+# `netlify dev` — the ONLY way to exercise the SEO renderer locally.
+#
+# `vite dev` serves the SPA straight from source: it never runs the function,
+# so the server-rendered head and body are not exercised at all. Everything
+# that makes a page indexable lives in the function, so "it works in vite dev"
+# says nothing about it.
+#
+#   cd web && npm run build && npm run dev:netlify
+#
+# The build must come first: the function reads dist/index.html at cold start
+# and refuses to load without the marker comments.
+#
+# framework = "#static" serves the built dist/ rather than starting vite, so
+# what you hit is what production serves. Pair it with vite only if you want
+# HMR, and accept that the function will then still serve the BUILT template.
+[dev]
+  command = ""
+  framework = "#static"
+  publish = "dist"
+  targetPort = 8888
+  port = 8888
+
 # The SEO renderer. It bundles the built index.html as its template so a warm
 # instance can never serve a template naming asset hashes a newer deploy has
 # deleted (spec section 5.6). It also imports from src/, which the esbuild

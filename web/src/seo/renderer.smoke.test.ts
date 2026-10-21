@@ -41,12 +41,27 @@ maybe('renderer (needs dist/index.html — run npm run build first)', () => {
   });
 
   it('answers 503, not noindex, when a page cannot be fetched', async () => {
-    const res = await render('/profile/bapu');
-    // A temporary failure must never tell Google the page should be dropped.
-    expect(res.status).toBe(503);
-    expect(res.headers['Retry-After']).toBe('120');
-    expect(res.headers['Cache-Control']).toBe('no-store');
-    expect(res.body).not.toContain('rel="canonical"');
+    // A CONFIGURED but unreachable API. This test used to rely on
+    // SEO_API_URL being unset, which now (correctly) serves the app instead —
+    // so it was asserting the outage path while exercising the not-wired-up
+    // one. An unresolvable host is a real network failure.
+    const original = globalThis.fetch;
+    process.env.SEO_API_URL = 'https://api.example.invalid';
+    // @ts-expect-error - minimal stub
+    globalThis.fetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    try {
+      const res = await render('/profile/bapu');
+      // A temporary failure must never tell Google the page should be dropped.
+      expect(res.status).toBe(503);
+      expect(res.headers['Retry-After']).toBe('120');
+      expect(res.headers['Cache-Control']).toBe('no-store');
+      expect(res.body).not.toContain('rel="canonical"');
+    } finally {
+      globalThis.fetch = original;
+      delete process.env.SEO_API_URL;
+    }
   });
 
   it('serves the app, NOT a 503, when the SEO API is not wired up', async () => {
@@ -77,6 +92,22 @@ maybe('renderer (needs dist/index.html — run npm run build first)', () => {
       globalThis.fetch = original;
       delete process.env.SEO_API_URL;
     }
+  });
+
+  it('serves the app when SEO_API_URL is not set at all', async () => {
+    /**
+     * The likeliest real-world state by far: the function is deployed to
+     * Netlify before anyone adds the environment variable. Found by running
+     * `netlify dev` with no env — every data-backed page answered 503, because
+     * the unset-URL branch threw a plain Error and fell through to the
+     * outage path. Env absent is a DEPLOYMENT state, not an outage.
+     */
+    delete process.env.SEO_API_URL;
+    const res = await render('/profile/bapu');
+    expect(res.status).toBe(200);
+    expect(res.body).toContain('id="root"');
+    expect(res.body).not.toContain('rel="canonical"');
+    expect(res.body).not.toContain('noindex');
   });
 
   it('still 503s a genuine upstream failure', async () => {
