@@ -61,7 +61,8 @@ struct ClipThumbnail: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            // A frame Search read ahead shows on the tile's first draw.
+            if let image = image ?? url.flatMap({ ClipFrames.shared.cached($0) }) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: "play.fill")
@@ -78,26 +79,59 @@ struct ClipThumbnail: View {
 }
 
 /// First-frame cache for clip tiles: one small image per video URL, the most
-/// recent 150 kept.
+/// recent 150 kept. Search reads a set's frames ahead (`prefetch`) when it
+/// opens, so the Clips section shows its tiles at once.
 @MainActor
 final class ClipFrames {
     static let shared = ClipFrames()
     private var cache: [URL: UIImage] = [:]
     private var order: [URL] = []
+    /// Frames being read now: a tile and the prefetch share one read.
+    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+
+    /// A frame already read, without waiting.
+    func cached(_ url: URL) -> UIImage? { cache[url] }
 
     func frame(for url: URL) async -> UIImage? {
         if let hit = cache[url] { return hit }
+        if let running = inFlight[url] { return await running.value }
+        let read = Task { await Self.readFrame(url) }
+        inFlight[url] = read
+        let image = await read.value
+        inFlight[url] = nil
+        if let image {
+            cache[url] = image
+            order.append(url)
+            if order.count > 150 { cache[order.removeFirst()] = nil }
+        }
+        return image
+    }
+
+    /// Reads the frames of `urls` before their tiles ask, six at a time, in
+    /// order, so the grid's top rows come first.
+    func prefetch(_ urls: [URL]) async {
+        await withTaskGroup(of: Void.self) { group in
+            var next = 0
+            for url in urls.prefix(6) {
+                group.addTask { _ = await self.frame(for: url) }
+                next += 1
+            }
+            while await group.next() != nil, next < urls.count {
+                let url = urls[next]
+                group.addTask { _ = await self.frame(for: url) }
+                next += 1
+            }
+        }
+    }
+
+    nonisolated private static func readFrame(_ url: URL) async -> UIImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 360, height: 640)
         guard let frame = try? await generator.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)).image else {
             return nil
         }
-        let image = UIImage(cgImage: frame)
-        cache[url] = image
-        order.append(url)
-        if order.count > 150 { cache[order.removeFirst()] = nil }
-        return image
+        return UIImage(cgImage: frame)
     }
 }
 

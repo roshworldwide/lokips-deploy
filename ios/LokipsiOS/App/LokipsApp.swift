@@ -50,13 +50,9 @@ struct LokipsApp: App {
                     feedStore.scenePhaseChanged(to: newPhase)
                     Task { await handleScenePhase(newPhase) }
                 }
-                .onPreferenceChange(LightOnlyScreenKey.self) { lightOnlyScreen = $0 }
-                .preferredColorScheme(lightOnlyScreen ? .light : themeScheme)
+                .preferredColorScheme(themeScheme)
         }
     }
-
-    // A light-only screen is showing (MainTabView's Opinions screens).
-    @State private var lightOnlyScreen = false
 
     @AppStorage("lokips_theme") private var theme = "light"
     private var themeScheme: ColorScheme? {
@@ -113,6 +109,7 @@ struct LokipsApp: App {
         ProfileCache.removeAll()
         SearchSessionCache.removeAll()
         SendPostPresenter.shared.reset()
+        ReplyComposerPresenter.shared.reset()
         ToolSearchSessionCache.shared.removeAll()
     }
 

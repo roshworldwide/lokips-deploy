@@ -273,10 +273,17 @@ struct VideosView: View {
         }
     }
 
+    /// The reel after the one on screen, which reads its header ahead.
+    private var upNextId: String? {
+        guard let i = reels.firstIndex(where: { $0.id == currentId }), i + 1 < reels.count else { return nil }
+        return reels[i + 1].id
+    }
+
     private func reelPage(_ reel: VideoReel, size: CGSize) -> some View {
         let isCurrent = currentId == reel.id
         return ZStack {
-            ReelPlayer(url: reel.video, isActive: isCurrent, paused: (paused || scrubbing) && isCurrent, muted: muted,
+            ReelPlayer(url: reel.video, isActive: isCurrent, isUpNext: upNextId == reel.id,
+                       paused: (paused || scrubbing) && isCurrent, muted: muted,
                        seek: isCurrent ? seek : nil,
                        onLoadingChange: { loading in
                            if loading { loadingReels.insert(reel.id) } else { loadingReels.remove(reel.id) }
@@ -678,6 +685,9 @@ struct VideosView: View {
 struct ReelPlayer: UIViewRepresentable {
     let url: String
     let isActive: Bool
+    /// The reel right after the one on screen: its header and first frame are
+    /// read ahead, so it starts at once, but not its video (see `PlayerUIView`).
+    var isUpNext: Bool = false
     let paused: Bool
     let muted: Bool
     var seek: ReelSeek? = nil
@@ -698,6 +708,8 @@ struct ReelPlayer: UIViewRepresentable {
         view.onErrorChange = onErrorChange
         view.onProgress = onProgress
         view.configure(urlString: url)
+        view.setActive(isActive)
+        if isUpNext { view.prepare() }
         view.player?.isMuted = muted
         if let seek, seek.serial != view.appliedSeekSerial {
             view.appliedSeekSerial = seek.serial
@@ -708,6 +720,17 @@ struct ReelPlayer: UIViewRepresentable {
 
     static func dismantleUIView(_ view: PlayerUIView, coordinator: ()) { view.teardown() }
 
+    /// One reel page's player.
+    ///
+    /// Only the reel on screen holds a loaded `AVPlayerItem`. An item attached
+    /// to a player downloads its whole file even while paused — a paused clip
+    /// fetched all 13 MB of a 40 s video in 20 s, and a forward-buffer cap
+    /// doesn't stop that for a plain MP4. Every page the lazy stack built did
+    /// it at once (Blank 75: 136 MB in two minutes of Clips), so on a phone's
+    /// link the clip being watched starved and sat on the loading spinner.
+    /// Pages off screen now hold no item, so they download nothing; the reel
+    /// up next reads only its header and first frame, which is what lets it
+    /// start at once — and shows its still instead of black while it does.
     final class PlayerUIView: UIView {
         var player: AVPlayer?
         var onLoadingChange: (Bool) -> Void = { _ in }
@@ -717,40 +740,111 @@ struct ReelPlayer: UIViewRepresentable {
         private var seekTarget: CMTime?
         private var isSeeking = false
         private var current: String?
+        private var isActiveReel = false
+        private var prepared = false
+        private var posterLoading = false
+        private let posterView = UIImageView()
         private var statusObs: NSKeyValueObservation?
         private var itemStatusObs: NSKeyValueObservation?
         private var sizeObs: NSKeyValueObservation?
+        private var readyObs: NSKeyValueObservation?
+        private var quickStart: QuickStart?
         private var timeObs: Any?
         private var noteTokens: [NSObjectProtocol] = []
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            posterView.contentMode = .scaleAspectFit
+            posterView.clipsToBounds = true
+            posterView.isUserInteractionEnabled = false
+            posterView.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(posterView)
+            NSLayoutConstraint.activate([
+                posterView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                posterView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                posterView.topAnchor.constraint(equalTo: topAnchor),
+                posterView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
         func configure(urlString: String) {
-            guard current != urlString, let url = URL(string: urlString) else { return }
+            guard current != urlString, URL(string: urlString) != nil else { return }
+            detachItem()
             current = urlString
-            releaseObservers()
-            seekTarget = nil
-            isSeeking = false
-            let p = AVPlayer(url: url)
-            p.actionAtItemEnd = .none
-            player = p
-            playerLayer.player = p
+            prepared = false
+            posterLoading = false
+            posterView.image = nil
+            posterView.isHidden = false
+            if player == nil {
+                let p = AVPlayer()
+                p.actionAtItemEnd = .none
+                player = p
+                playerLayer.player = p
+            }
             // Fit is the default and the safe one: a horizontal clip must never
             // be cover-cropped into this 9:16 frame (that cut the subject's
-            // forehead off). Only once `presentationSize` tells us the file is
-            // itself vertical do we switch to fill — see the observer below.
+            // forehead off). Only once the clip's own size says it is itself
+            // vertical do we switch to fill — see `applyGravity`.
             playerLayer.videoGravity = .resizeAspect
+            if isActiveReel { attachItem() }
+        }
+
+        func setActive(_ active: Bool) {
+            guard active != isActiveReel else { return }
+            isActiveReel = active
+            if active { attachItem() } else { detachItem() }
+        }
+
+        /// The reel up next: reads the clip's header (so a file that can't
+        /// play is skipped before the viewer gets to it) and its first frame,
+        /// nothing more.
+        func prepare() {
+            guard !prepared, !isActiveReel, let current, let url = URL(string: current) else { return }
+            prepared = true
+            loadPoster(url)
+            Task { @MainActor [weak self] in
+                let playable = await ReelAssets.prepare(url)
+                guard let self, self.current == current else { return }
+                if !playable { self.onErrorChange(true) }
+            }
+        }
+
+        private func loadPoster(_ url: URL) {
+            guard !posterLoading, posterView.image == nil else { return }
+            posterLoading = true
+            let wanted = url.absoluteString
+            Task { @MainActor [weak self] in
+                let still = await PosterFrameCache.image(for: url)
+                guard let self, self.current == wanted, let still else { return }
+                self.posterView.image = still
+                self.posterView.contentMode = Self.fills(still.size) ? .scaleAspectFill : .scaleAspectFit
+            }
+        }
+
+        private static func fills(_ size: CGSize) -> Bool {
+            MediaAspect.shouldFill(shape: MediaAspect.classify(size: size), in: .vertical)
+        }
+
+        private func attachItem() {
+            guard let player, player.currentItem == nil, let current, let url = URL(string: current) else { return }
+            loadPoster(url)
+            seekTarget = nil
+            isSeeking = false
+            let item = AVPlayerItem(asset: ReelAssets.asset(for: url))
             onLoadingChange(true)
             onErrorChange(false)
             // `presentationSize` is .zero until the first frame is decoded, so
             // this fires once the real dimensions are known. Mirrors web's
             // `onLoadedMetadata` → `objectFitFor(shape, 'vertical')`.
-            sizeObs = p.currentItem?.observe(\.presentationSize, options: [.initial, .new]) { item, _ in
+            sizeObs = item.observe(\.presentationSize, options: [.initial, .new]) { item, _ in
                 // Classified out here, on whatever thread KVO fired on, so only
                 // a Bool crosses the hop — the AVPlayerItem itself is not
                 // Sendable and must not be captured into the main-queue block.
-                let shape = MediaAspect.classify(size: item.presentationSize)
-                let fill = MediaAspect.shouldFill(shape: shape, in: .vertical)
+                let fill = Self.fills(item.presentationSize)
                 // KVO does not promise the main thread, so hop first and only
                 // then assert isolation — `playerLayer` is MainActor-isolated
                 // UIView state and the target builds with strict concurrency.
@@ -760,18 +854,27 @@ struct ReelPlayer: UIViewRepresentable {
                     }
                 }
             }
-            statusObs = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            // The still stays up until the clip's own frames are on screen.
+            readyObs = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in
+                let ready = layer.isReadyForDisplay
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        if ready, self?.player?.currentItem != nil { self?.posterView.isHidden = true }
+                    }
+                }
+            }
+            statusObs = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
                 let loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 DispatchQueue.main.async { [weak self] in self?.onLoadingChange(loading) }
             }
-            itemStatusObs = p.currentItem?.observe(\.status, options: [.new]) { [weak self] item, _ in
+            itemStatusObs = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 guard item.status == .failed else { return }
                 DispatchQueue.main.async { [weak self] in self?.onLoadingChange(false); self?.onErrorChange(true) }
             }
-            timeObs = p.addPeriodicTimeObserver(
+            timeObs = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
-            ) { [weak self, weak p] time in
-                guard let duration = p?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
+            ) { [weak self, weak player] time in
+                guard let duration = player?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
                 MainActor.assumeIsolated {
                     // Mid-seek times are stale: the bar already shows where the finger put it.
                     guard self?.isSeeking == false else { return }
@@ -779,11 +882,23 @@ struct ReelPlayer: UIViewRepresentable {
                 }
             }
             noteTokens.append(NotificationCenter.default.addObserver(
-                forName: AVPlayerItem.didPlayToEndTimeNotification, object: p.currentItem, queue: .main
-            ) { [weak p] _ in p?.seek(to: .zero); p?.play() })
+                forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
+            ) { [weak player] _ in player?.seek(to: .zero); player?.play() })
             noteTokens.append(NotificationCenter.default.addObserver(
-                forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: p.currentItem, queue: .main
+                forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
             ) { [weak self] _ in MainActor.assumeIsolated { self?.onLoadingChange(false); self?.onErrorChange(true) } })
+            quickStart = QuickStart(player: player, item: item)
+            player.replaceCurrentItem(with: item)
+        }
+
+        /// Off screen: the item goes, and with it its download.
+        private func detachItem() {
+            releaseObservers()
+            guard let player, player.currentItem != nil else { return }
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            posterView.isHidden = false
+            onLoadingChange(false)
         }
 
         /// Frame-accurate seeks, one in flight at a time, always chasing the
@@ -811,16 +926,43 @@ struct ReelPlayer: UIViewRepresentable {
         func teardown() {
             releaseObservers()
             player?.pause()
+            player?.replaceCurrentItem(with: nil)
         }
 
         private func releaseObservers() {
             statusObs?.invalidate(); statusObs = nil
             itemStatusObs?.invalidate(); itemStatusObs = nil
             sizeObs?.invalidate(); sizeObs = nil
+            readyObs?.invalidate(); readyObs = nil
+            quickStart = nil
             if let timeObs { player?.removeTimeObserver(timeObs) }
             timeObs = nil
             noteTokens.forEach { NotificationCenter.default.removeObserver($0) }
             noteTokens.removeAll()
         }
+    }
+}
+
+/// The Clips player's assets, one per clip URL, the last few kept: the reel
+/// up next reads its header into the same asset the player then plays, so
+/// starting it costs no second round of header reads.
+@MainActor
+enum ReelAssets {
+    private static var assets: [URL: AVURLAsset] = [:]
+    private static var order: [URL] = []
+
+    static func asset(for url: URL) -> AVURLAsset {
+        if let hit = assets[url] { return hit }
+        let asset = AVURLAsset(url: url)
+        assets[url] = asset
+        order.append(url)
+        if order.count > 6 { assets[order.removeFirst()] = nil }
+        return asset
+    }
+
+    /// Whether the clip can play at all, read from its header only (a gone
+    /// host or a non-video file says no).
+    static func prepare(_ url: URL) async -> Bool {
+        (try? await asset(for: url).load(.isPlayable)) ?? false
     }
 }

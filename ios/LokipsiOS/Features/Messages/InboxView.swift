@@ -4,10 +4,11 @@ struct InboxView: View {
     @Environment(\.inboxStore) private var inboxStore
     @Environment(\.authStore) private var authStore
 
-    /// The lower nav bar's Home and Opinions (Blank 70: the bar shows under
-    /// the conversation list too), from MainTabView.
+    /// The lower nav bar's Home, Search and Profile (Blank 70: the bar shows
+    /// under the conversation list too), from MainTabView.
     var openHome: () -> Void = {}
-    var openOpinions: () -> Void = {}
+    var openSearch: () -> Void = {}
+    var openProfile: () -> Void = {}
 
     @State private var path = NavigationPath()
     @State private var showNewMessage = false
@@ -31,8 +32,9 @@ struct InboxView: View {
                     InboxLowerNavBar(
                         unreadMessages: inboxStore.totalUnread,
                         openHome: openHome,
+                        openSearch: openSearch,
                         openVideos: { path.append(MoreRoute.videos) },
-                        openOpinions: openOpinions,
+                        openProfile: openProfile,
                         refresh: { Task { await inboxStore.refresh() } }
                     )
                 }
@@ -204,8 +206,9 @@ private struct InboxLowerNavBar: View {
 
     var unreadMessages: Int
     var openHome: () -> Void
+    var openSearch: () -> Void
     var openVideos: () -> Void
-    var openOpinions: () -> Void
+    var openProfile: () -> Void
     var refresh: () -> Void
 
     var body: some View {
@@ -214,10 +217,11 @@ private struct InboxLowerNavBar: View {
                 page: .messages,
                 unreadMessages: unreadMessages,
                 openHome: openHome,
+                openSearch: openSearch,
                 openVideos: openVideos,
-                openOpinions: openOpinions,
                 // The page you're on: fetch the latest.
-                openMessages: refresh
+                openMessages: refresh,
+                openProfile: openProfile
             )
         }
     }

@@ -2,30 +2,33 @@ import SwiftUI
 import XCTest
 @testable import LokipsiOS
 
-/// The Social page's lower nav bar (LowerNavBar) draws its four icons from
-/// the NavHome / NavVideos / NavOpinions / NavMessages SVG assets, tinted
-/// blue for the page you're on and ink for the others — so they must ship as
-/// template images.
+/// The lower nav bar (LowerNavBar) is the one from before Opinions — Home ·
+/// Search · Videos · Messages · Profile in system icons, restored 2026-10-22.
+/// The drawer's Clips row and Search's Clips tab still draw the NavVideos
+/// asset, tinted like the text beside them, so it must ship as a template.
 @MainActor
 final class LowerNavBarTests: XCTestCase {
-    func testIconAssetsShipAsTemplateImages() throws {
-        for name in ["NavHome", "NavVideos", "NavOpinions", "NavMessages"] {
-            let image = try XCTUnwrap(UIImage(named: name), "\(name) is missing from Assets.xcassets")
-            XCTAssertEqual(image.renderingMode, .alwaysTemplate, "\(name) must render as a template to take the tint")
-            XCTAssertEqual(image.size, CGSize(width: 24, height: 24), "\(name) is drawn on a 24 pt grid")
-        }
+    func testClipsIconShipsAsTemplateImage() throws {
+        let image = try XCTUnwrap(UIImage(named: "NavVideos"), "NavVideos is missing from Assets.xcassets")
+        XCTAssertEqual(image.renderingMode, .alwaysTemplate, "NavVideos must render as a template to take the tint")
+        XCTAssertEqual(image.size, CGSize(width: 24, height: 24), "NavVideos is drawn on a 24 pt grid")
+        XCTAssertNil(UIImage(named: "NavOpinions"), "the Opinions icon is still in the app")
     }
 
-    /// Visual check, not run by default: writes the bar (428 pt wide, @3x —
-    /// an iPhone 14 Plus, the size of the design screenshot) in light and dark
-    /// mode, and with an unread badge, to $TEST_RUNNER_NAVBAR_SHOT_DIR.
+    /// Visual check, not run by default: writes the bar (428 pt wide, @3x) on
+    /// Social and on the inbox, in light and dark mode, and with an unread
+    /// badge, to $TEST_RUNNER_NAVBAR_SHOT_DIR.
     func testRenderBarForVisualCheck() throws {
         guard let dir = ProcessInfo.processInfo.environment["NAVBAR_SHOT_DIR"] else {
             throw XCTSkip("Set TEST_RUNNER_NAVBAR_SHOT_DIR to write the bar's PNGs")
         }
-        let variants: [(String, ColorScheme, Int)] = [("light", .light, 0), ("dark", .dark, 0), ("badge", .light, 3)]
-        for (name, scheme, unread) in variants {
-            let bar = LowerNavBar(unreadMessages: unread, openHome: {}, openVideos: {}, openOpinions: {}, openMessages: {})
+        let variants: [(String, LowerNavBar.Page, ColorScheme, Int)] = [
+            ("light", .home, .light, 0), ("dark", .home, .dark, 0),
+            ("badge", .home, .light, 3), ("inbox", .messages, .light, 0),
+        ]
+        for (name, page, scheme, unread) in variants {
+            let bar = LowerNavBar(page: page, unreadMessages: unread, openHome: {}, openSearch: {},
+                                  openVideos: {}, openMessages: {}, openProfile: {})
                 .frame(width: 428)
                 .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: bar)

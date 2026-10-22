@@ -9,18 +9,15 @@ struct FeedTabView: View {
     var unreadNotifications: Int = 0
     var openNotifications: () -> Void = {}
     var unreadMessages: Int = 0
-    var openOpinions: () -> Void = {}
+    var openSearch: () -> Void = {}
     var openMessages: () -> Void = {}
+    var openProfile: () -> Void = {}
     /// The drawer is open over this page: the feed leaves the accessibility
     /// tree (set here, inside the NavigationStack — the modifier doesn't cross
     /// into a hosted tab). VoiceOver focus is kept inside the drawer by its
     /// .isModal trait (MainTabView), which also covers the lower nav bar and
     /// compose button that the dim layer blocks for touch.
     var behindDrawer: Bool = false
-    /// The Opinions screens lie over this page (MainTabView): the feed is off
-    /// screen, as when another tab shows — out of the accessibility tree, its
-    /// video stopped, a due new feed left for when it's back.
-    var covered: Bool = false
 
     private let feedKind: PostService.FeedKind = .forYou
 
@@ -54,12 +51,13 @@ struct FeedTabView: View {
                     page: .home,
                     unreadMessages: unreadMessages,
                     openHome: openDrawer,
+                    openSearch: openSearch,
                     openVideos: { path.append(MoreRoute.videos) },
-                    openOpinions: openOpinions,
-                    openMessages: openMessages
+                    openMessages: openMessages,
+                    openProfile: openProfile
                 )
             }
-            .accessibilityHidden(behindDrawer || covered)
+            .accessibilityHidden(behindDrawer)
             .task { await Analytics.shared.track(.feedViewed, ["source": .string(feedKind.analyticsSource)]) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -301,19 +299,6 @@ struct FeedTabView: View {
             isFeedVisible = false
             activeVideoPostId = nil
             videoController.release()
-        }
-        // Covered and uncovered by the Opinions screens: the same as
-        // disappearing and appearing (a due new feed included).
-        .onChange(of: covered) { _, isCovered in
-            if isCovered {
-                isFeedVisible = false
-                activeVideoPostId = nil
-                videoController.release()
-            } else {
-                isFeedVisible = true
-                updateActiveVideo()
-                if store.takeNewFeedDue(feedKind) { Task { await reopenRefresh() } }
-            }
         }
     }
 

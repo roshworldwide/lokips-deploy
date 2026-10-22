@@ -640,14 +640,20 @@ private struct RevenueAnalyticsContent: View {
         ui.isLoading = true
         defer { ui.isLoading = false }
 
-        async let postsAsync = (try? postService.postsByUser(user.id, cursor: nil, limit: 200).posts) ?? []
+        async let postsAsync = postService.allPostsByUser(user.id)
         async let toolsAsync = (try? toolService.list(ownerId: user.id, limit: 100)) ?? []
         async let payoutsAsync = (try? payoutService.list()) ?? []
         async let bankingAsync = (try? payoutService.banking()) ?? nil
-        let (posts, tools, payouts, banking) = await (postsAsync, toolsAsync, payoutsAsync, bankingAsync)
+        let (fetchedPosts, tools, payouts, banking) = await (postsAsync, toolsAsync, payoutsAsync, bankingAsync)
+        // Couldn't reach the posts: keep the figures already on screen rather
+        // than replacing them with zeros.
+        if fetchedPosts == nil, ui.loaded { return }
+        let posts = fetchedPosts ?? []
 
-        let videoPosts = posts.filter { $0.mediaType == .video }
-        let nonVideoPosts = posts.filter { $0.mediaType != .video }
+        // `isVideoPost`, as the server's revenue split: a video from before
+        // `mediaType` existed counts as video too.
+        let videoPosts = posts.filter { $0.isVideoPost }
+        let nonVideoPosts = posts.filter { !$0.isVideoPost }
         let videoImpr = videoPosts.reduce(0) { $0 + $1.impressions }
         let photoTextImpr = nonVideoPosts.reduce(0) { $0 + $1.impressions }
         let toolImpr = 0

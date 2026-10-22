@@ -758,7 +758,7 @@ private struct AnalyticsProContent: View {
         defer { ui.isLoading = false }
 
         async let dashboardAsync = try? analyticsService.dashboard()
-        async let postsAsync = (try? postService.postsByUser(user.id, cursor: nil, limit: 200).posts) ?? []
+        async let postsAsync = postService.allPostsByUser(user.id) ?? []
         async let toolsAsync = (try? toolService.list(ownerId: user.id, limit: 100)) ?? []
         async let profileViewsAsync = (try? userService.profileViews(forUserId: user.id)) ?? []
         async let followersAsync = (try? followService.followers(of: user.id)) ?? []
