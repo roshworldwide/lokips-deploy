@@ -2,6 +2,12 @@
 
 **Last verified:** 2026-10-10 · TanStack Start (React 19) + Vite 8 + Tailwind v4, Nitro `netlify` preset
 
+**Not [`lokips-admin/`](lokips-admin.md)**, which is the analytics and push
+notifications portal. Different codebase, different auth, different deployable —
+and it is specced for this directory's domain, `admin.lokips.com`, which is an
+unresolved collision (see [admin-api.md](../docs/admin-api.md) "Blockers").
+Both call themselves `lokips-admin` in `package.json`.
+
 Internal tool for publishing the featured cards on Search's **Trending** and
 **News** tabs (spec: "Lokips Admin Panel — Developer Handoff", Bapu,
 2026-10-09). Built in Grok's app builder, then stripped of Grok's template —

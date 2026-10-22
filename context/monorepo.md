@@ -22,6 +22,7 @@ independent codebases that all speak to the same Fastify backend at `/api/v1`.
 | `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
 | `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
 | `web/middleware.ts` + `web/api/` + `web/lib/` | Vercel edge functions (dormant on Netlify, see [edge.md](edge.md)) | 12 files, ~600 lines |
+| `lokips-admin/` | Analytics + push portal, React 19 + Vite 8 + TanStack ([lokips-admin.md](lokips-admin.md)). **Frontend only — its API is unbuilt** | 54 files, ~7k lines |
 | 6 satellite sites | static HTML or standalone Vite apps | ~390 files |
 
 Total ~349k lines, 1,667 tracked files.
