@@ -37,6 +37,65 @@ loudly rather than silently calling localhost.
 | `src/hooks/` | 19 hooks |
 | `src/data/` | Static taxonomies (countries, industries, companies) |
 
+## SEO: the page renderer
+
+**Since 2026-10-20 the SPA fallback is gone.** `public/_redirects` sends every
+request to `netlify/functions/render.mts`, which fetches the page's public data
+from the backend `/v1/seo/*` API, fills the head and a readable copy of the
+content into the built `index.html`, and returns it with the right status. React
+then boots and replaces `#root` exactly as before.
+
+Before this, `/* -> /index.html 200` returned the homepage HTML for every path,
+canonical included, so Google folded every URL into the homepage and link-preview
+bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](../docs/seo.md).
+
+- `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
+  routes a path it does not know, because the renderer 404s anything unlisted.
+- **Two NEW public pages**, both hub pages whose job is outbound links:
+  `pages/HashtagPage.tsx` (`/hashtag/:tag`) and `pages/TrendingPage.tsx`
+  (`/trending`). The hashtag one was not optional — `linkify` points every
+  `#tag` in every post, bio and tool description at `/hashtag/<tag>`, so
+  without the route the renderer 404'd all of them and the site emitted dead
+  internal links at scale. Do not confuse `HashtagPage` with
+  `pages/HashtagSearch.tsx`, which is mounted at `/search`, built on
+  `demoPosts` fixtures, and noindex.
+- **Feed links must stay real `<a href>`.** `PostCard`'s author name, avatar,
+  `@handle` and timestamp are `<Link>`s; they were `onClick` buttons and bare
+  `<span>`s, which left a crawler with no path from the feed to any post or
+  profile. Each carries `.lk-reset` because the legacy CSS gives every `a` a
+  44px min-height AND min-width, which would break the single-line header, and
+  `stopPropagation` because the whole card is clickable.
+  `Cards.crawlable.test.ts` asserts all of that.
+- `seo/landing.ts` fires `web_landing` once per session. It sends a coarse
+  referrer CATEGORY only — never the referrer URL or query string, which can
+  carry someone's search terms.
+- `src/seo/` is shared by the renderer and the app: `escape.ts` (escaping,
+  grapheme truncation, linkify), `meta.ts` (per-page meta + `headHtml`),
+  `home.ts` (the constants `index.html` and `homeMeta()` both build from).
+- `index.html` carries five markers the renderer slices on. `npm run build`
+  runs `scripts/check-seo-template.mjs`, which fails the build if one is
+  missing, if a hard-coded `canonical`/`og:url`/`robots` creeps back in, or if
+  the home title drifts from `src/seo/home.ts`.
+- `npm run typecheck` now runs two projects: `tsconfig.app.json` (src) and
+  `tsconfig.netlify.json` (the renderer). The app config only includes `src/`,
+  so without the second the function would never be typechecked.
+- Netlify env vars, server-side only, never `VITE_`-prefixed: `SEO_API_URL`,
+  `SEO_API_KEY`.
+
+**`components/SEO.tsx` must not run on the first page load.** It is a wrapper
+over `seo/usePageMeta.ts`, which deliberately no-ops on the landing page
+because the renderer already set the head there, and never invents a canonical
+from `window.location`. It used to do both, which silently undid the renderer —
+see docs/seo.md section 5 for the four other places that were overwriting the
+server's head. `seo/preload.ts` reads the renderer's `#lokips-preload` payload
+so a page can render without refetching.
+
+**The phone gate must never fire for a crawler.** `detectPhone`
+(`lib/mobile/device.ts`) redirects phone UAs to the app stores, and Googlebot's
+smartphone UA contains both `Android` and `Mobile`, so it was being redirected
+to Google Play — which alone made the whole site unindexable. `isCrawler` now
+exempts crawlers. Don't remove that without reading docs/seo.md section 4.
+
 ## Routing
 
 `BrowserRouter` — **not** HashRouter, whatever the root `README.md` says
@@ -56,9 +115,10 @@ it's the landing page. Guards, all in `App.tsx`:
 **Most of the app is public (2026-10-11; the feed since 2026-10-07).** A
 signed-out visitor can read the feed, Clips, Web Network, a tool page, search
 and its results, a post and its replies, Executive Room, Services and Help.
-**Profiles (`/profile/*`, `/followers/*`, `/u/*`) and Opinions (`/opinions*`)
-were opened up on 2026-10-11 and closed again on 2026-10-12** — they need a
-session; a signed-out visit goes through `AuthGuard` to sign-in. What else stays
+**Profiles (`/profile/*`, `/followers/*`, `/u/*`)** were opened on
+2026-10-11, closed again on 2026-10-12, and **reopened on 2026-10-20 for SEO**
+(`publicRoutes.ts`; actions on them still go through `requireAuth`). The bare
+`/profile` ("my own profile") still needs a session. What stays
 behind a session is what is *about* an account: Messages, Notifications, Settings, Saved,
 Publish, Manage Projects, Ads Office, the dashboards, Edit Profile.
 
@@ -71,10 +131,7 @@ Publish, Manage Projects, Ads Office, the dashboards, Edit Profile.
 
 > **Opening a route is still only half the job.** The page must survive without
 > a `user`: audit it for composers, follow buttons and per-account reads that
-> would 401, and route each action through `requireAuth`. `/opinions/*` is one
-> route covering four screens, so its per-account screens (My Opinions, New
-> Topic) are gated *inside* `pages/Opinions.tsx` — a whole-path list can't
-> express that.
+> would 401, and route each action through `requireAuth`.
 
 **A gated page prompts in place; it does not redirect.** `ProtectedRoute`
 renders `components/AuthRequiredPanel.tsx`, which opens the usual dialog and
@@ -110,19 +167,18 @@ expand, Follow (in `hooks/useProfileData.ts`, `XLayout` and
 `SearchResultsPage`), like/repost/save via
 `UniversalPostActionsContext.requireUser`, tool like/save via
 `ToolInteractionsContext`, a tool's share / collaborate / version upload,
-Clips' like / repost / share / follow, and every Opinions write plus
-`openCompose` (in `components/opinions/store.ts`).
+Clips' like / repost / share / follow.
 **Not** gated any more, because their pages are public: opening a post from the
 feed (including a `?post=<id>` deep link), the right-sidebar
 search box, and opening the drawer or the "More" menu.
 
 The mobile drawer opens signed out **on purpose** — the web app has no bottom
 bar, so on a phone that drawer *is* the navigation, and gating it left a
-visitor unable to reach Web Network, Opinions or search at all. Its rows gate
+visitor unable to reach Web Network or search at all. Its rows gate
 themselves instead.
 
-Two plain modules (`opinions/store.ts`, `ToolInteractionsContext`) check
-`getAuthToken()` rather than a `user` object. That's deliberate: the token is
+`ToolInteractionsContext` checks `getAuthToken()` rather than a `user`
+object. That's deliberate: the token is
 exactly what `apiClient` attaches, so the check can't disagree with whether the
 request would be authenticated, and unlike `user` it isn't null while
 `/auth/me` is still hydrating — which would prompt someone who *is* signed in.
@@ -135,70 +191,24 @@ primitives at `z-[1010]`/`z-[1011]`, not `ui/dialog`'s `DialogContent` — see
 Gotchas for why, and note its class names deliberately avoid the `overlay`,
 `modal` and `dialog` substrings the legacy CSS rewrites.
 
-**Opinions** took Saved's slot in the nav; Saved moved under **More**. It is
-one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
-the path: `/opinions`, `/opinions/my-opinions`, `/opinions/new-topic`,
-`/opinions/:slug[/:opinionId]`. Slugs are letters and digits only, so the
-hyphenated names can't collide with a topic. Behaviour is ported from an
-external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-01
-the look is the app's own — shadcn tokens and `ui/button`, no private palette —
-laid out for laptop widths only (there is no phone layout). Each screen opens
-with a sticky `ScreenBar`; home and My Opinions share one with Social-style pill
-tabs, the viewer's opinion ID and "New topic". Topics are bento cards in a
-two-column grid; a thread is the opinions list beside a sticky 18rem topic rail
-that holds "Write opinion". Every Opinions root
-carries `.op-root`, which sets the sticky-offset tokens `--op-top`/`--op-bar`
-and opts the subtree out of the legacy element CSS (see Gotchas). Its state lives in
-a **zustand** store (`components/opinions/store.ts`) — the one place the app
-uses zustand — keyed by id so a vote, save or view updates every screen.
-Every screen has explicit states: a spinner while loading, an empty state with
-a call to action, and an `ErrorState` with "Try again" when the first load
-fails. A thread shows "topic is gone" only for a 404. A failed refresh over
-already-loaded data, or a failed "Show more" (`LoadMore`), toasts instead and
-keeps what is on screen. Home's infinite scroll falls back to a "Show more"
-button after a failed page. The compose dialog and Create Topic show a failed
-submit inline and keep the draft; the store's `postOpinion` throws rather than
-toasting.
-Votes are OUTLINE triangles (`VoteTriangle`, like the apps' SF Symbols
-`arrowtriangle.up/down`), never filled: a cast vote shows only in the colour —
-`#1D9BF0` up, `#F4212E` down, muted otherwise — with the count beside each;
-up and down sit 12px apart and the views (eye + count) 24px after them
-(2026-10-03). The compose sheet shows "You'll appear as <opinionId>. Anonymous
-to others, always." with the draft's "bt" mark in a row under its title, above
-the text box (`ComposeIdentity`; the ID from `GET /opinions/me` via the store's
-deduplicated `ensureViewer`, with loading and fallback + Retry lines). On phones
-the sheet sits in an overlay sized to the VISUAL viewport, so the keyboard
-never covers that line or the buttons. The store is bound to the signed-in
-account (`bindAccount`, called by `OpinionsAccountGate` and Saved): the "add
-account" flow signs in without a page reload, and the store used to keep the
-first account's opinion ID, My Opinions, votes and saves.
-**Deleting** (2026-10-04): an opinion's ⋯ (`OpinionMenu`) has "Delete opinion"
-for its author, "Report opinion" for everyone else, as before; the thread's
-topic rail has a ⋯ (`TopicMenu`) with "Delete topic" only when the topic's
-`isMine` — it confirms (an `AlertDialog`), then `removeTopic` drops the topic
-and its opinions from every list and the thread goes to `/opinions`. (A
-2026-10-04 restyle to the iOS look was reverted on the user's call the same
-day — web keeps this look; Android uses the iOS one.)
-Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`, Messages `MessageCircle`, and Opinions
-`components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
-match the Android nav. Web has no bottom bar; that bar is Android-only.
+**Opinions was removed from the web app on 2026-10-22** (user decision, with
+Android): `pages/Opinions.tsx`, `pages/OpinionTopic.tsx`, `components/opinions/`
+(and its zustand store — zustand is no longer a dependency), `LTopicCard`,
+`OpinionsIcon`, `lib/api/opinions.ts`, the nav row, the profile's L.Topics tab,
+Saved's Opinions tab, the `.op-root` CSS and the help-centre entries are gone.
+`App.tsx` keeps one route, `/opinions/*` → `<Navigate to="/">`, so old links
+and bookmarks land on the feed. The SEO layer was cleaned up with it:
+`routes.ts` serves every `/opinions` URL **noindex** (and robots.txt no longer
+blocks them, so crawlers can see that) to drop topic pages already indexed;
+the renderer, `meta.ts` and `landing.ts` have no Opinions page type. The
+backend keeps the data behind `OPINIONS_ENABLED` (default off — `/opinions`
+and `/seo/opinions/*` 404, no sitemap lists a topic); iOS still has the screens.
+Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`
+and Messages `MessageCircle` match the Android nav. Web has no bottom bar; that bar is Android-only.
 Anything that means "reply" (action bars, reply counts and threads, reply
 notifications, who-can-reply) uses `components/icons/ReplyIcon.ts`, the same
 path as Android's `LokipsIcons.Reply` — not lucide `MessageSquare`/`MessageCircle`.
-`TopicCard` (`components/opinions/OpinionsUI.tsx`) is shared by the Opinions
-home, the profile's "L.Topics" tab, and Saved.
-A thread is ranked by the server's order (score, then upvotes, then newest),
-and the store re-ranks `threads[id].ids` only on server-confirmed counts — a
-page load or a vote response, never the optimistic click. Re-ranking on the
-click slid the card out from under the pointer, so the vote looked like it had
-landed on the card below and a second click really did hit another opinion
-(bug report 2026-10-01). The voted card briefly highlights (`flashId`) and is
-scrolled into view if it moved. **Saved** (`pages/Saved.tsx`) has three tabs,
-Posts | Tools | Opinions; Opinions (`SavedOpinions` in `OpinionsUI.tsx`, from
-`GET /opinions/saved`) lists saved L.Topics, then saved opinions with their
-topic and score, all through the Opinions store so unsaving anywhere drops
-them at once. Saved's tab lives in the URL (`/saved?tab=opinions`), and a
-thread opened from Saved goes back to that tab. Clubs was removed
+**Saved** (`pages/Saved.tsx`) has two tabs, Posts | Tools. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
@@ -221,8 +231,8 @@ which the edge middleware also had to work around.
 
 ## State
 
-There is **no Redux and effectively no Zustand** — `zustand` is imported in
-exactly one file, the Opinions store (`src/components/opinions/store.ts`). `@tanstack/react-query` is
+There is **no Redux and no Zustand** (its one user, the Opinions store, went
+with Opinions on 2026-10-22). `@tanstack/react-query` is
 configured in `App.tsx:216` (`staleTime` 5 min, `retry` 1) but the major
 surfaces don't use it. **Context is the state layer.** Know this before
 reaching for a new pattern.
@@ -318,9 +328,7 @@ All Vitest (`npx vitest run`, 24 files / 134 tests as of 2026-10-07): helpers (`
 `usePullToRefresh`), the feed (`contexts/PostDistributionContext`,
 `hooks/useFeedFreshness`, `feed/NewPostsPill`), the signed-out gate
 (`contexts/AuthGateContext` — pass-through when signed in, prompt when not, the
-no-op while auth hydrates, the stashed redirect, and `requestAuthPrompt`),
-Opinions (`opinions/store`,
-`opinions/OpinionsUI`) and pages (`EnhancedDashboard`, `SearchPage` — which
+no-op while auth hydrates, the stashed redirect, and `requestAuthPrompt`) and pages (`EnhancedDashboard`, `SearchPage` — which
 also covers the search results' tabs). `vitest.config.ts` compiles JSX with the
 automatic runtime, like the app; without it every component render failed with
 "React is not defined".
@@ -416,7 +424,7 @@ warns in dev.
   search, filters, results, insight, guidance, tool cards, tool pages, project
   upload, collaboration, library. Only the Developer Help booking flow inside
   `Services.tsx` is translated (`devhelp.*`). Product names -- Lokips, Web
-  Network, Developer Help, Clips, Opinions, Portfolio, Bureaucrat -- are never
+  Network, Developer Help, Clips, Portfolio, Bureaucrat -- are never
   translated anywhere.
 - **Layout rule: never shrink the font to fit a translation.** Let a row grow.
   Verified in-browser: nav font stays 20px across en/hi/kn/ta while the drawer
@@ -466,8 +474,7 @@ warns in dev.
   is pinned 80px down (Notifications, FollowersFollowing… still match; Saved
   steps out with `backdrop-blur`). Plain `top-0` is already right on phones:
   sticky offsets start inside the scroll container's 52px top padding, so a
-  `top: 52px` lands 104px down (as Opinions' `--op-top` does on phones — its
-  layout is laptop-only). ≤640px: buttons get `10px 16px`
+  `top: 52px` lands 104px down. ≤640px: buttons get `10px 16px`
   padding + 14px text; h1/h2 fixed sizes; every `[role="dialog"]` (and class
   containing `dialog`/`modal`) becomes a sheet `fixed` to the bottom of the
   LAYOUT viewport — under the on-screen keyboard. Touch screens: `button:hover`
@@ -475,10 +482,10 @@ warns in dev.
   `overflow-x: auto`, which clips a zero-height layer's content to nothing;
   `feed` → full width, no margins; the exact `.ml-6` → 16px + 10px padding…):
   grep `class*=` in the three live CSS files before naming a class, and count
-  CSS-variable names inside arbitrary-value classes. A page that needs its own look should do what Opinions
-  does — a scoped `revert-layer !important` block (`.op-root` in `index.css`;
-  `.lk-reset` is the same opt-out for any subtree, used by the new-posts pill
-  and the Clips grid) plus avoiding those tags and substrings — rather than
+  CSS-variable names inside arbitrary-value classes. A page that needs its own look should opt out with
+  `.lk-reset` — the scoped `revert-layer !important` block in `index.css`, used
+  by the new-posts pill, the Clips grid and the dialogs — plus avoid those tags
+  and substrings — rather than
   editing the global rules, which other pages depend on.
   That `header` rule also sets `z-index: 1000`, so XLayout's phone top bar
   covers anything lower: `ui/dialog`'s `DialogContent` (z-50, its built-in

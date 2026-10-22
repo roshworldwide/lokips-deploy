@@ -211,6 +211,33 @@ export default defineConfig(({ mode }) => {
     server: {
       host: "::",
       port: 8080,
+      /**
+       * Dev-only proxy to a remote API, opt-in via `DEV_API_PROXY`.
+       *
+       *   DEV_API_PROXY=https://api.lokips.com npm run dev
+       *
+       * Why it is needed: pointing `VITE_API_URL` straight at a deployed API
+       * does not work from `localhost` — the browser blocks it, because that
+       * host's CORS allowlist does not include `http://localhost:8080`, and it
+       * should not. Proxying through the dev server makes every call
+       * same-origin, so there is no preflight at all.
+       *
+       * Set `VITE_API_URL=/api/v1` alongside it, so requests are relative and
+       * land here. Unset, this changes nothing and the usual local backend on
+       * :4000 is used.
+       *
+       * This is a DEV server option — `vite build` never reads it, so it
+       * cannot leak into a deployed bundle.
+       */
+      proxy: process.env.DEV_API_PROXY
+        ? {
+            '/api': {
+              target: process.env.DEV_API_PROXY,
+              changeOrigin: true, // send the target's Host, or it 404s on a vhost
+              secure: true,
+            },
+          }
+        : undefined,
     },
     plugins: [
       tailwindcss(),
@@ -240,6 +267,22 @@ export default defineConfig(({ mode }) => {
           ? process.env.VITE_ENABLE_ROUTE_MESSAGING === 'true'
           : process.env.VITE_ENABLE_ROUTE_MESSAGING !== 'false'
       ),
+      /**
+       * With `DEV_API_PROXY` set, point the client at the proxy — one variable
+       * instead of two.
+       *
+       * Do NOT do this by passing `VITE_API_URL=/api/v1` on the command line:
+       * in Git Bash, MSYS rewrites a leading-slash value into a Windows path,
+       * so the client silently ends up with
+       * `C:/Program Files/Git/api/v1` as its base URL and every request fails
+       * as "You're offline". Setting it here keeps the shell out of it.
+       *
+       * Only when `DEV_API_PROXY` is set, so a normal build or a local-backend
+       * dev run is untouched.
+       */
+      ...(process.env.DEV_API_PROXY && mode !== 'production'
+        ? { 'import.meta.env.VITE_API_URL': JSON.stringify('/api/v1') }
+        : {}),
     },
   }
 });

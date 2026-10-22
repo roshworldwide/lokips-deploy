@@ -149,7 +149,12 @@ export function selfUser(row: UserRow, extra: UserExtras = {}): Record<string, u
     // Defaulted here as well as in the column so a row read back from an older
     // snapshot still resolves to the source language rather than undefined.
     language: (row as { language?: string }).language ?? 'en',
-    // migration 044 — the pseudonym the owner's opinions are shown under.
+    // migration 055 — "Show my profile in search engines". Owner-only: it is
+    // a preference, and publicUser() must not advertise who has opted out.
+    // Defaults on, matching the column, so a row from an older snapshot does
+    // not read as opted out.
+    searchVisible: (row as { search_visible?: number }).search_visible !== 0,
+
     // Owner-only: putting it in publicUser() would unmask every opinion.
     opinionId: (row as { opinion_id?: string }).opinion_id ?? null,
   };

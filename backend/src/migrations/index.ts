@@ -38,6 +38,7 @@ import { m051 } from './051_pending_signup_username_not_unique.js';
 import { m052 } from './052_search_hero_cards.js';
 import { m053 } from './053_topic_categories_grok.js';
 import { m054 } from './054_user_language.js';
+import { m055 } from './055_seo_search_visibility.js';
 import { m058 } from './058_drops.js';
 import { m059 } from './059_drop_stickers.js';
 
@@ -89,6 +90,7 @@ const ALL: Migration[] = [
   m052,
   m053,
   m054,
+  m055,
   m058,
   m059,
 ];

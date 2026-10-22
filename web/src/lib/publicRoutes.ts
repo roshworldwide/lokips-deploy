@@ -24,8 +24,9 @@ import { ROUTE_PATHS } from '@/lib/index';
 /**
  * Public when the path matches exactly.
  *
- * Profiles (`/profile`, `/profile/:username`, `/followers/`, `/u/`) are
- * deliberately absent: they require sign-in.
+ * `/profile` (bare) stays absent: it is `ProfileRedirect`, which resolves "my
+ * own profile" and so needs a session. `/profile/:username` is public via the
+ * prefix list below.
  */
 const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.HOME,
@@ -41,6 +42,7 @@ const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.HELP_CENTRE,
   ROUTE_PATHS.CONTACT_SUPPORT,
   '/innovation',
+  '/trending',
 ]);
 
 /**
@@ -53,6 +55,14 @@ const PUBLIC_PREFIXES: readonly string[] = [
   '/tool/', // tool detail
   '/post/', // post detail + /post/:id/thread/:replyId
   '/search/', // search results and any future sub-view
+  '/hashtag/', // a tag's hub page
+  // Reopened 2026-10-20 for SEO. Google reads what the APP renders, not only
+  // the renderer's first response (spec section 9.6), so a profile behind the
+  // login wall cannot rank however good the server HTML is. Profiles are the
+  // spec's top opportunity. Actions on these pages stay gated by `requireAuth`.
+  '/profile/', // a profile and its followers-following tab
+  '/followers/', // the /followers/:username alias
+  '/u/', // the short share link -> profile
 ];
 
 /**

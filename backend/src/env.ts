@@ -119,6 +119,32 @@ const EnvSchema = z
     // Grok's analysis alone (dev guide §8 fallback). The Trending category
     // labels (lib/topicCategories.ts) use the same key + model; unset, they
     // fall back to keyword rules. ───────────────────────────────────────────────
+    // ── SEO (Lokips_SEO_Implementation.md sections 8.3, 10.3) ────────────────
+    // Shared key for /api/v1/seo/*, the read-only API the page renderer calls
+    // server-side. UNSET MEANS THE SEO API IS OFF: every route answers 401
+    // rather than serving public content without a key, because a bulk read of
+    // every profile and post is exactly what a scraper wants. Never expose
+    // this to a browser.
+    SEO_API_KEY: z.string().min(32).optional(),
+    // IndexNow (section 10.7, P2) — Bing and the engines sharing its index.
+    // Google does not use it; sitemaps cover Google. The same value must ALSO
+    // be served at https://lokips.com/<key>.txt. Unset = disabled.
+    INDEXNOW_KEY: z.string().min(8).optional(),
+    // Whether Opinions TOPIC pages may be indexed (decision 2.4). Individual
+    // opinion pages are never indexed. Turning this off pulls the whole
+    // surface out of search in one move, if the anonymity trade-off is ever
+    // reconsidered.
+    //
+    // NOT z.coerce.boolean(): that is `Boolean(value)`, and `Boolean('false')`
+    // is TRUE — so `SEO_INDEX_OPINIONS=false` would have switched Opinions
+    // indexing ON. The one env var whose whole purpose is to withdraw an
+    // anonymous surface from search must not fail in the permissive direction.
+    // Same shape as PGSSL above.
+    SEO_INDEX_OPINIONS: z.preprocess((v) => {
+      if (v === undefined || v === null || v === '') return true; // default on
+      if (typeof v === 'string') return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
+      return Boolean(v);
+    }, z.boolean()),
     GROK_API_KEY: z.string().optional(),
     GROK_API_BASE_URL: z.string().default('https://api.x.ai/v1'),
     // Dev guide §5 writes this "grok-4-3" (dash) — that id 400s on xAI

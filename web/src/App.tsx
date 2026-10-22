@@ -25,6 +25,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 import { AuthGateProvider } from "@/contexts/AuthGateContext";
 import { AuthRequiredPanel } from "@/components/AuthRequiredPanel";
 import { isPublicPath, isAuthPath } from "@/lib/publicRoutes";
+import { trackWebLanding } from "@/seo/landing";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
@@ -66,6 +67,8 @@ const HelpCentre = lazy(() => import("@/pages/HelpCentre"));
 const ContactSupport = lazy(() => import("@/pages/ContactSupport"));
 const Onboarding = lazy(() => import("@/pages/Onboarding"));
 const HashtagSearch = lazy(() => import("@/pages/HashtagSearch"));
+const HashtagPage = lazy(() => import("@/pages/HashtagPage"));
+const TrendingPage = lazy(() => import("@/pages/TrendingPage"));
 const MobileCreatePost = lazy(() => import("@/pages/MobileCreatePost"));
 const Innovation = lazy(() => import("@/pages/Innovation"));
 const CreateCompany = lazy(() => import("@/pages/CreateCompany"));
@@ -93,6 +96,19 @@ const PageFallback = () => (
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
   const { user, isLoading } = useAuth();
+
+  /**
+   * `web_landing` (spec section 12): how this session arrived.
+   *
+   * Once per session, after auth has hydrated so `is_logged_in` is true rather
+   * than racing it. Only a coarse referrer CATEGORY is sent — never the
+   * referrer URL or its query string, which can carry someone's search terms
+   * (see `seo/landing.ts`).
+   */
+  useEffect(() => {
+    if (isLoading) return;
+    void trackWebLanding(!!user);
+  }, [isLoading, user]);
 
   useEffect(() => {
     if (isLoading) return; // wait for auth to hydrate before deciding
@@ -328,6 +344,11 @@ const App = () => {
                   <Route path={ROUTE_PATHS.HELP_CENTRE} element={<ProtectedRoute><HelpCentre /></ProtectedRoute>} />
                   <Route path="/contact-support" element={<ProtectedRoute><ContactSupport /></ProtectedRoute>} />
                   <Route path="/search" element={<ProtectedRoute><HashtagSearch /></ProtectedRoute>} />
+                  {/* Public hub page. `linkify` points every #tag at this, so
+                      it must exist or the whole site emits dead links. */}
+                  <Route path="/hashtag/:tag" element={<ProtectedRoute><HashtagPage /></ProtectedRoute>} />
+                  {/* Public hub page: the crawl path to every active topic. */}
+                  <Route path="/trending" element={<ProtectedRoute><TrendingPage /></ProtectedRoute>} />
                   <Route path="/mobile/create-post" element={<ProtectedRoute reason="post"><MobileCreatePost /></ProtectedRoute>} />
                   <Route path="/innovation" element={<ProtectedRoute><Innovation /></ProtectedRoute>} />
                   <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />

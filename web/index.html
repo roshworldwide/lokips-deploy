@@ -8,6 +8,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <!--seo-head:start-->
     <title>Microblogging, Clips &amp; AI Tools in India | Lokips</title>
     <meta name="description" content="Lokips is a microblogging and AI platform. Post, watch clips, connect and discuss what's happening around us, plus Web Network, an AI tools marketplace. Join today." />
     <meta name="author" content="Lokips" />
@@ -59,6 +60,7 @@
         ]
       }
     </script>
+    <!--seo-head:end-->
 
     <!-- Warm up DNS/TLS for external service redirects (Services > Developer
          Consultation opens developerhelp.lokips.com) so that tab loads faster on click. -->
@@ -67,26 +69,25 @@
   </head>
 
   <body>
-    <div id="root">
-      <!-- Real text in the HTML itself, for search crawlers that don't run
-           JavaScript (and anyone without it). React replaces all of this on
-           mount (createRoot), so the app never shows it twice. Keep it true
-           to the product: it is what those crawlers index. -->
-      <main style="max-width:560px;margin:0 auto;padding:64px 24px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F1419;text-align:center">
-        <img src="/lokips-logo.jpg" alt="Lokips logo" width="72" height="72" style="border-radius:50%" />
-        <h1 style="font-size:32px;margin:16px 0 8px">Lokips</h1>
-        <p style="font-size:17px;color:#536471;margin:0 0 24px">A microblogging and AI platform: post, watch clips, connect and discuss what's happening around us.</p>
-        <ul style="list-style:none;padding:0;margin:0 0 24px;text-align:left;font-size:15px;line-height:1.6;color:#536471">
-          <li><strong style="color:#0F1419">Post</strong> — share your thoughts, follow creators and see what is trending in India.</li>
-          <li><strong style="color:#0F1419">Clips</strong> — watch short videos from creators you follow and new voices.</li>
-          <li><strong style="color:#0F1419">Connect &amp; discuss</strong> — talk about what is happening around us.</li>
-          <li><strong style="color:#0F1419">Web Network</strong> — Lokips' integrated AI platform: an AI tools marketplace to discover, review and publish AI tools.</li>
-        </ul>
-        <p style="font-size:15px;margin:0 0 16px"><strong style="color:#0F1419">Join Lokips today</strong> and be part of India's leading social media platform.</p>
-        <p style="font-size:15px"><a href="https://apps.apple.com/in/app/lokips/id6795841896">Download on the App Store</a> · <a href="https://play.google.com/store/apps/details?id=com.lokips.app">Get it on Google Play</a></p>
-        <p style="font-size:13px;color:#536471"><a href="https://about.lokips.com/">About Lokips</a> · <a href="https://about.lokips.com/terms">Terms</a> · <a href="https://about.lokips.com/privacy">Privacy</a></p>
-      </main>
-    </div>
+    <div id="root"><!--seo-body:start--><!-- The pre-React placeholder.
+
+           It is deliberately NOT marketing copy. It used to be the full
+           landing page - headline, feature list, store links - which flashed
+           on screen for as long as the bundle took to parse, on EVERY page
+           load, and then vanished. A visitor opening a profile saw a product
+           pitch first.
+
+           A crawler still gets real content: the page renderer
+           (netlify/functions/render.mts) replaces everything between these
+           markers with that page's own text before the HTML is sent. This is
+           only what shows when the renderer is not in front of the app, so it
+           should look like the app starting, not like a different page. -->
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff">
+        <img src="/lokips-logo.jpg" alt="Lokips" width="56" height="56"
+             style="border-radius:50%;opacity:.55" />
+      </div>
+    <!--seo-body:end--></div>
+    <!--seo-preload-->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

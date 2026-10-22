@@ -144,15 +144,16 @@ describe('drops', () => {
   });
 
   // Production ran drops as 055 (main 5a51080) before it moved to 058. The next
-  // boot must free 55 for feat/event-tracking-v3's 055, and a lower number that
-  // arrives after a higher one must still run.
+  // boot must free 55 for the real 055 (now 055_seo_search_visibility), and a
+  // lower number that arrives after a higher one must still run.
   it('runs a missing migration below the newest, and frees 55 from the old drops number', async () => {
     const db = getDb();
     const above = async () =>
       ((await db.prepare('SELECT version FROM schema_version WHERE version > 54 ORDER BY version').all()) as {
         version: number;
       }[]).map((r) => r.version);
-    await db.prepare('DELETE FROM schema_version WHERE version = 58').run();
+    // That database: 55 is the old drops row (not the SEO migration), and 58 never ran.
+    await db.prepare('DELETE FROM schema_version WHERE version IN (55, 58)').run();
     await db.prepare('INSERT INTO schema_version (version, applied_at) VALUES (55, 0), (99, 0)').run();
     await runMigrations(db);
     expect(await above()).toEqual([58, 59, 99]);

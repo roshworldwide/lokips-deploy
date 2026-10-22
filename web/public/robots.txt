@@ -1,30 +1,50 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
+# https://lokips.com/robots.txt
+# Spec: Lokips_SEO_Implementation.md section 8.1, decision 2.8.
+#
+# Rules of thumb that are easy to get wrong here:
+#  - Never Disallow a page that carries `noindex`. Google cannot see a noindex
+#    on a page it is not allowed to fetch, so the page can linger in results
+#    with no description instead of dropping out.
+#  - Never Disallow /assets/ or anything the app needs to render. Google runs
+#    the JavaScript; blocking the bundle makes every page look blank.
 
 User-agent: *
-Allow: /
-# Signed-in-only surfaces: no public content to index, and crawling them just
-# burns crawl budget on redirects to /auth.
-Disallow: /settings
+# Signed-in-only surfaces. No public content, and crawling them spends crawl
+# budget on pages that just ask for a login.
 Disallow: /messages
+Disallow: /settings
 Disallow: /notifications
-Disallow: /saved
 Disallow: /search
-Disallow: /mobile/create-post
-Disallow: /edit-profile
-Disallow: /edit-tool/
-Disallow: /manage-projects
+Disallow: /saved
 Disallow: /dashboard
 Disallow: /analytics
 Disallow: /revenue-analytics
+Disallow: /manage-projects
+Disallow: /edit-profile
+Disallow: /edit-tool/
+Disallow: /mobile/create-post
+Disallow: /ads-office
+Disallow: /publish
+# /opinions (removed 2026-10-22) is deliberately NOT blocked: those URLs now
+# redirect home and are served noindex, which a crawler only sees if it may fetch them.
+# Drops expire, so an indexed Drop is a guaranteed dead page (decision 2.7).
+Disallow: /drops
+
+# AI SEARCH crawlers are deliberately NOT blocked: they send visitors, and they
+# are covered by the group above. Listing them with `Allow: /` would be
+# redundant, so they are named here only as a reminder not to add them below:
+#   OAI-SearchBot, Claude-SearchBot, PerplexityBot, ChatGPT-User
+
+# AI TRAINING crawlers: blocked (decision 2.8), so users' posts are not used to
+# train models. Blocking Google-Extended does NOT affect Google Search ranking
+# or indexing — it only opts out of Gemini/Vertex training.
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: CCBot
+User-agent: Applebot-Extended
+User-agent: Bytespider
+User-agent: meta-externalagent
+Disallow: /
 
 Sitemap: https://lokips.com/sitemap.xml

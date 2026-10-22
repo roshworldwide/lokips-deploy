@@ -1,0 +1,198 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Every column the SEO API names must actually exist.
+ *
+ * This test exists because the SEO SQL could not be executed while it was
+ * written — no Postgres is reachable on this machine, and `embedded-postgres`
+ * cannot start on Windows at any version (its `postgres -V` prints `\r\n`, and
+ * `initdb` compares that byte-for-byte against `\n`). Hand-checking the
+ * statements against the schema found SIX real bugs: `tools.user_id` (really
+ * `owner_id`), `tools.price` (`price_inr`), a `tools.deleted_at` that does not
+ * exist, `follows.following_id` (`followed_id`), a `posts`/`users` duplicate
+ * -column collision, and replies being read from `posts.parent_id` instead of
+ * the `replies` table.
+ *
+ * Six bugs of one kind is a pattern, and a pattern deserves a test rather than
+ * more careful reading. This reconstructs the schema from
+ * `schema.pg.sql` + every migration + `bots/schema.ts`, resolves each SQL
+ * statement's table aliases, and asserts every `alias.column` reference
+ * resolves.
+ *
+ * It is NOT a substitute for running the SQL — it cannot catch a type error, a
+ * bad plan, a wrong parameter count or a semantic mistake. `npm run
+ * verify:seo` against a real database is still the thing that closes this.
+ * What this catches is the one class of error that has actually happened, and
+ * it keeps catching it.
+ */
+
+const SRC = join(__dirname, '..', 'src');
+
+/** table -> set of column names. */
+function buildSchema(): Map<string, Set<string>> {
+  const tables = new Map<string, Set<string>>();
+  const add = (table: string, col: string) => {
+    const t = table.toLowerCase();
+    if (!tables.has(t)) tables.set(t, new Set());
+    tables.get(t)!.add(col.toLowerCase());
+  };
+
+  const sources: string[] = [readFileSync(join(SRC, 'schema.pg.sql'), 'utf8')];
+  const migDir = join(SRC, 'migrations');
+  for (const f of readdirSync(migDir)) {
+    if (f.endsWith('.ts')) sources.push(readFileSync(join(migDir, f), 'utf8'));
+  }
+  // users.is_bot is created here, outside the migration list.
+  sources.push(readFileSync(join(SRC, 'bots', 'schema.ts'), 'utf8'));
+
+  for (const text of sources) {
+    // CREATE TABLE [IF NOT EXISTS] name ( body )
+    const createRe =
+      /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([\s\S]*?)\n\s*\)\s*;/gi;
+    for (const m of text.matchAll(createRe)) {
+      const table = m[1]!;
+      for (const rawLine of m[2]!.split('\n')) {
+        const line = rawLine.replace(/--.*$/, '').trim();
+        if (!line) continue;
+        // Skip table-level constraints, which start with a keyword.
+        if (/^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT|EXCLUDE)\b/i.test(line)) continue;
+        const col = line.match(/^"?([A-Za-z_][A-Za-z0-9_]*)"?\s+/);
+        if (col) add(table, col[1]!);
+      }
+    }
+    // ALTER TABLE name ADD COLUMN [IF NOT EXISTS] col
+    const alterRe =
+      /ALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z_][A-Za-z0-9_]*)"?/gi;
+    for (const m of text.matchAll(alterRe)) add(m[1]!, m[2]!);
+  }
+  return tables;
+}
+
+const SCHEMA = buildSchema();
+
+/**
+ * Every SQL template literal in a file, with template `${...}` holes blanked.
+ *
+ * The holes are interpolated SQL fragments (shared predicates, column lists).
+ * They are checked separately via their own definitions, so blanking them here
+ * avoids trying to parse a JS expression as SQL.
+ */
+function sqlStrings(source: string): string[] {
+  const out: string[] = [];
+  const looksLikeSql = (s: string) => /\b(SELECT|INSERT|UPDATE|DELETE)\b/i.test(s);
+
+  // Template literals, with `${...}` holes blanked — those are interpolated
+  // SQL fragments, checked via their own definitions.
+  for (const m of source.matchAll(/`([^`]*)`/g)) {
+    if (looksLikeSql(m[1]!)) out.push(m[1]!.replace(/\$\{[^}]*\}/g, ' '));
+  }
+
+  /**
+   * Single- and double-quoted strings TOO.
+   *
+   * Leaving these out made this entire file vacuous for every
+   * `.prepare('SELECT ...')` not written as a template literal — and several
+   * statements in `seo.routes.ts` are plain-quoted. The gap was found by
+   * mutation-testing it: reintroducing the real `follows.following_id` bug
+   * still passed. A static check that silently inspects nothing is worse than
+   * no check, so if you extend this file, mutate it and watch it fail first.
+   */
+  for (const m of source.matchAll(/'([^'\n]*)'/g)) {
+    if (looksLikeSql(m[1]!)) out.push(m[1]!);
+  }
+  for (const m of source.matchAll(/"([^"\n]*)"/g)) {
+    if (looksLikeSql(m[1]!)) out.push(m[1]!);
+  }
+  return out;
+}
+
+/** alias -> table, from FROM/JOIN clauses. */
+function aliasMap(sql: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const re =
+    /\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]{0,3})\b/gi;
+  for (const m of sql.matchAll(re)) {
+    const table = m[1]!.toLowerCase();
+    const alias = m[2]!.toLowerCase();
+    // Only real tables; LATERAL function aliases are not tables.
+    if (SCHEMA.has(table) && !/^(on|as|where|set|and|or|using|left|inner|cross)$/i.test(alias)) {
+      map.set(alias, table);
+    }
+  }
+  // `FROM users` with no alias: the table name is its own qualifier.
+  for (const m of sql.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\n|,|$|\))/gi)) {
+    const t = m[1]!.toLowerCase();
+    if (SCHEMA.has(t)) map.set(t, t);
+  }
+  return map;
+}
+
+/** Every `alias.column` reference in a statement. */
+function references(sql: string): { alias: string; column: string }[] {
+  const out: { alias: string; column: string }[] = [];
+  for (const m of sql.matchAll(/\b([A-Za-z_][A-Za-z0-9_]{0,3})\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) {
+    out.push({ alias: m[1]!.toLowerCase(), column: m[2]!.toLowerCase() });
+  }
+  return out;
+}
+
+const FILES = [
+  join(SRC, 'routes', 'seo.routes.ts'),
+  join(SRC, 'migrations', '055_seo_search_visibility.ts'),
+];
+
+describe('the reconstructed schema', () => {
+  it('found the core tables', () => {
+    for (const t of ['users', 'posts', 'replies', 'tools', 'follows', 'ltopics', 'opinions']) {
+      expect(SCHEMA.has(t), `table ${t} not found — the schema parser is broken`).toBe(true);
+    }
+  });
+
+  it('found the columns the SEO work depends on', () => {
+    // Spot-checks that would have caught the six bugs, so a parser regression
+    // cannot make this whole file silently vacuous.
+    expect(SCHEMA.get('tools')!.has('owner_id')).toBe(true);
+    expect(SCHEMA.get('tools')!.has('price_inr')).toBe(true);
+    expect(SCHEMA.get('tools')!.has('deleted_at')).toBe(false); // the bug
+    expect(SCHEMA.get('follows')!.has('followed_id')).toBe(true);
+    expect(SCHEMA.get('follows')!.has('following_id')).toBe(false); // the bug
+    expect(SCHEMA.get('replies')!.has('post_id')).toBe(true);
+    expect(SCHEMA.get('replies')!.has('is_hidden')).toBe(true);
+    expect(SCHEMA.get('users')!.has('search_visible')).toBe(true); // migration 055
+    expect(SCHEMA.get('users')!.has('is_bot')).toBe(true); // bots/schema.ts
+    expect(SCHEMA.get('posts')!.has('club_id')).toBe(true);
+  });
+});
+
+describe('every column the SEO SQL names exists', () => {
+  for (const file of FILES) {
+    const name = file.split(/[\\/]/).pop()!;
+    it(`${name}`, () => {
+      const source = readFileSync(file, 'utf8');
+      const problems: string[] = [];
+
+      for (const sql of sqlStrings(source)) {
+        const aliases = aliasMap(sql);
+        if (aliases.size === 0) continue; // nothing resolvable; not a failure
+        for (const { alias, column } of references(sql)) {
+          const table = aliases.get(alias);
+          // An unresolved alias is a CTE, a subquery or an output alias — not
+          // something this test can judge, so it is skipped rather than failed.
+          if (!table) continue;
+          const cols = SCHEMA.get(table);
+          if (!cols) continue;
+          if (!cols.has(column)) {
+            problems.push(
+              `${table}.${column} (written as "${alias}.${column}") does not exist. ` +
+                `Columns on ${table}: ${[...cols].sort().join(', ')}`,
+            );
+          }
+        }
+      }
+
+      expect([...new Set(problems)], problems.join('\n\n')).toEqual([]);
+    });
+  }
+});

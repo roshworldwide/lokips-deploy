@@ -180,13 +180,21 @@
    own look should also avoid <header>/<main> (at ≤768px those become fixed /
    get 52px padding) and class names containing "topic" or "cover".
    Used by the feed's "N new posts" pill, the Clips grid and the dialogs. */
-.lk-reset :is(button, a, [role='button']) {
+/* The second selector in each pair matches `.lk-reset` ON the element, not
+   just on an ancestor. Both forms are needed and the descendant-only version
+   was a trap: `<a class="lk-reset">` looks exactly like an opt-out, passes a
+   "does it carry the class" test, and does NOTHING — an element is not its own
+   descendant. The feed's post links were written that way and were all still
+   44px tall, which is the bug this rule exists to prevent. */
+.lk-reset :is(button, a, [role='button']),
+:is(button, a, [role='button']).lk-reset {
   min-height: 0 !important;
   min-width: 0 !important;
   padding: revert-layer !important;
   font-size: revert-layer !important;
 }
-.lk-reset :is(button, a, [role='button']):is(:hover, :focus, :active) {
+.lk-reset :is(button, a, [role='button']):is(:hover, :focus, :active),
+:is(button, a, [role='button']).lk-reset:is(:hover, :focus, :active) {
   background: revert-layer !important;
   box-shadow: revert-layer !important;
   outline: revert-layer !important;

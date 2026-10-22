@@ -54,8 +54,30 @@ jobs:
       - run: npm ci
       - name: Typecheck
         run: npm run typecheck
+      # `npm run build` also runs scripts/check-seo-template.mjs, which fails
+      # the build if the renderer's markers are missing from index.html, if a
+      # hard-coded canonical/og:url creeps back in, or if the home title drifts
+      # from src/seo/home.ts.
       - name: Build
         run: npm run build
+        env:
+          # Public by design (any VITE_ var is baked into the bundle) and the
+          # same value netlify.toml uses. Without it the build still succeeds
+          # but every request in the artifact would point at localhost, so the
+          # tests below would not exercise a representative build.
+          VITE_API_URL: https://api.lokips.com/api/v1
+      # The web job did not run its tests at all — typecheck and build only —
+      # so all 355 of them were invisible to CI, including the guards that stop
+      # the SEO work silently regressing (the feed's crawlable links, the
+      # escaping, the "no canonical is invented" rule).
+      #
+      # Deliberately AFTER the build: src/seo/renderer.smoke.test.ts drives the
+      # real Netlify function, which reads dist/index.html at load time and
+      # skips itself when that file is absent. Running tests first would leave
+      # the end-to-end renderer checks permanently skipped — green, and
+      # meaningless.
+      - name: Test
+        run: npm test
       - name: Assert build output < 15 MB (excluding fonts)
         run: |
           SIZE_KB=$(find dist -type f ! -name '*.woff' ! -name '*.woff2' -exec du -k {} + | awk '{s+=$1} END {print s}')
