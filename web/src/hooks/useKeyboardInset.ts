@@ -9,9 +9,6 @@ import { useEffect, useState, type RefObject } from 'react';
  * `enabled` false skips the listeners: SendPostDialog is mounted (closed) by
  * every post card, and a visualViewport `resize` fires each time the phone's
  * URL bar slides during a scroll — re-rendering every card for nothing.
- *
- * Also Opinions' compose sheet (OpinionsUI.tsx), where the "You'll appear as …"
- * line used to vanish under the keyboard while typing.
  */
 export function useVisibleViewport(enabled = true): { top: number; height: number } | null {
   const read = () => {

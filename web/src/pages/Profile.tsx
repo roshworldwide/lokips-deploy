@@ -54,7 +54,6 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { ImageViewer } from '@/components/ImageViewer';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { UserLTopics } from '@/components/opinions/OpinionsUI';
 
 import { IMAGES } from '@/assets/images';
 
@@ -645,14 +644,6 @@ export default function Profile() {
               <span>{t('profile.reposts', 'Reposts')}</span>
             </TabsTrigger>
 
-            <TabsTrigger 
-              value="ltopics" 
-              className="flex-1 justify-center rounded-none border-b-[3px] border-transparent px-4 py-3.5 text-[15px] font-medium text-muted-foreground hover:bg-muted/50 data-[state=active]:border-[#1D9BF0] data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-none"
-            >
-              
-              <span>L.Topics</span>
-            </TabsTrigger>
-
             {/* About Us tab - Only for company profiles */}
             {profileUser.type === 'company' && (
               <TabsTrigger
@@ -674,7 +665,7 @@ export default function Profile() {
                 <Ban className="w-12 h-12 mx-auto mb-4 text-red-500/60" />
                 <h3 className="text-lg font-semibold mb-2">You have blocked @{profileUser.username}</h3>
                 <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5">
-                  Their posts, tools, L.Topics and reposts are hidden while they're blocked.
+                  Their posts, tools and reposts are hidden while they're blocked.
                 </p>
                 <button
                   onClick={() => navigate('/settings?section=privacy')}
@@ -836,11 +827,6 @@ export default function Profile() {
                   </div>
                 )}
               </div>
-            </TabsContent>
-
-            
-            <TabsContent value="ltopics" className="m-0 p-4">
-              <UserLTopics userId={profileUser.id} />
             </TabsContent>
 
             {/* About Us Tab - Only for company profiles */}

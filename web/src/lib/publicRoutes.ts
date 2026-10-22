@@ -24,8 +24,8 @@ import { ROUTE_PATHS } from '@/lib/index';
 /**
  * Public when the path matches exactly.
  *
- * Profiles (`/profile`, `/profile/:username`, `/followers/`, `/u/`) and
- * Opinions (`/opinions…`) are deliberately absent: both require sign-in.
+ * Profiles (`/profile`, `/profile/:username`, `/followers/`, `/u/`) are
+ * deliberately absent: they require sign-in.
  */
 const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.HOME,

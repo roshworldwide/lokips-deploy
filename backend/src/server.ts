@@ -378,7 +378,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(messagesRoutes);
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
-      await api.register(opinionsRoutes, { prefix: '/opinions' });
+      if (env.OPINIONS_ENABLED) await api.register(opinionsRoutes, { prefix: '/opinions' });
       await api.register(toolsRoutes, { prefix: '/tools' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
       if (env.DROPS_ENABLED) await api.register(dropsRoutes, { prefix: '/drops' });

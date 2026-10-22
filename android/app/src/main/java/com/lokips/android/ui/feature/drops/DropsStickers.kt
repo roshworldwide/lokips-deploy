@@ -16,9 +16,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -62,12 +60,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
@@ -241,15 +235,20 @@ data class LinkSticker(
     override fun placed(x: Float, y: Float, scale: Float, rotation: Float) = copy(x = x, y = y, scale = scale, rotation = rotation)
 }
 
+/**
+ * A sticker from the pack the app bundles (`assets/drops/stickers/<src>.webp`,
+ * listed in [DROP_ART]) — an id, never a URL. Replaced the prototype's ten
+ * drawn "graphic" stickers, which this build no longer reads.
+ */
 @Serializable
-@SerialName("graphic")
-data class GraphicSticker(
+@SerialName("image")
+data class ImageSticker(
     override val id: String = newStickerId(),
     override val x: Float = 50f,
     override val y: Float = 44f,
     override val scale: Float = 1f,
     override val rotation: Float = 0f,
-    val graphic: DropGraphic,
+    val src: String,
 ) : DropSticker() {
     override fun placed(x: Float, y: Float, scale: Float, rotation: Float) = copy(x = x, y = y, scale = scale, rotation = rotation)
 }
@@ -304,19 +303,56 @@ enum class TextMotion {
     @SerialName("wave") WAVE,
 }
 
-@Serializable
-enum class DropGraphic(val label: String) {
-    @SerialName("india") INDIA("Made in India"),
-    @SerialName("ai") AI("AI"),
-    @SerialName("code") CODE("Code"),
-    @SerialName("neural") NEURAL("Neural"),
-    @SerialName("lol") LOL("LOL"),
-    @SerialName("mood") MOOD("Mood"),
-    @SerialName("arrow") ARROW("Arrow"),
-    @SerialName("frame") FRAME("Frame"),
-    @SerialName("star") STAR("Star"),
-    @SerialName("burst") BURST("Burst"),
-}
+/** One sticker of the bundled pack: its file id, a label for screen readers, its gallery section. */
+data class DropArt(val id: String, val label: String, val group: String)
+
+/**
+ * The "Lokips Drops — Desi Vibes" pack v1.1, in its manifest order: 512 px
+ * transparent WebPs in `assets/drops/stickers/<id>.webp` (converted from its
+ * PNGs at quality 90; 1.7 MB against 6.1). Groups are the gallery sections.
+ */
+val DROP_ART = listOf(
+    DropArt("bhai_kya_scene_hai", "Bhai Kya Scene Hai?", "Desi Vibes"),
+    DropArt("party_kab_hai", "Party Kab Hai?", "Desi Vibes"),
+    DropArt("chai_peelo", "Chai Peelo", "Desi Vibes"),
+    DropArt("jugaad_zindabad", "Jugaad Zindabad", "Desi Vibes"),
+    DropArt("full_josh", "Full Josh", "Desi Vibes"),
+    DropArt("arre_waah", "Arre Waah! (अरे वाह!)", "Desi Vibes"),
+    DropArt("bas_kar_pagle", "Bas Kar Pagle, Rulayega Kya?", "Desi Vibes"),
+    DropArt("mast_mahaul", "Mast Mahaul (मस्त माहौल)", "Desi Vibes"),
+    DropArt("paisa_vasool", "Paisa Vasool", "Desi Vibes"),
+    DropArt("chill_maar", "Chill Maar", "Desi Vibes"),
+    DropArt("ist_late", "IST — 2 Ghante Late", "Desi Vibes"),
+    DropArt("khana_lag_gaya", "Khana Lag Gaya!", "Desi Vibes"),
+    DropArt("selfie_time", "Selfie Time!", "Desi Vibes"),
+    DropArt("mummy_ko_mat_batana", "Mummy Ko Mat Batana", "Desi Vibes"),
+    DropArt("sab_moh_maya_hai", "Sab Moh Maya Hai", "Desi Vibes"),
+    DropArt("kaand_ho_gaya", "Kaand Ho Gaya!", "Desi Vibes"),
+    DropArt("thoda_adjust_karo", "Thoda Adjust Karo", "Desi Vibes"),
+    DropArt("bindaas", "Bindaas", "Desi Vibes"),
+    DropArt("nachne_ka_mann_hai", "Nachne Ka Mann Hai", "Desi Vibes"),
+    DropArt("diwali_wali_party", "Diwali Wali Party", "Desi Vibes"),
+    DropArt("came_for_the_food", "I Came For The Food", "English"),
+    DropArt("vibe_check_passed", "Vibe Check: Passed", "English"),
+    DropArt("main_character_energy", "Main Character Energy", "English"),
+    DropArt("social_battery_low", "Social Battery 1%", "English"),
+    DropArt("plot_twist", "Plot Twist!", "English"),
+    DropArt("whos_paying", "Who's Paying?", "English"),
+    DropArt("brb_dancing", "BRB, Dancing", "English"),
+    DropArt("zero_chill", "Zero Chill", "English"),
+    DropArt("fashionably_late", "Fashionably Late", "English"),
+    DropArt("save_me_a_seat", "Save Me A Seat", "English"),
+    DropArt("tu_rehne_de_bhai", "Tu Rehne De Bhai", "Friend Roast"),
+    DropArt("filter_ka_kamaal", "Filter Ka Kamaal Hai", "Friend Roast"),
+    DropArt("tera_kuch_nahi_ho_sakta", "Tera Kuch Nahi Ho Sakta", "Friend Roast"),
+    DropArt("aaya_bada_dj", "Aaya Bada DJ", "Friend Roast"),
+    DropArt("treat_de_kanjoos", "Treat De, Kanjoos!", "Friend Roast"),
+    DropArt("patakha_entry", "Patakha Entry!", "Diwali"),
+    DropArt("laddoo_kahan_hai", "Laddoo Kahan Hai?", "Diwali"),
+    DropArt("safai_se_thak_gaya", "Diwali Ki Safai, Thak Gaya Yaar", "Diwali"),
+    DropArt("taash_party_shuru", "Taash Party Shuru!", "Diwali"),
+    DropArt("happy_diwali_bhai_log", "Happy Diwali, Bhai Log!", "Diwali"),
+)
 
 /** The text colour: a paper or ink background flips it to the other one. */
 internal val TextSticker.ink: StoryColor
@@ -354,8 +390,10 @@ fun decodeStickers(array: JsonArray): List<DropSticker> = array.mapNotNull { ele
 // System faces only, so nothing is downloaded or bundled: the prototype's web
 // fonts (Caveat, Playfair, Cinzel, Oswald…) map to the nearest Android family.
 
-private val CasualFamily = FontFamily(Typeface.create("casual", Typeface.NORMAL))
-private val CondensedFamily = FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
+// Lazy: built on first use, not when this file loads — on the JVM (unit tests)
+// Typeface.create is a stub returning null, which broke every sticker test.
+private val CasualFamily by lazy { FontFamily(Typeface.create("casual", Typeface.NORMAL)) }
+private val CondensedFamily by lazy { FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL)) }
 
 /** The handwritten face of "New event!" — Android's cursive family (the prototype's Caveat). */
 internal val HandFamily = FontFamily.Cursive
@@ -589,7 +627,7 @@ internal fun StickerFace(sticker: DropSticker, animate: Boolean = true) {
                 .size(112.dp)
                 .clip(RoundedCornerShape(6.dp)),
         )
-        is GraphicSticker -> GraphicFace(sticker.graphic)
+        is ImageSticker -> ArtImage(sticker.src, Modifier.size(144.dp))
         is PollSticker -> Column(
             Modifier
                 .width(208.dp)
@@ -775,94 +813,8 @@ private fun showGif(view: ImageView, name: String) {
     (drawable as? AnimatedImageDrawable)?.start()
 }
 
-/** The prototype's ten graphics, drawn in its own 80-unit boxes (1 unit = 1 dp). */
+/** A pack sticker ([ImageSticker]): its transparent WebP, die-cut border and shadow included. */
 @Composable
-internal fun GraphicFace(graphic: DropGraphic) {
-    when (graphic) {
-        DropGraphic.INDIA -> Box(
-            Modifier
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(DropsPalette.Paper)
-                .border(4.dp, DropsPalette.Blue, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Made in\nIndia", color = DropsPalette.Blue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        }
-        DropGraphic.AI -> Block("AI", DropsPalette.Ink, 96, 80, 18)
-        DropGraphic.CODE -> Block("</>", DropsPalette.Blue, 96, 64, 18)
-        DropGraphic.LOL -> Badge("LOL", DropsPalette.Pink)
-        DropGraphic.MOOD -> Badge("MOOD", DropsPalette.Blue)
-        DropGraphic.FRAME -> Box(
-            Modifier
-                .size(80.dp, 96.dp)
-                .border(4.dp, DropsPalette.Paper, RoundedCornerShape(6.dp)),
-        )
-        DropGraphic.NEURAL -> Canvas(Modifier.size(80.dp)) {
-            val k = density // DrawTransform's DSL marker hides the outer DrawScope inside withTransform
-            withTransform({ scale(k, k, Offset.Zero) }) {
-                drawLine(DropsPalette.Ink, Offset(26f, 24f), Offset(53f, 38f), strokeWidth = 2f)
-                drawLine(DropsPalette.Ink, Offset(26f, 56f), Offset(53f, 42f), strokeWidth = 2f)
-                drawCircle(DropsPalette.Blue, 6f, Offset(20f, 24f))
-                drawCircle(DropsPalette.Blue, 6f, Offset(20f, 56f))
-                drawCircle(DropsPalette.Pink, 7f, Offset(60f, 40f))
-            }
-        }
-        DropGraphic.ARROW -> Canvas(Modifier.size(80.dp, 48.dp)) {
-            val k = density // DrawTransform's DSL marker hides the outer DrawScope inside withTransform
-            withTransform({ scale(k, k, Offset.Zero) }) {
-                drawPath(
-                    PathParser().parsePathString("M4 24 H58 M46 10 L68 24 L46 38").toPath(),
-                    DropsPalette.Paper,
-                    style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-        }
-        DropGraphic.STAR -> Canvas(Modifier.size(64.dp)) {
-            val k = density // DrawTransform's DSL marker hides the outer DrawScope inside withTransform
-            withTransform({ scale(k, k, Offset.Zero) }) {
-                drawPath(
-                    PathParser().parsePathString("M32 6 L39 26 H60 L43 38 L49 58 L32 46 L15 58 L21 38 L4 26 H25 Z").toPath(),
-                    DropsPalette.Blue,
-                )
-            }
-        }
-        DropGraphic.BURST -> Canvas(Modifier.size(80.dp)) {
-            val k = density // DrawTransform's DSL marker hides the outer DrawScope inside withTransform
-            withTransform({ scale(k, k, Offset.Zero) }) {
-                drawPath(
-                    PathParser()
-                        .parsePathString("M40 6 L46 30 L70 18 L52 40 L74 52 L48 50 L58 74 L40 54 L22 74 L32 50 L6 52 L28 40 L10 18 L34 30 Z")
-                        .toPath(),
-                    DropsPalette.Pink,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Block(text: String, background: Color, width: Int, height: Int, fontSize: Int) {
-    Box(
-        Modifier
-            .size(width.dp, height.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(background),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = DropsPalette.Paper, fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun Badge(text: String, background: Color) {
-    Box(
-        Modifier
-            .size(80.dp)
-            .clip(CircleShape)
-            .background(background),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = DropsPalette.Paper, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
+internal fun ArtImage(src: String, modifier: Modifier = Modifier) {
+    AsyncImage(model = "file:///android_asset/drops/stickers/$src.webp", contentDescription = null, modifier = modifier)
 }

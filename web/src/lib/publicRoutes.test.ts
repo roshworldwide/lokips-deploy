@@ -28,17 +28,13 @@ describe('which routes a signed-out visitor may open', () => {
     }
   });
 
-  it('gates profiles and Opinions behind sign-in', () => {
+  it('gates profiles behind sign-in', () => {
     for (const path of [
       '/profile',
       '/profile/arjun',
       '/profile/arjun/followers-following',
       '/followers/arjun',
       '/u/arjun',
-      '/opinions',
-      '/opinions/climate',
-      '/opinions/climate/op-9',
-      '/opinions/my-opinions',
     ]) {
       expect(isPublicPath(path), path).toBe(false);
     }

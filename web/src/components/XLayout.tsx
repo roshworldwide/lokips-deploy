@@ -36,7 +36,6 @@ import {
   PlayCircle,
   MessageCircle,
 } from 'lucide-react';
-import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
@@ -340,9 +339,10 @@ export function XLayout({ children }: XLayoutProps) {
       >
         <div className="flex items-center justify-between px-4 h-full">
           {/* Left: user avatar — opens the full navigation drawer.
-              It opens signed out too. The web app has no bottom bar, so on a
-              phone this drawer IS the navigation: gating it would leave a
-              visitor unable to reach Web Network, Opinions or search at all.
+              It opens signed out too. The phone bottom bar holds only Home,
+              Clips and Messages, so this drawer is the rest of the navigation:
+              gating it would leave a visitor unable to reach Web Network or
+              search at all.
               The account-only rows inside gate themselves. */}
           <button
             onClick={() => setShowLogoMenu(!showLogoMenu)}
@@ -813,7 +813,7 @@ export function XLayout({ children }: XLayoutProps) {
         <Plus className="h-7 w-7" />
       </button>
 
-      {/* Mobile Bottom Navigation: Home, Clips, Opinions, Messages */}
+      {/* Mobile Bottom Navigation: Home, Clips, Messages */}
       <nav
         className="lg:hidden fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-md border-t border-border flex justify-around items-center h-16 z-50 px-2"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
@@ -841,19 +841,6 @@ export function XLayout({ children }: XLayoutProps) {
         >
           <PlayCircle className="w-5 h-5 shrink-0" />
           <span className="text-[11px] leading-normal truncate">Clips</span>
-        </NavLink>
-
-        <NavLink
-          to={ROUTE_PATHS.OPINIONS}
-          onClick={(e) => { gateNavClick(e, ROUTE_PATHS.OPINIONS, 'Opinions'); }}
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center w-full h-full gap-0.5 transition-colors ${
-              isActive ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
-            }`
-          }
-        >
-          <OpinionsIcon className="w-5 h-5 shrink-0" />
-          <span className="text-[11px] leading-normal truncate">Opinions</span>
         </NavLink>
 
         <NavLink

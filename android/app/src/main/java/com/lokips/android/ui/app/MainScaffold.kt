@@ -57,10 +57,6 @@ import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.core.navigation.CampaignAnalyticsRoute
 import com.lokips.android.core.navigation.CampaignWizardRoute
-import com.lokips.android.core.navigation.CreateLTopicRoute
-import com.lokips.android.core.navigation.LTopicRoute
-import com.lokips.android.core.navigation.MyOpinionsRoute
-import com.lokips.android.core.navigation.OpinionsRoute
 import com.lokips.android.core.navigation.CompaniesRoute
 import com.lokips.android.core.navigation.CompanyProfileRoute
 import com.lokips.android.core.navigation.CreateCompanyRoute
@@ -143,10 +139,6 @@ import com.lokips.android.ui.feature.premium.PremiumScreen
 import com.lokips.android.ui.feature.companies.CompanyProfileScreen
 import com.lokips.android.ui.feature.companies.CreateCompanyScreen
 import com.lokips.android.ui.feature.companies.EditCompanyScreen
-import com.lokips.android.ui.feature.opinions.CreateTopicScreen
-import com.lokips.android.ui.feature.opinions.LTopicDetailScreen
-import com.lokips.android.ui.feature.opinions.MyOpinionsScreen
-import com.lokips.android.ui.feature.opinions.OpinionsScreen
 import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.feature.tools.ManageProjectsScreen
 import com.lokips.android.ui.feature.tools.PublishToolScreen
@@ -179,7 +171,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     // the build has it off, which also hides the bar's middle item.
     val drops = if (BuildConfig.DROPS_ENABLED) hiltViewModel<DropsViewModel>(key = "drops-${user.id}").store(user.id) else null
 
-    // Inbox and Opinions home keep the Social lower nav bar. Taps hop between
+    // The Inbox (and Drops) keep the Social lower nav bar. Taps hop between
     // the sections without stacking them: each pops back to Social first.
     @Composable
     fun WithSocialBar(selected: SocialTab, content: @Composable () -> Unit) {
@@ -190,7 +182,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 selected = selected,
                 onHome = { nav.popBackStack<SocialRoute>(inclusive = false) },
                 onVideos = { hop(VideosRoute()) },
-                onOpinions = { hop(OpinionsRoute) },
                 onMessages = { hop(MessagesRoute) },
                 onDrops = drops?.let { { hop(DropsRoute) } },
             )
@@ -291,7 +282,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
                     // Bottom bar (Home opens the drawer via onOpenDrawer).
                     onOpenVideos = { nav.navigate(VideosRoute()) { launchSingleTop = true } },
-                    onOpenOpinions = { nav.navigate(OpinionsRoute) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) { launchSingleTop = true } },
                     onOpenDrops = drops?.let { { nav.navigate(DropsRoute) { launchSingleTop = true } } },
                 )
@@ -488,45 +478,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 }
             }
 
-            // ── Opinions: L.Topics + anonymous opinions (replaced Clubs) ──
-            composable<OpinionsRoute> {
-                WithSocialBar(SocialTab.Opinions) {
-                    OpinionsScreen(
-                        onOpenTopic = { nav.navigate(LTopicRoute(it.slug)) },
-                        onOpenMine = { nav.navigate(MyOpinionsRoute) },
-                        onCreateTopic = { nav.navigate(CreateLTopicRoute) },
-                        onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                        onOpenDrawer = { openDrawer() },
-                    )
-                }
-            }
-            composable<LTopicRoute> { e ->
-                val r = e.toRoute<LTopicRoute>()
-                LTopicDetailScreen(
-                    slug = r.slug,
-                    focusOpinionId = r.focusOpinionId,
-                    compose = r.compose,
-                    onBack = { nav.popBackStack() },
-                    onCreateTopic = { nav.navigate(CreateLTopicRoute) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                    // The creator deleted it: back to the Opinions home, or wherever the thread was opened from.
-                    onDeleted = { if (!nav.popBackStack(OpinionsRoute, inclusive = false)) nav.popBackStack() },
-                )
-            }
-            composable<MyOpinionsRoute> {
-                MyOpinionsScreen(
-                    onBack = { nav.popBackStack() },
-                    onOpenTopic = { slug, focus -> nav.navigate(LTopicRoute(slug, focusOpinionId = focus)) },
-                )
-            }
-            composable<CreateLTopicRoute> {
-                // Topics are created from home or a thread; either way land back on the Opinions home.
-                CreateTopicScreen(
-                    onBack = { nav.popBackStack() },
-                    onCreated = { if (!nav.popBackStack(OpinionsRoute, inclusive = false)) nav.popBackStack() },
-                )
-            }
-
             // ── Misc (Phase 4) ──
             composable<InnovationRoute> {
                 InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } }, onOpenConversation = { nav.navigate(ConversationRoute(it)) })
@@ -638,8 +589,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
-                    onOpenLTopic = { nav.navigate(LTopicRoute(it)) },
-                    onOpenOpinion = { slug, id -> nav.navigate(LTopicRoute(slug, focusOpinionId = id)) },
                 )
             }
             composable<SettingsRoute> { e ->
@@ -725,8 +674,6 @@ private fun profileDestination(
         onOpenPublishTool = { nav.navigate(PublishToolRoute) },
         onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = "blocked")) },
         onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
-        onOpenLTopic = { nav.navigate(LTopicRoute(it)) },
-        onWriteLTopic = { nav.navigate(LTopicRoute(it, compose = true)) },
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
     )

@@ -41,7 +41,7 @@ export function AuthRequiredPanel({
         {reason
           ? `You need a Lokips account to ${reason}.`
           : 'You need a Lokips account to see this page.'}{' '}
-        The feed, Web Network, Opinions and search stay open without one.
+        The feed, Web Network and search stay open without one.
       </p>
       <button
         onClick={() => promptAuth(reason)}

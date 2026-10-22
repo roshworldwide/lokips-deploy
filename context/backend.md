@@ -84,13 +84,13 @@ job.** Scaling horizontally needs this addressed first.
 | Social graph | `follows` (incl. private-account requests), `blocks` (+ mutes) |
 | Content | `posts` (964), `replies`, `interactions`, `trending` |
 | Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
-| Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
+| Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below. **Off by default since 2026-10-22** (`OPINIONS_ENABLED`): removed from Android and web, data kept, iOS still calls it |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
 | Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops") |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops"); `opinions` — only when `OPINIONS_ENABLED` (default **off**) |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -301,6 +301,14 @@ from `tool_views`.
 
 ### Opinions anonymity (migration 044)
 
+> **Switched off 2026-10-22.** `OPINIONS_ENABLED` (default `false`) leaves
+> every `/opinions` route unregistered, so they 404; Android and web no longer
+> have the feature, the shipped iOS app still calls it (and gets 404s). The
+> tables, `users.opinion_id` and `selfUser().opinionId` are untouched, so the
+> anonymity rules below still hold for the data at rest — and for anyone who
+> turns the flag back on. Account purge (`lib/accountLifecycle.ts`) still
+> deletes a user's opinions rows. Tests run with the flag on.
+
 `users.opinion_id` (`opinion` + 6 of `[A-Z0-9]`, e.g. `opinion7X9K2M`) is
 filled by a column `DEFAULT gen_opinion_id()`, so every `INSERT INTO users`
 site gets one without code changes, and the migration backfilled existing
@@ -474,8 +482,10 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   `GET /drops/:id/replies` is owner-only.
 - **Composer extras (migration 059, 2026-10-19).** `POST /drops` also takes
   `stickers` (a JSON array, validated by `Stickers` in the route: text, gif,
-  poll, time, hashtag, location, mention, link, graphic; max 20, every field
-  bounded, a GIF is a bundled id never a URL, a link's `href` must be http(s))
+  poll, time, hashtag, location, mention, link, graphic, image; max 20, every
+  field bounded, a GIF or an `image` — the app's bundled sticker pack, added
+  2026-10-21 — is a bundled id never a URL, a link's `href` must be http(s);
+  `graphic` is legacy, kept for installed builds)
   and `repliesOff` (`"true"`), both before the file. Stored as
   `drops.stickers_json` / `drops.replies_off` on every window of a split video.
   Each drop now carries `stickers` (`[]` when none) and `repliesOff`; replies to
@@ -604,7 +614,7 @@ createdb lokips_test
 TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 ```
 
-`vitest.config.ts` injects `NODE_ENV`, test secrets, `WORK_ENABLED=true` and
+`vitest.config.ts` injects `NODE_ENV`, test secrets, `WORK_ENABLED=true`, `OPINIONS_ENABLED=true` and
 `DROPS_ENABLED=true` (so flagged code stays covered whatever `.env` says) before `env.ts` is
 imported.
 

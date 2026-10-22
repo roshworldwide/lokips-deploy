@@ -72,6 +72,12 @@ const EnvSchema = z
     // so a hard delete can wait for product sign-off. ────────────────────────────
     WORK_ENABLED: boolEnv(false),
 
+    // ─── Opinions / L.Topics (removed from Android and web, 2026-10-22). Off
+    // leaves every /opinions route unregistered (404); the opinions, topics,
+    // votes and saves stay in the DB, and users.opinion_id still reaches
+    // selfUser for the shipped iOS app. ─────────────────────────────────────────
+    OPINIONS_ENABLED: boolEnv(false),
+
     // ─── Drops (experimental, 2026-10-17). On by default; DROPS_ENABLED=false
     // leaves every /drops route unregistered (404). ─────────────────────────────
     DROPS_ENABLED: boolEnv(true),

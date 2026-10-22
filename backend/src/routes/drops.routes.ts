@@ -228,8 +228,10 @@ const EventFields = z
  * What the composer places on a drop — the prototype's sticker shapes, flat:
  * position in percent of the frame, then the face. Every field is bounded so a
  * client can't park arbitrary JSON here, and nothing is a free URL that other
- * viewers' apps would fetch: a GIF is the id of one the app bundles, and a
- * link's `href` is only ever shown as its label.
+ * viewers' apps would fetch: a GIF or an `image` (the bundled sticker pack,
+ * 2026-10-21) is the id of one the app bundles, and a link's `href` is only
+ * ever shown as its label. `graphic` is the prototype's drawn set, which the
+ * pack replaced; it stays accepted for builds already installed.
  */
 const Geom = {
   id: z.string().min(1).max(64),
@@ -255,6 +257,7 @@ const Sticker = z.discriminatedUnion('type', [
   z.object({ ...Geom, type: z.literal('link'), href: z.string().max(300).regex(/^https?:\/\//i),
     label: z.string().trim().min(1).max(100) }).strict(),
   z.object({ ...Geom, type: z.literal('graphic'), graphic: z.enum(GRAPHICS) }).strict(),
+  z.object({ ...Geom, type: z.literal('image'), src: z.string().regex(/^[a-z0-9_]{1,40}$/) }).strict(),
 ]);
 const Stickers = z.array(Sticker).max(20);
 

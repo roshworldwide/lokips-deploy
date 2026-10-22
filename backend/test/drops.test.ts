@@ -162,6 +162,7 @@ describe('drops', () => {
   it('keeps the composer stickers and the reply switch with every window of the drop', async () => {
     const stickers = [
       { id: 's1', x: 50, y: 40, scale: 1.2, rotation: -8, type: 'hashtag', tag: 'mumbai' },
+      { id: 's3', x: 20, y: 20, scale: 1, rotation: 0, type: 'image', src: 'bhai_kya_scene_hai' },
       { id: 's2', x: 30, y: 70, scale: 1, rotation: 0, type: 'text', text: 'hi', font: 'signature', color: 'paper',
         align: 'center', ground: 'ink', outline: false, shadow: true, glow: false, motion: 'pop', size: 32 },
     ];
@@ -186,6 +187,9 @@ describe('drops', () => {
     // A GIF is a bundled id, never a URL other viewers' apps would fetch.
     const remote = [{ id: 'g', x: 1, y: 1, scale: 1, rotation: 0, type: 'gif', src: 'https://tracker.example/x.gif', title: 'x' }];
     expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remote) })).statusCode).toBe(400);
+    // Same for a pack sticker.
+    const remoteArt = [{ id: 'i', x: 1, y: 1, scale: 1, rotation: 0, type: 'image', src: 'https://tracker.example/x.png' }];
+    expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remoteArt) })).statusCode).toBe(400);
   });
 
   it('lists who viewed and liked a drop, to its owner only', async () => {

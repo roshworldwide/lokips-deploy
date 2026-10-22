@@ -16,10 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import com.lokips.android.core.common.Haptics
-import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.NewPostAuthor
-import com.lokips.android.data.model.Opinion
-import com.lokips.android.data.model.OpinionTopicRef
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.model.ReplyPermission
@@ -40,10 +37,6 @@ import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.ToastController
 import com.lokips.android.ui.feature.feed.FeedContent
 import com.lokips.android.ui.feature.feed.NewPostsPill
-import com.lokips.android.ui.feature.opinions.ComposeOpinionSheet
-import com.lokips.android.ui.feature.saved.SavedContent
-import com.lokips.android.ui.feature.saved.SavedTab
-import com.lokips.android.ui.feature.saved.SavedViewModel
 import com.lokips.android.ui.feature.search.SearchContent
 import com.lokips.android.ui.feature.search.SearchTab
 import com.lokips.android.ui.feature.search.SearchViewModel
@@ -63,8 +56,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Blank 65 interactions a screenshot can't show: pull-to-refresh, the "N new
- * posts" pill, a clip tile, the Saved opinion rows, and the compose sheet's
- * identity line — driven through the real composables under Robolectric.
+ * posts" pill, a clip tile and the follow list — driven through the real
+ * composables under Robolectric.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -140,49 +133,6 @@ class Blank65InteractionTest {
         compose.onNodeWithText("Clips").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Play clip: Post c2, 12.4K views").onFirst().performClick()
         assertEquals("c2", opened)
-    }
-
-    @Test
-    fun `saved topics and opinions open their thread`() {
-        var topicOpened: String? = null
-        var opinionOpened: Pair<String, String>? = null
-        val ref = OpinionTopicRef("t1", "diwali2026", "L.diwali2026", "Diwali plans")
-        val ui = SavedViewModel.UiState(
-            tab = SavedTab.OPINIONS,
-            savedTopics = listOf(LTopic(id = "t2", slug = "genzvoice", name = "L.genzvoice", description = "Speak freely", createdAt = 1L, creatorHandle = "arjun")),
-            savedOpinions = listOf(
-                Opinion(id = "o1", topicId = "t1", authorOpinionId = "opnionK9J2V6", text = "Kaju katli", avatarSeed = "s", createdAt = 1L, isSaved = true, topic = ref),
-            ),
-        )
-        setContent {
-            SavedContent(
-                ui = ui, onBack = {}, onSelectTab = {}, onOpenPost = {}, onOpenTool = {}, onOpenProfile = {}, onOpenHashtag = {},
-                onOpenLTopic = { topicOpened = it },
-                onOpenOpinion = { slug, id -> opinionOpened = slug to id },
-            )
-        }
-        compose.onNodeWithText("Saved (2)").assertIsDisplayed()
-        // Tap the rows' own text (the merged row's centre can fall in the
-        // creator link's 48dp touch target, which opens the profile instead).
-        compose.onNodeWithText("Speak freely", useUnmergedTree = true).performClick()
-        assertEquals("genzvoice", topicOpened)
-        compose.onNodeWithText("Kaju katli", useUnmergedTree = true).performClick()
-        assertEquals("diwali2026" to "o1", opinionOpened)
-    }
-
-    @Test
-    fun `the compose sheet shows the viewer's opinion ID above the text field`() {
-        val topic = LTopic(id = "t1", slug = "diwali2026", name = "L.diwali2026", description = "Diwali plans", createdAt = 1L)
-        setContent {
-            ComposeOpinionSheet(topic = topic, opinionId = "opnion7X9K2M", posting = false, onDismiss = {}, onPost = { _, _ -> })
-        }
-        // iOS's two lines, merged into one node: "You'll appear as <ID>" over "Anonymous to others, always."
-        val line = compose.onNodeWithText("You'll appear as opnion7X9K2M")
-        line.assertIsDisplayed()
-        compose.onNodeWithText("Anonymous to others, always.").assertIsDisplayed()
-        val lineBottom = line.fetchSemanticsNode().boundsInRoot.bottom
-        val fieldTop = compose.onNodeWithText("What do you think? Speak freely.").fetchSemanticsNode().boundsInRoot.top
-        assert(lineBottom < fieldTop) { "identity line ($lineBottom) should sit above the text field ($fieldTop)" }
     }
 
     private fun user(id: String, name: String, username: String) = User(

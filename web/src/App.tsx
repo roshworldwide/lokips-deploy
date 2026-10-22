@@ -28,7 +28,6 @@ import { isPublicPath, isAuthPath } from "@/lib/publicRoutes";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
-const Opinions = lazy(() => import("@/pages/Opinions"));
 const Profile = lazy(() => import("@/pages/Profile"));
 import { useAuth } from "@/hooks/useAuth";
 
@@ -295,8 +294,9 @@ const App = () => {
                   <Route path={ROUTE_PATHS.HOME} element={<Social />} />
                   <Route path={ROUTE_PATHS.SOCIAL} element={<Social />} />
                   <Route path={ROUTE_PATHS.VIDEOS} element={<ProtectedRoute><Videos /></ProtectedRoute>} />
-                  {/* One page, four screens (home / thread / my-opinions / new-topic) — see pages/Opinions.tsx. */}
-                  <Route path={`${ROUTE_PATHS.OPINIONS}/*`} element={<ProtectedRoute><Opinions /></ProtectedRoute>} />
+                  {/* Opinions was removed from the web app (2026-10-22). Old
+                      links and bookmarks land on the feed rather than the 404. */}
+                  <Route path="/opinions/*" element={<Navigate to={ROUTE_PATHS.HOME} replace />} />
                   <Route path={ROUTE_PATHS.AI_NETWORK} element={<ProtectedRoute><Marketplace /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.MARKETPLACE} element={<Navigate to={ROUTE_PATHS.AI_NETWORK} replace />} />
                   <Route path="/profile" element={<ProtectedRoute reason="see your own profile"><ProfileRedirect /></ProtectedRoute>} />

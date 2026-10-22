@@ -133,8 +133,8 @@ export function SendPostDialog({
   // the search box slid up under the bar; the `<header>` here was itself made
   // `fixed` to the top, out of the layout; and [role="dialog"] ≤640px is
   // pinned to the bottom of the LAYOUT viewport, under the keyboard. So: the
-  // overlay and a box above z-1000, the box sized to the VISUAL viewport (as
-  // Opinions' compose sheet does), and the dialog — `.lk-vv` in index.css
+  // overlay and a box above z-1000, the box sized to the VISUAL viewport, and
+  // the dialog — `.lk-vv` in index.css
   // takes it out of the pin — just fills the box. `.lk-reset` keeps the legacy
   // button padding / focus rules off the buttons.
   //

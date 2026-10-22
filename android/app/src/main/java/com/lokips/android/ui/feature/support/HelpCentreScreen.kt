@@ -57,7 +57,6 @@ private val HELP_CATEGORIES = listOf(
     HelpCategory("account", "👤", "Account & Profile"),
     HelpCategory("feed", "📱", "Feed & Posts"),
     HelpCategory("tools", "🔧", "AI Tools & Publishing"),
-    HelpCategory("opinions", "💬", "Opinions"),
     HelpCategory("messages", "✉️", "Messages"),
     HelpCategory("privacy", "🔒", "Privacy & Safety"),
     HelpCategory("billing", "💰", "Finance & Billing"),
@@ -75,9 +74,9 @@ private data class Faq(val category: String, val question: String, val answer: S
 
 private val ALL_FAQS = listOf(
     // Getting Started
-    Faq("getting-started", "What is Lokips?", "Lokips is a networking and project management platform where you can upload your projects and AI tools to the Web Network, collaborate with others on projects, micro-blog on the social feed, get instant Dev Consultation help, and share anonymous opinions."),
+    Faq("getting-started", "What is Lokips?", "Lokips is a networking and project management platform where you can upload your projects and AI tools to the Web Network, collaborate with others on projects, micro-blog on the social feed, and get instant Dev Consultation help."),
     Faq("getting-started", "How do I create an account?", "Click \"Sign Up\" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you're interested in and following some accounts. Your personalized feed will be ready immediately."),
-    Faq("getting-started", "How do I navigate the platform?", "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Opinions (anonymous opinions on L.Topics), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
+    Faq("getting-started", "How do I navigate the platform?", "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
     Faq("getting-started", "Is Lokips free to use?", "Yes, Lokips is free to use. However, premium subscriptions give you a different experience than basic free users — like better monetisation, earlier monetisation eligibility, increased visibility, and other perks."),
     // Account & Profile
     Faq("account", "How do I edit my profile?", "Go to your Profile page and click \"Edit Profile\". You can change your display name, bio, profile picture, banner image, and other details."),
@@ -106,10 +105,6 @@ private val ALL_FAQS = listOf(
     Faq("tools", "Can someone upload my tool as their own?", "No. Lokips has strict rules on copyrighted content — copied tools uploaded for impression revenue are traced and removed from the network, and the accounts responsible are permanently banned without notice."),
     Faq("tools", "How do I request collaboration on someone's tool or project?", "Go to the tool/project in Web Network or on the user's profile, click \"Request Collaboration\", write a short message about how you can contribute, and send the request. The owner is notified and can accept or reject it."),
     Faq("tools", "Can I collaborate on private projects?", "Yes. If a project is uploaded as private, only approved followers can request access, and they can collaborate once the owner approves."),
-    // Opinions
-    Faq("opinions", "What are Opinions and L.Topics?", "An L.Topic is a question or subject anyone can start from Opinions. Others answer it with opinions, which are anonymous. L.Topics you create are shown on your profile; your opinions are not."),
-    Faq("opinions", "What is my Opinion ID?", "Every account gets an Opinion ID like opinion7X9K2M. Your opinions are shown under it instead of your name. You can see yours on My Opinions and whenever you write an opinion."),
-    Faq("opinions", "Where can I see my opinions?", "Open Opinions and switch to the \"My opinions\" tab. It is the only place your opinions are listed together, and only you can see it."),
     // Messages
     Faq("messages", "How do I send a direct message?", "Go to Messages from the sidebar. Click the \"+\" button, search for a user, and start chatting. You can also start a DM from someone's profile page."),
     Faq("messages", "Can I send images and files in messages?", "Yes! Click the \"+\" button in the chat input to attach photos, videos, documents, or share your location."),
