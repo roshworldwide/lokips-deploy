@@ -43,6 +43,8 @@ enum NotificationType: String, Codable, Sendable {
     case toolVersionRejected = "tool_version_rejected"
     case resumeParseFailed = "resume_parse_failed"
     case subscriptionCancelled = "subscription_cancelled"
+    /// Someone's Mention sticker named you in their drop (sent from Android's composer).
+    case dropMention = "drop_mention"
 
     // ── Transient: delivered as a push, never kept in the in-app list ───────
     /// Marketing / lifecycle campaigns (all 32 share this one type).
@@ -78,7 +80,7 @@ enum NotificationType: String, Codable, Sendable {
              .like, .repost, .reply, .message,
              .collaborationRequest, .collaborationAccepted, .collaborationInvite,
              .toolLike, .toolVersion, .toolVersionApproved, .toolVersionRejected,
-             .resumeParseFailed, .subscriptionCancelled:
+             .resumeParseFailed, .subscriptionCancelled, .dropMention:
             return true
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             return false

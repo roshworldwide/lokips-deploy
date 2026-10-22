@@ -16,7 +16,7 @@ import XCTest
 /// text size (screenshots then carry an `xxxl-` prefix).
 @MainActor
 final class NavBarVerifyTour: XCTestCase {
-    private let barIds = ["lower-nav-home", "lower-nav-search", "lower-nav-videos", "lower-nav-messages", "lower-nav-profile"]
+    private let barIds = ["lower-nav-home", "lower-nav-videos", "lower-nav-drops", "lower-nav-messages", "lower-nav-profile"]
     private let identifier = "navtester"
     private let password = "NavTest#2026x"
     private var app = XCUIApplication()
@@ -244,10 +244,17 @@ final class NavBarVerifyTour: XCTestCase {
         let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'lower-nav-'"))
         XCTAssertEqual(items.count, 5, "the bar must have exactly five items")
         let xs = barIds.map { bar($0).frame.midX }
-        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Search, Videos, Messages, Profile left to right")
+        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Videos, Drops, Messages, Profile left to right")
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Search", "Videos", "Messages", "Profile"])
+                       ["Home", "Videos", "Drops", "Messages", "Profile"])
         XCTAssertFalse(app.buttons["lower-nav-opinions"].firstMatch.exists, "the bar still has Opinions")
+        // Videos keeps the app's own play-circle icon (as in the sidebar and Search).
+        XCTAssertTrue(bar("lower-nav-videos").images["NavVideos"].exists, "the bar's Videos icon isn't the NavVideos play circle")
+        // Drops: the feature's own icon, in the very middle of the bar.
+        XCTAssertTrue(bar("lower-nav-drops").images["NavDrops"].exists, "the bar's Drops icon isn't NavDrops")
+        let window0 = app.windows.firstMatch.frame
+        XCTAssertEqual(bar("lower-nav-drops").frame.midX, window0.midX, accuracy: 2, "Drops isn't in the middle of the bar")
+        XCTAssertFalse(app.buttons["lower-nav-search"].firstMatch.exists, "Search is still in the bar")
         // (a) every bar button is a full-size touch target.
         for id in barIds {
             let frame = bar(id).frame
@@ -469,14 +476,14 @@ final class NavBarVerifyTour: XCTestCase {
         assertCurrent("lower-nav-home", on: "Social")
         shot("07c-social-from-inbox-home")
 
-        // 07b — the bar's Search and Profile (back with Opinions gone).
-        bar("lower-nav-search").tap()
+        // 07b — the bar's Profile (back with Opinions gone); Search is the header's.
+        app.buttons["feed-header-search"].firstMatch.tap()
         XCTAssertTrue(app.textFields["Search for people, topics, or AI tools..."].firstMatch.waitForExistence(timeout: 8),
-                      "the bar's Search didn't open Search")
-        assertBarHidden("Search from the bar")
-        shot("07d-search-from-bar")
+                      "the header's Search didn't open Search")
+        assertBarHidden("Search from the header")
+        shot("07d-search-from-header")
         backToSocial()
-        assertBarShown("Social after the bar's Search")
+        assertBarShown("Social after Search")
         bar("lower-nav-profile").tap()
         let ownHandle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@\(identifier)")).firstMatch
         XCTAssertTrue(ownHandle.waitForExistence(timeout: 10), "the bar's Profile didn't open your own profile")
@@ -570,6 +577,7 @@ final class NavBarVerifyTour: XCTestCase {
         let opinionsish = NSPredicate(format: "label CONTAINS[c] 'opinion' OR label CONTAINS 'L.Topic'")
         XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["lower-nav-opinions"].firstMatch.exists, "the bar has Opinions")
+        XCTAssertTrue(bar("lower-nav-videos").images["NavVideos"].exists, "the bar's Videos icon isn't the NavVideos play circle")
         XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "an Opinions button on Social")
         shot("noop-01-social")
 
@@ -609,7 +617,7 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "inbox didn't open")
         sleep(1)
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Search", "Videos", "Messages", "Profile"], "the inbox's bar")
+                       ["Home", "Videos", "Drops", "Messages", "Profile"], "the inbox's bar")
         assertCurrent("lower-nav-messages", on: "the inbox")
         XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "an Opinions button on the inbox")
         shot("noop-05-inbox")

@@ -55,6 +55,7 @@ extension LokipsNotification {
             return "We couldn't read your resume — try uploading it again"
         case .subscriptionCancelled:
             return "Your subscription has been cancelled"
+        case .dropMention:      return "\(actor) mentioned you in their drop"
         // Push-only. Filtered out of the list by `persistsInApp`, so these
         // strings are a fallback that should never reach the screen.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
@@ -76,7 +77,7 @@ extension LokipsNotification {
         case .toolVersion, .toolVersionApproved, .toolVersionRejected:
             return payload?.toolName
         case .follow, .followRequest, .followAccepted,
-             .resumeParseFailed, .subscriptionCancelled,
+             .resumeParseFailed, .subscriptionCancelled, .dropMention,
              .campaign, .postLowReach, .collabPending, .videoFollowDispatched,
              .unknown:
             return nil
@@ -99,6 +100,7 @@ extension LokipsNotification {
         case .toolVersionRejected:     return "exclamationmark.triangle.fill"
         case .resumeParseFailed:       return "doc.badge.exclamationmark"
         case .subscriptionCancelled:   return "creditcard.fill"
+        case .dropMention:             return "drop.fill"
         case .campaign, .postLowReach,
              .collabPending,
              .videoFollowDispatched,

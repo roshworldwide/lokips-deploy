@@ -122,6 +122,73 @@ actor HTTPClient {
         }
     }
 
+    /// A multipart POST with text `fields` first (servers that validate them
+    /// before storing the bytes read them ahead of the file, as /drops does)
+    /// and the file streamed from disk: a 200 MB video is never held in memory.
+    func uploadMultipartFile<T: Decodable>(
+        path: String,
+        fields: [(String, String)],
+        fileField: String,
+        fileURL: URL,
+        filename: String,
+        mime: String,
+        as type: T.Type
+    ) async throws -> T {
+        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 600
+        let sentToken = await tokenStore.read()
+        if let sentToken {
+            req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization")
+        }
+        let boundary = "Lokips-\(UUID().uuidString)"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let bodyURL = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: bodyURL) }
+
+        do {
+            // Off this actor: copying a large file mustn't hold up other requests.
+            try await Task.detached(priority: .userInitiated) {
+                try Self.writeMultipartBody(
+                    to: bodyURL, boundary: boundary, fields: fields, fileField: fileField,
+                    fileURL: fileURL, filename: filename, mime: mime
+                )
+            }.value
+            let (data, response) = try await session.upload(for: req, fromFile: bodyURL)
+            Self.noteMaintenanceIfNeeded(data: data, response: response)
+            return try await decode(T.self, from: data, response: response, sentToken: sentToken)
+        } catch {
+            let apiError = (error as? URLError).map(APIError.network) ?? error
+            await Self.reportAPIError(path: path, apiError)
+            throw apiError
+        }
+    }
+
+    nonisolated static func writeMultipartBody(
+        to bodyURL: URL, boundary: String, fields: [(String, String)], fileField: String,
+        fileURL: URL, filename: String, mime: String
+    ) throws {
+        func clean(_ s: String) -> String {
+            s.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "'")
+                .replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "\n", with: " ")
+        }
+        FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
+        let out = try FileHandle(forWritingTo: bodyURL)
+        defer { try? out.close() }
+        func write(_ s: String) throws { try out.write(contentsOf: Data(s.utf8)) }
+        for (name, value) in fields {
+            try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(clean(name))\"\r\n\r\n\(value)\r\n")
+        }
+        try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(clean(fileField))\"; filename=\"\(clean(filename))\"\r\n")
+        try write("Content-Type: \(mime)\r\n\r\n")
+        let input = try FileHandle(forReadingFrom: fileURL)
+        defer { try? input.close() }
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try out.write(contentsOf: chunk)
+        }
+        try write("\r\n--\(boundary)--\r\n")
+    }
+
     /// The answer, and the session token the request went with (nil: none).
     private func perform(_ endpoint: Endpoint) async throws -> (Data, URLResponse, String?) {
         guard var components = URLComponents(

@@ -20,6 +20,15 @@ struct MainTabView: View {
     // reason: a card or reply row that owned it took it along when rebuilt.
     @State private var replyPresenter = ReplyComposerPresenter.shared
 
+    // Drops (handed off in Drops/Lokips_Drops_iOS), the lower nav bar's middle
+    // item. It lies over the tabs rather than being a sixth TabView tab: on
+    // iPhone a sixth tab sends the fifth and sixth into UIKit's "More"
+    // controller, which put a second navigation bar on Activity and Profile.
+    // One store per account: RootView's `.id(user.id)` makes a new MainTabView,
+    // so one account's drops, rings and uploads never show under another.
+    @State private var dropsShown = false
+    @State private var dropsStore: DropsStore?
+
     // The system tab bar stays hidden app-wide; the Social landing page draws
     // its own LowerNavBar (Home opens this drawer), and every other screen
     // navigates through the drawer.
@@ -30,7 +39,15 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            tabShell
+            ZStack {
+                tabShell
+                if dropsShown, let store = dropsStore {
+                    // Modal for VoiceOver, like the drawer: the feed's bar and
+                    // compose button are still under it.
+                    DropsFeatureView(store: store, bottomBar: AnyView(dropsLowerNavBar), onOpenProfile: openProfileFromDrops)
+                        .accessibilityAddTraits(.isModal)
+                }
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 25)
                     .onEnded { v in
@@ -65,6 +82,24 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in open(url) }
+        // A drop keeps uploading after its composer closes: the banner shows
+        // on any screen until it's up.
+        .overlay(alignment: .top) {
+            if let label = dropsStore?.uploadingLabel {
+                HStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text(label).font(LokipsFont.sans(13, .semibold))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(Color(dropsHex: DropsPalette.ink), in: Capsule())
+                .foregroundStyle(.white)
+                .padding(.top, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("drops-upload-banner")
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: dropsStore?.uploadingLabel)
         .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
             SendPostView(request: request)
                 .onAppear { sendPresenter.didShow(request) }
@@ -81,6 +116,7 @@ struct MainTabView: View {
         }
         AnalyticsLaunch.note(.deep_link)
         closeDrawer()
+        dropsShown = false
         selection = .profile
         profilePath = NavigationPath()
         switch link {
@@ -97,10 +133,11 @@ struct MainTabView: View {
                 unreadNotifications: notificationStore.unreadCount,
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
-                openSearch: { selection = .search },
+                openDrops: showDrops,
                 openMessages: { selection = .messages },
                 openProfile: openOwnProfile,
                 behindDrawer: drawerOpen,
+                covered: dropsShown,
                 path: $homePath
             )
             .toolbar(tabBarVisibility, for: .tabBar)
@@ -112,7 +149,7 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
-            InboxView(openHome: goHome, openSearch: { selection = .search }, openProfile: openOwnProfile)
+            InboxView(openHome: goHome, openDrops: showDrops, openProfile: openOwnProfile)
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Messages", systemImage: "envelope.fill") }
                 .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
@@ -134,10 +171,16 @@ struct MainTabView: View {
             routeFromPush(payload)
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
+            dropsShown = false
             selection = .messages
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
+            dropsShown = false
             selection = .search
+        }
+        // A drop mention, from the Notifications list.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrops)) { _ in
+            showDrops()
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
             withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
@@ -148,19 +191,66 @@ struct MainTabView: View {
         withAnimation(.snappy(duration: 0.2)) { drawerOpen = false }
     }
 
-    // MARK: Lower nav bar (on Social and, since Blank 70, the inbox)
+    // MARK: Lower nav bar (on Social, the inbox and Drops)
 
-    /// Home from the inbox: the Social landing page itself, where the bar's
-    /// Home opens the drawer.
+    /// Home from the inbox or Drops: the Social landing page itself, where the
+    /// bar's Home opens the drawer.
     private func goHome() {
+        dropsShown = false
         homePath = NavigationPath()
         selection = .social
     }
 
     /// The bar's Profile: your own profile, from its top.
     private func openOwnProfile() {
+        dropsShown = false
         profilePath = NavigationPath()
         selection = .profile
+    }
+
+    /// The bar's middle item. The store is made on first use, for the account
+    /// signed in now; the screen refreshes itself each time it shows.
+    private func showDrops() {
+        if dropsStore == nil, let me = authStore.user?.id {
+            dropsStore = DropsStore(meId: me, repository: LokipsDropsRepository())
+        }
+        guard dropsStore != nil else { return }
+        closeDrawer()
+        dropsShown = true
+    }
+
+    /// The bar under Drops, Drops current. Videos opens on Social's stack, as
+    /// from the Social page, so Back leads home.
+    private var dropsLowerNavBar: LowerNavBar {
+        LowerNavBar(
+            page: .drops,
+            unreadMessages: inboxStore.totalUnread,
+            openHome: goHome,
+            openVideos: {
+                goHome()
+                homePath.append(MoreRoute.videos)
+            },
+            // The page you're on: fetch the latest.
+            openDrops: { Task { await dropsStore?.refresh() } },
+            openMessages: {
+                dropsShown = false
+                selection = .messages
+            },
+            openProfile: openOwnProfile
+        )
+    }
+
+    /// "by @handle" in the drop viewer: that person's Lokips profile, on
+    /// Social's stack, once the viewer has slid away.
+    private func openProfileFromDrops(_ userId: String) {
+        guard let handle = dropsStore?.handle(forUserId: userId) else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            dropsShown = false
+            selection = .social
+            homePath = NavigationPath()
+            homePath.append(FeedTabView.Route.profile(handle))
+        }
     }
 
     private func handleDrawer(_ action: DrawerAction) {
@@ -172,8 +262,10 @@ struct MainTabView: View {
             // not on whatever was pushed there.
             if tab == .social { homePath = NavigationPath() }
             if tab == .profile { profilePath = NavigationPath() }
+            dropsShown = false
             selection = tab
         case .more(let route):
+            dropsShown = false
             selection = .social
             homePath = NavigationPath()
             homePath.append(route)
@@ -241,6 +333,7 @@ struct MainTabView: View {
     }
 
     private func routeFromPush(_ payload: LokipsPushPayload) {
+        dropsShown = false
         switch payload.type {
         case .message:
             selection = .messages
@@ -262,6 +355,9 @@ struct MainTabView: View {
         // Opening the app on the feed is the honest landing.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
             selection = .social
+        // Someone mentioned you in their drop: Drops, where their ring is.
+        case .dropMention:
+            showDrops()
         }
     }
 }
@@ -269,6 +365,7 @@ struct MainTabView: View {
 extension Notification.Name {
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
     static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
+    static let lokipsOpenDrops = Notification.Name("LokipsOpenDrops")
 }
 
 #Preview {
