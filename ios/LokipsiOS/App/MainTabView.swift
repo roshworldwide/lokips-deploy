@@ -124,8 +124,8 @@ struct MainTabView: View {
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
                 openDrops: showDrops,
+                openSearch: openSearch,
                 openMessages: { selection = .messages },
-                openProfile: openOwnProfile,
                 behindDrawer: drawerOpen,
                 covered: dropsShown,
                 path: $homePath
@@ -139,7 +139,7 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
-            InboxView(openHome: goHome, openDrops: showDrops, openProfile: openOwnProfile)
+            InboxView(openHome: goHome, openDrops: showDrops, openSearch: openSearch)
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Messages", systemImage: "envelope.fill") }
                 .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
@@ -191,11 +191,11 @@ struct MainTabView: View {
         selection = .social
     }
 
-    /// The bar's Profile: your own profile, from its top.
-    private func openOwnProfile() {
+    /// The bar's Search: the Search page, as from the feed header's
+    /// magnifying glass.
+    private func openSearch() {
         dropsShown = false
-        profilePath = NavigationPath()
-        selection = .profile
+        selection = .search
     }
 
     /// The bar's middle item.
@@ -205,24 +205,24 @@ struct MainTabView: View {
         dropsShown = true
     }
 
-    /// The bar under Drops, Drops current. Videos opens on Social's stack, as
+    /// The bar under Drops, Drops current. Clips opens on Social's stack, as
     /// from the Social page, so Back leads home.
     private var dropsLowerNavBar: LowerNavBar {
         LowerNavBar(
             page: .drops,
             unreadMessages: inboxStore.totalUnread,
             openHome: goHome,
-            openVideos: {
+            openClips: {
                 goHome()
                 homePath.append(MoreRoute.videos)
             },
             // The page you're on: a fresh DropsFeature loads the latest.
             openDrops: { dropsReload = UUID() },
+            openSearch: openSearch,
             openMessages: {
                 dropsShown = false
                 selection = .messages
-            },
-            openProfile: openOwnProfile
+            }
         )
     }
 

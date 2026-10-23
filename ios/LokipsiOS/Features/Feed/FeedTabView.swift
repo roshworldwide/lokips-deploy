@@ -10,8 +10,8 @@ struct FeedTabView: View {
     var openNotifications: () -> Void = {}
     var unreadMessages: Int = 0
     var openDrops: () -> Void = {}
+    var openSearch: () -> Void = {}
     var openMessages: () -> Void = {}
-    var openProfile: () -> Void = {}
     /// The drawer is open over this page: the feed leaves the accessibility
     /// tree (set here, inside the NavigationStack — the modifier doesn't cross
     /// into a hosted tab). VoiceOver focus is kept inside the drawer by its
@@ -55,10 +55,10 @@ struct FeedTabView: View {
                     page: .home,
                     unreadMessages: unreadMessages,
                     openHome: openDrawer,
-                    openVideos: { path.append(MoreRoute.videos) },
+                    openClips: { path.append(MoreRoute.videos) },
                     openDrops: openDrops,
-                    openMessages: openMessages,
-                    openProfile: openProfile
+                    openSearch: openSearch,
+                    openMessages: openMessages
                 )
             }
             .accessibilityHidden(behindDrawer || covered)

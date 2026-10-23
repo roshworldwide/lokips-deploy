@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import LokipsiOS
 
-/// The lower nav bar (LowerNavBar): Home · Videos · Drops · Messages · Profile,
+/// The lower nav bar (LowerNavBar): Home · Clips · Drops · Search · Messages,
 /// Drops in the middle with its own icon (2026-10-22).
 /// The drawer's Clips row and Search's Clips tab still draw the NavVideos
 /// asset, tinted like the text beside them, so it must ship as a template.
@@ -35,8 +35,8 @@ final class LowerNavBarTests: XCTestCase {
             ("badge", .home, .light, 3), ("inbox", .messages, .light, 0), ("drops", .drops, .light, 0),
         ]
         for (name, page, scheme, unread) in variants {
-            let bar = LowerNavBar(page: page, unreadMessages: unread, openHome: {}, openVideos: {},
-                                  openDrops: {}, openMessages: {}, openProfile: {})
+            let bar = LowerNavBar(page: page, unreadMessages: unread, openHome: {}, openClips: {},
+                                  openDrops: {}, openSearch: {}, openMessages: {})
                 .frame(width: 428)
                 .environment(\.colorScheme, scheme)
             let renderer = ImageRenderer(content: bar)

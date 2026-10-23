@@ -2,19 +2,18 @@ import SwiftUI
 
 /// The bottom navigation on the Social landing page, the Messages inbox and
 /// Drops — the root screens its items lead to. Each mounts it on its stack's
-/// root, so pushing anything (a chat, a post, a profile, Videos) replaces it.
-/// Home · Videos · Drops · Messages · Profile, Drops in the middle, the page
-/// you're on (`page`) current. On Social, Home is the page you're on, so
-/// tapping it opens the sidebar instead. Search is the feed header's
-/// magnifying glass (it left the bar for Drops, 2026-10-22, the user's choice).
+/// root, so pushing anything (a chat, a post, a profile, Clips) replaces it.
+/// Home · Clips · Drops · Search · Messages (the user's order, 2026-10-23),
+/// Drops in the middle, the page you're on (`page`) current. On Social, Home
+/// is the page you're on, so tapping it opens the sidebar instead. Your
+/// profile is in the sidebar.
 ///
 /// The bar from before Opinions (2026-09-30), restored when Opinions was
 /// taken out of the app (2026-10-22): system icons, the app's font, the
-/// current item in ink and the others muted. Videos keeps the app's NavVideos
-/// play circle; Drops is the feature's own drop-in-a-ring icon (NavDrops).
+/// current item in ink and the others muted. Clips is the app's NavVideos
+/// play circle, as on the sidebar's Clips row; Drops is the feature's own
+/// drop-in-a-ring icon (NavDrops).
 struct LowerNavBar: View {
-    @Environment(\.authStore) private var authStore
-
     /// The root screens that show the bar.
     enum Page { case home, drops, messages }
 
@@ -22,22 +21,21 @@ struct LowerNavBar: View {
     var unreadMessages: Int = 0
     /// Home: the sidebar on Social, Social everywhere else.
     var openHome: () -> Void
-    var openVideos: () -> Void
+    var openClips: () -> Void
     var openDrops: () -> Void
+    var openSearch: () -> Void
     var openMessages: () -> Void
-    var openProfile: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             item("Home", systemImage: "house.fill", active: page == .home,
                  hint: page == .home ? "Opens the menu" : nil, id: "lower-nav-home", action: openHome)
-            // The app's own Videos icon (the play circle the sidebar's Clips
-            // row and Search's Clips tab use), kept when this bar came back.
-            item("Videos", asset: "NavVideos", id: "lower-nav-videos", action: openVideos)
+            // Still "lower-nav-videos" for the UI tests: it opens the Videos page.
+            item("Clips", asset: "NavVideos", id: "lower-nav-videos", action: openClips)
             item("Drops", asset: "NavDrops", active: page == .drops, id: "lower-nav-drops", action: openDrops)
+            item("Search", systemImage: "magnifyingglass", id: "lower-nav-search", action: openSearch)
             item("Messages", systemImage: "envelope", active: page == .messages, badge: unreadMessages,
                  id: "lower-nav-messages", action: openMessages)
-            profileItem
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
@@ -94,19 +92,6 @@ struct LowerNavBar: View {
             Image(systemName: systemImage)
                 .font(.system(size: 21, weight: active ? .semibold : .regular))
         }
-    }
-
-    private var profileItem: some View {
-        Button(action: openProfile) {
-            label("Profile", active: false) {
-                UserAvatar(name: authStore.user?.name ?? "", imageURL: authStore.user?.avatar, size: 24)
-                    .frame(height: 26)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Profile")
-        .accessibilityShowsLargeContentViewer()
-        .accessibilityIdentifier("lower-nav-profile")
     }
 
     private func label(_ title: String, active: Bool, @ViewBuilder icon: () -> some View) -> some View {

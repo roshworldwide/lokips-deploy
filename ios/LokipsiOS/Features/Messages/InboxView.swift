@@ -4,11 +4,11 @@ struct InboxView: View {
     @Environment(\.inboxStore) private var inboxStore
     @Environment(\.authStore) private var authStore
 
-    /// The lower nav bar's Home, Drops and Profile (Blank 70: the bar shows
+    /// The lower nav bar's Home, Drops and Search (Blank 70: the bar shows
     /// under the conversation list too), from MainTabView.
     var openHome: () -> Void = {}
     var openDrops: () -> Void = {}
-    var openProfile: () -> Void = {}
+    var openSearch: () -> Void = {}
 
     @State private var path = NavigationPath()
     @State private var showNewMessage = false
@@ -32,9 +32,9 @@ struct InboxView: View {
                     InboxLowerNavBar(
                         unreadMessages: inboxStore.totalUnread,
                         openHome: openHome,
-                        openVideos: { path.append(MoreRoute.videos) },
+                        openClips: { path.append(MoreRoute.videos) },
                         openDrops: openDrops,
-                        openProfile: openProfile,
+                        openSearch: openSearch,
                         refresh: { Task { await inboxStore.refresh() } }
                     )
                 }
@@ -206,9 +206,9 @@ private struct InboxLowerNavBar: View {
 
     var unreadMessages: Int
     var openHome: () -> Void
-    var openVideos: () -> Void
+    var openClips: () -> Void
     var openDrops: () -> Void
-    var openProfile: () -> Void
+    var openSearch: () -> Void
     var refresh: () -> Void
 
     var body: some View {
@@ -217,11 +217,11 @@ private struct InboxLowerNavBar: View {
                 page: .messages,
                 unreadMessages: unreadMessages,
                 openHome: openHome,
-                openVideos: openVideos,
+                openClips: openClips,
                 openDrops: openDrops,
+                openSearch: openSearch,
                 // The page you're on: fetch the latest.
-                openMessages: refresh,
-                openProfile: openProfile
+                openMessages: refresh
             )
         }
     }

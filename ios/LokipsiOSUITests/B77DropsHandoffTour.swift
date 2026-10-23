@@ -311,5 +311,11 @@ final class B77DropsHandoffTour: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.staticTexts["drop your moments"].firstMatch.exists, "Home didn't leave Drops")
         XCTAssertTrue(barItem("lower-nav-home").isSelected)
+        barItem("lower-nav-drops").tap()
+        XCTAssertTrue(app.staticTexts["drop your moments"].firstMatch.waitForExistence(timeout: 8))
+        barItem("lower-nav-search").tap()
+        XCTAssertTrue(app.textFields["Search for people, topics, or AI tools..."].firstMatch.waitForExistence(timeout: 8),
+                      "Search didn't open from Drops")
+        XCTAssertFalse(app.staticTexts["drop your moments"].firstMatch.exists, "Search didn't leave Drops")
     }
 }
