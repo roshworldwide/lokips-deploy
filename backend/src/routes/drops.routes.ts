@@ -76,6 +76,19 @@ export function splitSegments(durationSec: number | null): { start: number; end:
   return out;
 }
 
+/** The longest a photo stays up: the composers offer 15, 30, 45 or 60 seconds. */
+export const DROP_PHOTO_MAX_SEC = 60;
+
+/**
+ * A photo is one window from 0 to how long it stays up, sent as `duration`
+ * (iOS, 2026-10-23). Without one it is 0–0, and each client shows its own
+ * default, as before.
+ */
+export function photoWindow(durationSec: number | null): { start: number; end: number } {
+  if (!durationSec || !Number.isFinite(durationSec) || durationSec <= 0) return { start: 0, end: 0 };
+  return { start: 0, end: Math.min(Math.round(durationSec), DROP_PHOTO_MAX_SEC) };
+}
+
 /** A multipart text field sent before the file part, else undefined. */
 function field(fields: unknown, key: string): string | undefined {
   const part = (fields as Record<string, { value?: unknown } | undefined> | undefined)?.[key];
@@ -405,10 +418,10 @@ const routes: FastifyPluginAsync = async (app) => {
       const upload = await storeMedia(file, DROP_MAX_BYTES);
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
-      // length degrades to "one window, play to the end".
+      // length degrades to "one window, play to the end" (a photo: 0–0).
       const d = Number(field(file.fields, 'duration'));
       const duration = Number.isFinite(d) && d > 0 ? Math.min(d, 86_400) : null;
-      const windows = upload.kind === 'video' ? splitSegments(duration) : [{ start: 0, end: 0 }];
+      const windows = upload.kind === 'video' ? splitSegments(duration) : [photoWindow(duration)];
 
       const now = Date.now();
       const expiresAt = event ? event.expires_at : now + DROP_TTL_MS;

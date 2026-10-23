@@ -59,6 +59,20 @@ describe('drops', () => {
     expect(splitSegments(null)).toEqual([{ start: 0, end: 59 }]);
   });
 
+  it('keeps how long a photo stays up, 0–0 when the client sends no length', async () => {
+    const c = await signup(app); // its own drops, so the other cases' "mine" lists stay theirs
+    const window = async (fields?: Record<string, string>) => {
+      const res = await upload('/drops', c, 'p.jpg', JPEG, fields);
+      expect(res.statusCode).toBe(201);
+      const [drop] = res.json().drops;
+      return [drop.startSec, drop.endSec];
+    };
+    expect(await window({ duration: '30' })).toEqual([0, 30]);
+    expect(await window({ duration: '600' })).toEqual([0, 60]);
+    expect(await window()).toEqual([0, 0]);
+    expect(await window({ duration: 'soon' })).toEqual([0, 0]);
+  });
+
   it('shows a drop to followers with a ring that turns seen, counts only to the owner', async () => {
     const posted = await upload('/drops', a, 'p.jpg', JPEG);
     expect(posted.statusCode).toBe(201);
