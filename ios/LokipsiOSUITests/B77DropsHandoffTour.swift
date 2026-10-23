@@ -135,8 +135,8 @@ final class B77DropsHandoffTour: XCTestCase {
         shot("b77-01-home")
     }
 
-    /// Photos must not flash past: the server keeps a photo as 0–0, which the
-    /// API file plays for 15 s. Then the heart, the reply field and the X.
+    /// The drop fits the screen and a photo stays up; the heart, the reply
+    /// field and the X take their taps, and the like and reply reach Priya.
     func test_b77_2_viewer() async throws {
         try await launchSignedIn()
         openDrops()
@@ -144,70 +144,64 @@ final class B77DropsHandoffTour: XCTestCase {
         let field = app.textFields["Reply to Priya Sharma"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8), "Priya's drop didn't open")
         shot("b77-02-viewer")
-        sleep(4)
-        XCTAssertTrue(field.exists, "Priya's photo didn't stay up (photos play 15 s)")
-        note("after 4 s still on Priya's drop: \(field.exists)")
+        let name = app.staticTexts["Priya Sharma"].firstMatch
+        XCTAssertGreaterThanOrEqual(name.frame.minX, 0, "the name runs off the left edge")
+        XCTAssertLessThanOrEqual(field.frame.maxX, window.maxX, "the reply field runs off the right edge")
+        sleep(3)
+        XCTAssertTrue(field.exists, "Priya's photo didn't stay up")
 
-        let before = try await mine("priyasharma").drops.map { $0["id"] as? String ?? "" }
-        let heart = app.buttons["Love"].firstMatch.exists ? app.buttons["Love"].firstMatch : app.buttons["heart"].firstMatch
-        note("heart button found: \(heart.exists) label=\(heart.exists ? heart.label : "-")")
-        if heart.exists { heart.tap(); sleep(1) }
-        field.tap()
+        let heart = app.buttons["Love"].firstMatch
+        XCTAssertTrue(heart.exists, "no heart on Priya's drop")
+        heart.tap()
         sleep(1)
-        let typing = app.keyboards.firstMatch.exists
-        note("reply field took the tap (keyboard up): \(typing)")
-        if typing {
-            field.typeText("Hello from the handoff tour")
-            let send = app.buttons["Send"].firstMatch
-            if send.exists { send.tap() } else { app.buttons["paperplane.fill"].firstMatch.tap() }
-            sleep(2)
-        }
-        shot("b77-03-after-like-reply")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the reply field didn't take the tap")
+        let text = "Hello from the handoff tour"
+        field.typeText(text)
+        shot("b77-03-replying")
+        let send = app.buttons["Send"].firstMatch.exists ? app.buttons["Send"].firstMatch : app.buttons["paperplane.fill"].firstMatch
+        send.tap()
+        sleep(2)
 
         let priya = try await mine("priyasharma")
         let likes = priya.drops.reduce(0) { $0 + (($1["likeCount"] as? Int) ?? 0) }
         var replies: [String] = []
-        for id in before {
+        for drop in priya.drops {
+            guard let id = drop["id"] as? String else { continue }
             replies += (try await api("/drops/\(id)/replies", token: priya.token)["replies"] as? [[String: Any]] ?? [])
                 .compactMap { $0["text"] as? String }
         }
         note("server: Priya's likes=\(likes) replies=\(replies)")
+        XCTAssertEqual(likes, 1, "the like didn't reach Priya")
+        XCTAssertTrue(replies.contains(text), "the reply didn't reach Priya")
 
-        // Priya's third drop is a 4-second video: does it play?
-        if !app.buttons["+ Drop"].firstMatch.exists, app.textFields["Reply to Priya Sharma"].firstMatch.exists {
-            let a = XCUIScreen.main.screenshot().pngRepresentation
-            sleep(2)
-            let b = XCUIScreen.main.screenshot().pngRepresentation
-            note("on screen now changes over 2 s (video playing?): \(a != b)")
-            shot("b77-03b-viewer-later")
-        }
         let close = app.buttons["Close"].firstMatch.exists ? app.buttons["Close"].firstMatch : app.buttons["xmark"].firstMatch
-        if close.exists { close.tap(); sleep(1) }
-        let closed = app.buttons["+ Drop"].firstMatch.waitForExistence(timeout: 3)
-        note("X closed the viewer: \(closed)")
-        if !closed {
-            app.swipeDown(velocity: .fast)
-            note("swipe down closed it: \(app.buttons["+ Drop"].firstMatch.waitForExistence(timeout: 3))")
-        }
+        close.tap()
+        XCTAssertTrue(app.buttons["+ Drop"].firstMatch.waitForExistence(timeout: 4), "the X didn't close the drop")
     }
 
     /// Priya's third drop is a 4-second video (tapping the right of a drop
-    /// moves on): does it play?
+    /// moves on): it plays, then the viewer moves past it.
     func test_b77_5_video() async throws {
         try await launchSignedIn()
         openDrops()
         app.buttons["Priya Sharma"].firstMatch.tap()
         XCTAssertTrue(app.textFields["Reply to Priya Sharma"].firstMatch.waitForExistence(timeout: 8))
         let right = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
-        right.tap(); sleep(1); right.tap(); sleep(2)
-        let a = XCUIScreen.main.screenshot().pngRepresentation
+        right.tap(); sleep(1); right.tap(); sleep(1)
+        // The picture only (the header swaps its time and @handle every 2 s).
+        func picture() -> Data? {
+            guard let cg = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+            let r = CGRect(x: 0, y: CGFloat(cg.height) * 0.25, width: CGFloat(cg.width), height: CGFloat(cg.height) * 0.4)
+            return cg.cropping(to: r).flatMap { UIImage(cgImage: $0).pngData() }
+        }
+        let a = picture()
         shot("b77-12-video-a")
-        sleep(2)
-        let b = XCUIScreen.main.screenshot().pngRepresentation
+        sleep(1)
+        let b = picture()
         shot("b77-13-video-b")
-        note("video drop on screen changes over 2 s (playing): \(a != b)")
-        sleep(6)
-        note("after 8 s on the video the viewer is still open: \(app.textFields["Reply to Priya Sharma"].firstMatch.exists)")
+        XCTAssertNotEqual(a, b, "the video isn't playing")
+        XCTAssertTrue(app.buttons["+ Drop"].firstMatch.waitForExistence(timeout: 8), "the viewer didn't move past the video when it ended")
     }
 
     /// "by @handle" on a drop opens that person's Lokips profile.
@@ -218,8 +212,8 @@ final class B77DropsHandoffTour: XCTestCase {
         let by = app.buttons["by @arjunmehta"].firstMatch
         XCTAssertTrue(by.waitForExistence(timeout: 6), "the header never showed by @arjunmehta")
         by.tap()
-        let opened = app.staticTexts["@arjunmehta"].firstMatch.waitForExistence(timeout: 8)
-        note("by @arjunmehta opened the profile: \(opened)")
+        XCTAssertTrue(app.staticTexts["@arjunmehta"].firstMatch.waitForExistence(timeout: 8), "by @arjunmehta didn't open the profile")
+        XCTAssertFalse(app.staticTexts["drop your moments"].firstMatch.exists, "Drops is still over the profile")
         shot("b77-04-profile")
     }
 
@@ -241,7 +235,7 @@ final class B77DropsHandoffTour: XCTestCase {
         shot("b77-06-event")
     }
 
-    /// Post a photo (30 s), then start an event with a cover; both reach the server.
+    /// Post a photo (30 s) and a video, then start an event with a cover; all reach the server.
     func test_b77_9_postAndEvent() async throws {
         let before = try await mine(identifier).drops.count
         try await launchSignedIn()
@@ -256,6 +250,7 @@ final class B77DropsHandoffTour: XCTestCase {
         let thirty = app.buttons["30s"].firstMatch
         XCTAssertTrue(thirty.waitForExistence(timeout: 15), "no photo length after picking a photo")
         thirty.tap()
+        XCTAssertLessThanOrEqual(app.buttons["Manage"].firstMatch.frame.maxX, window.maxX, "the composer runs off the right edge")
         shot("b77-08-composer")
         app.buttons["Drop it"].firstMatch.tap()
         let up = app.staticTexts["Your drop is up."].firstMatch
@@ -263,7 +258,8 @@ final class B77DropsHandoffTour: XCTestCase {
         shot("b77-09-drop-is-up")
         let after = try await mine(identifier).drops
         XCTAssertEqual(after.count, before + 1, "the server doesn't have the photo drop")
-        note("posted: \(after.last?["kind"] ?? "?") \(after.last?["mediaUrl"] ?? "?")")
+        note("posted: \(after.last?["kind"] ?? "?") \(after.last?["startSec"] ?? "?")–\(after.last?["endSec"] ?? "?")")
+        XCTAssertEqual(after.last?["endSec"] as? Double, 30, "the photo's 30 s didn't reach the server")
 
         // A video through the same composer.
         app.buttons["+ Drop"].firstMatch.tap()
@@ -273,16 +269,14 @@ final class B77DropsHandoffTour: XCTestCase {
         sleep(3)
         shot("b77-08b-composer-video")
         let dropIt = app.buttons["Drop it"].firstMatch
-        note("video picked: Drop it enabled = \(dropIt.isEnabled)")
-        if dropIt.isEnabled {
-            dropIt.tap()
-            let ok = app.staticTexts["Your drop is up."].firstMatch.waitForExistence(timeout: 60)
-            let latest = try await mine(identifier).drops.last
-            note("video drop up: \(ok); server: \(latest?["kind"] ?? "?") \(latest?["startSec"] ?? "?")–\(latest?["endSec"] ?? "?")")
-        } else {
-            let close = app.buttons["Close"].firstMatch.exists ? app.buttons["Close"].firstMatch : app.buttons["xmark"].firstMatch
-            close.tap()
-        }
+        XCTAssertTrue(dropIt.isEnabled, "a picked video can't be dropped")
+        dropIt.tap()
+        XCTAssertTrue(app.staticTexts["Your drop is up."].firstMatch.waitForExistence(timeout: 60), "the video drop didn't go up")
+        let latest = try await mine(identifier).drops.last
+        note("video on the server: \(latest?["kind"] ?? "?") \(latest?["startSec"] ?? "?")–\(latest?["endSec"] ?? "?")")
+        XCTAssertEqual(latest?["kind"] as? String, "video")
+        let videoEnd = latest?["endSec"] as? Double ?? 0
+        XCTAssertTrue(videoEnd > 0 && videoEnd < 59, "the video's own length didn't reach the server")
 
         newEventButton.tap()
         let name = app.textFields["MumbaiVSRcb"].firstMatch

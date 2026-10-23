@@ -14,6 +14,8 @@ struct ViewerView: View {
     @State private var menu = false
     @State private var liked: Set<String> = []
     @State private var progress: Double = 0
+    @State private var player: AVPlayer?
+    @State private var playerFor: String?
 
     private var segments: [DropSegment] {
         switch route {
@@ -71,6 +73,7 @@ struct ViewerView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .onDisappear { player?.pause() }
     }
 
     private var current: DropSegment? { segments.indices.contains(index) ? segments[index] : nil }
@@ -80,6 +83,20 @@ struct ViewerView: View {
             media(segment)
                 .offset(y: replying ? -UIScreen.main.bounds.height * 0.41 : 0)
                 .animation(.timingCurve(0.32, 0.72, 0, 1, duration: 0.28), value: replying)
+            // Under the controls, so the heart, the reply field, "by @handle",
+            // ••• and Drop in take their own taps; the rest of the drop still
+            // steps back and forward and swipes down to close.
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 30).onEnded { value in
+                    if value.translation.height > 90 { dismiss() }
+                })
+                .onTapGesture { location in
+                    if location.x < UIScreen.main.bounds.width * 0.3 { if index > 0 { index -= 1 } }
+                    else if index + 1 < segments.count { index += 1 }
+                    else { dismiss() }
+                }
+                .allowsHitTesting(!replying)
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
                     ForEach(segments.indices, id: \.self) { item in
@@ -176,19 +193,10 @@ struct ViewerView: View {
                 }
             }
             .foregroundStyle(.white)
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 30).onEnded { value in
-                    if value.translation.height > 90 { dismiss() }
-                })
-                .onTapGesture { location in
-                    if location.x < UIScreen.main.bounds.width * 0.3 { if index > 0 { index -= 1 } }
-                    else if index + 1 < segments.count { index += 1 }
-                    else { dismiss() }
-                }
-                .allowsHitTesting(!replying)
         }
         .task(id: "\(segment.id)-\(replying)") {
+            if segment.kind == .video { await playVideo(segment); return }
+            player?.pause()
             guard !replying, segment.kind == .photo else { return }
             let length = max(1, segment.end - segment.start)
             let started = Date()
@@ -206,17 +214,53 @@ struct ViewerView: View {
         return false
     }
 
+    /// Drawn over a screen-sized clear view, so a photo filled to the screen's
+    /// height can't widen the drop (it pushed the name and reply bar off the
+    /// edges).
     private func media(_ segment: DropSegment) -> some View {
-        Group {
-            if segment.kind == .video {
-                VideoPlayer(player: AVPlayer(url: segment.mediaURL)).disabled(true)
-            } else {
-                DropThumb(url: segment.mediaURL)
+        Color.clear
+            .overlay {
+                if segment.kind == .video {
+                    VideoPlayer(player: playerFor == segment.id ? player : nil).disabled(true)
+                } else {
+                    DropThumb(url: segment.mediaURL)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea()
+    }
+
+    /// Plays the drop's window of the video (a long video is cut into
+    /// 59-second drops), the progress bar following it; paused while replying,
+    /// then on to the next drop.
+    private func playVideo(_ segment: DropSegment) async {
+        guard !replying else { player?.pause(); return }
+        if playerFor != segment.id {
+            player?.pause()
+            let next = AVPlayer(url: segment.mediaURL)
+            player = next
+            playerFor = segment.id
+            while next.currentItem?.status == .unknown, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if segment.start > 0 {
+                _ = await next.seek(to: CMTime(seconds: segment.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        .ignoresSafeArea()
+        guard let player else { return }
+        let length = max(0.5, segment.end - segment.start)
+        while !Task.isCancelled && !replying {
+            if player.currentItem?.status == .failed { break }
+            if player.timeControlStatus == .paused { player.play() }
+            let now = player.currentTime().seconds
+            if now.isFinite { progress = min(1, max(0, (now - segment.start) / length)) }
+            let total = player.currentItem?.duration.seconds ?? .nan
+            if progress >= 1 || (total.isFinite && now >= total - 0.05) { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !Task.isCancelled, !replying else { player.pause(); return }
+        player.pause()
+        if index + 1 < segments.count { index += 1 } else { dismiss() }
     }
 
     private var close: some View {

@@ -1,6 +1,9 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
+import CoreTransferable
+import UniformTypeIdentifiers
 
 struct ComposerView: View {
     @Bindable var store: DropsStore
@@ -41,7 +44,9 @@ struct ComposerView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
                 if let preview {
-                    Image(uiImage: preview).resizable().scaledToFill().frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                    // Over a clear view that takes the space offered, so a tall
+                    // photo can't widen the composer past the screen's edges.
+                    Color.clear.overlay { Image(uiImage: preview).resizable().scaledToFill() }.clipped()
                 } else {
                     Spacer()
                     Image(systemName: "camera").font(.system(size: 28)).foregroundStyle(.white.opacity(0.8))
@@ -146,6 +151,17 @@ struct ComposerView: View {
 
     private func load(_ item: PhotosPickerItem?) async {
         guard let item else { return }
+        // A video: neither URL nor image data loads one from the photo picker.
+        // Its first frame is the preview.
+        if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }),
+           let movie = try? await item.loadTransferable(type: PickedMovie.self) {
+            fileURL = movie.url
+            kind = .video
+            let frames = AVAssetImageGenerator(asset: AVURLAsset(url: movie.url))
+            frames.appliesPreferredTrackTransform = true
+            preview = (try? await frames.image(at: .zero).image).map { UIImage(cgImage: $0) }
+            return
+        }
         if let url = try? await item.loadTransferable(type: URL.self) {
             fileURL = url
             let ext = url.pathExtension.lowercased()
@@ -171,6 +187,20 @@ struct ComposerView: View {
             dismiss()
         } catch {
             self.error = "This drop couldn't be saved."
+        }
+    }
+}
+
+/// A video from the photo picker, copied out of the picker's temporary file.
+private struct PickedMovie: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedMovie(url: copy)
         }
     }
 }

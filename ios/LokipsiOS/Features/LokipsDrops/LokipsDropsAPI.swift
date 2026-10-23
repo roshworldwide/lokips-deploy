@@ -58,10 +58,10 @@ struct LokipsDropsAPI: DropsServing {
         _ = try await raw(path: "/drops/events/\(id)", method: "DELETE")
     }
 
-    /// `seconds` is the photo's length on screen (15, 30, 45 or 60). The server
-    /// keeps a photo as one 0–0 window today, so it is sent as `duration` and,
-    /// until the server stores it, a photo plays for the first length (see
-    /// `segment`).
+    /// `seconds` is the photo's length on screen (15, 30, 45 or 60), sent as
+    /// `duration`: the server keeps it as the photo's window (0–seconds). A
+    /// server from before 2026-10-23 keeps 0–0, which `segment` plays for the
+    /// first length.
     func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int) async throws -> [DropSegment] {
         var fields: [(String, String)] = []
         if let eventId, !eventId.isEmpty { fields.append(("eventId", eventId)) }
