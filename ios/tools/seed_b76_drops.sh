@@ -1,5 +1,5 @@
 #!/bin/bash
-# Drops for LokipsiOSUITests/B76DropsTour, through the real /drops API, on top
+# Drops for LokipsiOSUITests/B77DropsHandoffTour, through the real /drops API, on top
 # of seed_navbar_tour.sh (navtester follows Priya and Arjun). LOCAL backend and
 # a throwaway database only — never production. MEDIA must hold photo1.jpg,
 # photo2.jpg (JPEG) and clip1.mp4.

@@ -20,14 +20,14 @@ struct MainTabView: View {
     // reason: a card or reply row that owned it took it along when rebuilt.
     @State private var replyPresenter = ReplyComposerPresenter.shared
 
-    // Drops (handed off in Drops/Lokips_Drops_iOS), the lower nav bar's middle
-    // item. It lies over the tabs rather than being a sixth TabView tab: on
-    // iPhone a sixth tab sends the fifth and sixth into UIKit's "More"
-    // controller, which put a second navigation bar on Activity and Profile.
-    // One store per account: RootView's `.id(user.id)` makes a new MainTabView,
-    // so one account's drops, rings and uploads never show under another.
+    // Drops (Features/LokipsDrops, the handoff as delivered — read its
+    // CLAUDE.md before changing it), the lower nav bar's middle item. It lies
+    // over the tabs rather than being a sixth TabView tab: on iPhone a sixth
+    // tab sends the fifth and sixth into UIKit's "More" controller, which put
+    // a second navigation bar on Activity and Profile. DropsFeature makes its
+    // own store each time it shows, and loads the latest.
     @State private var dropsShown = false
-    @State private var dropsStore: DropsStore?
+    @State private var dropsReload = UUID()
 
     // The system tab bar stays hidden app-wide; the Social landing page draws
     // its own LowerNavBar (Home opens this drawer), and every other screen
@@ -41,11 +41,19 @@ struct MainTabView: View {
         ZStack(alignment: .leading) {
             ZStack {
                 tabShell
-                if dropsShown, let store = dropsStore {
-                    // Modal for VoiceOver, like the drawer: the feed's bar and
-                    // compose button are still under it.
-                    DropsFeatureView(store: store, bottomBar: AnyView(dropsLowerNavBar), onOpenProfile: openProfileFromDrops)
-                        .accessibilityAddTraits(.isModal)
+                if dropsShown, let me = authStore.user?.id {
+                    // The app's own bar under it, as under any page the bar
+                    // leads to (Drops itself draws none). Modal for VoiceOver,
+                    // like the drawer: the feed's bar and compose button are
+                    // still under it.
+                    DropsFeature(
+                        api: LokipsDropsAPI(baseURL: BuildConfig.apiBaseURL, token: { await TokenStore.shared.read() }),
+                        meId: me,
+                        onOpenProfile: openProfileFromDrops
+                    )
+                    .id(dropsReload)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { dropsLowerNavBar }
+                    .accessibilityAddTraits(.isModal)
                 }
             }
             .simultaneousGesture(
@@ -82,24 +90,6 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in open(url) }
-        // A drop keeps uploading after its composer closes: the banner shows
-        // on any screen until it's up.
-        .overlay(alignment: .top) {
-            if let label = dropsStore?.uploadingLabel {
-                HStack(spacing: 10) {
-                    ProgressView().tint(.white)
-                    Text(label).font(LokipsFont.sans(13, .semibold))
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(Color(dropsHex: DropsPalette.ink), in: Capsule())
-                .foregroundStyle(.white)
-                .padding(.top, 8)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("drops-upload-banner")
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: dropsStore?.uploadingLabel)
         .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
             SendPostView(request: request)
                 .onAppear { sendPresenter.didShow(request) }
@@ -208,13 +198,9 @@ struct MainTabView: View {
         selection = .profile
     }
 
-    /// The bar's middle item. The store is made on first use, for the account
-    /// signed in now; the screen refreshes itself each time it shows.
+    /// The bar's middle item.
     private func showDrops() {
-        if dropsStore == nil, let me = authStore.user?.id {
-            dropsStore = DropsStore(meId: me, repository: LokipsDropsRepository())
-        }
-        guard dropsStore != nil else { return }
+        guard authStore.user != nil else { return }
         closeDrawer()
         dropsShown = true
     }
@@ -230,8 +216,8 @@ struct MainTabView: View {
                 goHome()
                 homePath.append(MoreRoute.videos)
             },
-            // The page you're on: fetch the latest.
-            openDrops: { Task { await dropsStore?.refresh() } },
+            // The page you're on: a fresh DropsFeature loads the latest.
+            openDrops: { dropsReload = UUID() },
             openMessages: {
                 dropsShown = false
                 selection = .messages
@@ -241,16 +227,13 @@ struct MainTabView: View {
     }
 
     /// "by @handle" in the drop viewer: that person's Lokips profile, on
-    /// Social's stack, once the viewer has slid away.
+    /// Social's stack. Closing Drops takes the viewer with it.
     private func openProfileFromDrops(_ userId: String) {
-        guard let handle = dropsStore?.handle(forUserId: userId) else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            dropsShown = false
-            selection = .social
-            homePath = NavigationPath()
-            homePath.append(FeedTabView.Route.profile(handle))
-        }
+        guard let handle = LokipsDropsAPI.handle(forUserId: userId) else { return }
+        dropsShown = false
+        selection = .social
+        homePath = NavigationPath()
+        homePath.append(FeedTabView.Route.profile(handle))
     }
 
     private func handleDrawer(_ action: DrawerAction) {
