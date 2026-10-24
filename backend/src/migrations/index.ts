@@ -39,8 +39,11 @@ import { m052 } from './052_search_hero_cards.js';
 import { m053 } from './053_topic_categories_grok.js';
 import { m054 } from './054_user_language.js';
 import { m055 } from './055_seo_search_visibility.js';
+import { m057 } from './057_notifications_v3.js';
 import { m058 } from './058_drops.js';
 import { m059 } from './059_drop_stickers.js';
+import { m060 } from './060_analytics_events_v3.js';
+import { m061 } from './061_analytics_reporting_views.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -91,8 +94,15 @@ const ALL: Migration[] = [
   m053,
   m054,
   m055,
+  // 057 before 058/059 only by number; the runner sorts and `IN_ORDER_THROUGH`
+  // lets any of these apply whenever it has no `schema_version` row.
+  m057,
   m058,
   m059,
+  // 061 (the rpt_* views) MUST stay above 060 (the v3 analytics_events the
+  // views select from). See the comment on m061.
+  m060,
+  m061,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

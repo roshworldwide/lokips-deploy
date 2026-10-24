@@ -194,40 +194,8 @@ export const CAMPAIGNS: Campaign[] = [
   // Two retimed stages replacing the old single-shot corporate_view_resume —
   // same targeting predicate, day7/day21 cooldown gates keep them from firing
   // on top of each other.
-  {
-    id: 'corporate_view_resume_day7',
-    route: 'corporate_view/resume',
-    title: 'Corporate View is empty 👀',
-    body: 'Resume daal, AI khud parse karega. LinkedIn se better dikhega, promise.',
-    cooldownDays: 0,
-    category: 'feature_empty',
-    where: `NOT EXISTS (SELECT 1 FROM user_professional up WHERE up.user_id = u.id AND up.parsed_at IS NOT NULL)
-        AND u.created_at < {now} - ${7 * DAY_MS}`,
-    actions: [{ id: 'upload_resume', label: 'Upload my resume', route: 'profile/edit' }],
-  },
-  {
-    id: 'corporate_view_resume_day21',
-    route: 'corporate_view/resume',
-    title: 'Recruiters are searching',
-    body: 'Profile poori kar. 2 min ka kaam, opportunities khud aayengi.',
-    cooldownDays: 0,
-    category: 'feature_empty',
-    where: `NOT EXISTS (SELECT 1 FROM user_professional up WHERE up.user_id = u.id AND up.parsed_at IS NOT NULL)
-        AND u.created_at < {now} - ${21 * DAY_MS}`,
-    actions: [{ id: 'upload_resume', label: 'Upload my resume', route: 'profile/edit' }],
-  },
 
   // ─── Clubs ────────────────────────────────────────────────────────────────
-  {
-    id: 'join_a_club',
-    route: 'social/clubs',
-    title: "You're missing out on clubs",
-    body: 'Join a club to meet people who care about the same things you do.',
-    cooldownDays: 21,
-    where: `EXISTS (SELECT 1 FROM clubs)
-        AND NOT EXISTS (SELECT 1 FROM club_members cm WHERE cm.user_id = u.id AND cm.status = 'active')`,
-    actions: [{ id: 'browse_clubs', label: 'Browse clubs' }],
-  },
 
   // ─── Innovation ideas ───────────────────────────────────────────────────────
   {
@@ -285,10 +253,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'first_post_day2',
     route: 'social/compose',
-    title: 'Your first post is waiting 👀',
-    body: '2 din ho gaye, ek post nahi. Free hai bhai, kya soch raha hai.',
-    altTitle: 'First post kab aa raha?',
-    altBody: 'Feed silent hai tera. Kuch bhi likh de — weather bhi chalega.',
+    title: 'Your first post is waiting',
+    body: 'Say anything. A hot take, a random thought, a question.',
+    altTitle: 'The timeline wants your take',
+    altBody: 'Two days in and still quiet. Post your first one.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -298,10 +266,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'first_post_day5',
     route: 'social/compose',
-    title: 'Silent mode ka scene hai?',
-    body: '5 din se dekh raha hai, kuch likh bhi de. Create your first post now.',
-    altTitle: 'Break the ice already',
-    altBody: 'Sab dekh rahe hai, koi bol nahi raha. Ek chhoti si post daal de.',
+    title: 'Break the silence',
+    body: 'Everyone starts somewhere. One line is enough.',
+    altTitle: 'What\'s on your mind today?',
+    altBody: 'Your first post doesn\'t need to be perfect. Just post it.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -311,10 +279,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'first_post_day8',
     route: 'social/compose',
-    title: 'Last nudge, promise 🤙',
-    body: 'Post nahi banega toh feed bhi kya karega. Ek try, then we stop asking.',
-    altTitle: 'One last try',
-    altBody: 'Aakhri baar bol rahe hai. Ek post kar, phir bhool jaayenge.',
+    title: 'Last nudge, we promise',
+    body: 'Your first post could be the one. We\'ll stop asking after this.',
+    altTitle: 'Still thinking about it?',
+    altBody: 'No pressure. Whenever you\'re ready, the post button is right there.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -326,10 +294,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'comeback_post_day5',
     route: 'social/compose',
-    title: 'Comeback post kab? 🔥',
-    body: '5 din ho gaye. Followers wait kar rahe hai. Kuch daal de.',
-    altTitle: 'Feed missing your posts',
-    altBody: 'Break le liya kaafi. Ab wapas aa, kuch to bol.',
+    title: 'Got something to say?',
+    body: 'It\'s been five days. Share a post and get back in the conversation.',
+    altTitle: 'What have you been up to?',
+    altBody: 'Five days without a post. Tell the timeline.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -340,10 +308,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'comeback_post_day10',
     route: 'social/compose',
-    title: 'Ghost mode activated? 👀',
-    body: '10 din se kuch nahi. Retirement announce karna hai kya?',
-    altTitle: "Where's the content bhai?",
-    altBody: 'Do hafte hone wale hai. Ek post, momentum wapas aayegi.',
+    title: 'The timeline is quiet without you',
+    body: 'Ten days off. Come back with a take.',
+    altTitle: 'Back with a new post?',
+    altBody: 'Your last post was a while ago. Pick up where you left off.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -354,10 +322,10 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'comeback_post_day15',
     route: 'social/compose',
-    title: "Okay we'll stop nagging 🤙",
-    body: '15 din se silent. Ek post ya bhool jaayenge — tera call.',
-    altTitle: 'Last comeback call',
-    altBody: 'Aakhri baar. Post nahi karega toh notification band.',
+    title: 'We\'ll stop asking after this',
+    body: 'Two weeks since your last post. One post and you\'re back.',
+    altTitle: 'Your spot is still here',
+    altBody: 'Post whenever you want. This is our last reminder.',
     cooldownDays: 0,
     category: 'feature_empty',
     where: `EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.deleted_at IS NULL)
@@ -372,8 +340,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'video_no_like_nudge',
     route: 'profile/interests',
-    title: 'Videos not hitting right?',
-    body: 'Interests update kar, feed sudhrega. 20 sec ka kaam hai.',
+    title: 'Not feeling your clips?',
+    body: 'Update your interests and your feed gets better.',
     cooldownDays: 7,
     category: 'feature_empty',
     where: `EXISTS (SELECT 1 FROM post_impressions pi
@@ -391,8 +359,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'tool_category_no_upload',
     route: 'web_network/publish',
-    title: 'Upload your tool too 👀',
-    body: 'Itne tools dekhe, khud ka daal. Network me showcase ho jayega.',
+    title: 'Built something cool?',
+    body: 'Upload your tool to Web Network and let people find it.',
     cooldownDays: 30,
     category: 'feature_empty',
     // 3+ views inside one tool category, still nothing of their own published.
@@ -404,35 +372,13 @@ export const CAMPAIGNS: Campaign[] = [
   },
 
   // ─── Clubs (spec §10) ───────────────────────────────────────────────────
-  {
-    id: 'club_silent_14d',
-    route: 'social/clubs',
-    // ponytail: the engine sends one row per user, not per (user, club); when
-    // someone is silent in several clubs this names the most recently joined
-    // one and routes to the clubs list rather than that specific club.
-    title: 'Chup-chap in the club 👀',
-    body: '{subject} me kuch bol. Question puchh, meme daal, kuch bhi.',
-    cooldownDays: 14,
-    category: 'feature_empty',
-    where: `EXISTS (SELECT 1 FROM club_members cm
-                     WHERE cm.user_id = u.id AND cm.status = 'active'
-                       AND cm.joined_at < {now} - ${14 * DAY_MS}
-                       AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.club_id = cm.club_id
-                                        AND p.deleted_at IS NULL AND p.created_at > cm.joined_at))`,
-    subject: `(SELECT c.name FROM club_members cm JOIN clubs c ON c.id = cm.club_id
-                WHERE cm.user_id = u.id AND cm.status = 'active' AND cm.joined_at < {now} - ${14 * DAY_MS}
-                  AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.club_id = cm.club_id
-                                   AND p.deleted_at IS NULL AND p.created_at > cm.joined_at)
-                ORDER BY cm.joined_at DESC LIMIT 1)`,
-    actions: [{ id: 'open_clubs', label: 'Open clubs' }],
-  },
 
   // ─── Profile views daily digest (spec §7) ──────────────────────────────
   {
     id: 'profile_views_digest',
     route: 'profile/views',
-    title: '{subject} profile views today 👀',
-    body: 'Kya dhoondh rahe hai woh? Corporate View update kar de.',
+    title: '{count} people checked your profile',
+    body: 'You\'re on people\'s radar. Post something good.',
     cooldownDays: 1,
     category: 'profile_digest',
     where: `(SELECT COUNT(*) FROM profile_views pv WHERE pv.viewed_id = u.id AND pv.ts > {now} - ${DAY_MS}) >= 1`,
@@ -447,30 +393,13 @@ export const CAMPAIGNS: Campaign[] = [
   // `render()` only fills one `{subject}` placeholder per campaign, already
   // spent here on the club name. Add a second placeholder to render() if the
   // exact count needs to show up in copy.
-  {
-    id: 'club_new_posts_digest',
-    route: 'social/clubs',
-    title: '{subject} is buzzing',
-    body: 'Naye posts aa gaye tere clubs mein. Kuch dekhna hai?',
-    cooldownDays: 1,
-    category: 'club_digest',
-    where: `EXISTS (SELECT 1 FROM club_members cm JOIN posts p ON p.club_id = cm.club_id
-                     WHERE cm.user_id = u.id AND cm.status = 'active'
-                       AND p.deleted_at IS NULL AND p.created_at > {now} - ${DAY_MS} AND p.user_id <> u.id)`,
-    subject: `(SELECT c.name FROM club_members cm JOIN clubs c ON c.id = cm.club_id
-                JOIN posts p ON p.club_id = cm.club_id
-                WHERE cm.user_id = u.id AND cm.status = 'active'
-                  AND p.deleted_at IS NULL AND p.created_at > {now} - ${DAY_MS} AND p.user_id <> u.id
-                GROUP BY c.id, c.name ORDER BY COUNT(*) DESC LIMIT 1)`,
-    actions: [{ id: 'open_clubs', label: 'Open clubs' }],
-  },
 
   // ─── Money (spec §8) ────────────────────────────────────────────────────
   {
     id: 'subscription_cancel_winback',
     route: 'premium',
-    title: 'Miss us yet?',
-    body: 'Portfolio wapas le le, first month 50% off. No hard feelings.',
+    title: 'Portfolio, whenever you want it',
+    body: 'Come back to Portfolio and your first month is half price.',
     cooldownDays: 0,
     category: 'money',
     // subscription_cancelled_at is stamped by premium.routes.ts's /cancel
@@ -486,8 +415,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'reengagement_day3',
     route: 'social/feed',
-    title: '3 days gone, where you at?',
-    body: 'Feed me kuch miss ho raha hai. Ek scroll maar le.',
+    title: 'Three days without you',
+    body: 'The timeline kept moving. Catch up in two minutes.',
     cooldownDays: 0,
     category: 'reengagement',
     where: `u.last_active_at IS NOT NULL AND u.last_active_at < {now} - ${3 * DAY_MS} AND u.last_active_at > {now} - ${7 * DAY_MS}`,
@@ -496,8 +425,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'reengagement_day7',
     route: 'social/feed',
-    title: 'A week off already? 💀',
-    body: 'Kuch update dikhaani hai. Aa jaa, 2 min.',
+    title: 'A week off? Fair.',
+    body: 'Here\'s what you missed: new drops, new topics, new takes.',
     cooldownDays: 0,
     category: 'reengagement',
     where: `u.last_active_at IS NOT NULL AND u.last_active_at < {now} - ${7 * DAY_MS} AND u.last_active_at > {now} - ${21 * DAY_MS}`,
@@ -506,8 +435,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'reengagement_day21',
     route: 'web_network/search',
-    title: 'Still not coming back?',
-    body: 'Web Network me naye tools aa gaye. Ek chance de.',
+    title: 'New on Lokips since you left',
+    body: 'Drops, Opinions and more AI tools on Web Network. Take a look.',
     cooldownDays: 0,
     category: 'reengagement',
     where: `u.last_active_at IS NOT NULL AND u.last_active_at < {now} - ${21 * DAY_MS} AND u.last_active_at > {now} - ${60 * DAY_MS}`,
@@ -516,8 +445,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'reengagement_day60',
     route: 'social/feed',
-    title: 'Last message from us 🤙',
-    body: '60 din se nahi aaya. Delete karna hai ya wapas aana hai? Tera call.',
+    title: 'One last hello from Lokips',
+    body: 'We\'ll stop sending these. Your account is here when you want it.',
     cooldownDays: 0,
     category: 'reengagement',
     where: `u.last_active_at IS NOT NULL AND u.last_active_at < {now} - ${60 * DAY_MS}`,
@@ -565,8 +494,8 @@ export const CAMPAIGNS: Campaign[] = [
     // cron. Copy/threshold retimed to match that spec item exactly.
     id: 'unread_messages',
     route: 'social/messages',
-    title: 'You have unread DMs 👀',
-    body: '{subject} unread. Kuch important ho sakta hai.',
+    title: 'You have unread messages',
+    body: '{count} messages waiting. Might be important.',
     cooldownDays: 1,
     category: 'feature_empty',
     // Only once they have actually left the app — an unread badge while they
@@ -606,8 +535,8 @@ export const CAMPAIGNS: Campaign[] = [
   {
     id: 'generic_comeback',
     route: 'social/feed',
-    title: 'Kaafi din ho gaye 👋',
-    body: 'Wapas aa ja, dekh kya naya hai Lokips pe.',
+    title: 'New on Lokips since you left',
+    body: 'Drops, Opinions and more AI tools on Web Network. Take a look.',
     cooldownDays: 14,
     category: 'reengagement',
     where: `TRUE`,

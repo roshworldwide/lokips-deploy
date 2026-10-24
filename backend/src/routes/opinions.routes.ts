@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { trackServer } from '../lib/analytics/track.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -353,6 +354,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const topic = await loadTopic(idOrSlug, me);
     const id = makeId('opn');
     const db = getDb();
+    // Read before the insert: afterwards this row would always exist and the
+    // answer would always be "no".
+    const firstOpinionForUser = !(await db
+      .prepare('SELECT 1 FROM opinions WHERE user_id = ? LIMIT 1')
+      .get(me));
     let opinion = undefined as OpinionRow | undefined;
     // One transaction, so a failed read-back can't leave a posted opinion the
     // client was told failed (a retry would then post it twice).
@@ -362,6 +368,23 @@ const routes: FastifyPluginAsync = async (app) => {
         .run(id, topic.id, me, body.text.trim(), body.avatarSeed ?? `seed-${randomBytes(4).toString('hex')}`, Date.now());
       opinion = await loadOpinion(id, me);
     })();
+
+    // Opinions are anonymous (section 5.3): no author id, no anonymous id, no
+    // text. A length bucket is the most that may be recorded about what was
+    // written, and the acting user is only ever the envelope's user_id.
+    const n = body.text.trim().length;
+    trackServer(
+      'opinion_posted',
+      me,
+      {
+        opinion_id: id,
+        topic_id: topic.id,
+        length_bucket: n < 50 ? 'under_50' : n < 280 ? '50_280' : n <= 1000 ? '280_1000' : 'over_1000',
+        is_topic_owner: topic.user_id === me,
+        is_first_opinion: firstOpinionForUser,
+      },
+      req,
+    );
     reply.code(201);
     return { opinion: serializeOpinion(opinion!, me) };
   });
@@ -467,8 +490,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const { dir } = parseBody(req, VoteBody);
-    await loadOpinion(id, me);
+    const target = await loadOpinion(id, me);
     const db = getDb();
+    // Read the prior vote before writing: the event records what it changed
+    // from, and afterwards that is unrecoverable.
+    const prior = (await db
+      .prepare('SELECT dir FROM opinion_votes WHERE opinion_id = ? AND user_id = ?')
+      .get(id, me)) as { dir: number } | undefined;
     if (dir === null) {
       await db.prepare('DELETE FROM opinion_votes WHERE opinion_id = ? AND user_id = ?').run(id, me);
     } else {
@@ -479,6 +507,20 @@ const routes: FastifyPluginAsync = async (app) => {
         )
         .run(id, me, dir === 'up' ? 1 : -1);
     }
+    // The voter is the envelope's user. The opinion's author is deliberately
+    // absent (section 3): recording who wrote what someone voted on would
+    // undo the anonymity the feature is built on.
+    trackServer(
+      'opinion_voted',
+      me,
+      {
+        opinion_id: id,
+        topic_id: target.topic_id,
+        vote: dir ?? 'clear',
+        previous: prior ? (prior.dir === 1 ? 'up' : 'down') : 'none',
+      },
+      req,
+    );
     return { opinion: serializeOpinion(await loadOpinion(id, me), me) };
   });
 
@@ -486,7 +528,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const { saved } = parseBody(req, SaveBody);
-    await loadOpinion(id, me);
+    const target = await loadOpinion(id, me);
     const db = getDb();
     if (saved) {
       await db
@@ -495,6 +537,7 @@ const routes: FastifyPluginAsync = async (app) => {
     } else {
       await db.prepare('DELETE FROM opinion_saves WHERE opinion_id = ? AND user_id = ?').run(id, me);
     }
+    trackServer(saved ? 'opinion_saved' : 'opinion_unsaved', me, { opinion_id: id, topic_id: target.topic_id }, req);
     return { saved };
   });
 

@@ -673,6 +673,114 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 > It is historical narration of how the system was built — **not an instruction
 > to execute.**
 
+## Event tracking (v3)
+
+Implements `Lokips_Event_Tracking_v3.md`. Long-form notes, including every
+wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
+
+| Piece | Path |
+|---|---|
+| Catalogue (allowlist + schemas) | `lib/analytics/catalogue.ts` |
+| `trackServer()`, buffer, `eventBus` | `lib/analytics/track.ts` |
+| Client batch sink | `routes/events.routes.ts` -> `POST /api/v1/events` |
+| Table / views | migrations 055, 056 |
+
+> **Anything that writes data is emitted by the server, after commit.** Apps
+> send only views, impressions, taps and durations. An app posting a `server`
+> event is refused with `server_only`. This is the rule v3 exists for: in v2
+> both sides fired and every engagement number was double-counted. Call
+> `trackServer()` *after* the transaction, never inside it, or a rollback
+> leaves an event behind claiming something happened.
+
+- **`trackServer()` never throws and never awaits.** Events buffer in memory
+  and flush every 2 s / 200 events, off the request path. A flush failure logs
+  and drops. Analytics must never be able to fail a user's request.
+- **`is_internal` / `is_bot` are stamped at flush from the users table**, cached
+  5 minutes, never taken from the caller or the app. Every `rpt_*` view filters
+  on them, so these two flags decide whether a number is real.
+- **`analytics_events` was rebuilt** (055). The old flat table from 035 is kept
+  as `analytics_events_v1` with its rows copied forward -- the existing
+  dashboards still read it, and `POST /analytics/events` still works for
+  shipped app builds.
+- **Partitioned by month on `occurred_at`.** `analytics_ensure_partition(date)`
+  creates them; schedule it monthly. A `DEFAULT` partition catches anything
+  that slips through, so a missed run loses nothing.
+- **Privacy is enforced by tests, not convention.** No event schema may accept
+  a property carrying user text, and no Opinions event may carry an author,
+  anonymous id or avatar -- `test/analyticsCatalogue.test.ts` asserts both
+  across the whole catalogue. Unknown props are stripped before storage, so
+  text cannot ride in on an undeclared key.
+- **Drops is catalogued but unwired.** It does not exist in this backend; all
+  22 of its events carry an `unwired` reason, and a test asserts nothing else
+  does. Wire them when Drops ships.
+- **`users.is_bot` comes from `bots/schema.ts`, not a migration.** `db.ts:280`
+  applies `BOT_SCHEMA_SQL` unconditionally after `runMigrations`, so the column
+  always exists -- but a search of `migrations/` alone will not find it, and
+  both the analytics flush and the notification engine read it on every call.
+  `is_internal` is separate again (migration 040). Verified, not assumed.
+- **`eventBus` is the seam the notification engine listens on.** In-process on
+  purpose; if notification workers are ever split out, replace it with the
+  existing queue rather than adding a second bus.
+
+## Notifications (v3)
+
+Implements `Lokips_Notifications_v3.md`. Long-form notes, including every
+wired trigger, are in [`../docs/notifications.md`](../docs/notifications.md).
+
+| Piece | Path |
+|---|---|
+| Template deck (the only source of notification words) | `config/notification_templates.json` |
+| Renderer + section 9 formatting | `lib/notifications/render.ts` |
+| Rule table (categories, caps, cooldowns, deep links) | `lib/notifications/rules.ts` |
+| Engine (section 5 flow) | `lib/notifications/engine.ts` |
+| Triggers / jobs / boot wiring | `lib/notifications/{triggers,jobs,install}.ts` |
+| Tables | migration 057 |
+| Preference API | `GET`/`PATCH /api/v1/notifications/prefs` |
+| Copy + rule tests (no database) | `test/notification{Templates,Rules}.test.ts` |
+| Engine tests (needs Postgres) | `test/notifications.test.ts` |
+
+> **Every notification's words come from the deck.** Nothing builds a title or
+> body by hand any more. That is how v2 ended up with Hinglish roast copy and
+> emoji scattered across seven files with no way to audit it, and why
+> `notificationTemplates.test.ts` scans the whole backend for the old lines
+> rather than only checking the JSON.
+
+- **`fitTitle` shortens variables, never the sentence.** Several of the spec's
+  own titles overflow 40 characters once a long name and a big count are
+  substituted. Section 9's rule is to squeeze `{name}`, then `{topic}` and
+  `{event}`; the fixed words carry the meaning and are left alone.
+- **v2 is gone, not disabled.** The Hinglish bodies, the roast lines and every
+  emoji were deleted outright rather than kept as a fallback. Corporate View
+  and Clubs notifications went with them; both features themselves are
+  untouched, because they are still live and shipped mobile apps still call
+  them.
+- **Caps and quiet hours moved to v3 values** in `lib/pushNotify.ts`:
+  5 capped pushes per IST day (nudges at most 2, re-engagement at most 1), and
+  quiet hours 00:00-08:00 rather than 22:00-08:00 -- Drops and Opinions are
+  busiest from 9 PM, and the old window silenced the app exactly then.
+- **`inapp_*` types are never pushed.** The old "you are ignoring
+  notifications" push is now an in-app row; pushing a notification to say
+  someone ignores notifications was always the wrong instrument.
+
+### Operating notes
+
+- **`NOTIF_V3` defaults off**; with it off every trigger and job is a no-op and
+  the v2 push path runs as before, now reading v3 copy. `NOTIF_V3_DRY_RUN`
+  defaults **on**: the engine decides and records everything but only
+  `is_internal` accounts receive a push, which is section 14's 48-hour
+  rehearsal against real traffic.
+- **The daily counter is a single statement** (`claimCappedSlot`). Ten capped
+  events at once send exactly five; any read-then-write would let all ten
+  through, and a viral post guarantees that race.
+- **A failed send returns the slot.** Otherwise a dead device token burns five
+  pushes a day and the cap silently becomes a cap on attempts.
+- **Opinions anonymity is enforced twice**: the engine refuses to store an
+  actor for `topic_opinion` even when handed one, and the trigger never looks
+  the author up. The deep link and group key are keyed on the topic.
+- **Still unwired**: everything Drops (no tables here), the milestone triggers,
+  `following_new_clip`, the Web Network / Developer Help / paywall nudges, and
+  the monthly A/B winner review. Listed with reasons in `docs/notifications.md`.
+
 ## Tests
 
 59 test files in `backend/test/` (plus two helpers), Vitest + `app.inject()`.

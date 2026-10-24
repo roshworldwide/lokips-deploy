@@ -1,0 +1,253 @@
+{
+  "version": 3,
+  "language": "en-IN",
+  "templates": {
+    "new_follower": {
+      "A": { "title": "{name} followed you", "body": "Your corner of Lokips just got bigger. Say hi?" },
+      "B": { "title": "New follower: {name}", "body": "Someone liked what they saw. Check out their profile." },
+      "grouped": { "title": "{name} and {count} more followed you", "body": "Your follower list is moving. See who joined." }
+    },
+    "message": {
+      "A": { "title": "{name}", "body": "{message_preview}" },
+      "grouped": { "title": "{name}", "body": "{count} new messages" }
+    },
+    "message_request": {
+      "A": { "title": "{name} wants to chat", "body": "New message request. Open it or leave it, your call." },
+      "B": { "title": "Message request from {name}", "body": "Someone slid into your requests. Take a look." }
+    },
+    "post_like": {
+      "A": { "title": "{name} liked your post", "body": "\"{post_snippet}\" is getting love." },
+      "B": { "title": "{name} liked your post", "body": "Good take. People are noticing." },
+      "grouped": { "title": "{name} and {count} more liked your post", "body": "\"{post_snippet}\" is picking up. Go look." }
+    },
+    "post_reply": {
+      "A": { "title": "{name} replied to you", "body": "\"{reply_snippet}\"" },
+      "B": { "title": "{name} has thoughts on your post", "body": "\"{reply_snippet}\"" },
+      "grouped": { "title": "{count} new replies on your post", "body": "The conversation is going without you. Jump in." }
+    },
+    "post_repost": {
+      "A": { "title": "{name} reposted you", "body": "Your post is on their timeline now. More eyes on it." },
+      "B": { "title": "Your post got reposted", "body": "{name} put it on their timeline. It's travelling." },
+      "grouped": { "title": "{name} and {count} more reposted you", "body": "Your post is travelling. See where it went." }
+    },
+    "drop_like": {
+      "A": { "title": "{name} liked your drop", "body": "Your moment hit. See who else watched." },
+      "B": { "title": "Your drop got a like", "body": "{name} liked it. Your drop is doing its thing." },
+      "grouped": { "title": "{name} and {count} more liked your drop", "body": "Your drop is having a moment. See who's watching." }
+    },
+    "drop_reply": {
+      "A": { "title": "{name} replied to your drop", "body": "\"{reply_snippet}\"" },
+      "B": { "title": "{name} has something to say", "body": "On your drop: \"{reply_snippet}\"" },
+      "grouped": { "title": "{count} replies on your drop", "body": "People are talking about your drop. Open your messages." }
+    },
+    "topic_opinion": {
+      "A": { "title": "New take on {topic}", "body": "\"{opinion_snippet}\"" },
+      "B": { "title": "{topic} got a new opinion", "body": "Someone just said what they really think. Go read it." },
+      "grouped": { "title": "{count} new opinions on {topic}", "body": "Your topic has people talking. See where it's heading." }
+    },
+
+    "mention": {
+      "A": { "title": "{name} mentioned you", "body": "\"{snippet}\"" },
+      "B": { "title": "You got tagged by {name}", "body": "They brought you into it. See what they said." }
+    },
+    "mention_in_drop": {
+      "A": { "title": "{name} mentioned you in a drop", "body": "You're in their moment. Take a look." },
+      "B": { "title": "You're in {name}'s drop", "body": "They tagged you. Go see it." }
+    },
+    "post_views_milestone": {
+      "A": { "title": "{count} views on your post", "body": "\"{post_snippet}\" is getting around. Sequel when?" },
+      "B": { "title": "Your post hit {count} views", "body": "That one travelled. You might be onto something." }
+    },
+    "drop_views_milestone": {
+      "A": { "title": "{count} people watched your drop", "body": "Your moment is getting seen. Drop another while it's hot." },
+      "B": { "title": "Your drop hit {count} views", "body": "People are tuning in. What's next?" }
+    },
+    "opinion_upvote_milestone": {
+      "A": { "title": "Your take hit {count} upvotes", "body": "People agree with you on {topic}. Main character energy." },
+      "B": { "title": "{count} upvotes on your opinion", "body": "Your take on {topic} is landing. See where it ranks." }
+    },
+    "opinion_top": {
+      "A": { "title": "Your opinion is #1 on {topic}", "body": "Top take right now. Enjoy the view from up there." },
+      "B": { "title": "You're leading {topic}", "body": "Your opinion is the most upvoted one. Respect." }
+    },
+    "topic_milestone": {
+      "A": { "title": "{topic} crossed {count} opinions", "body": "You started this conversation. People did not hold back." },
+      "B": { "title": "Your topic is popping off", "body": "{topic} has {count} opinions now. Go see the top takes." }
+    },
+    "drop_event_first": {
+      "A": { "title": "First drop in {event}", "body": "Someone just dropped in your event. It's officially on." },
+      "B": { "title": "{event} has its first drop", "body": "Your event is live with moments. Go watch." }
+    },
+    "drop_event_activity": {
+      "A": { "title": "{count} people dropped in {event}", "body": "Your event is filling up. Go see the moments." },
+      "B": { "title": "{event} is buzzing", "body": "{count} new drops since you last looked." }
+    },
+    "drop_event_ending": {
+      "A": { "title": "{event} closes in 1 hour", "body": "Last call for drops. Add yours before it wraps." },
+      "B": { "title": "One hour left on {event}", "body": "Drop one more before it ends?" }
+    },
+    "drop_event_recap": {
+      "A": { "title": "{event} wrapped", "body": "{drops} drops from {people} people. That was a whole moment." },
+      "B": { "title": "Your event recap is ready", "body": "{event}: {drops} drops, {people} people. Not bad at all." }
+    },
+    "following_dropped": {
+      "A": { "title": "{name} just dropped", "body": "Fresh moment from {name}. Tap to watch." },
+      "B": { "title": "New drop from {name}", "body": "See what {name} is up to today." },
+      "grouped": { "title": "{name} and {count} more dropped", "body": "People you follow posted their moments. Catch up." }
+    },
+    "following_new_clip": {
+      "A": { "title": "{name} posted a new clip", "body": "Fresh one from someone you follow. Watch it first." },
+      "B": { "title": "New clip from {name}", "body": "It's on your feed now. Tap to watch." }
+    },
+    "profile_views_digest": {
+      "A": { "title": "{count} people checked your profile", "body": "You're on people's radar. Post something good." },
+      "B": { "title": "Your profile got {count} visits today", "body": "People are curious about you. Give them something to read." }
+    },
+    "wn_collab_request": {
+      "A": { "title": "{name} wants to collab", "body": "They sent a collab request on {tool}. Reply when you can." },
+      "B": { "title": "Collab request from {name}", "body": "On {tool}. Say yes, no, or let's talk." }
+    },
+
+    "nudge_first_post_d2": {
+      "A": { "title": "Your first post is waiting", "body": "Say anything. A hot take, a random thought, a question." },
+      "B": { "title": "The timeline wants your take", "body": "Two days in and still quiet. Post your first one." }
+    },
+    "nudge_first_post_d5": {
+      "A": { "title": "Break the silence", "body": "Everyone starts somewhere. One line is enough." },
+      "B": { "title": "What's on your mind today?", "body": "Your first post doesn't need to be perfect. Just post it." }
+    },
+    "nudge_first_post_d8": {
+      "A": { "title": "Last nudge, we promise", "body": "Your first post could be the one. We'll stop asking after this." },
+      "B": { "title": "Still thinking about it?", "body": "No pressure. Whenever you're ready, the post button is right there." }
+    },
+    "nudge_comeback_post_d5": {
+      "A": { "title": "Got something to say?", "body": "It's been five days. Share a post and get back in the conversation." },
+      "B": { "title": "What have you been up to?", "body": "Five days without a post. Tell the timeline." }
+    },
+    "nudge_comeback_post_d10": {
+      "A": { "title": "The timeline is quiet without you", "body": "Ten days off. Come back with a take." },
+      "B": { "title": "Back with a new post?", "body": "Your last post was a while ago. Pick up where you left off." }
+    },
+    "nudge_comeback_post_d15": {
+      "A": { "title": "We'll stop asking after this", "body": "Two weeks since your last post. One post and you're back." },
+      "B": { "title": "Your spot is still here", "body": "Post whenever you want. This is our last reminder." }
+    },
+    "nudge_first_drop_d1": {
+      "A": { "title": "Drop your first moment", "body": "What did today look like? Share one photo or clip." },
+      "B": { "title": "Today deserves a drop", "body": "Post a moment from your day. It takes ten seconds." }
+    },
+    "nudge_first_drop_d4": {
+      "A": { "title": "Your Drops tray is empty", "body": "Show people your day. One drop is all it takes." },
+      "B": { "title": "What are you up to tonight?", "body": "Drop a moment and see who watches." }
+    },
+    "nudge_comeback_drop_d3": {
+      "A": { "title": "No drops in 3 days", "body": "Share what today looked like. Your followers see it first." },
+      "B": { "title": "Your tray is looking empty", "body": "Drop something from today. Even a sunset counts." }
+    },
+    "nudge_comeback_drop_d7": {
+      "A": { "title": "Back with a drop?", "body": "A week without one. Share a moment whenever you're ready." },
+      "B": { "title": "One drop and you're back", "body": "It's been a week. Show people what you've been up to." }
+    },
+    "nudge_first_opinion_d3": {
+      "A": { "title": "Say it anonymously", "body": "Opinions keep you anonymous. No names, just your honest take." },
+      "B": { "title": "Got an honest take?", "body": "Post it in Opinions. Your name never shows." }
+    },
+    "nudge_first_opinion_d6": {
+      "A": { "title": "{topic} is heating up", "body": "{count} opinions and counting. Add yours, anonymously." },
+      "B": { "title": "Weigh in on {topic}", "body": "Everyone else has. Your take stays anonymous." }
+    },
+    "nudge_wn_d3": {
+      "A": { "title": "Tried Web Network yet?", "body": "Tell it what you want to make. It finds the AI tools for you." },
+      "B": { "title": "Find the right AI tool in one search", "body": "Describe your task. Web Network does the digging." }
+    },
+    "nudge_wn_d10": {
+      "A": { "title": "There's an AI tool for that", "body": "Whatever you're working on, ask Web Network. It's free." },
+      "B": { "title": "Stop googling AI tools", "body": "One search on Web Network gets you the whole stack." }
+    },
+    "nudge_wn_upload_tool": {
+      "A": { "title": "Built something cool?", "body": "Upload your tool to Web Network and let people find it." },
+      "B": { "title": "Your tool belongs on Web Network", "body": "You've explored plenty. Now show yours." }
+    },
+    "nudge_unread_messages": {
+      "A": { "title": "You have unread messages", "body": "{count} messages waiting. Might be important." },
+      "B": { "title": "{count} unread messages", "body": "Someone's waiting on a reply." }
+    },
+    "nudge_devhelp_unfinished": {
+      "A": { "title": "Still stuck on that bug?", "body": "Finish your Developer Help booking. An expert can jump on a call." },
+      "B": { "title": "Your booking isn't done yet", "body": "One step left. Get a developer on a call today." }
+    },
+    "nudge_devhelp_rate": {
+      "A": { "title": "How was your call?", "body": "Rate your Developer Help session. It takes ten seconds." },
+      "B": { "title": "Rate your Developer Help call", "body": "Your rating helps the expert and the next person." }
+    },
+    "nudge_paywall_48h": {
+      "A": { "title": "Still thinking about Premium?", "body": "{plan_name} is {price} a month. Cancel anytime." },
+      "B": { "title": "Premium is one tap away", "body": "Unlock more on Lokips for {price} a month." }
+    },
+    "nudge_paywall_7d": {
+      "A": { "title": "Last reminder about Premium", "body": "No pressure. {plan_name} is here whenever you want it." },
+      "B": { "title": "Premium, whenever you're ready", "body": "We won't bring it up again for a while." }
+    },
+
+    "reengage_d3": {
+      "A": { "title": "Three days without you", "body": "The timeline kept moving. Catch up in two minutes." },
+      "B": { "title": "You're missing some good takes", "body": "Come see what people are talking about today." }
+    },
+    "reengage_d7": {
+      "A": { "title": "A week off? Fair.", "body": "Here's what you missed: new drops, new topics, new takes." },
+      "B": { "title": "Lots happened this week", "body": "Come see what's trending on Lokips." }
+    },
+    "reengage_d21": {
+      "A": { "title": "New on Lokips since you left", "body": "Drops, Opinions and more AI tools on Web Network. Take a look." },
+      "B": { "title": "It's been a while", "body": "Lokips has new things to try. Come back and look around." }
+    },
+    "reengage_d60": {
+      "A": { "title": "One last hello from Lokips", "body": "We'll stop sending these. Your account is here when you want it." },
+      "B": { "title": "We'll stop the reminders", "body": "If you ever want back in, your profile is waiting." }
+    },
+
+    "inapp_wn_no_click": {
+      "A": { "title": "Didn't find it?", "body": "Try rephrasing, or search with a photo or a link." }
+    },
+    "inapp_clips_interests": {
+      "A": { "title": "Not feeling your clips?", "body": "Update your interests and your feed gets better." }
+    },
+    "inapp_low_reach": {
+      "A": { "title": "Not every post pops", "body": "Try a hashtag or a different angle next time." }
+    },
+    "inapp_notifications_tune": {
+      "A": { "title": "Too many notifications?", "body": "Choose what you hear about in Settings." }
+    },
+    "inapp_drop_event_created": {
+      "A": { "title": "{event} is live", "body": "Share it so people can drop in." }
+    },
+
+    "tx_password_changed": {
+      "A": { "title": "Your password was changed", "body": "If this wasn't you, contact support right away." }
+    },
+    "tx_subscription_started": {
+      "A": { "title": "Welcome to {plan_name}", "body": "Your new features are unlocked. Go explore." }
+    },
+    "tx_subscription_cancelled": {
+      "A": { "title": "Your plan is cancelled", "body": "You keep access until {end_date}. Come back anytime." }
+    },
+    "tx_devhelp_t30": {
+      "A": { "title": "Your call starts in 30 minutes", "body": "Keep your code open and screen share ready." }
+    },
+    "tx_devhelp_t5": {
+      "A": { "title": "Your call starts in 5 minutes", "body": "Join now so you get the full session." }
+    },
+    "tx_payout_processing": {
+      "A": { "title": "Payout on the way", "body": "{amount} should reach your bank in 3 to 5 days." }
+    },
+    "tx_creator_payout_unlocked": {
+      "A": { "title": "Creator payouts unlocked", "body": "Your content qualified. Claim your payout in Settings." }
+    },
+    "tx_tool_promoted": {
+      "A": { "title": "Your tool boost is live", "body": "{tool} is promoted for {duration} days." }
+    },
+    "tx_drop_upload_failed": {
+      "A": { "title": "Your drop didn't upload", "body": "Check your connection and tap to try again." }
+    }
+  }
+}

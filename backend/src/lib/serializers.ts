@@ -301,6 +301,23 @@ export function safeParse<T>(json: string | null): T | null {
   }
 }
 
+/**
+ * Bare @handles in a body of text, lowercased and de-duplicated.
+ *
+ * Used to count and resolve mentions for tracking (`user_mentioned`). It
+ * returns handles, never the surrounding text: no event may carry anything a
+ * user typed (Event Tracking v3, section 5.2).
+ */
+export function extractMentionHandles(content: string): string[] {
+  if (!content) return [];
+  const out = new Set<string>();
+  // Same handle grammar as the username column: letters, digits, underscore.
+  for (const m of content.matchAll(/(?:^|[^\w@])@([A-Za-z0-9_]{1,30})/g)) {
+    out.add(m[1].toLowerCase());
+  }
+  return [...out];
+}
+
 export function extractHashtags(content: string): string[] {
   const out = new Set<string>();
   const re = /#([a-zA-Z0-9_]{1,40})/g;

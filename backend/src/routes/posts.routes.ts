@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { trackServer } from '../lib/analytics/track.js';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
@@ -16,7 +17,7 @@ import {
   trendingQuotas,
   videoCap,
 } from '../lib/feedMix.js';
-import { extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
+import { extractMentionHandles, extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
 
@@ -755,6 +756,42 @@ const routes: FastifyPluginAsync = async (app) => {
     })();
 
     const row = (await db.prepare('SELECT * FROM posts WHERE id = ?').get(id)) as PostRow;
+
+    // After the transaction commits (section 4.1). `type` follows the stored
+    // media_type, with a quote post taking precedence because that is the
+    // distinction the funnel cares about.
+    const mentions = extractMentionHandles(body.content);
+    // No 'quote' branch: this backend has no quote-post field on create, so
+    // the catalogue's quote value is unreachable until one exists.
+    const postType =
+      body.mediaType === 'video' ? 'video' : body.mediaType === 'image' ? 'image' : 'text';
+    trackServer(
+      'post_created',
+      userId,
+      {
+        post_id: id,
+        type: postType,
+        is_thread: !!body.threadId || !!body.isThreadHead,
+        hashtag_count: hashtags.length,
+        mention_count: mentions.length,
+      },
+      req,
+    );
+    // One event per mentioned user (section 7.2), and never the text itself.
+    for (const handle of mentions) {
+      const mentioned = (await db
+        .prepare('SELECT id FROM users WHERE username = ? AND deleted_at IS NULL')
+        .get(handle)) as { id: string } | undefined;
+      if (mentioned && mentioned.id !== userId) {
+        trackServer(
+          'user_mentioned',
+          userId,
+          { source_type: 'post', source_id: id, mentioned_user_id: mentioned.id },
+          req,
+        );
+      }
+    }
+
     reply.code(201);
     return { post: (await decoratePosts([row], userId))[0] };
   });
@@ -878,7 +915,19 @@ const routes: FastifyPluginAsync = async (app) => {
     const row = (await db.prepare('SELECT user_id FROM posts WHERE id = ?').get(id)) as { user_id: string } | undefined;
     if (!row) throw NotFound('post not found');
     if (row.user_id !== userId) throw Forbidden('not your post');
-    await db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
+    const createdRow = (await db.prepare('SELECT created_at FROM posts WHERE id = ?').get(id)) as
+      | { created_at: number }
+      | undefined;
+    const deletedAt = Date.now();
+    await db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(deletedAt, id);
+    trackServer(
+      'post_deleted',
+      userId,
+      // How long it survived, which is what the funnel cares about - a post
+      // deleted in 30 seconds is a different signal from one deleted a month on.
+      { post_id: id, age_min: createdRow ? Math.round((deletedAt - createdRow.created_at) / 60000) : 0 },
+      req,
+    );
     return { ok: true };
   });
 
@@ -1166,6 +1215,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await db
         .prepare('INSERT INTO post_reports (post_id, reporter_id, reason, details, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(id, me, body.reason, body.details ?? null, 'open', Date.now());
+      trackServer('report_submitted', me, { target_type: 'post', reason: body.reason }, req);
     }
     return { ok: true };
   });
