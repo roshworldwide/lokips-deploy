@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { getApi, isMockMode } from "@/api/client";
 import { ApiError, errorText } from "@/api/errors";
 import { Button, inputClass, MockBanner } from "@/components/kit";
@@ -151,9 +151,16 @@ export function LoginPage() {
             </form>
           )}
           {step === "password" ? (
-            <Button className="mt-3 w-full" variant="outline" disabled={busy} onClick={() => void onPasskey()}>
-              {busy ? "Signing in…" : "Use a passkey"}
-            </Button>
+            <>
+              <Button className="mt-3 w-full" variant="outline" disabled={busy} onClick={() => void onPasskey()}>
+                {busy ? "Signing in…" : "Use a passkey"}
+              </Button>
+              {/* Spec 10.4. Outside the signed-in layout, so a 401 here never
+                  redirects (see PUBLIC_PATHS in api/http.ts). */}
+              <Link to="/forgot" className="mt-3 block text-center text-sm underline">
+                Forgot password?
+              </Link>
+            </>
           ) : (
             <Button className="mt-3 w-full" variant="outline" disabled={busy} onClick={() => setStep("password")}>
               Back

@@ -8,6 +8,7 @@ import { Button, Card, Dialog, EmptyState, ErrorState, inputClass, SkeletonStack
 import { formatDateTimeIST } from "@/lib/format";
 import type { AppSearch } from "@/lib/filters";
 import { clearMockSignedIn, getSessionUser, setSessionUser, subscribeSession } from "@/lib/session";
+import { deviceName } from "@/lib/device";
 
 export function ActivityPage() {
   const search = useSearch({ from: "/_app" });
@@ -213,6 +214,7 @@ export function AccountPage() {
         <div className="font-semibold">On</div>
         <p className="mt-1 text-xs text-muted">Required for every sign-in, with an authenticator code or a passkey.</p>
       </Card>
+      <PasskeysCard />
       <Card>
         <h2 className="mb-3 text-sm font-semibold">Active sessions</h2>
         {sessions.isPending ? (
@@ -247,5 +249,80 @@ export function AccountPage() {
         </Button>
       </Card>
     </div>
+  );
+}
+
+/**
+ * Passkeys — spec section 10.2.
+ *
+ * Adding one needs a session less than 10 minutes old (section 2.4), which the
+ * server enforces with a 403. That is surfaced as the server's own sentence
+ * ("Sign in again to add a passkey.") rather than translated here, because the
+ * person has to know the fix, not the rule.
+ */
+function PasskeysCard() {
+  const queryClient = useQueryClient();
+  const list = useQuery({ queryKey: ["passkeys"], queryFn: () => getApi().passkeys() });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function add() {
+    setBusy(true);
+    setError("");
+    try {
+      await getApi().addPasskey(deviceName());
+      await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setError("");
+    try {
+      await getApi().removePasskey(id);
+      await queryClient.invalidateQueries({ queryKey: ["passkeys"] });
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="mb-3 text-sm font-semibold">Passkeys</h2>
+      {list.isPending ? (
+        <SkeletonStack />
+      ) : list.isError ? (
+        <ErrorState message={errorText(list.error)} onRetry={() => void list.refetch()} />
+      ) : list.data.items.length === 0 ? (
+        <EmptyState text="No passkeys yet." />
+      ) : (
+        <ul className="grid gap-3">
+          {list.data.items.map((passkey) => (
+            <li key={passkey.id} className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold">{passkey.name}</div>
+                <div className="text-xs text-muted">
+                  Added {formatDateTimeIST(passkey.createdAt)}
+                  {passkey.lastUsedAt ? ` · Last used ${formatDateTimeIST(passkey.lastUsedAt)}` : " · Never used"}
+                </div>
+              </div>
+              <Button variant="outline" onClick={() => void remove(passkey.id)}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error ? <p className="mt-3 text-sm text-down">{error}</p> : null}
+      <Button className="mt-4" variant="outline" disabled={busy} onClick={() => void add()}>
+        {busy ? "Adding…" : "Add a passkey"}
+      </Button>
+      <p className="mt-2 text-xs text-muted">
+        A passkey signs you in with Face ID or your fingerprint, and counts as both steps.
+      </p>
+    </Card>
   );
 }

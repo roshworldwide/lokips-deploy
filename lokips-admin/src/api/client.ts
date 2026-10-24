@@ -14,8 +14,10 @@ import type {
   Campaign,
   CampaignPatch,
   CampaignSummary,
+  InviteSetup,
   Kpi,
   MetricKey,
+  Passkey,
   NotificationRules,
   RevenueSummary,
   DropsSummary,
@@ -78,6 +80,24 @@ export interface AdminApi {
   sessions(): Promise<{ items: AccountSession[] }>;
   revokeSession(id: string): Promise<void>;
   revokeAllSessions(): Promise<void>;
+
+  /**
+   * Passkeys. `addPasskey` wraps the server's two-step options/verify exchange
+   * plus the browser's `startRegistration()`, the same way `passkeyLogin()`
+   * wraps the sign-in exchange — so no screen has to know about WebAuthn
+   * ceremony, and the mock can stay a plain function.
+   */
+  passkeys(): Promise<{ items: Passkey[] }>;
+  addPasskey(name: string): Promise<Passkey>;
+  removePasskey(id: string): Promise<void>;
+
+  /** Invite, outside the signed-in layout — there is no session yet. */
+  checkInvite(body: { token: string }): Promise<{ email: string }>;
+  startInvite(body: { token: string; name: string; password: string }): Promise<InviteSetup>;
+  finishInvite(body: { token: string; code: string }): Promise<{ user: AdminUser }>;
+
+  forgotPassword(body: { email: string }): Promise<Record<string, never>>;
+  resetPassword(body: { token: string; password: string }): Promise<Record<string, never>>;
 }
 
 let api: AdminApi = httpApi;

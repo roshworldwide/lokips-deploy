@@ -421,6 +421,77 @@ export function createMockApi(): AdminApi {
       state.sessions = state.sessions.filter((item) => item.current);
       await waitForMock(null, false);
     },
+
+    /**
+     * Passkeys, invite and reset in sample mode.
+     *
+     * No WebAuthn ceremony here on purpose: the real client calls
+     * `startRegistration()`/`startAuthentication()`, which need a platform
+     * authenticator and a secure origin. The sample client has to work in any
+     * browser tab with no hardware, so it fakes the result. What it does keep
+     * honest are the shapes and the failure cases the screens have to render.
+     */
+    async passkeys() {
+      return waitForMock({ items: state.passkeys });
+    },
+    async addPasskey(name) {
+      const created = {
+        id: `pk_${state.passkeys.length + 1}_${Date.now().toString(36)}`,
+        name,
+        createdAt: new Date().toISOString(),
+        lastUsedAt: null,
+      };
+      state.passkeys = [created, ...state.passkeys];
+      return waitForMock(created, false);
+    },
+    async removePasskey(id) {
+      state.passkeys = state.passkeys.filter((item) => item.id !== id);
+      await waitForMock(null, false);
+    },
+
+    async checkInvite(bodyIn) {
+      await waitForMock(null, false);
+      // "expired" as the token is the sample way to see the 410 screen.
+      if (bodyIn.token === "expired") {
+        throw new ApiError(410, "This invite has expired. Ask a team member for a new one.");
+      }
+      return { email: "invited@example.com" };
+    },
+    async startInvite(bodyIn) {
+      await waitForMock(null, false);
+      if (bodyIn.password.length < 12) {
+        throw new ApiError(400, "password: String must contain at least 12 character(s)");
+      }
+      // A real base32 secret, so the QR code renders something an
+      // authenticator would actually accept the shape of.
+      const secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+      return {
+        secret,
+        otpauthUrl: `otpauth://totp/${encodeURIComponent("Lokips Admin:invited@example.com")}?secret=${secret}&issuer=Lokips%20Admin&algorithm=SHA1&digits=6&period=30`,
+      };
+    },
+    async finishInvite(bodyIn) {
+      await waitForMock(null, false);
+      if (bodyIn.code !== "123456") {
+        throw new ApiError(401, "That code didn't work. Try again.");
+      }
+      markMockSignedIn("invited@example.com");
+      return { user: { id: "mem_new", name: "New member", email: "invited@example.com" } };
+    },
+
+    async forgotPassword() {
+      // Always 200, whether or not the account exists — same as the server,
+      // so the screen cannot be written to depend on the difference.
+      await waitForMock(null, false);
+      return {};
+    },
+    async resetPassword(bodyIn) {
+      await waitForMock(null, false);
+      if (bodyIn.token === "expired") {
+        throw new ApiError(410, "This link has expired. Ask for a new one.");
+      }
+      return {};
+    },
   };
 }
 

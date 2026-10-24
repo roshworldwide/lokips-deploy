@@ -13,6 +13,20 @@ export interface AdminUser {
   email: string;
 }
 
+/** One enrolled passkey, as the Account screen lists it. */
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** What the invite flow's second step returns: the QR payload and the secret. */
+export interface InviteSetup {
+  otpauthUrl: string;
+  secret: string;
+}
+
 export type KpiFormat = "number" | "percent" | "inr";
 
 export interface Kpi {

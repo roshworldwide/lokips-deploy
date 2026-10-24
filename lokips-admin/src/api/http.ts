@@ -1,7 +1,8 @@
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import type { AdminApi } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import { setSessionUser } from "@/lib/session";
-import type { AnalyticsQuery, MetricKey } from "@/api/types";
+import type { AdminUser, AnalyticsQuery, MetricKey, Passkey } from "@/api/types";
 
 /** Pages that work without a session. A 401 there never redirects to the login screen. */
 const PUBLIC_PATHS = ["/login", "/invite", "/forgot", "/reset"];
@@ -71,7 +72,28 @@ function qs(query: Record<string, string | undefined>): string {
 export const httpApi: AdminApi = {
   login: (body) => request("/admin/auth/login", { method: "POST", body: JSON.stringify(body) }),
   verify2fa: (body) => request("/admin/auth/2fa", { method: "POST", body: JSON.stringify(body) }),
-  passkeyLogin: () => request("/admin/auth/passkey", { method: "POST" }),
+  passkeyLogin: async () => {
+    /**
+     * Three steps, wrapped so the login screen stays a plain
+     * `await getApi().passkeyLogin()` (spec 10.1 keeps this signature).
+     *
+     * `startAuthentication` is what talks to the platform authenticator. It
+     * throws `NotAllowedError` when the person dismisses the sheet, which is
+     * not a failure worth a red message — the caller sees it as a cancellation
+     * and the server's challenge simply expires unused.
+     */
+    const { challengeId, options } = await request<{
+      challengeId: string;
+      options: Parameters<typeof startAuthentication>[0]["optionsJSON"];
+    }>("/admin/auth/passkey/options", { method: "POST" });
+
+    const response = await startAuthentication({ optionsJSON: options });
+
+    return request<{ user: AdminUser }>("/admin/auth/passkey/verify", {
+      method: "POST",
+      body: JSON.stringify({ challengeId, response }),
+    });
+  },
   logout: () => request("/admin/auth/logout", { method: "POST" }),
   me: () => request("/admin/me"),
   lastUpdated: () => request("/admin/meta/last-updated"),
@@ -164,6 +186,30 @@ export const httpApi: AdminApi = {
   sessions: () => request("/admin/account/sessions"),
   revokeSession: (id) => request(`/admin/account/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   revokeAllSessions: () => request("/admin/account/sessions/revoke-all", { method: "POST" }),
+
+  passkeys: () => request("/admin/account/passkeys"),
+  addPasskey: async (name) => {
+    const { challengeId, options } = await request<{
+      challengeId: string;
+      options: Parameters<typeof startRegistration>[0]["optionsJSON"];
+    }>("/admin/account/passkeys/options", { method: "POST" });
+
+    const response = await startRegistration({ optionsJSON: options });
+
+    return request<Passkey>("/admin/account/passkeys/verify", {
+      method: "POST",
+      body: JSON.stringify({ challengeId, response, name }),
+    });
+  },
+  removePasskey: (id) =>
+    request(`/admin/account/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  checkInvite: (body) => request("/admin/invites/check", { method: "POST", body: JSON.stringify(body) }),
+  startInvite: (body) => request("/admin/invites/start", { method: "POST", body: JSON.stringify(body) }),
+  finishInvite: (body) => request("/admin/invites/finish", { method: "POST", body: JSON.stringify(body) }),
+
+  forgotPassword: (body) => request("/admin/auth/forgot", { method: "POST", body: JSON.stringify(body) }),
+  resetPassword: (body) => request("/admin/auth/reset", { method: "POST", body: JSON.stringify(body) }),
 };
 
 export type { MetricKey };

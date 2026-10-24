@@ -8,6 +8,7 @@ import type {
   Booking,
   Campaign,
   NotificationRules,
+  Passkey,
   Segment,
   TemplateDetail,
   TemplateVersion,
@@ -38,6 +39,7 @@ export interface MockState {
   activity: ActivityRecord[];
   team: { id: string; name: string; email: string; lastActiveAt: string }[];
   sessions: AccountSession[];
+  passkeys: Passkey[];
   bookings: Booking[];
   authFailures: number;
   lockedUntil: number;
@@ -415,6 +417,7 @@ export function createState(now = new Date()): MockState {
       { id: "ses_1", device: "Phone", location: "City 1", lastActiveAt: now.toISOString(), current: true },
       { id: "ses_2", device: "Desktop", location: "City 2", lastActiveAt: iso(1, 21, 10), current: false },
     ],
+    passkeys: [{ id: "pk_1", name: "iPhone", createdAt: iso(30, 9, 0), lastUsedAt: iso(0, 8, 12) }],
     bookings,
     authFailures: 0,
     lockedUntil: 0,
