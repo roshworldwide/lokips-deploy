@@ -1,4 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { renderOrEmpty } from '../lib/notifications/render.js';
+import { v3Enabled } from '../lib/notifications/engine.js';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
@@ -155,6 +158,33 @@ async function loadSharedPosts(postIds: string[], viewerId: string): Promise<Map
     });
   }
   return out;
+}
+
+
+/**
+ * A "message request" is the sender's first message into a conversation whose
+ * recipient does not follow them back. Extracted so the push copy and the
+ * tracked event answer the question the same way.
+ */
+async function isMessageRequest(conversationId: string, senderId: string, messageId: string): Promise<boolean> {
+  const db = getDb();
+  const others = (await db
+    .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
+    .all(conversationId, senderId)) as { user_id: string }[];
+  if (others.length === 0) return false;
+  const isFirst = !(await db
+    .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND id <> ? LIMIT 1')
+    .get(conversationId, senderId, messageId));
+  if (!isFirst) return false;
+  // Every other participant would have to follow the sender for this not to
+  // be a request; in a 1:1 thread that is simply the one recipient.
+  for (const o of others) {
+    const follows = await db
+      .prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?')
+      .get(o.user_id, senderId);
+    if (!follows) return true;
+  }
+  return false;
 }
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -650,25 +680,48 @@ const routes: FastifyPluginAsync = async (app) => {
             .get(conversationId, me, messageId));
           const isRequest = !recipientFollowsSender && isFirstMessage;
 
-          void pushTo(o.user_id, {
-            title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
-            body: isRequest
-              ? 'Tap to see. Ignore or reply — tera call.'
-              : shareLine
-                ? isClip
-                  ? 'Tap to watch.'
-                  : 'Tap to see.'
-                : note.length > 0
-                  ? note.slice(0, 60)
-                  : 'sent you a message',
-            type: 'message',
-            category: 'dm',
-            conversationId,
-            actorId: me,
-          });
+          // The v3 engine sends this type from its own trigger. Firing both would
+          // push the same event twice during the rollout, so the v2 path runs
+          // only while the engine is off.
+          if (!v3Enabled()) {
+            void pushTo(o.user_id, {
+              title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
+              body: isRequest
+                ? renderOrEmpty('message_request', 'A', { name: senderName }).body
+                : shareLine
+                  ? isClip
+                    ? 'Tap to watch.'
+                    : 'Tap to see.'
+                  : note.length > 0
+                    ? note.slice(0, 60)
+                    : 'sent you a message',
+              type: 'message',
+              category: 'dm',
+              conversationId,
+              actorId: me,
+            });
+          }
         }
       }
     })();
+
+    // After commit (section 4.1). No message text and no recipient list -
+    // section 5.4 allows the conversation id and nothing more.
+    const noteLen = note.trim().length;
+    trackServer(
+      'message_sent',
+      me,
+      {
+        conversation_id: conversationId,
+        // Recomputed here rather than reused from the loop above, which runs
+        // per recipient and only inside the not-muted branch.
+        is_request: await isMessageRequest(conversationId, me, messageId),
+        has_media: !!body.mediaUrl || !!sharedPost,
+        length_bucket:
+          noteLen < 50 ? 'under_50' : noteLen < 280 ? '50_280' : noteLen <= 1000 ? '280_1000' : 'over_1000',
+      },
+      req,
+    );
 
     reply.code(201);
     return {

@@ -1,4 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
+import { renderOrEmpty, formatName } from '../lib/notifications/render.js';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { isHiddenStatus } from '../lib/accountStatus.js';
@@ -205,15 +208,41 @@ const routes: FastifyPluginAsync = async (app) => {
         JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, commentText: body.content.slice(0, 240) }),
         now,
       );
-      void notifyEngagement(post.user_id, 'reply', postId, {
-        title: `${me?.name ?? 'Someone'} replied to you`,
-        body: 'Baat aage badhi hai. Jawab de.',
-        actorId: userId,
-        notificationId,
-      });
+      // The v3 engine sends this type from its own trigger. Firing both would
+      // push the same event twice during the rollout, so the v2 path runs
+      // only while the engine is off.
+      if (!v3Enabled()) {
+        void notifyEngagement(post.user_id, 'reply', postId, {
+          title: `${me?.name ?? 'Someone'} replied to you`,
+          body: renderOrEmpty('post_reply', 'B', { name: formatName(me?.name), reply_snippet: '' }).body,
+          actorId: userId,
+          notificationId,
+        });
+      }
     }
 
     const row = (await db.prepare('SELECT * FROM replies WHERE id = ?').get(id)) as ReplyRow;
+    const parentAuthorId = row.parent_reply_id
+      ? (((await db.prepare('SELECT user_id FROM replies WHERE id = ?').get(row.parent_reply_id)) as
+          | { user_id: string }
+          | undefined)?.user_id ?? null)
+      : (post.user_id ?? null);
+
+    // After commit. `parent_author_id` is who gets the notification, so it is
+    // the post's author for a top-level reply and the replied-to reply's
+    // author for a nested one.
+    trackServer(
+      'reply_created',
+      userId,
+      {
+        reply_id: id,
+        post_id: postId,
+        parent_id: row.parent_reply_id ?? null,
+        parent_author_id: parentAuthorId,
+        is_reply_to_reply: !!row.parent_reply_id,
+      },
+      req,
+    );
     reply.code(201);
     return { reply: (await decorateReplies([row], userId))[0] };
   });

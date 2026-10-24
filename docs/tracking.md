@@ -1,0 +1,114 @@
+# Event tracking (v3)
+
+Implementation of `Lokips_Event_Tracking_v3.md`. This file is task 8 of that
+spec: every event, where it is emitted, and what is not wired yet.
+
+**Keep this file true.** If you add a `trackServer()` call, add its row here in
+the same commit. A tracking doc that lags the code is worse than none, because
+the next person trusts it.
+
+## Where things live
+
+| Piece | Path |
+|---|---|
+| Catalogue (allowlist + per-event schemas) | `backend/src/lib/analytics/catalogue.ts` |
+| `trackServer()`, buffer, `eventBus` | `backend/src/lib/analytics/track.ts` |
+| Client batch sink | `backend/src/routes/events.routes.ts` -> `POST /api/v1/events` |
+| Table | migration `055_analytics_events_v3` |
+| Reporting views | migration `056_analytics_reporting_views` |
+| Catalogue tests (no database) | `backend/test/analyticsCatalogue.test.ts` |
+| Write-path tests (needs Postgres) | `backend/test/tracking.test.ts` |
+
+## The two rules that matter
+
+1. **Anything that writes data is emitted by the server, after commit.** Apps
+   send only what the server cannot see: screens, impressions, taps, durations.
+   An app that posts a `server` event to `/api/v1/events` is rejected with
+   `server_only`. This is what removes v2's double-counting.
+2. **`is_internal` and `is_bot` are stamped by the server**, from the users
+   table, at flush time. Never from anything a caller or an app passes. Every
+   reporting view filters on them, so they decide whether a number is real.
+
+## Deviations from the spec, and why
+
+| Spec says | This implementation | Why |
+|---|---|---|
+| `uuid` columns | `text` | Every id in this codebase is text (`makeId()`). A uuid column could not join to `users.id`. The spec's own instruction is to match the existing stack. |
+| `timestamptz` | `bigint` epoch ms | Matches every other timestamp in this schema. Mixing conventions is how an IST report ends up 5.5 hours out. |
+| `POST /v1/events` | `POST /api/v1/events` | Everything in this service mounts under `/api/v1`. |
+| Drop the old table | Renamed to `analytics_events_v1`, rows copied forward | It holds real history the current dashboards read. A migration that destroys data because a new design arrived is not reversible. |
+| Delete Clubs tracking | No Clubs events added; Clubs feature untouched | Clubs is still live here and shipped iOS/Android still call `/api/v1/clubs`. Removing the feature is a separate, product-level decision. |
+
+## Wired server events
+
+| Event | File | Emitted when |
+|---|---|---|
+| `post_created` | `posts.routes.ts` | After the create transaction commits |
+| `user_mentioned` | `posts.routes.ts` | Once per resolved `@handle`, excluding self-mentions |
+| `post_liked` / `post_unliked` | `interactions.routes.ts` | Only on a real state change |
+| `post_saved` | `interactions.routes.ts` | After the upsert |
+| `post_reposted` / `post_unreposted` | `interactions.routes.ts` | Only on a real state change |
+| `reply_created` | `replies.routes.ts` | `parent_author_id` resolves to the parent reply's author, or the post's |
+| `user_followed` | `follows.routes.ts` | Public follow, and again when a private account **accepts** -- that is when the follow row is created |
+| `user_unfollowed` | `follows.routes.ts` | Unfollow, and withdrawing a pending request |
+| `message_sent` | `messages.routes.ts` | Conversation id only; no text, no recipient list |
+| `opinion_posted` | `opinions.routes.ts` | Length bucket only -- no author, no text |
+| `opinion_voted` | `opinions.routes.ts` | Records the prior vote, read before the write |
+| `opinion_saved` / `opinion_unsaved` | `opinions.routes.ts` | No author |
+| `login_succeeded` / `login_failed` | `auth.routes.ts` | Failures carry a reason; a missing account is attributed to nobody, so the event cannot confirm an address exists |
+| `password_reset_completed` | `auth.routes.ts` | Feeds `tx_password_changed` |
+| `user_blocked` / `user_unblocked` | `blocks.routes.ts` | After the write |
+| `wn_collaboration_requested` | `tools.routes.ts` | Feeds `wn_collab_request` |
+| `payout_requested` | `payouts.routes.ts` | Feeds `tx_payout_processing` |
+| `subscription_started` | `premium.routes.ts` | `plan` is the plan id string, not an enum |
+| `post_deleted` | `posts.routes.ts` | Carries how long the post survived, read before the soft delete |
+| `report_submitted` | `posts.routes.ts` | Inside the idempotency guard, so a double tap does not double-count |
+| `subscription_cancelled` | `premium.routes.ts` | After the tier is cleared |
+| `notification_*` (4) | `lib/notifications/engine.ts` | Emitted by the engine at every decision |
+
+### Not yet wired
+
+These are in the catalogue (so the names and shapes are fixed) but nothing
+emits them yet. Each is a straightforward addition at its write path.
+
+- **Drops: all 22 events.** Drops does not exist in this backend -- no tables,
+  no routes, no code. Every Drop event is flagged `unwired` in the catalogue
+  with that reason, and `test/analyticsCatalogue.test.ts` asserts that the
+  flag is only ever used for Drops. Wire them when Drops ships.
+- Auth: `signup_completed`, `otp_*`, `password_reset_requested`,
+  `onboarding_interests_saved`, `onboarding_follows_saved`.
+- `video_liked`, `opinion_topic_created`, `opinion_deleted`,
+  `message_request_accepted`, `profile_updated`.
+- Web Network: `wn_search_submitted`, `wn_tool_uploaded`,
+  `wn_collaboration_accepted`.
+- Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
+
+## Privacy
+
+Section 5 of the spec, enforced by tests rather than by convention:
+
+- No event schema accepts a property that would carry user text. The catalogue
+  test checks every event against a list of forbidden key names; `*_len` and
+  `length_bucket` are the sanctioned alternatives.
+- **Opinions carry no identity.** No author id, no anonymous `opnion…` handle,
+  no avatar, no text -- only the acting user in the envelope. The catalogue
+  test asserts this across every Opinions event, and `rpt_opinions_daily`
+  exposes counts with no user column at all.
+- Unknown properties are stripped before storage, so text cannot be smuggled
+  through an undeclared key.
+
+## Operating notes
+
+- **Partitions.** `analytics_events` is partitioned by month on `occurred_at`.
+  Migration 055 creates this month plus two, and
+  `analytics_ensure_partition(date)` creates more. Schedule it monthly. A
+  `DEFAULT` partition catches anything that slips through, so a missed job
+  loses nothing.
+- **Retention.** Raw rows for 13 months, then drop the old partition. The views
+  are kept.
+- **Buffering.** Events flush every 2 s or every 200 events, off the request
+  path. `trackServer()` never throws and never awaits; a flush failure logs and
+  drops rather than failing anyone's request. At 10,000 buffered events it
+  sheds load rather than growing without bound.
+- **Access.** Raw rows are for the backend service role only. Dashboards read
+  the `rpt_*` views, which already exclude internal and bot accounts.

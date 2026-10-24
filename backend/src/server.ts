@@ -16,6 +16,14 @@ import { runAccountLifecycleJobs } from './lib/accountPurge.js';
 import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
 import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
+import { installNotifications } from './lib/notifications/install.js';
+import {
+  runNudgeJobs,
+  runReengagementJobs,
+  runProfileViewsDigest,
+  runMilestoneJobs,
+  runNotificationCleanup,
+} from './lib/notifications/jobs.js';
 import { runTopicCategorizer } from './lib/topicCategories.js';
 import { runMediaCleanup, WEB_NETWORK_MEDIA_PREFIX, WEB_NETWORK_MEDIA_TTL_DAYS } from './lib/webNetworkMedia.js';
 import { ensureMediaLifecycleRule, ensurePublicReadPolicy, PUBLIC_MEDIA_PREFIX, s3Configured, s3DirectBase, storageConfigured } from './lib/storage.js';
@@ -40,6 +48,7 @@ import jobsRoutes from './routes/jobs.routes.js';
 import companiesRoutes from './routes/companies.routes.js';
 import adsRoutes from './routes/ads.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
+import eventsRoutes from './routes/events.routes.js';
 import premiumRoutes from './routes/premium.routes.js';
 import supportRoutes from './routes/support.routes.js';
 import innovationRoutes from './routes/innovation.routes.js';
@@ -389,6 +398,9 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });
+      // Event Tracking v3 batch sink. The older POST /analytics/events stays
+      // registered above so shipped app builds keep working.
+      await api.register(eventsRoutes, { prefix: '/events' });
       await api.register(premiumRoutes, { prefix: '/premium' });
       await api.register(supportRoutes, { prefix: '/support' });
       await api.register(innovationRoutes, { prefix: '/innovation' });
@@ -487,6 +499,21 @@ if (isMain) {
       // and the 2h global gap — never by the tick rate. A sweep outside a slot
       // returns without touching the database.
       setInterval(() => void runCampaignJobs(app.log), 15 * 60 * 1000).unref();
+
+      // Notifications v3 (lib/notifications/). Installing the triggers is
+      // cheap and idempotent; every one of them checks NOTIF_V3 before doing
+      // anything, so with the flag off this subscribes and then stays silent.
+      installNotifications();
+
+      // Notifications v3 scheduled jobs (section 7). Each checks NOTIF_V3 and
+      // its own IST window first, so with the flag off -- or at the wrong hour
+      // -- a tick is a no-op. All are safe to run twice: nudges are guarded by
+      // nudge_log, everything else by a cooldown.
+      setInterval(() => void runNudgeJobs(), 60 * 60 * 1000).unref();
+      setInterval(() => void runReengagementJobs(), 60 * 60 * 1000).unref();
+      setInterval(() => void runProfileViewsDigest(), 60 * 60 * 1000).unref();
+      setInterval(() => void runMilestoneJobs(), 60 * 60 * 1000).unref();
+      setInterval(() => void runNotificationCleanup(), 60 * 60 * 1000).unref();
 
       // Notification Copy Deck v2 (lib/engagementPush.ts, lib/notifCrons.ts).
       // Batched engagement pushes flush every 2 minutes — the spec's 10-minute

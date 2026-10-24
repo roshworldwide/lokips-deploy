@@ -71,6 +71,19 @@ const EnvSchema = z
     // /jobs route, the search bucket and job-credit orders; rows stay in the DB
     // so a hard delete can wait for product sign-off. ────────────────────────────
     WORK_ENABLED: boolEnv(false),
+    /**
+     * Notifications v3 rollout (section 14). Off = the v2 push path, which
+     * now renders v3 copy. On = the v3 engine: categories, the 5/day cap,
+     * grouping, cooldowns and preferences.
+     */
+    NOTIF_V3: boolEnv(false),
+    /**
+     * Dry run (section 14 step 2): the engine decides and records everything,
+     * but only `is_internal` accounts actually receive a push. Lets a real
+     * 48-hour rehearsal run against production traffic without sending a
+     * single notification to a real user.
+     */
+    NOTIF_V3_DRY_RUN: boolEnv(true),
 
     // ─── Drops (experimental, 2026-10-17). On by default; DROPS_ENABLED=false
     // leaves every /drops route unregistered (404). ─────────────────────────────

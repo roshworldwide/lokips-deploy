@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
@@ -56,6 +57,24 @@ function postThumb(mediaJson: string | null, mediaType: string | null): string |
   if (typeof first !== 'string' || effectiveMediaType(mediaType, media) === 'video') return null;
   return first;
 }
+
+
+/** Section 2.8. Every key is a column on `notification_prefs`. */
+const NotificationPrefsBody = z
+  .object({
+    messages: z.boolean().optional(),
+    followers: z.boolean().optional(),
+    likes: z.boolean().optional(),
+    replies: z.boolean().optional(),
+    reposts: z.boolean().optional(),
+    mentions: z.boolean().optional(),
+    drops: z.boolean().optional(),
+    opinions: z.boolean().optional(),
+    activity: z.boolean().optional(),
+    reminders: z.boolean().optional(),
+    account: z.boolean().optional(),
+  })
+  .strict();
 
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/', { preHandler: requireUser }, async (req) => {
@@ -126,6 +145,65 @@ const routes: FastifyPluginAsync = async (app) => {
       })),
       nextCursor,
     };
+  });
+
+  /**
+   * Notification preferences - section 2.8 of "Lokips - Notifications v3".
+   *
+   * One toggle per row in the spec's table. Preferences control PUSH only:
+   * exempt and activity notifications still reach the in-app list, which is
+   * why turning "Likes" off quiets the phone without hiding who liked your
+   * post when you next open the app.
+   *
+   * Security (`tx_password_changed`) has no toggle and no column, by design.
+   */
+  app.get('/prefs', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const row = (await getDb()
+      .prepare('SELECT * FROM notification_prefs WHERE user_id = ?')
+      .get(userId)) as Record<string, unknown> | undefined;
+    // No row means the user has never opened Settings, which is every toggle
+    // on - the same answer the column defaults give.
+    return {
+      prefs: {
+        messages: row ? row.messages !== false : true,
+        followers: row ? row.followers !== false : true,
+        likes: row ? row.likes !== false : true,
+        replies: row ? row.replies !== false : true,
+        reposts: row ? row.reposts !== false : true,
+        mentions: row ? row.mentions !== false : true,
+        drops: row ? row.drops !== false : true,
+        opinions: row ? row.opinions !== false : true,
+        activity: row ? row.activity !== false : true,
+        reminders: row ? row.reminders !== false : true,
+        account: row ? row.account !== false : true,
+      },
+    };
+  });
+
+  app.patch('/prefs', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const body = parseBody(req, NotificationPrefsBody);
+    const entries = Object.entries(body).filter(([, v]) => v !== undefined) as [string, boolean][];
+    if (entries.length === 0) return { ok: true };
+
+    const cols = entries.map(([k]) => k);
+    const vals = entries.map(([, v]) => v);
+    await getDb()
+      .prepare(
+        `INSERT INTO notification_prefs (user_id, ${cols.join(', ')}, updated_at)
+         VALUES (?, ${cols.map(() => '?').join(', ')}, ?)
+         ON CONFLICT (user_id) DO UPDATE SET
+           ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(', ')}, updated_at = EXCLUDED.updated_at`,
+      )
+      .run(userId, ...vals, Date.now());
+
+    // One event per changed setting, so a report can show which toggle people
+    // actually reach for (Event Tracking v3, 7.10).
+    for (const [setting, value] of entries) {
+      trackServer('notification_settings_changed', userId, { setting, value }, req);
+    }
+    return { ok: true };
   });
 
   app.get('/unread-count', { preHandler: requireUser }, async (req) => {

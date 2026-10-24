@@ -1,4 +1,8 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { v3Enabled } from '../lib/notifications/engine.js';
+import { renderOrEmpty } from '../lib/notifications/render.js';
+import { formatName } from '../lib/notifications/render.js';
+import { trackServer } from '../lib/analytics/track.js';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
@@ -44,32 +48,44 @@ async function notifyAuthor(
   // above is unconditional, this is best-effort and subject to the copy
   // deck v2 frequency caps.
   const name = me?.name ?? 'Someone';
-  void notifyEngagement(post.user_id, type, postId, {
-    title: type === 'like' ? `${name} liked your post 🤙` : `${name} reposted you 🔥`,
-    body:
-      type === 'like'
-        ? 'Post chal raha hai. Dekh le kya bola tune.'
-        : 'Post aage badh raha hai. Reach thodi expand ho gayi.',
-    actorId,
-    notificationId,
-  });
+  // The v3 engine sends this type from its own trigger. Firing both would
+  // push the same event twice during the rollout, so the v2 path runs
+  // only while the engine is off.
+  if (!v3Enabled()) {
+    void notifyEngagement(post.user_id, type, postId, {
+      title: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', { name: formatName(name) }).title,
+      body: renderOrEmpty(type === 'like' ? 'post_like' : 'post_repost', 'B', {
+        name: formatName(name),
+      }).body,
+      actorId,
+      notificationId,
+    });
+  }
 }
 
-async function ensurePost(id: string) {
-  const r = await getDb().prepare('SELECT 1 FROM posts WHERE id = ? AND deleted_at IS NULL').get(id);
+async function ensurePost(id: string): Promise<{ authorId: string }> {
+  // Returns the author because every tracked interaction event carries
+  // `author_id`, and this query already has the row in hand.
+  const r = (await getDb()
+    .prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
+    .get(id)) as { user_id: string } | undefined;
   if (!r) throw NotFound('post not found');
+  return { authorId: r.user_id };
 }
 
 const routes: FastifyPluginAsync = async (app) => {
   app.post('/posts/:id/like', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    await ensurePost(id);
+    const { authorId } = await ensurePost(id);
     const db = getDb();
     const exists = await db.prepare('SELECT 1 FROM post_likes WHERE post_id = ? AND user_id = ?').get(id, userId);
     if (!exists) {
       await db.prepare('INSERT INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
       await notifyAuthor(id, userId, 'like');
+      // Only on a real state change: re-liking an already-liked post is a
+      // no-op and must not emit a second event.
+      trackServer('post_liked', userId, { post_id: id, author_id: authorId }, req);
     }
     return { isLiked: true };
   });
@@ -77,7 +93,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete('/posts/:id/like', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
+    const { authorId } = await ensurePost(id);
     await getDb().prepare('DELETE FROM post_likes WHERE post_id = ? AND user_id = ?').run(id, userId);
+    trackServer('post_unliked', userId, { post_id: id, author_id: authorId }, req);
     return { isLiked: false };
   });
 
@@ -88,6 +106,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await getDb()
       .prepare('INSERT INTO post_saves (post_id, user_id, saved_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
       .run(id, userId, Date.now());
+    trackServer('post_saved', userId, { post_id: id }, req);
     return { isSaved: true };
   });
 
@@ -101,12 +120,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/posts/:id/repost', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    await ensurePost(id);
+    const { authorId } = await ensurePost(id);
     const db = getDb();
     const exists = await db.prepare('SELECT 1 FROM post_reposts WHERE post_id = ? AND user_id = ?').get(id, userId);
     if (!exists) {
       await db.prepare('INSERT INTO post_reposts (post_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
       await notifyAuthor(id, userId, 'repost');
+      trackServer('post_reposted', userId, { post_id: id, author_id: authorId }, req);
     }
     return { isReposted: true };
   });
@@ -114,7 +134,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete('/posts/:id/repost', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
+    const { authorId } = await ensurePost(id);
     await getDb().prepare('DELETE FROM post_reposts WHERE post_id = ? AND user_id = ?').run(id, userId);
+    trackServer('post_unreposted', userId, { post_id: id, author_id: authorId }, req);
     return { isReposted: false };
   });
 

@@ -5,6 +5,8 @@
  * a `setInterval` in server.ts, never throw out of the exported entrypoints.
  */
 import { getDb } from '../db.js';
+import { renderOrEmpty } from './notifications/render.js';
+import { formatName } from './notifications/render.js';
 import { makeId } from './paginate.js';
 import { pushTo } from './pushNotify.js';
 import { humanSql } from './botFilter.js';
@@ -39,12 +41,12 @@ export async function runPostLowReachCheck(): Promise<number> {
         makeId('ntf'),
         row.user_id,
         row.id,
-        JSON.stringify({ title: 'Reach was low, try again? 👀', body: 'Pichli post pe zyada nahi mila. Hashtag daal ya angle badal, next time.' }),
+        JSON.stringify(renderOrEmpty('inapp_low_reach', 'A')),
         now,
       );
     void pushTo(row.user_id, {
-      title: 'Reach was low, try again? 👀',
-      body: 'Pichli post pe zyada nahi mila. Hashtag daal ya angle badal, next time.',
+      title: renderOrEmpty('inapp_low_reach', 'A').title,
+      body: renderOrEmpty('inapp_low_reach', 'A').body,
       type: 'post_low_reach',
       category: 'feature_empty',
       postId: row.id,
@@ -76,7 +78,11 @@ export async function runCollabPendingCheck(): Promise<number> {
     .all(now - 48 * 60 * 60 * 1000)) as Array<{ id: string; owner_id: string; requester_name: string }>;
 
   for (const row of rows) {
-    const body = `${row.requester_name ?? 'Someone'} ne collab poocha hai. Yes/no bata de.`;
+    const body = renderOrEmpty('wn_collab_request', 'B', {
+    name: formatName(row.requester_name),
+    // The query selects no tool name; the B variant reads better without it.
+    tool: '',
+  }).body;
     await db
       .prepare(`INSERT INTO notifications (id, user_id, type, payload_json, created_at) VALUES (?, ?, 'collab_pending', ?, ?)`)
       .run(makeId('ntf'), row.owner_id, JSON.stringify({ title: 'Collab request pending', body }), now);
@@ -131,7 +137,7 @@ export async function runVideoFollowNudge(): Promise<number> {
 
     for (const f of followers) {
       void pushTo(f.id, {
-        title: `${post.creator_name ?? 'Someone'} dropped a new video 🔥`,
+        title: renderOrEmpty('following_new_clip', 'A', { name: formatName(post.creator_name) }).title,
         body: 'Feed me pehla dikhega. Aa jaa.',
         type: 'video_follow',
         category: 'video_follow',
