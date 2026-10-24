@@ -4,10 +4,78 @@ Spec: [`docs/specs/Lokips_Admin_Implementation.md`](specs/Lokips_Admin_Implement
 Frontend: [`lokips-admin/`](../lokips-admin) (vendored from the handoff package,
 unmodified). Its `src/api/types.ts` and `src/api/http.ts` are the contract.
 
-**Status: nothing of the admin API is built yet.** This file currently holds
-only the survey that section 0.1 of the spec asks for — what exists in the
-backend today, and which of the two specs the admin depends on are actually
-live. Read the "Blockers" section before starting section 2.
+## Status
+
+| Spec section | State |
+|---|---|
+| 1 Hosting and domains | **Config written, not deployed.** `lokips-admin/netlify.toml`; the Netlify site and DNS are still to create |
+| 2 Sign-in | **Built** — `backend/src/admin/` |
+| 3 Tracking additions | Not started |
+| 4 Analytics endpoints | Not started |
+| 5 Drops endpoints | Not started |
+| 6 Revenue endpoints | Not started |
+| 7 Notifications endpoints | Not started |
+| 8 Automations engine | Not started |
+| 9 Team, activity, sessions | **Built** |
+| 10 Frontend changes | **Built** — passkeys, `/invite`, `/forgot`, `/reset` |
+| 11 Security checklist | Partly — see below |
+| 12 Tests | The database-free half; the rest needs Postgres |
+| 13 Rollout | Not started |
+
+Sections 3–8 are all downstream of Tracking v3 and Notifications v3, which are
+merged but **not deployed**, so there is still nothing for them to read.
+
+### What is built
+
+Run it with `npm run admin:dev` (port `ADMIN_API_PORT`, default 4100);
+`npm run admin:start` in production. It is a separate process from the product
+API and must stay that way.
+
+```
+backend/src/admin/
+  server.ts     entry point; checks its tables exist, never runs migrations
+  app.ts        CORS, CSRF, rate limits, error envelope, requireAdmin
+  session.ts    the __Host- cookie, 30-min idle / 12-hour absolute
+  password.ts   argon2id via hash-wasm
+  totp.ts       RFC 6238, hand-written, tested against the published vectors
+  passkeys.ts   WebAuthn, sign-in and enrolment
+  lockout.ts    5 per email / 20 per IP per 15 minutes
+  secrets.ts    AES-256-GCM for the TOTP seeds, ADMIN_ENC_KEY
+  activity.ts   admin_activity (shown) and admin_security_log (not shown)
+  routes/       auth, invites, team
+  cli/invite.ts npm run admin:invite -- --email <address>
+```
+
+Tables: migration `062_admin_portal`.
+
+New environment variables (`src/env.ts`): `ADMIN_API`, `ADMIN_API_PORT`,
+`ADMIN_WEB_ORIGIN`, `WEBAUTHN_RP_ID`, `ADMIN_ENC_KEY`, `ADMIN_INVITE_BASE_URL`.
+`ADMIN_ENC_KEY` is required when `ADMIN_API=true`, and the app refuses to boot
+if `WEBAUTHN_RP_ID` does not match `ADMIN_WEB_ORIGIN`'s host — a passkey
+registered against the wrong rpID cannot be repaired, only re-enrolled.
+
+### Security checklist (section 11) — where it stands
+
+Done: CSRF on every write, CORS pinned to one origin with credentials, 10/min
+per IP on auth routes and 300/min per session elsewhere, 64 KB bodies, cookie
+and authorization headers redacted from logs, `{ message }` errors with no
+stack traces, HSTS and `Cache-Control: no-store`, `noindex` on the frontend.
+
+Outstanding:
+- **The `lokips_admin_api` database role does not exist yet.** The API
+  currently connects with `DATABASE_URL`, i.e. the same role as the product
+  API. Create the role and its grants before this is public.
+- `user_activity_summary`, named in the grant list, does not exist anywhere.
+- No dependency audit in CI for either project.
+
+### First admin
+
+```bash
+cd backend
+npm run admin:invite -- --email bapu@example.com
+```
+
+Prints a single-use link valid 72 hours. There is no public sign-up.
 
 ---
 
@@ -197,6 +265,12 @@ Recorded as they are decided. So far:
 
 | Spec says | Here | Why |
 |---|---|---|
-| Amazon SES (2.5) | Resend, via `emailProvider()` | What the backend already uses |
 | AWS Secrets Manager / SSM (11) | Environment variables via `src/env.ts` | What the backend already uses; migrating is a separate change |
-| `uuid` primary keys (2.1) | `admin_*` tables use uuid as specced; `admin_users.lokips_user_id` references `users(id)`, which is **`text`** | The existing `users.id` is text, not uuid |
+| `uuid` primary keys (2.1) | `text` ids throughout, via `makeId()` | `admin_users.lokips_user_id` references `users(id)`, which is `text`; a uuid column could not be joined to it |
+| `timestamptz` (2.1) | `bigint` epoch ms, serialised to ISO at the edge | Every timestamp in this schema is bigint; mixing conventions is how an IST report ends up 5.5 hours out |
+| `bytea` for hashes and keys (2.1) | hex `text` | `db.ts` is a positional-parameter facade; Buffers need their own binding care. Same security property |
+| KMS envelope encryption for `totp_secret_enc` (2.1) | AES-256-GCM under `ADMIN_ENC_KEY` | Nothing here reads KMS; banking PII, which is more sensitive, is already protected exactly this way |
+| GeoIP city/country for a session (2.1) | `'Unknown'` | No GeoIP database in the repo, and adding one means shipping and licensing a ~60 MB .mmdb. The part that matters — never storing the IP — is kept |
+| `admin.lokips.com` (1) | `adminras.lokips.com` | Taken by the curation panel, which the same section says to keep separate |
+| Vercel (1) | Netlify | Every other site in this monorepo is on Netlify |
+| Amazon SES (2.5) | Resend, via `emailProvider()` | What the backend already uses. `EmailMessage.html` was made optional so a plain-text email is expressible at all |
