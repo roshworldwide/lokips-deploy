@@ -160,15 +160,36 @@ describe('property validation (section 4.6)', () => {
 
 describe('Drops', () => {
   /**
-   * Drops is not built in this backend. Its events are defined so the names
-   * and shapes are agreed before anyone writes the feature, and flagged so a
-   * reader does not go hunting for an emitter that does not exist.
+   * These events were catalogued before Drops existed here, so the names and
+   * shapes were agreed up front and nobody invented `dropPosted` later.
+   *
+   * **Drops now IS built in this backend** — migration 058, `drops.routes.ts`
+   * — but `drops.routes.ts` still makes no `trackServer()` call, so the events
+   * remain unwired and `unwired` still describes reality. That gap is not
+   * cosmetic: every Drops number in the admin portal (spec section 5) reads
+   * these events, so until they are emitted the Drops page is honestly zero.
+   * Recorded in `docs/admin-api.md`.
    */
+  const WIRED_DROP_EVENTS = new Set([
+    // A client event the apps send when the Drops tab closes — it needs
+    // nothing from this backend, so it is not waiting on the emitter work
+    // above. It is the admin's "Left Drops" automation trigger.
+    'drops_closed',
+  ]);
+
   it('is catalogued but marked unwired, with a reason', () => {
-    const drops = EVENT_NAMES.filter((n) => n.startsWith('drop'));
+    const drops = EVENT_NAMES.filter(
+      (n) => n.startsWith('drop') && !WIRED_DROP_EVENTS.has(n),
+    );
     expect(drops.length).toBe(22);
     for (const n of drops) {
       expect(defOf(n).unwired, `${n} should be flagged unwired`).toBeTruthy();
+    }
+  });
+
+  it('has no unwired flag on the drop events that do not need one', () => {
+    for (const n of WIRED_DROP_EVENTS) {
+      expect(defOf(n).unwired, `${n} is wired and should not be flagged`).toBeFalsy();
     }
   });
 

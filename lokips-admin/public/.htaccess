@@ -1,0 +1,58 @@
+# Apache config for hosting this portal on GoDaddy cPanel / shared hosting.
+#
+# Only needed if you serve `dist/` from GoDaddy itself instead of Netlify.
+# Netlify ignores this file and uses `netlify.toml`; Vercel uses `vercel.json`.
+# All three must agree on the CSP's `connect-src`, or the browser blocks every
+# API call before it is sent — which looks exactly like an API outage.
+#
+# Vite copies everything in `public/` into `dist/`, so this lands next to
+# index.html automatically. Upload the CONTENTS of `dist/`, not the folder.
+# cPanel's File Manager hides dotfiles by default: turn on "Show hidden files"
+# or this file will appear to vanish on upload, and deep links will 404.
+
+# ── SPA routing ──────────────────────────────────────────────────────────────
+# TanStack Router owns every path, so /notifications/campaigns/abc must serve
+# index.html rather than 404. Real files and directories are served as-is, so
+# this does not shadow /assets.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+
+# ── Security headers ─────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://adminras-api.lokips.com https://adminras-api-staging.lokips.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  Header always set X-Robots-Tag "noindex, nofollow"
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  # Only send HSTS once HTTPS actually works, or a mistake locks the hostname
+  # out of plain HTTP for a year in every browser that saw it.
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+</IfModule>
+
+# ── Caching ──────────────────────────────────────────────────────────────────
+# Asset filenames carry a content hash, so they are safe to cache forever.
+# index.html must NOT be cached, or a deploy keeps serving a returning admin
+# the previous bundle and the previous asset hashes.
+<IfModule mod_headers.c>
+  <FilesMatch "\.(js|css|woff2?|png|jpg|jpeg|svg|webp)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^(index\.html|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+# ── Force HTTPS ──────────────────────────────────────────────────────────────
+# The session cookie is `__Host-` prefixed, which browsers refuse to set over
+# plain HTTP. Without this, sign-in silently never persists.
+<IfModule mod_rewrite.c>
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>

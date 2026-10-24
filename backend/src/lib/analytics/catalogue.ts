@@ -76,7 +76,10 @@ export const EVENTS = {
   // ─── 7.2 Social feed and posts ─────────────────────────────────────────────
   feed_viewed: { source: 'client', priority: 'P0', props: obj({ feed: z.enum(['following', 'interests', 'trending', 'random']) }) },
   feed_refreshed: { source: 'client', priority: 'P0', props: obj({ feed: s }) },
-  post_created: { source: 'server', priority: 'P0', props: obj({ post_id: id, type: z.enum(['text', 'image', 'video', 'quote']), is_thread: bool, hashtag_count: int, mention_count: int }) },
+  // `is_first_post` added for the admin's "First post" automation trigger and
+  // funnel step (admin spec 3). Optional, so events from app versions that
+  // predate it still validate rather than being dropped.
+  post_created: { source: 'server', priority: 'P0', props: obj({ post_id: id, type: z.enum(['text', 'image', 'video', 'quote']), is_thread: bool, hashtag_count: int, mention_count: int, is_first_post: bool.optional() }) },
   post_viewed: { source: 'client', priority: 'P0', props: obj({ post_id: id, author_id: id, surface: z.enum(['feed', 'profile', 'search', 'hashtag', 'thread']) }) },
   post_liked: { source: 'server', priority: 'P0', props: obj({ post_id: id, author_id: id }) },
   post_unliked: { source: 'server', priority: 'P0', props: obj({ post_id: id, author_id: id }) },
@@ -99,6 +102,12 @@ export const EVENTS = {
 
   // ─── 7.4 Drops - defined, not yet wired (see EventDef.unwired) ─────────────
   drops_tab_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ source: z.enum(['tab', 'notification', 'deep_link', 'profile']) }) },
+  /**
+   * The admin's "Left Drops" trigger (admin spec 3). Not marked `unwired`
+   * like its neighbours: it is a client event the apps send on closing the
+   * tab, so it needs nothing from this backend to start arriving.
+   */
+  drops_closed: { source: 'client', priority: 'P0', props: obj({ duration_sec: num }) },
   drop_ring_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ ring_type: z.enum(['mine', 'person', 'event']), ring_id: id, was_unseen: bool, segment_count: int, source: s }) },
   drop_viewed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, author_id: id, ring_type: s, drop_event_id: id.nullable().optional(), kind: z.enum(['photo', 'video']), watch_ms: int, completed: bool, exit: s, position: int }) },
   drop_composer_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ entry: s, drop_event_id: id.nullable().optional() }) },
@@ -143,11 +152,16 @@ export const EVENTS = {
   conversation_opened: { source: 'client', priority: 'P0', props: obj({ conversation_id: id, unread_count: int }) },
 
   // ─── 7.7 Web Network ───────────────────────────────────────────────────────
-  wn_search_submitted: { source: 'server', priority: 'P0', props: obj({ query_id: id, query_len: len, has_media: z.enum(['none', 'link', 'image', 'video']) }) },
+  // `top_category` feeds the admin's "Top Web Network categories" card
+  // (admin spec 3): the category the search was classified into.
+  wn_search_submitted: { source: 'server', priority: 'P0', props: obj({ query_id: id, query_len: len, has_media: z.enum(['none', 'link', 'image', 'video']), top_category: s.optional() }) },
   wn_insight_shown: { source: 'client', priority: 'P0', props: obj({ query_id: id, category_count: int }) },
   wn_guidance_shown: { source: 'client', priority: 'P0', props: obj({ query_id: id, step_count: int }) },
   wn_tool_impression: { source: 'client', priority: 'P0', props: obj({ tool_id: id, position: int, source: z.enum(['search', 'recommended', 'promoted']) }) },
-  wn_tool_clicked: { source: 'client', priority: 'P0', props: obj({ tool_id: id, position: int, source: s }) },
+  // `query_id` is how search-to-click rate is computed: a search counts as
+  // clicked when any click carries its id (admin spec 3). Sent when
+  // `source = 'search'`; absent otherwise, so it is optional.
+  wn_tool_clicked: { source: 'client', priority: 'P0', props: obj({ tool_id: id, position: int, source: s, query_id: id.optional() }) },
   wn_tool_opened: { source: 'client', priority: 'P0', props: obj({ tool_id: id }) },
   wn_tool_uploaded: { source: 'server', priority: 'P0', props: obj({ tool_id: id, visibility: z.enum(['network', 'private']), size_mb: num }) },
   wn_collaboration_requested: { source: 'server', priority: 'P0', props: obj({ tool_id: id, target_user_id: id }) },
@@ -163,12 +177,34 @@ export const EVENTS = {
 
   // ─── 7.9 Profile ───────────────────────────────────────────────────────────
   profile_viewed: { source: 'client', priority: 'P1', props: obj({ self: bool, viewed_user_id: id, source: s }) },
-  profile_updated: { source: 'server', priority: 'P1', props: obj({ fields: z.array(s).max(60) }) },
+  // `photo_added` is true only on the transition from no photo to a photo.
+  // It drives the admin's "Profile photo added" trigger AND the cancel
+  // condition on the "Add a profile photo" automation, so a plain profile
+  // save must not set it (admin spec 3).
+  profile_updated: { source: 'server', priority: 'P1', props: obj({ fields: z.array(s).max(60), photo_added: bool.optional() }) },
+  /**
+   * Emitted ONCE per user, the first time the profile has both a photo and a
+   * bio (admin spec 3). The funnel's "Completed profile" step and the
+   * automation trigger of the same name both count distinct users, so a
+   * repeat emission would inflate both.
+   */
+  profile_completed: { source: 'server', priority: 'P0', props: obj({}) },
+  /** The admin's "Left Edit profile" trigger. `has_photo` is the screen state. */
+  profile_edit_closed: { source: 'client', priority: 'P0', props: obj({ saved: bool, has_photo: bool }) },
 
   // ─── 7.10 Notifications - these feed the engine's reports ──────────────────
-  notification_created: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: z.enum(['exempt', 'capped_activity', 'capped_nudge', 'capped_reengage', 'transactional', 'inapp']), actor_is_bot: bool }) },
-  notification_sent: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: s, variant: z.enum(['A', 'B', 'grouped']), grouped_count: int.optional(), dry_run: bool }) },
-  notification_suppressed: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: s, reason: z.enum(['daily_cap', 'nudge_cap', 'reengage_cap', 'cooldown', 'quiet_hours', 'user_pref', 'muted', 'blocked', 'self_action', 'internal_or_bot', 'object_deleted', 'no_device_token', 'duplicate']) }) },
+  // `source_id` is the campaign or automation id for types `campaign` and
+  // `automation`, so the admin can count a single campaign's numbers
+  // (admin spec 3). Absent for every other type.
+  notification_created: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: z.enum(['exempt', 'capped_activity', 'capped_nudge', 'capped_reengage', 'transactional', 'inapp']), actor_is_bot: bool, source_id: id.optional() }) },
+  // `is_test` marks a send triggered from the admin's Test button; every
+  // report leaves those out, or one developer testing a campaign shows up as
+  // delivery (admin spec 3).
+  notification_sent: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: s, variant: z.enum(['A', 'B', 'grouped']), grouped_count: int.optional(), dry_run: bool, is_test: bool.optional(), source_id: id.optional() }) },
+  // `disabled` is the reason when an admin has switched the type off (admin
+  // spec 7.1). Without it in the enum, validation would DROP those events and
+  // a switched-off type would look like it was simply never triggered.
+  notification_suppressed: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: s, reason: z.enum(['daily_cap', 'nudge_cap', 'reengage_cap', 'cooldown', 'quiet_hours', 'user_pref', 'muted', 'blocked', 'self_action', 'internal_or_bot', 'object_deleted', 'no_device_token', 'duplicate', 'disabled']), source_id: id.optional() }) },
   notification_received: { source: 'client', priority: 'P0', props: obj({ notification_id: id, type: s }) },
   notification_opened: { source: 'client', priority: 'P0', props: obj({ notification_id: id, type: s, variant: s.optional(), channel: z.enum(['push', 'in_app']) }) },
   notification_settings_changed: { source: 'server', priority: 'P0', props: obj({ setting: s, value: z.union([bool, s]) }) },
