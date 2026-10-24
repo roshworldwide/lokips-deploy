@@ -251,13 +251,14 @@ the spec can be built.
 4. **Migration 055 is not applied in production.** `users.is_bot` comes from it,
    and every report has to exclude bots. See
    `.claude`-adjacent notes and `backend/scripts/verify-seo-sql.mjs`.
-5. **"Opinions has been removed from Lokips"** (spec, line 23). Opinions is
-   fully built and live in this repo — `opinions.routes.ts`, migrations 044–048,
-   web and app screens — and the two v3 specs have Opinions sections. Read here
-   as scope for *this* work only: **skip Opinions in the admin portal** (no
-   Opinions KPIs, no Opinions triggers) and leave the product alone. Deleting
-   Opinions from Lokips is a product decision and is not in this spec's task
-   list.
+5. ~~**"Opinions has been removed from Lokips"**~~ **Resolved by the product,
+   not by this work.** As of 2026-10-22 Opinions is behind `OPINIONS_ENABLED`
+   (default off) and has been removed from the web and Android clients and
+   from iOS 1.0.20; the backend routes and the data are kept. So the spec's
+   line 23 is simply true now. For this portal it means what it always meant:
+   **no Opinions KPIs and no Opinions triggers.** `rpt_opinions_daily`
+   (migration 061) still exists and still works — leave it, it costs nothing
+   and the data is still there — but nothing in the admin should read it.
 
 ## Deviations from the spec
 
