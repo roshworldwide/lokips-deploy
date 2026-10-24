@@ -13,11 +13,15 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "seed": "tsx --env-file=.env src/seed.ts",
-    "verify:seo": "node scripts/verify-seo-sql.mjs"
+    "verify:seo": "node scripts/verify-seo-sql.mjs",
+    "admin:dev": "tsx watch --env-file=.env src/admin/server.ts",
+    "admin:start": "node dist/admin/server.js",
+    "admin:invite": "tsx --env-file=.env src/admin/cli/invite.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1130.0",
     "@aws-sdk/s3-request-presigner": "^3.1134.0",
+    "@fastify/cookie": "^9.4.0",
     "@fastify/cors": "^9.0.1",
     "@fastify/helmet": "^11.1.1",
     "@fastify/jwt": "^8.0.1",
@@ -25,8 +29,10 @@
     "@fastify/rate-limit": "^9.1.0",
     "@fastify/static": "^7.0.4",
     "@parse/node-apn": "^8.1.0",
+    "@simplewebauthn/server": "^13.3.3",
     "bcryptjs": "^2.4.3",
     "fastify": "^4.28.1",
+    "hash-wasm": "^4.12.0",
     "openai": "^6.49.0",
     "pdfjs-dist": "^4.10.38",
     "pg": "^8.22.0",
