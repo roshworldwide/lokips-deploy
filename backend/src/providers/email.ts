@@ -7,7 +7,13 @@ import { env } from '../env.js';
 export interface EmailMessage {
   to: string;
   subject: string;
-  html: string;
+  /**
+   * Optional since the admin portal's invite and reset emails are plain text
+   * by requirement ("plain text and English, with no tracking pixels" — admin
+   * spec 2.5), and an HTML part is the thing a tracking pixel arrives in.
+   * At least one of `html` / `text` must be present; `send()` enforces it.
+   */
+  html?: string;
   text?: string;
 }
 
@@ -30,6 +36,9 @@ class ResendEmailProvider implements EmailProvider {
     private readonly from: string,
   ) {}
   async send(msg: EmailMessage): Promise<void> {
+    if (!msg.html && !msg.text) {
+      throw new Error('email must have an html or a text body');
+    }
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -40,7 +49,8 @@ class ResendEmailProvider implements EmailProvider {
         from: this.from,
         to: msg.to,
         subject: msg.subject,
-        html: msg.html,
+        // Resend requires at least one body part and accepts text-only.
+        ...(msg.html ? { html: msg.html } : {}),
         ...(msg.text ? { text: msg.text } : {}),
       }),
     });

@@ -15,6 +15,10 @@ const EnvSchema = z
     // `fly secrets set MAINTENANCE_MODE=true` (restarts the app, no redeploy)
     // — see `app.addHook('onRequest', ...)` in server.ts.
     MAINTENANCE_MODE: boolEnv(false),
+    // true in the admin portal's deployable only (src/admin/server.ts sets it
+    // before importing anything that reads env). It makes the ADMIN_* secrets
+    // mandatory there and nowhere else.
+    ADMIN_API: boolEnv(false),
     PORT: z.coerce.number().int().positive().default(4000),
     HOST: z.string().default('0.0.0.0'),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
@@ -170,6 +174,28 @@ const EnvSchema = z
     ADMIN_TOKENS: z.string().default(''),
     ADMIN_ALLOWED_ORIGINS: z.string().default(''),
 
+    // ─── Analytics + push portal (adminras.lokips.com) — a SEPARATE deployable,
+    // src/admin/server.ts, never mounted on /api/v1. A bug in one must not
+    // expose the other, which is the whole reason it has its own entry point and
+    // its own port. See docs/admin-api.md. ──────────────────────────────────────
+    ADMIN_API_PORT: z.coerce.number().int().positive().default(4100),
+    // The single browser origin allowed to call it. Used for CORS, the CSRF
+    // Origin check AND the WebAuthn expected origin, so these three can never
+    // drift apart. Never '*': the portal sends credentials.
+    ADMIN_WEB_ORIGIN: z.string().default('https://adminras.lokips.com'),
+    // The WebAuthn relying-party id: the portal's registrable domain, with no
+    // scheme and no port. **A passkey is bound to the rpID it was registered
+    // against**, so changing this invalidates every passkey already added — it
+    // is the one setting here that cannot be revisited after the first admin
+    // enrols. Must be ADMIN_WEB_ORIGIN's host or a parent of it.
+    WEBAUTHN_RP_ID: z.string().default('adminras.lokips.com'),
+    // Encrypts admin_users.totp_secret_enc (src/admin/secrets.ts). Its own key,
+    // not BANKING_ENC_KEY: rotating one must not lock anyone out of the other.
+    ADMIN_ENC_KEY: z.string().optional(),
+    // Where the invite and reset emails point. Defaults to ADMIN_WEB_ORIGIN;
+    // set it only if the portal is served somewhere else than it links to.
+    ADMIN_INVITE_BASE_URL: z.string().optional(),
+
     // ─── Push: APNs (Phase 6). Optional; push is a no-op when unset. ─────────────
     APNS_KEY_ID: z.string().optional(),
     APNS_TEAM_ID: z.string().optional(),
@@ -195,6 +221,29 @@ const EnvSchema = z
       if (missing) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
     };
     require(!val.BANKING_ENC_KEY, 'BANKING_ENC_KEY', 'BANKING_ENC_KEY is required in production');
+    // Only required where it is used: the admin deployable sets
+    // ADMIN_API=true. The main API boots without it, so adding the portal does
+    // not become a reason the product API refuses to start.
+    if (val.ADMIN_API) {
+      require(!val.ADMIN_ENC_KEY, 'ADMIN_ENC_KEY', 'required when ADMIN_API=true');
+      require(
+        !val.ADMIN_WEB_ORIGIN.startsWith('https://'),
+        'ADMIN_WEB_ORIGIN',
+        'must be an https:// origin when ADMIN_API=true',
+      );
+      // A passkey registered against the wrong rpID cannot be repaired later,
+      // so refuse to boot rather than enrol credentials that will stop working.
+      try {
+        const host = new URL(val.ADMIN_WEB_ORIGIN).hostname;
+        require(
+          !(host === val.WEBAUTHN_RP_ID || host.endsWith(`.${val.WEBAUTHN_RP_ID}`)),
+          'WEBAUTHN_RP_ID',
+          `must be "${host}" or a parent domain of it, or every passkey will fail to verify`,
+        );
+      } catch {
+        require(true, 'ADMIN_WEB_ORIGIN', 'is not a valid URL');
+      }
+    }
     if (val.PAYMENTS_ENABLED) {
       require(!val.RAZORPAY_KEY_ID, 'RAZORPAY_KEY_ID', 'required when PAYMENTS_ENABLED=true');
       require(!val.RAZORPAY_KEY_SECRET, 'RAZORPAY_KEY_SECRET', 'required when PAYMENTS_ENABLED=true');
