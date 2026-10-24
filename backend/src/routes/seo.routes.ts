@@ -86,6 +86,14 @@ const PUBLIC_TOP_LEVEL_POST_SQL = `${PUBLIC_POST_SQL} AND ${THREAD_HEAD_SQL}`;
 const HANDLE_RE = /^[a-z][a-z0-9_]{2,19}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const TOPIC_SLUG_RE = /^[A-Za-z0-9]{1,100}$/;
+
+/**
+ * Whether Opinions may reach search at all. OPINIONS_ENABLED (default off since
+ * 2026-10-22, when Opinions left Android and web) wins over SEO_INDEX_OPINIONS:
+ * with it off, a topic page is a 404 and no sitemap lists one, so the data the
+ * flag keeps is not published through the renderer instead.
+ */
+const opinionsInSearch = () => env.OPINIONS_ENABLED && env.SEO_INDEX_OPINIONS;
 const SITEMAP_NAME_RE = /^[a-z0-9-]{1,40}$/;
 
 /** The public user columns, and nothing else. */
@@ -652,7 +660,7 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.get('/opinions/:slug', async (req): Promise<Envelope> => {
     const slug = String((req.params as { slug: string }).slug ?? '');
-    if (!TOPIC_SLUG_RE.test(slug)) return { status: 404 };
+    if (!env.OPINIONS_ENABLED || !TOPIC_SLUG_RE.test(slug)) return { status: 404 };
     const db = getDb();
 
     const t = await db
@@ -890,7 +898,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
     files.push({ name: 'hashtags', lastmod: Date.now() });
     files.push({ name: 'tools', lastmod: Date.now() });
-    if (env.SEO_INDEX_OPINIONS) files.push({ name: 'opinions', lastmod: Date.now() });
+    if (opinionsInSearch()) files.push({ name: 'opinions', lastmod: Date.now() });
 
     const body =
       `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
@@ -925,7 +933,7 @@ const routes: FastifyPluginAsync = async (app) => {
           { path: '/trending', lastmod: now },
           { path: '/ai-network', lastmod: now },
           { path: '/videos', lastmod: now },
-          { path: '/opinions', lastmod: now },
+          ...(opinionsInSearch() ? [{ path: '/opinions', lastmod: now }] : []),
         ]),
       );
     }
@@ -1047,7 +1055,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
 
     if (name === 'opinions') {
-      if (!env.SEO_INDEX_OPINIONS) return reply.code(404).send();
+      if (!opinionsInSearch()) return reply.code(404).send();
       const rows = (await db
         .prepare(
           `SELECT t.slug, MAX(o.created_at) AS last FROM ltopics t

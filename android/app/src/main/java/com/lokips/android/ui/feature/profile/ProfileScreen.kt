@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -87,7 +86,6 @@ import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
-import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
@@ -102,8 +100,6 @@ import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
-import com.lokips.android.ui.feature.opinions.TopicCard
-import com.lokips.android.ui.feature.opinions.rememberCopyLink
 import com.lokips.android.ui.feature.search.cssText
 import com.lokips.android.ui.feature.search.hairline
 import com.lokips.android.ui.theme.LokipsTheme
@@ -158,13 +154,9 @@ fun ProfileScreen(
     onOpenBlockedSettings: () -> Unit = {},
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
-    /** L.Topic slug → its thread; [onWriteLTopic] opens it with the write sheet up. */
-    onOpenLTopic: (String) -> Unit = {},
-    onWriteLTopic: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
-    val copyLink = rememberCopyLink()
     val scope = rememberCoroutineScope()
     LaunchedEffect(username) { viewModel.load(username) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -203,10 +195,6 @@ fun ProfileScreen(
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
         onOpenBlockedSettings = onOpenBlockedSettings,
         onOpenVideo = onOpenVideo,
-        onOpenLTopic = onOpenLTopic,
-        onWriteLTopic = onWriteLTopic,
-        onShareLTopic = { copyLink(ShareLinks.opinionTopic(it)) },
-        onToggleSaveLTopic = { topic -> viewModel.toggleSaveLTopic(topic) { msg -> toast.show(msg) } },
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
         onRetry = viewModel::retry,
@@ -243,10 +231,6 @@ internal fun ProfileContent(
     /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
-    onOpenLTopic: (String) -> Unit = {},
-    onWriteLTopic: (String) -> Unit = {},
-    onShareLTopic: (String) -> Unit = {},
-    onToggleSaveLTopic: (LTopic) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -366,7 +350,7 @@ internal fun ProfileContent(
                                     color = colors.ink,
                                 )
                                 Text(
-                                    "Their posts, tools, L.Topics and reposts are hidden while they're blocked.",
+                                    "Their posts, tools and reposts are hidden while they're blocked.",
                                     style = LokipsType.sans(13),
                                     color = colors.muted,
                                     textAlign = TextAlign.Center,
@@ -433,23 +417,6 @@ internal fun ProfileContent(
                                         onOpenHashtag = onOpenHashtag,
                                         onOpenVideo = { onOpenVideo(it.id) },
                                         inlineVideoPlayer = if (post.id == activeVideoPostId) profileVideoPlayer else null,
-                                    )
-                                }
-                            }
-                        }
-                        ProfileTab.LTOPICS -> {
-                            if (ui.ltopics.isEmpty()) {
-                                item { EmptyStateView(Icons.Outlined.ChatBubbleOutline, "No L.Topics yet.", message = "L.Topics they start will show up here.", modifier = Modifier.padding(start = ScreenPadding, top = 32.dp, end = ScreenPadding)) }
-                            } else {
-                                items(ui.ltopics, key = { it.id }) { topic ->
-                                    // Same card as the Opinions home, by design.
-                                    TopicCard(
-                                        topic = topic,
-                                        onOpen = { onOpenLTopic(topic.slug) },
-                                        onWrite = { onWriteLTopic(topic.slug) },
-                                        onShare = { onShareLTopic(topic.slug) },
-                                        onToggleSave = { onToggleSaveLTopic(topic) },
-                                        onOpenCreator = onOpenProfile,
                                     )
                                 }
                             }
@@ -855,7 +822,6 @@ private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect
                     ProfileTab.POSTS -> "Posts"
                     ProfileTab.PROJECTS -> "Projects"
                     ProfileTab.REPOSTS -> "Reposts"
-                    ProfileTab.LTOPICS -> "L.Topics"
                     ProfileTab.ABOUT -> "About Us"
                 }
                 // Text-only cell (web: 15px, py-3.5 px-4); the active one gets a

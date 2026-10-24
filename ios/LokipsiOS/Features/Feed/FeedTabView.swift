@@ -9,7 +9,8 @@ struct FeedTabView: View {
     var unreadNotifications: Int = 0
     var openNotifications: () -> Void = {}
     var unreadMessages: Int = 0
-    var openOpinions: () -> Void = {}
+    var openDrops: () -> Void = {}
+    var openSearch: () -> Void = {}
     var openMessages: () -> Void = {}
     /// The drawer is open over this page: the feed leaves the accessibility
     /// tree (set here, inside the NavigationStack — the modifier doesn't cross
@@ -17,9 +18,9 @@ struct FeedTabView: View {
     /// .isModal trait (MainTabView), which also covers the lower nav bar and
     /// compose button that the dim layer blocks for touch.
     var behindDrawer: Bool = false
-    /// The Opinions screens lie over this page (MainTabView): the feed is off
-    /// screen, as when another tab shows — out of the accessibility tree, its
-    /// video stopped, a due new feed left for when it's back.
+    /// Drops lies over this page (MainTabView): the feed is off screen, as when
+    /// another tab shows — out of the accessibility tree, its video stopped, a
+    /// due new feed left for when it's back.
     var covered: Bool = false
 
     private let feedKind: PostService.FeedKind = .forYou
@@ -54,8 +55,9 @@ struct FeedTabView: View {
                     page: .home,
                     unreadMessages: unreadMessages,
                     openHome: openDrawer,
-                    openVideos: { path.append(MoreRoute.videos) },
-                    openOpinions: openOpinions,
+                    openClips: { path.append(MoreRoute.videos) },
+                    openDrops: openDrops,
+                    openSearch: openSearch,
                     openMessages: openMessages
                 )
             }
@@ -302,8 +304,8 @@ struct FeedTabView: View {
             activeVideoPostId = nil
             videoController.release()
         }
-        // Covered and uncovered by the Opinions screens: the same as
-        // disappearing and appearing (a due new feed included).
+        // Covered and uncovered by Drops: the same as disappearing and
+        // appearing (a due new feed included).
         .onChange(of: covered) { _, isCovered in
             if isCovered {
                 isFeedVisible = false

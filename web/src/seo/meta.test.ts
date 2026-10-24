@@ -4,7 +4,6 @@ import {
   headHtml,
   homeMeta,
   isIndexable,
-  opinionsMeta,
   postMeta,
   profileMeta,
   toolMeta,
@@ -163,20 +162,6 @@ describe('postMeta', () => {
     const stats = (m.jsonLd[0] as { interactionStatistic: { userInteractionCount: number }[] })
       .interactionStatistic;
     expect(stats.map((s) => s.userInteractionCount)).toEqual([7, 3]);
-  });
-});
-
-describe('opinionsMeta', () => {
-  const topic = { topicId: 't1', name: 'cricket', slug: 'cricket', description: 'Talk cricket.' };
-
-  it('prefixes the topic with L.', () => {
-    expect(opinionsMeta(ok(topic, '/opinions/cricket')).title).toContain('L.cricket');
-  });
-
-  it('emits no structured data at all', () => {
-    // Every schema.org discussion type wants an author, and an opinion must
-    // never be tied to an identity (decision 2.4). There is no safe subset.
-    expect(opinionsMeta(ok(topic, '/opinions/cricket')).jsonLd).toEqual([]);
   });
 });
 

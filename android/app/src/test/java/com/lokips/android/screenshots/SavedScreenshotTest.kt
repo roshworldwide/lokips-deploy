@@ -11,9 +11,6 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.lokips.android.core.common.Haptics
-import com.lokips.android.data.model.LTopic
-import com.lokips.android.data.model.Opinion
-import com.lokips.android.data.model.OpinionTopicRef
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.model.ReplyPermission
@@ -91,38 +88,6 @@ class SavedScreenshotTest {
         ),
     )
 
-    private val now = System.currentTimeMillis()
-
-    private val savedTopics = listOf(
-        LTopic(
-            id = "t1", slug = "diwali2026", name = "L.diwali2026",
-            description = "Diwali plans, family drama, sweet recipes, or fireworks debate — whatever's on your mind this festival season.",
-            createdAt = now - 5 * 86_400_000L, opinionCount = 89, views = 6_401, creatorHandle = "diya", isSaved = true,
-        ),
-        LTopic(
-            id = "t2", slug = "workfromhome", name = "L.workfromhome",
-            description = "Is WFH still a thing in your company? Are they forcing you back? How's the fight going?",
-            createdAt = now - 7 * 86_400_000L, opinionCount = 512, views = 22_151, creatorHandle = "kabir", isSaved = true,
-        ),
-    )
-
-    private val savedOpinions = listOf(
-        Opinion(
-            id = "o1", topicId = "t3", authorOpinionId = "opnionG4M8Q1",
-            text = "You tell us to move out and be independent, then act shocked that rent is the whole salary.",
-            avatarSeed = "g-rent", upvotes = 640, downvotes = 20, views = 24_080, createdAt = now - 3 * 3_600_000L,
-            myVote = "up", isSaved = true,
-            topic = OpinionTopicRef("t3", "genzvoice", "L.genzvoice", "What do people over 30 not understand about our generation?"),
-        ),
-        Opinion(
-            id = "o2", topicId = "t1", authorOpinionId = "opnionK9J2V6",
-            text = "Mom's kaju katli recipe just hits different. No shop can match it.",
-            avatarSeed = "w-katli", upvotes = 145, downvotes = 3, views = 5_102, createdAt = now - 3_600_000L,
-            isSaved = true,
-            topic = OpinionTopicRef("t1", "diwali2026", "L.diwali2026", "Diwali plans"),
-        ),
-    )
-
     @Composable
     private fun Frame(dark: Boolean, ui: SavedViewModel.UiState = SavedViewModel.UiState(tab = SavedTab.POSTS, posts = savedPosts)) {
         val ctx = RuntimeEnvironment.getApplication()
@@ -159,19 +124,4 @@ class SavedScreenshotTest {
 
     @Test
     fun saved_dark() = captureRoboImage("screenshots/phase7/saved_dark.png") { Frame(true) }
-
-    // ── Blank 65 C4: Saved → Opinions ────────────────────────────────────────
-
-    private val opinionsTab = SavedViewModel.UiState(tab = SavedTab.OPINIONS, savedTopics = savedTopics, savedOpinions = savedOpinions)
-
-    @Test
-    fun saved_opinions_light() = captureRoboImage("screenshots/blank65/saved_opinions_light.png") { Frame(false, opinionsTab) }
-
-    @Test
-    fun saved_opinions_dark() = captureRoboImage("screenshots/blank65/saved_opinions_dark.png") { Frame(true, opinionsTab) }
-
-    @Test
-    fun saved_opinions_empty_light() = captureRoboImage("screenshots/blank65/saved_opinions_empty_light.png") {
-        Frame(false, SavedViewModel.UiState(tab = SavedTab.OPINIONS))
-    }
 }

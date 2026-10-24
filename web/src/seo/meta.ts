@@ -112,15 +112,6 @@ export type SeoTrending = {
   tags: { rank: number; tag: string; postCount: number }[];
 };
 
-export type SeoOpinionsTopic = {
-  topicId: string;
-  name: string;
-  slug: string;
-  description?: string | null;
-  /** Deliberately author-free: text, counts and a bare date only (decision 2.4). */
-  opinions?: { text: string; upvotes: number; downvotes: number; date: string }[];
-};
-
 /** True when `robots` permits indexing, which gates structured data. */
 export function isIndexable(robots: string | null): boolean {
   return !!robots && !/noindex/i.test(robots);
@@ -531,33 +522,6 @@ export function toolMeta(r: SeoOk<SeoTool>): PageMeta {
     ];
   }
   return meta;
-}
-
-/**
- * Opinions topic (decision 2.4).
- *
- * **No structured data at all**, deliberately: every schema.org type for a
- * discussion wants an author, and an opinion must never be tied to an
- * identity. There is no safe subset, so there is none.
- */
-export function opinionsMeta(r: SeoOk<SeoOpinionsTopic>): PageMeta {
-  const d = r.data;
-  const canonical = abs(r.canonicalPath);
-  const label = d.name.startsWith('L.') ? d.name : `L.${d.name}`;
-  const title = truncate(`${label} · Opinions on Lokips`, TITLE_MAX);
-  const description = d.description?.trim()
-    ? truncate(d.description, DESCRIPTION_MAX)
-    : truncate(`Anonymous opinions on ${label}, on Lokips.`, DESCRIPTION_MAX);
-
-  return {
-    title,
-    description,
-    canonical,
-    robots: r.robots,
-    og: baseOg({ type: 'website', title, description, canonical, image: OG_IMAGE }),
-    twitter: baseTwitter({ card: 'summary', title, description, image: OG_IMAGE }),
-    jsonLd: [],
-  };
 }
 
 /** One `<meta name>` tag. */

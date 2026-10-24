@@ -52,10 +52,6 @@ import kotlinx.serialization.Serializable
 @Serializable data object PublishToolRoute
 @Serializable data class EditToolRoute(val id: String)
 @Serializable data class CollaborationRoute(val toolId: String)
-/** An L.Topic's thread by slug; [focusOpinionId] highlights one opinion, [compose] opens the write sheet. */
-@Serializable data class LTopicRoute(val slug: String, val focusOpinionId: String? = null, val compose: Boolean = false)
-@Serializable data object MyOpinionsRoute
-@Serializable data object CreateLTopicRoute
 @Serializable data object CampaignWizardRoute
 @Serializable data class CampaignAnalyticsRoute(val campaignId: String)
 @Serializable data object BankingDetailsRoute
@@ -82,7 +78,6 @@ import kotlinx.serialization.Serializable
 @Serializable data class ConversationRoute(val conversationId: String)
 
 // "More" destinations (iOS MoreRoute)
-@Serializable data object OpinionsRoute
 /** Drops (experimental) — the Social bar's middle item, only when BuildConfig.DROPS_ENABLED. */
 @Serializable data object DropsRoute
 @Serializable data object ToolsRoute

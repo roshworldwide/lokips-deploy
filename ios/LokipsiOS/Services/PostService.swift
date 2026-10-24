@@ -121,6 +121,26 @@ struct PostService {
         return (env.posts, env.nextCursor)
     }
 
+    /// Every post of `userId`, newest first, a page at a time: the route serves
+    /// at most 100 a call (`Cursor` in the backend's lib/validate.ts) and
+    /// refuses a bigger `limit` outright. Revenue, Payouts and Analytics asked
+    /// for 200 at once, got a 400 every time and read it as "no posts", so
+    /// views and earnings showed 0 and never moved. Nil only when not even the
+    /// first page came back. 50 pages = 5,000 posts.
+    func allPostsByUser(_ userId: String, maxPages: Int = 50) async -> [Post]? {
+        var posts: [Post] = []
+        var cursor: String?
+        for _ in 0..<maxPages {
+            guard let page = try? await postsByUser(userId, cursor: cursor, limit: 100) else {
+                return posts.isEmpty ? nil : posts
+            }
+            posts += page.posts
+            guard let next = page.nextCursor, !page.posts.isEmpty else { break }
+            cursor = next
+        }
+        return posts
+    }
+
     func repostsByUser(_ userId: String, limit: Int = 50) async throws -> [Post] {
         let env = try await client.request(
             Endpoint(path: "/posts/reposts-by-user/\(userId)", method: .GET,

@@ -31,6 +31,8 @@ export default defineConfig({
       // Work is hidden in production; the legacy job/credit tests still cover the
       // code that stays behind the flag.
       WORK_ENABLED: 'true',
+      // Opinions is off in production (2026-10-22); its tests still cover the data it keeps.
+      OPINIONS_ENABLED: 'true',
       // On by default anyway; explicit so a local .env can't switch test/drops.test.ts off.
       DROPS_ENABLED: 'true',
       // Search admin panel (test/hero-cards.test.ts): one 64-char token.

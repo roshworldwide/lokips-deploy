@@ -172,8 +172,7 @@ anything unlisted.
 | `/post/{id}` | `postMeta` + `SocialMediaPosting` / `VideoObject` | `postState` (§4.2) | `seoVisibility.ts`, `/seo/post/:id` |
 | `/hashtag/{tag}` | `hashtagMeta`, no JSON-LD | `hashtagState` — 3+ indexable posts in 30 days | `/seo/hashtag/:tag`, `HashtagPage.tsx` |
 | `/trending` | `trendingMeta`, no JSON-LD | `trendingState` — always `index` | `/seo/trending`, `TrendingPage.tsx` |
-| `/opinions` | static meta | `index` (fixed page) | `STATIC_PAGE_META` in `render.mts` |
-| `/opinions/{slug}` | `opinionsMeta`, **no JSON-LD ever** | `opinionsTopicState` + `SEO_INDEX_OPINIONS` | `/seo/opinions/:slug` |
+| `/opinions/*` | **none — Opinions was removed 2026-10-22** | `noindex, follow` (`APP_ONLY_ROUTES`); the app redirects to `/` | `routes.ts`; `/seo/opinions/:slug` 404s unless `OPINIONS_ENABLED` |
 | `/tool/{id}` | `toolMeta` + `SoftwareApplication` | `toolState` — `is_published` | `/seo/tool/:id` |
 | `/ai-network` | static meta | `index` (fixed page) | `STATIC_PAGE_META` |
 | `/videos` | static meta | `index` (fixed page) | `STATIC_PAGE_META` |
@@ -453,7 +452,8 @@ In rough order of how much they block:
    `postgres -V` prints `16.14
 ` and `initdb` compares that byte-for-byte
    against `...16.14
-`, so the stray `` fails initdb's version check. Verified
+`, so the stray `
+` fails initdb's version check. Verified
    on 18.4, 16.14 and the copy in `backend/node_modules`, with the package's
    own `hydrate-symlinks.js` postinstall run by hand. It is a packaging bug, not
    a configuration one.

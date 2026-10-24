@@ -339,6 +339,9 @@ struct NotificationsView: View {
             path.append(MoreRoute.settings())
         case .subscriptionCancelled:
             path.append(MoreRoute.premium)
+        case .dropMention:
+            // Drops, where the author's ring is (drops are gone after a day).
+            NotificationCenter.default.post(name: .lokipsOpenDrops, object: nil)
         // Never rendered (filtered by `persistsInApp`), so never tapped.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             break
@@ -419,6 +422,7 @@ struct NotificationsView: View {
         case .toolVersionRejected,
              .resumeParseFailed:     return .lokipsLike
         case .subscriptionCancelled: return .lokipsMuted
+        case .dropMention:           return .lokipsBlue
         case .campaign, .postLowReach, .collabPending,
              .videoFollowDispatched,
              .unknown:               return .lokipsMuted

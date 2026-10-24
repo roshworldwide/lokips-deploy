@@ -8,7 +8,6 @@ const HELP_CATEGORIES = [
   { id: 'account', icon: '👤', label: 'Account & Profile' },
   { id: 'feed', icon: '📱', label: 'Feed & Posts' },
   { id: 'tools', icon: '🔧', label: 'AI Tools & Publishing' },
-  { id: 'opinions', icon: '💬', label: 'Opinions' },
   { id: 'messages', icon: '✉️', label: 'Messages' },
   { id: 'privacy', icon: '🔒', label: 'Privacy & Safety' },
   { id: 'billing', icon: '💰', label: 'Finance & Billing' },
@@ -17,10 +16,10 @@ const HELP_CATEGORIES = [
 // All FAQs
 const ALL_FAQS = [
   // Getting Started
-  { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, share anonymous opinions, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
+  { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
   { category: 'getting-started', question: 'How do I create an account?', answer: 'Click "Sign Up" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you\'re interested in and following some accounts. Your personalized feed will be ready immediately.' },
-  { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Opinions (anonymous opinions on L.Topics), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
-  { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, share opinions, and message others at no cost. Some premium features may be introduced in the future.' },
+  { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
+  { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, and message others at no cost. Some premium features may be introduced in the future.' },
   
   // Account & Profile
   { category: 'account', question: 'How do I edit my profile?', answer: 'Go to your Profile page and click "Edit Profile". You can change your display name, bio, profile picture, banner image, and other details.' },
@@ -44,11 +43,6 @@ const ALL_FAQS = [
   { category: 'tools', question: 'How do I find AI tools?', answer: 'Go to Web Network from the sidebar. Browse by category, search by keyword, or use the voice/image search features. Featured tools appear at the top.' },
   { category: 'tools', question: 'How does the smart search work?', answer: 'The Web Network search understands natural language. Type tool names for instant results, or describe what you need (like "I need text to speech tools") and the platform finds matching tools.' },
   { category: 'tools', question: 'Can I monetize my tools?', answer: 'Yes! When publishing a tool, you can set a price and add your subscription URL. Users who click "Purchase" are redirected to your payment page.' },
-  
-  // Opinions
-  { category: 'opinions', question: 'What are Opinions and L.Topics?', answer: 'An L.Topic is a question or subject anyone can start from the Opinions page. Others answer it with opinions, which are anonymous. L.Topics you create are shown on your profile; your opinions are not.' },
-  { category: 'opinions', question: 'What is my Opinion ID?', answer: 'Every account gets an Opinion ID like opinion7X9K2M. Your opinions are shown under it instead of your name. You can see yours on the My Opinions page and whenever you write an opinion.' },
-  { category: 'opinions', question: 'Where can I see my opinions?', answer: 'Open Opinions and switch to the "My opinions" tab. It is the only place your opinions are listed together, and only you can see it.' },
   
   // Messages
   { category: 'messages', question: 'How do I send a direct message?', answer: 'Go to Messages from the sidebar. Click the "+" button, search for a user, and start chatting. You can also start a DM from someone\'s profile page.' },

@@ -18,7 +18,6 @@ struct PostCardView: View {
     @State private var showReportDialog: Bool = false
     @State private var showImpressions: Bool = false
     @State private var showReplySettings: Bool = false
-    @State private var showReplyComposer: Bool = false
     @State private var pinnedOverride: Bool?
     @State private var followingOverride: Bool?
 
@@ -70,7 +69,7 @@ struct PostCardView: View {
                 .padding(.top, 2)
 
             if !post.media.isEmpty {
-                let isVideo = post.mediaType == .video
+                let isVideo = post.isVideoPost
                 PostMediaGallery(
                     media: post.media,
                     isVideo: isVideo,
@@ -99,7 +98,7 @@ struct PostCardView: View {
                 .padding(.top, 10)
             }
 
-            PostActionsBar(post: post, onReplyTap: { showReplyComposer = true })
+            PostActionsBar(post: post, onReplyTap: { openReplyComposer(post) })
                 .padding(.horizontal, 12)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
@@ -130,23 +129,25 @@ struct PostCardView: View {
             ImpressionsSheet(post: post)
                 .presentationDetents([.height(320)])
         }
-        .sheet(isPresented: $showReplyComposer) {
-            PostReplyComposerSheet(target: ReplyComposerTarget(post: post)) { content in
-                do {
-                    _ = try await ReplyService().create(forPost: post.id, .init(content: content))
-                    await Analytics.shared.track(.replyCreated, [
-                        "post_id": .string(post.id),
-                        "parent_id": .string(post.id),
-                        "is_reply_to_reply": .bool(false),
-                    ])
-                    store.adjustComments(post.id, by: 1)
-                    return true
-                } catch {
-                    return false
-                }
+    }
+
+    /// The app's one reply composer (`ReplyComposerPresenter`), not a sheet
+    /// of this card's own: the card is a row the feed rebuilds.
+    private func openReplyComposer(_ post: Post) {
+        let store = store
+        ReplyComposerPresenter.shared.present(ReplyComposerTarget(post: post)) { content in
+            do {
+                _ = try await ReplyService().create(forPost: post.id, .init(content: content))
+                await Analytics.shared.track(.replyCreated, [
+                    "post_id": .string(post.id),
+                    "parent_id": .string(post.id),
+                    "is_reply_to_reply": .bool(false),
+                ])
+                store.adjustComments(post.id, by: 1)
+                return true
+            } catch {
+                return false
             }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
         }
     }
 
@@ -545,7 +546,8 @@ struct ReplyComposerTarget: Identifiable, Equatable {
     let authorTier: SubscriptionTier
     let createdAt: Int64
     let content: String
-    let mediaURL: String?
+    /// What the feed shows of it: every photo, or the video.
+    let media: [String]
     let isVideo: Bool
 
     init(post: Post) {
@@ -556,8 +558,9 @@ struct ReplyComposerTarget: Identifiable, Equatable {
         authorTier = post.authorSubscriptionTier
         createdAt = post.createdAt
         content = post.content
-        mediaURL = post.media.first
-        isVideo = post.mediaType == .video
+        media = post.media
+        // As everywhere else: a video from before `mediaType` existed counts.
+        isVideo = post.isVideoPost
     }
 
     init(reply: Reply) {
@@ -574,18 +577,29 @@ struct ReplyComposerTarget: Identifiable, Equatable {
         // what quoting a post looks like.
         let parsed = ReplyContent.parse(reply.content)
         content = parsed.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        mediaURL = parsed.images.first ?? parsed.videos.first
-        isVideo = parsed.images.isEmpty && !parsed.videos.isEmpty
+        if parsed.images.isEmpty, let video = parsed.videos.first {
+            media = [video]
+            isVideo = true
+        } else {
+            media = parsed.images
+            isVideo = false
+        }
     }
 }
 
-/// The reply popup. Presentation only — the caller owns how the reply is
-/// actually posted, via `onSubmit`, so the feed can fire its own service call
-/// while the detail screen routes through its optimistic insert.
+/// The reply popup, presented once for the whole app by `MainTabView`
+/// (`ReplyComposerPresenter`). Presentation only — the caller owns how the
+/// reply is actually posted, via `onSubmit`, so the feed can fire its own
+/// service call while the detail screen routes through its optimistic insert.
+///
+/// Laid out as one clean full-height sheet (Blank 74): the replied-to post
+/// scrolls; "Replying to @handle" sits right over the field, in its column;
+/// the Reply bar is pinned to the bottom, so it rides on top of the keyboard;
+/// and the keyboard rises once the sheet is up, not mid-slide.
 struct PostReplyComposerSheet: View {
     let target: ReplyComposerTarget
     /// Returns true when the reply was accepted. The sheet dismisses on true.
-    var onSubmit: (String) async -> Bool
+    var onSubmit: @MainActor (String) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
@@ -605,22 +619,65 @@ struct PostReplyComposerSheet: View {
             && !isOverLimit && !submitting && !draft.uploading
     }
 
+    private static let fieldAnchor = "reply-composer-field"
+    /// Where the field is and where the Reply bar starts, on screen. The
+    /// keyboard pushes the bar up, over the field when the post is tall.
+    @State private var fieldFrame: CGRect = .zero
+    @State private var barTop: CGFloat = .infinity
+
+    /// Brings the field into sight when the line being typed on is under the
+    /// bar: the first line while the reply fits the field's three, the last
+    /// once it's longer. Not otherwise, so the post isn't scrolled away for
+    /// nothing.
+    private func revealField(_ proxy: ScrollViewProxy) {
+        let threeLines: CGFloat = 60
+        let typingLineBottom = fieldFrame.height > threeLines ? fieldFrame.maxY : fieldFrame.minY + 22
+        guard editorFocused, typingLineBottom > barTop - 4 else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            proxy.scrollTo(Self.fieldAnchor, anchor: .bottom)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.lokipsBorder)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    quotedPost
-                    composerRow
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        quotedPost
+                        composerRow.id(Self.fieldAnchor)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .scrollDismissesKeyboard(.interactively)
+                // Pinned to the bottom: on top of the keyboard while it's up,
+                // with the post scrolling under it.
+                .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+                // With a tall post the field can end up under the keyboard:
+                // once the keyboard is up, and as the reply grows, bring the
+                // field into sight — only then, so the post isn't scrolled
+                // away for nothing.
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    revealField(proxy)
+                }
+                .onChange(of: text) { _, _ in revealField(proxy) }
             }
-            footer
         }
-        .background(Color.lokipsBackground)
-        .onAppear { editorFocused = true }
+        .background(Color.lokipsBackground.ignoresSafeArea())
+        .presentationDetents([.large])
+        .presentationDragIndicator(.hidden)
+        // Opaque, so nothing of the screen underneath shows through it.
+        .presentationBackground(Color.lokipsBackground)
+        .task {
+            // The keyboard comes up once the sheet has finished sliding up.
+            // Focusing on appear raised it mid-slide, and the sheet and the
+            // keyboard fought over the layout: the composer jumped and landed
+            // at a different place from one opening to the next.
+            try? await Task.sleep(for: .milliseconds(450))
+            editorFocused = true
+        }
     }
 
     private var header: some View {
@@ -670,17 +727,15 @@ struct PostReplyComposerSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if let first = target.mediaURL {
-                    quotedMedia(first)
-                        .padding(.top, 4)
+                if !target.media.isEmpty {
+                    // As the feed shows it: the photos, or the video, playable.
+                    ReplyQuotedMedia(media: target.media, isVideo: target.isVideo)
+                        .padding(.top, 6)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("reply-composer-media")
                 }
-
-                Text("Replying to \(Text("@\(target.authorHandle)").foregroundStyle(Color.lokipsBlue))")
-                    .foregroundStyle(Color.lokipsMuted)
-                    .font(LokipsFont.sans(13))
-                    .padding(.top, 4)
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 16)
             Spacer(minLength: 0)
         }
         .background(alignment: .topLeading) {
@@ -693,34 +748,6 @@ struct PostReplyComposerSheet: View {
         }
     }
 
-    @ViewBuilder
-    private func quotedMedia(_ urlString: String) -> some View {
-        if target.isVideo {
-            ZStack {
-                Color.black
-                Image(systemName: "play.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(.white)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 140)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .accessibilityLabel("Post video")
-        } else {
-            CachedImage(url: URL(string: urlString)) { phase in
-                switch phase {
-                case .success(let img): img.resizable().scaledToFill()
-                default: Color.lokipsHover
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 140)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
-            .accessibilityLabel("Post media")
-        }
-    }
-
     private var composerRow: some View {
         HStack(alignment: .top, spacing: 12) {
             UserAvatar(
@@ -728,12 +755,22 @@ struct PostReplyComposerSheet: View {
                 imageURL: authStore.user?.avatar,
                 size: 40
             )
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                // Right over the field and in its column, so the two line up
+                // (it used to close the quoted post, a column of its own).
+                Text("Replying to \(Text("@\(target.authorHandle)").foregroundStyle(Color.lokipsBlue))")
+                    .foregroundStyle(Color.lokipsMuted)
+                    .font(LokipsFont.sans(13))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("reply-composer-replying-to")
+
                 TextField("Post your reply", text: $text, axis: .vertical)
                     .lineLimit(3...12)
                     .font(LokipsFont.sans(15))
                     .foregroundStyle(.lokipsInk)
                     .focused($editorFocused)
+                    .accessibilityIdentifier("reply-composer-field")
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { fieldFrame = $0 }
 
                 ReplyDraftPreviews(draft: $draft)
             }
@@ -773,6 +810,7 @@ struct PostReplyComposerSheet: View {
             .padding(.bottom, 10)
         }
         .background(Color.lokipsBackground)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
     }
 
     private var permissionLabel: String {
@@ -827,6 +865,7 @@ struct PostReplyComposerSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(!canReply)
+        .accessibilityIdentifier("reply-composer-send")
     }
 
     private func submit() {

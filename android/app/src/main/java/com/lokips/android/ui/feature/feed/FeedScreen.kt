@@ -80,7 +80,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 /**
  * Social home — port of iOS `FeedTabView`. Hamburger/logo/bell header, centered
  * Social | Web Network pills + search, the feed, a blue compose FAB, and the
- * Home / Clips / Opinions / Messages bottom bar (this screen only). Tapping the
+ * Home / Clips / Messages bottom bar (this screen only). Tapping the
  * "Web Network" pill navigates straight to the Tools marketplace (mirrors web's
  * `navigate(AI_NETWORK)` on pill tap).
  */
@@ -100,7 +100,6 @@ fun FeedScreen(
     onOpenVideos: () -> Unit = {},
     // Drops (experimental): null hides the bar's middle item.
     onOpenDrops: (() -> Unit)? = null,
-    onOpenOpinions: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
@@ -140,7 +139,6 @@ fun FeedScreen(
         onShowNewPosts = { viewModel.showNewPosts() },
         onOpenVideos = onOpenVideos,
         onOpenDrops = onOpenDrops,
-        onOpenOpinions = onOpenOpinions,
         onOpenMessages = onOpenMessages,
         listState = listState,
     )
@@ -171,7 +169,6 @@ internal fun FeedContent(
     onOpenVideos: () -> Unit = {},
     // Drops (experimental): null hides the bar's middle item.
     onOpenDrops: (() -> Unit)? = null,
-    onOpenOpinions: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
     // Hoisted so a fresh batch / the pill can scroll to the top; it is saveable,
     // so the feed's scroll position also survives navigation + back.
@@ -330,7 +327,6 @@ internal fun FeedContent(
             onHome = onOpenDrawer,
             onVideos = onOpenVideos,
             onDrops = onOpenDrops,
-            onOpinions = onOpenOpinions,
             onMessages = onOpenMessages,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -339,15 +335,15 @@ internal fun FeedContent(
 
 internal val SocialBarHeight = 64.dp
 
-enum class SocialTab { Home, Clips, Drops, Opinions, Messages }
+enum class SocialTab { Home, Clips, Drops, Messages }
 
 /**
  * The lower nav bar (client design 2026-09-30) — only on this landing Social
  * screen, nowhere else. Home is the current screen, so it's always the
  * highlighted item, and tapping it opens the side menu rather than
- * navigating. Clips / Opinions / Messages open their sections. Since
- * 2026-10-06 it also sits under the Inbox and the Opinions home (`selected`
- * highlights the current tab; MainScaffold wires the taps there).
+ * navigating. Clips / Messages open their sections. Since 2026-10-06 it
+ * also sits under the Inbox (`selected` highlights the current tab;
+ * MainScaffold wires the taps there). Opinions was removed on 2026-10-22.
  *
  * Drops (experimental, 2026-10-17) sits in the middle when [onDrops] is given;
  * MainScaffold passes null unless BuildConfig.DROPS_ENABLED.
@@ -357,7 +353,6 @@ internal fun SocialBottomBar(
     selected: SocialTab = SocialTab.Home,
     onHome: () -> Unit,
     onVideos: () -> Unit,
-    onOpinions: () -> Unit,
     onMessages: () -> Unit,
     modifier: Modifier = Modifier,
     onDrops: (() -> Unit)? = null,
@@ -369,7 +364,6 @@ internal fun SocialBottomBar(
             SocialBarItem(LokipsIcons.House, "Home", selected = selected == SocialTab.Home, onClick = onHome)
             SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = selected == SocialTab.Clips, onClick = onVideos)
             if (onDrops != null) SocialBarItem(LokipsIcons.Drops, "Drops", selected = selected == SocialTab.Drops, onClick = onDrops)
-            SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = selected == SocialTab.Opinions, onClick = onOpinions)
             SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = selected == SocialTab.Messages, onClick = onMessages)
         }
     }

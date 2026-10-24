@@ -388,7 +388,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(messagesRoutes);
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
-      await api.register(opinionsRoutes, { prefix: '/opinions' });
+      if (env.OPINIONS_ENABLED) await api.register(opinionsRoutes, { prefix: '/opinions' });
       await api.register(toolsRoutes, { prefix: '/tools' });
       // Read-only SEO API for the page renderer. Key-gated inside the module;
       // with SEO_API_KEY unset every route answers 401 (see env.ts).

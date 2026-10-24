@@ -59,6 +59,20 @@ describe('drops', () => {
     expect(splitSegments(null)).toEqual([{ start: 0, end: 59 }]);
   });
 
+  it('keeps how long a photo stays up, 0–0 when the client sends no length', async () => {
+    const c = await signup(app); // its own drops, so the other cases' "mine" lists stay theirs
+    const window = async (fields?: Record<string, string>) => {
+      const res = await upload('/drops', c, 'p.jpg', JPEG, fields);
+      expect(res.statusCode).toBe(201);
+      const [drop] = res.json().drops;
+      return [drop.startSec, drop.endSec];
+    };
+    expect(await window({ duration: '30' })).toEqual([0, 30]);
+    expect(await window({ duration: '600' })).toEqual([0, 60]);
+    expect(await window()).toEqual([0, 0]);
+    expect(await window({ duration: 'soon' })).toEqual([0, 0]);
+  });
+
   it('shows a drop to followers with a ring that turns seen, counts only to the owner', async () => {
     const posted = await upload('/drops', a, 'p.jpg', JPEG);
     expect(posted.statusCode).toBe(201);
@@ -144,15 +158,16 @@ describe('drops', () => {
   });
 
   // Production ran drops as 055 (main 5a51080) before it moved to 058. The next
-  // boot must free 55 for feat/event-tracking-v3's 055, and a lower number that
-  // arrives after a higher one must still run.
+  // boot must free 55 for the real 055 (now 055_seo_search_visibility), and a
+  // lower number that arrives after a higher one must still run.
   it('runs a missing migration below the newest, and frees 55 from the old drops number', async () => {
     const db = getDb();
     const above = async () =>
       ((await db.prepare('SELECT version FROM schema_version WHERE version > 54 ORDER BY version').all()) as {
         version: number;
       }[]).map((r) => r.version);
-    await db.prepare('DELETE FROM schema_version WHERE version = 58').run();
+    // That database: 55 is the old drops row (not the SEO migration), and 58 never ran.
+    await db.prepare('DELETE FROM schema_version WHERE version IN (55, 58)').run();
     await db.prepare('INSERT INTO schema_version (version, applied_at) VALUES (55, 0), (99, 0)').run();
     await runMigrations(db);
     expect(await above()).toEqual([58, 59, 99]);
@@ -162,6 +177,7 @@ describe('drops', () => {
   it('keeps the composer stickers and the reply switch with every window of the drop', async () => {
     const stickers = [
       { id: 's1', x: 50, y: 40, scale: 1.2, rotation: -8, type: 'hashtag', tag: 'mumbai' },
+      { id: 's3', x: 20, y: 20, scale: 1, rotation: 0, type: 'image', src: 'bhai_kya_scene_hai' },
       { id: 's2', x: 30, y: 70, scale: 1, rotation: 0, type: 'text', text: 'hi', font: 'signature', color: 'paper',
         align: 'center', ground: 'ink', outline: false, shadow: true, glow: false, motion: 'pop', size: 32 },
     ];
@@ -186,6 +202,9 @@ describe('drops', () => {
     // A GIF is a bundled id, never a URL other viewers' apps would fetch.
     const remote = [{ id: 'g', x: 1, y: 1, scale: 1, rotation: 0, type: 'gif', src: 'https://tracker.example/x.gif', title: 'x' }];
     expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remote) })).statusCode).toBe(400);
+    // Same for a pack sticker.
+    const remoteArt = [{ id: 'i', x: 1, y: 1, scale: 1, rotation: 0, type: 'image', src: 'https://tracker.example/x.png' }];
+    expect((await upload('/drops', a, 'p.jpg', JPEG, { stickers: JSON.stringify(remoteArt) })).statusCode).toBe(400);
   });
 
   it('lists who viewed and liked a drop, to its owner only', async () => {

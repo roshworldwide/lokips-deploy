@@ -262,36 +262,6 @@ function hashtagBody(r) {
 }
 
 /**
- * An Opinions topic.
- *
- * Every opinion renders as "Anonymous" with a date only — never the anonymous
- * ID, never the topic creator (decision 2.4). The pseudonym is only worth
- * something while the mapping back to an account stays server-side, and an
- * indexed page is permanent: one leak would retroactively attribute every
- * opinion that account has written.
- */
-function opinionsBody(r) {
-  const d = r.data;
-  const label = d.name?.startsWith('L.') ? d.name : `L.${d.name ?? ''}`;
-  const list = Array.isArray(d.opinions) ? d.opinions : [];
-  return `${SEO_BODY_STYLE}<main class="lk-seo">
-    <h1>${escapeHtml(label)}</h1>
-    ${d.description ? `<p>${escapeHtml(d.description)}</p>` : ''}
-    ${list
-      .map(
-        (o) => `<article>
-      <p>${linkify(o.text ?? '')}</p>
-      <p>Anonymous · ${escapeHtml(String(o.date ?? ''))} · ${num(o.upvotes)} up · ${num(
-        o.downvotes,
-      )} down</p>
-    </article>`,
-      )
-      .join('\n')}
-    <p><a href="/opinions">More Opinions on Lokips</a></p>
-  </main>`;
-}
-
-/**
  * Build the body HTML for a route kind.
  *
  * An unknown kind returns an empty body on purpose: the app still boots and
@@ -314,8 +284,6 @@ export function renderBody(kind, r, { HOME_BODY = '' } = {}) {
         return hashtagBody(r);
       case 'trending':
         return trendingBody(r);
-      case 'opinionsTopic':
-        return opinionsBody(r);
       default:
         return '';
     }

@@ -5,7 +5,8 @@
 ## What Lokips is
 
 A creator-economy super-app: X-style social feed, anonymous Opinions on
-L.Topics, clubs (iOS only since 2026-09-30), an AI-tools marketplace ("Web
+L.Topics (iOS only since 2026-10-22, and off on the backend by default — see
+`OPINIONS_ENABLED`), clubs (iOS only since 2026-09-30), an AI-tools marketplace ("Web
 Network"), ads, and premium subscriptions with creator payouts. Owned by LENN
 CHARTERED PRIVATE LIMITED. India-first — pricing is INR, payments are Razorpay,
 SMS is MSG91 with DLT templates.
@@ -191,6 +192,7 @@ the routes are never registered, so the endpoint 404s rather than erroring.
 | Flag | Effect when off |
 |---|---|
 | `WORK_ENABLED` | Jobs/Work is hidden — routes unregistered (`server.ts:302`), search bucket skipped, job credits disabled. **Being sunset (2026-09-12); rows retained pending sign-off.** |
+| `OPINIONS_ENABLED` | Opinions / L.Topics — every `/opinions` route unregistered (404). **Removed from Android and web on 2026-10-22; data retained**; the shipped iOS app still has the screens and gets 404s. `selfUser().opinionId` is still sent. |
 | `DROPS_ENABLED` | **Defaults on.** Drops (experimental, 2026-10-17) — when set `false`, `/drops` routes are unregistered (404). Android shows the Drops tab when `BuildConfig.DROPS_ENABLED` (on in debug and release); turn both off together. See [backend.md](backend.md) "Drops". |
 | `PAYMENTS_ENABLED` | A dev payment provider auto-confirms every order **free**. Deploying production without Razorpay keys logs an error but does **not** block boot. |
 | `SMS_ENABLED` | Phone OTPs log to stdout instead of sending |

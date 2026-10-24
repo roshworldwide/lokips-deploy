@@ -76,16 +76,12 @@ describe('public route matching', () => {
     expect(matchPublicRoute('/post/abc/thread/def')).toBeNull();
   });
 
-  it('matches an Opinions topic by slug alone', () => {
-    const hit = matchPublicRoute('/opinions/cricket');
-    expect(hit?.route.kind).toBe('opinionsTopic');
-    expect(hit?.m[1]).toBe('cricket');
-  });
-
-  it('does not treat the Opinions sub-screens as topics', () => {
-    // Slugs are letters and digits only, so a hyphenated name cannot collide.
-    expect(matchPublicRoute('/opinions/my-opinions')).toBeNull();
-    expect(matchPublicRoute('/opinions/new-topic')).toBeNull();
+  it('keeps every old Opinions URL out of the index (removed 2026-10-22)', () => {
+    for (const path of ['/opinions', '/opinions/cricket', '/opinions/my-opinions', '/opinions/cricket/o1']) {
+      expect(matchPublicRoute(path), path).toBeNull();
+      expect(matchAppOnlyRoute(path)?.robots, path).toContain('noindex');
+    }
+    expect(matchAppOnlyRoute('/opinionsx')).toBeNull();
   });
 
   it('uses the app paths, not the spec sketch paths', () => {
@@ -158,10 +154,7 @@ describe('routes.ts covers App.tsx', () => {
     .filter((p): p is string => !!p)
     // `*` is the 404 catch-all and `/:handle` is the @handle redirect, which is
     // a dynamic single segment that cannot be enumerated.
-    .filter((p) => p !== '*' && p !== '/:handle')
-    // Opinions is one route with four screens (`/opinions/*`); its individual
-    // screens are listed separately in routes.ts.
-    .filter((p) => p !== `${ROUTE_PATHS.OPINIONS}/*`);
+    .filter((p) => p !== '*' && p !== '/:handle');
 
   it('found the route table', () => {
     expect(routerPaths.length).toBeGreaterThan(20);

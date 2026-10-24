@@ -3,13 +3,10 @@ package com.lokips.android.ui.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
-import com.lokips.android.core.network.userMessage
-import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.BlockRepository
-import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.PostRepository
@@ -31,16 +28,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class ProfileTab { POSTS, PROJECTS, REPOSTS, LTOPICS, ABOUT }
+enum class ProfileTab { POSTS, PROJECTS, REPOSTS, ABOUT }
 
-/** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts/L.Topics). */
+/** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts). */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     val feedStore: FeedStore,
     private val userRepository: UserRepository,
     private val postRepository: PostRepository,
     private val toolRepository: ToolRepository,
-    private val opinionRepository: OpinionRepository,
     private val followRepository: FollowRepository,
     private val messageRepository: MessageRepository,
     private val blockRepository: BlockRepository,
@@ -62,9 +58,6 @@ class ProfileViewModel @Inject constructor(
         val loadedReposts: Boolean = false,
         val projects: List<Tool> = emptyList(),
         val loadedProjects: Boolean = false,
-        /** L.Topics this user created. Their (anonymous) opinions never show on a profile. */
-        val ltopics: List<LTopic> = emptyList(),
-        val loadedLTopics: Boolean = false,
         val isFollowing: Boolean = false,
         val followersCount: Int = 0,
         val followPending: Boolean = false,
@@ -146,7 +139,6 @@ class ProfileViewModel @Inject constructor(
                 isLoadingPosts = false,
                 repostIds = emptyList(), loadedReposts = false,
                 projects = emptyList(), loadedProjects = false,
-                ltopics = emptyList(), loadedLTopics = false,
             )
         }
         // Fresh hit with its posts: the screen is already complete, stay off the network.
@@ -252,7 +244,6 @@ class ProfileViewModel @Inject constructor(
         when (tab) {
             ProfileTab.PROJECTS -> loadProjects(userId)
             ProfileTab.REPOSTS -> loadReposts(userId)
-            ProfileTab.LTOPICS -> loadLTopics(userId)
             ProfileTab.POSTS, ProfileTab.ABOUT -> Unit
         }
     }
@@ -273,29 +264,6 @@ class ProfileViewModel @Inject constructor(
             val fetched = runCatching { postRepository.repostsByUser(userId) }.getOrDefault(emptyList())
             feedStore.cache(fetched)
             _ui.update { it.copy(repostIds = fetched.map { p -> p.id }) }
-        }
-    }
-
-    private fun loadLTopics(userId: String) {
-        if (_ui.value.loadedLTopics) return
-        _ui.update { it.copy(loadedLTopics = true) }
-        viewModelScope.launch {
-            val fetched = runCatching { opinionRepository.topics(userId = userId).topics }.getOrDefault(emptyList())
-            _ui.update { it.copy(ltopics = fetched) }
-        }
-    }
-
-    /** Bookmark / un-bookmark an L.Topic from the profile tab (optimistic, reverted on failure). */
-    fun toggleSaveLTopic(topic: LTopic, onError: (String) -> Unit) {
-        fun set(saved: Boolean) = _ui.update { s ->
-            s.copy(ltopics = s.ltopics.map { if (it.id == topic.id) it.copy(isSaved = saved) else it })
-        }
-        set(!topic.isSaved)
-        viewModelScope.launch {
-            runCatching { opinionRepository.saveTopic(topic.id, !topic.isSaved) }.onFailure { e ->
-                set(topic.isSaved)
-                onError(e.userMessage("Couldn't save the topic."))
-            }
         }
     }
 

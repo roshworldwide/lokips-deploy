@@ -67,7 +67,7 @@ export const HOME_SEO_BODY = `<main class="lk-seo">
   <ul>
     <li><strong>Post</strong> — share your thoughts, follow creators and see what is trending in India.</li>
     <li><strong>Clips</strong> — watch short videos from creators you follow and new voices.</li>
-    <li><strong>Connect &amp; discuss</strong> — talk about what is happening around us, including anonymous Opinions on trending topics.</li>
+    <li><strong>Connect &amp; discuss</strong> — talk about what is happening around us.</li>
     <li><strong>Web Network</strong> — Lokips' integrated AI platform: an AI tools marketplace to discover, review and publish AI tools.</li>
   </ul>
   <p><strong>Join Lokips today</strong> and be part of India's leading social media platform.</p>

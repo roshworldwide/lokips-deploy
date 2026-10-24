@@ -36,6 +36,50 @@ enum VideoOverlay {
     }
 }
 
+/// Starts a clip once a few seconds of it are in, instead of letting AVPlayer
+/// hold it back until it judges the rest will arrive in time. For a clip
+/// heavier than the connection that judgement meant waiting out most of the
+/// download — a 13.7 Mbit/s clip on an 8 Mbit/s link sat on the spinner past
+/// 20 s (Blank 75). If the link falls behind, the player stops to catch up and
+/// this starts it again once there are a few seconds more.
+@MainActor
+final class QuickStart {
+    /// Seconds of the clip that must be in before it starts (or the rest of it).
+    static let ahead: Double = 3
+
+    private weak var player: AVPlayer?
+    private weak var item: AVPlayerItem?
+    private var observations: [NSKeyValueObservation] = []
+
+    init(player: AVPlayer, item: AVPlayerItem) {
+        self.player = player
+        self.item = item
+        let check: @Sendable () -> Void = { [weak self] in
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.startIfBuffered() } }
+        }
+        observations = [
+            item.observe(\.loadedTimeRanges, options: [.new]) { _, _ in check() },
+            player.observe(\.timeControlStatus, options: [.new]) { _, _ in check() },
+        ]
+    }
+
+    private func startIfBuffered() {
+        guard let player, let item, player.currentItem === item,
+              player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+              player.reasonForWaitingToPlay == .toMinimizeStalls else { return }
+        let now = player.currentTime().seconds
+        guard now.isFinite else { return }
+        let loadedEnd = item.loadedTimeRanges
+            .map(\.timeRangeValue)
+            .first { $0.start.seconds <= now + 0.05 && ($0.start + $0.duration).seconds > now }
+            .map { ($0.start + $0.duration).seconds }
+        guard let loadedEnd else { return }
+        let duration = item.duration.seconds
+        let wanted = duration.isFinite && duration > 0 ? min(Self.ahead, max(duration - now - 0.1, 0)) : Self.ahead
+        if loadedEnd - now >= wanted { player.playImmediately(atRate: 1) }
+    }
+}
+
 let feedVideoMinVisibleFraction: CGFloat = 0.6
 
 struct FeedVideoFramesPreferenceKey: PreferenceKey {
@@ -71,6 +115,12 @@ final class FeedVideoPlayerController {
     /// shows nothing until the first frame decodes, and over a slow network
     /// that took seconds).
     private(set) var renderingURL: URL?
+    /// The clip whose file couldn't be played (its host is gone — every
+    /// upload from before the move to S3 — or it isn't a playable video). The
+    /// card then says so instead of spinning on it for ever (Blank 75).
+    private(set) var failedURL: URL?
+    @ObservationIgnored private var itemStatusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var quickStart: QuickStart?
 
     var isMuted: Bool = false {
         didSet { player.isMuted = isMuted }
@@ -103,6 +153,7 @@ final class FeedVideoPlayerController {
                 guard let self, let url = self.activeURL, self.renderingURL != url,
                       time.seconds > 0, self.player.currentItem?.status == .readyToPlay else { return }
                 self.renderingURL = url
+                if self.failedURL == url { self.failedURL = nil }
             }
         }
         stopObserver = NotificationCenter.default.addObserver(
@@ -145,6 +196,8 @@ final class FeedVideoPlayerController {
         guard url != activeURL else { return }
         activeURL = url
         renderingURL = nil
+        itemStatusObservation = nil
+        quickStart = nil
         if let loopObserver {
             NotificationCenter.default.removeObserver(loopObserver)
             self.loopObserver = nil
@@ -155,6 +208,17 @@ final class FeedVideoPlayerController {
             return
         }
         let item = AVPlayerItem(url: url)
+        // Only a failed item reports anything; the URL crosses the hop, not the item.
+        itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.activeURL == url else { return }
+                    self.failedURL = url
+                }
+            }
+        }
+        quickStart = QuickStart(player: player, item: item)
         player.replaceCurrentItem(with: item)
         loopObserver = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main

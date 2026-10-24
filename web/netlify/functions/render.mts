@@ -40,7 +40,6 @@ import {
   hashtagMeta,
   headHtml,
   homeMeta,
-  opinionsMeta,
   postMeta,
   trendingMeta,
   profileMeta,
@@ -359,12 +358,6 @@ const STATIC_PAGE_META: Partial<Record<PublicRoute['kind'], (path: string) => Pa
       'Web Network — the AI tools marketplace | Lokips',
       'Web Network is the AI tools marketplace on Lokips. Discover, review and publish AI tools, APIs and services, and find the right one for your project.',
     ),
-  opinionsHome: () =>
-    staticMeta(
-      '/opinions',
-      'Opinions — anonymous discussion on L.Topics | Lokips',
-      'Opinions on Lokips: say what you think on any L.Topic, anonymously. Every opinion is pseudonymous and never tied to your account.',
-    ),
 };
 
 /** A `PageMeta` for a fixed page: own title, own description, self-canonical. */
@@ -390,8 +383,6 @@ function metaFor(route: PublicRoute, r: SeoOk<unknown>): PageMeta {
       return postMeta(r as SeoOk<never>);
     case 'tool':
       return toolMeta(r as SeoOk<never>);
-    case 'opinionsTopic':
-      return opinionsMeta(r as SeoOk<never>);
     case 'hashtag':
       return hashtagMeta(r as SeoOk<never>);
     case 'trending':
@@ -482,11 +473,11 @@ export async function render(rawPath: string): Promise<Res> {
    * This used to serve `genericMeta(null)` with an EMPTY body — the literal
    * title "Lokips", the homepage description, no canonical and no content. And
    * because `usePageMeta` deliberately no-ops on the first page load, the
-   * client never corrected it. So `/videos`, `/ai-network` and `/opinions`
-   * were homepage look-alikes: precisely the problem this renderer exists to
-   * remove, reintroduced three pages at a time.
+   * client never corrected it. So `/videos` and `/ai-network` (and, until it
+   * was removed, `/opinions`) were homepage look-alikes: precisely the problem
+   * this renderer exists to remove.
    *
-   * Static per-page meta is not a stopgap for these three — they are fixed
+   * Static per-page meta is not a stopgap for these — they are fixed
    * pages, not data-backed ones, so a hand-written title, description and
    * self-canonical is the CORRECT final answer for them. Only their body
    * content needs an endpoint later.

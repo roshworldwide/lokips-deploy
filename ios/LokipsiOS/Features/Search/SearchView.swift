@@ -63,6 +63,17 @@ struct SearchView: View {
 
     @State private var clips: [Post] = []
     @State private var clipsLoading = false
+    /// The Clips section's next set, dealt in the background (with its tiles'
+    /// first frames read) from the moment Search opens, so opening the
+    /// section shows it at once instead of loading then.
+    @State private var nextClips: [Post]?
+    @State private var clipsDeal: Task<[Post]?, Never>?
+    /// Bumped when a clip is opened from the grid: a set dealt before then
+    /// may hold clips the player is about to show, so it's dropped and the
+    /// server deals one without them.
+    @State private var clipsRound = 0
+    /// Clips opened from the grid: left out of the sets that follow.
+    @State private var openedClipIds: Set<String> = []
     @State private var isSearching = false
 
     @State private var suggestions: SearchResults?
@@ -104,7 +115,7 @@ struct SearchView: View {
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: path.count) { _, _ in searchFocused = false }
             .onChange(of: browseTab) { _, tab in
-                if tab == .clips { Task { await loadClips() } }
+                if tab == .clips { Task { await showNewClips() } }
             }
             .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
                 searchFocused = false
@@ -149,7 +160,13 @@ struct SearchView: View {
             .task {
                 // Every time Search comes into view — opened again, or back from
                 // a clip — the Clips grid is dealt anew, without what was played.
-                if browseTab == .clips { Task { await loadClips() } }
+                // On any other section the set is dealt now all the same, so
+                // Clips is ready the moment it's opened.
+                if browseTab == .clips {
+                    Task { await showNewClips() }
+                } else {
+                    Task { await prepareNextClips() }
+                }
                 await Analytics.shared.track(.searchPageOpened)
                 if topics.isEmpty, let cached = SearchSessionCache.trending {
                     trendingHero = cached.hero
@@ -391,20 +408,64 @@ struct SearchView: View {
             Spacer()
         } else {
             ScrollView {
-                ClipsGrid(clips: clips) { post in path.openClip(post) }
+                ClipsGrid(clips: clips) { post in
+                    openedClipIds.insert(post.id)
+                    // What's played from here on must stay out of the next
+                    // set, so the one dealt ahead is stale.
+                    nextClips = nil
+                    clipsDeal = nil
+                    clipsRound += 1
+                    path.openClip(post)
+                }
             }
             // Its own task, as the feed's: a pull's task is cancelled when the grid redraws.
-            .refreshable { await Task { await loadClips() }.value }
+            .refreshable { await Task { await showNewClips() }.value }
         }
     }
 
-    private func loadClips() async {
-        clipsLoading = true
-        defer { clipsLoading = false }
-        // No cursor: a new random session of the Clips stream each time.
-        guard let page = try? await postService.feed(.forYou, limit: 21, contentType: "video") else { return }
-        feedStore.cache(page.posts)
-        clips = page.posts.filter { $0.mediaType == .video && $0.heroMediaURL != nil }
+    /// A new set in the Clips section — on opening it, on coming back to
+    /// Search, on a pull: the set dealt ahead, at once when it's ready
+    /// (otherwise the section waits for it, keeping the old grid up), then
+    /// the next one is dealt behind it. The section used to start loading
+    /// only when it was opened, and then read every tile's first frame from
+    /// the video, so it filled in tile by tile for seconds.
+    private func showNewClips() async {
+        if nextClips == nil {
+            clipsLoading = true
+            await prepareNextClips()
+            clipsLoading = false
+        }
+        if let dealt = nextClips {
+            nextClips = nil
+            let unplayed = dealt.filter { !openedClipIds.contains($0.id) }
+            clips = unplayed.isEmpty ? dealt : unplayed
+        }
+        await prepareNextClips()
+    }
+
+    /// Deals the section's next set unless one is ready, and starts reading
+    /// its tiles' first frames. A call while a deal is on its way waits for
+    /// that one instead of asking again.
+    private func prepareNextClips() async {
+        guard nextClips == nil else { return }
+        let round = clipsRound
+        let deal: Task<[Post]?, Never>
+        if let running = clipsDeal {
+            deal = running
+        } else {
+            let service = postService
+            // No cursor: a new random session of the Clips stream each time.
+            deal = Task { try? await service.feed(.forYou, limit: 21, contentType: "video").posts }
+            clipsDeal = deal
+        }
+        let posts = await deal.value
+        if clipsDeal == deal { clipsDeal = nil }
+        guard round == clipsRound, let posts, nextClips == nil else { return }
+        feedStore.cache(posts)
+        let dealt = posts.filter { $0.mediaType == .video && $0.heroMediaURL != nil }
+        nextClips = dealt
+        let frames = dealt.compactMap(\.heroMediaURL)
+        Task { await ClipFrames.shared.prefetch(frames) }
     }
 
     private var recentsList: some View {

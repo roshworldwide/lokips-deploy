@@ -2,22 +2,17 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bookmark } from 'lucide-react';
 import { AIToolCard, PostCard } from '@/components/Cards';
-import { SavedOpinions } from '@/components/opinions/OpinionsUI';
-import { useOpinions } from '@/components/opinions/store';
-import { useAuth } from '@/hooks/useAuth';
-import { apiErrorMessage } from '@/lib/apiClient';
 import { fetchSavedPosts } from '@/lib/api/posts';
 import { adaptApiTool, fetchSavedTools } from '@/lib/api/tools';
 import type { AITool, Post } from '@/lib/index';
 
-type SavedTab = 'posts' | 'tools' | 'opinions';
+type SavedTab = 'posts' | 'tools';
 
 export default function Saved() {
-  // The tab lives in the URL (`?tab=opinions`), so Back from a saved topic or
-  // opinion lands on the Opinions tab again instead of resetting to Posts.
+  // The tab lives in the URL (`?tab=tools`), so Back from a saved tool lands
+  // on the Tools tab again instead of resetting to Posts.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tabParam = searchParams.get('tab');
-  const tab: SavedTab = tabParam === 'tools' || tabParam === 'opinions' ? tabParam : 'posts';
+  const tab: SavedTab = searchParams.get('tab') === 'tools' ? 'tools' : 'posts';
   const setTab = (next: SavedTab) =>
     setSearchParams(
       (prev) => {
@@ -28,9 +23,6 @@ export default function Saved() {
       },
       { replace: true },
     );
-  const { user } = useAuth();
-  const userId = user?.id ?? null;
-
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -60,31 +52,6 @@ export default function Saved() {
     return () => { cancelled = true; };
   }, []);
 
-  // Saved L.Topics + opinions live in the Opinions store, so (un)saving one
-  // anywhere updates this tab and its count.
-  const loadSavedOpinions = useOpinions((s) => s.loadSaved);
-  const bindOpinionsAccount = useOpinions((s) => s.bindAccount);
-  const [saved, setSaved] = useState<{ topicIds: string[]; opinionIds: string[] }>({ topicIds: [], opinionIds: [] });
-  const [opinionsLoading, setOpinionsLoading] = useState(true);
-  const [opinionsError, setOpinionsError] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    // The store must belong to this account before its saves go in (see bindAccount).
-    bindOpinionsAccount(userId);
-    setOpinionsLoading(true);
-    setOpinionsError(null);
-    loadSavedOpinions()
-      .then((ids) => { if (!cancelled) setSaved(ids); })
-      .catch((e) => { if (!cancelled) setOpinionsError(apiErrorMessage(e)); })
-      .finally(() => { if (!cancelled) setOpinionsLoading(false); });
-    return () => { cancelled = true; };
-  }, [loadSavedOpinions, bindOpinionsAccount, userId]);
-  const opinionsCount = useOpinions(
-    (s) =>
-      saved.topicIds.filter((id) => s.topics[id]?.isSaved).length +
-      saved.opinionIds.filter((id) => s.opinions[id]?.isSaved).length,
-  );
-
   // Drop a post from the list when the bookmark is toggled off elsewhere.
   useEffect(() => {
     const onChange = (e: Event) => {
@@ -99,7 +66,6 @@ export default function Saved() {
   const tabs: { id: SavedTab; label: string; count: number }[] = [
     { id: 'posts', label: 'Posts', count: posts.length },
     { id: 'tools', label: 'Tools', count: tools.length },
-    { id: 'opinions', label: 'Opinions', count: opinionsCount },
   ];
 
   return (
@@ -110,8 +76,8 @@ export default function Saved() {
           container's 52px padding (for the top bar) already offsets it. */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur border-b border-border">
         <div className="p-4">
-          <h1 className="text-2xl font-bold">Saved ({posts.length + tools.length + opinionsCount})</h1>
-          <p className="text-muted-foreground">Posts, tools and opinions you've saved for later</p>
+          <h1 className="text-2xl font-bold">Saved ({posts.length + tools.length})</h1>
+          <p className="text-muted-foreground">Posts and tools you've saved for later</p>
         </div>
         <div className="flex px-4">
           {tabs.map((t) => (
@@ -144,19 +110,6 @@ export default function Saved() {
             <EmptyState
               title="No saved posts yet"
               body="When you save posts, they'll appear here. Save items by clicking the bookmark icon."
-            />
-          )
-        ) : tab === 'opinions' ? (
-          opinionsLoading ? (
-            <div className="flex items-center justify-center py-20 text-muted-foreground">Loading…</div>
-          ) : opinionsError ? (
-            <div className="flex items-center justify-center py-20 text-destructive">{opinionsError}</div>
-          ) : opinionsCount > 0 ? (
-            <SavedOpinions topicIds={saved.topicIds} opinionIds={saved.opinionIds} />
-          ) : (
-            <EmptyState
-              title="No saved opinions yet"
-              body="Save an L.Topic or an opinion with its bookmark and it'll show up here."
             />
           )
         ) : toolsLoading ? (

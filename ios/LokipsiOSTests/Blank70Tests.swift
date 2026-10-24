@@ -3,7 +3,7 @@ import XCTest
 @testable import LokipsiOS
 
 /// Blank 70's iOS fixes that can be pinned without a backend. The rest (the
-/// bar on the inbox and the Opinions home, live chat, the logos on the Web
+/// bar on the inbox, live chat, the logos on the Web
 /// Network cards) is covered by NavBarVerifyTour's test_lowerNavBarTour and
 /// test_b70_* against a local backend.
 @MainActor

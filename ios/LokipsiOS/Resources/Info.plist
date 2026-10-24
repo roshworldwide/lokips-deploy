@@ -73,6 +73,7 @@
 	<array>
 		<string>Inter.ttf</string>
 		<string>JetBrainsMono.ttf</string>
+		<string>Caveat-Bold.ttf</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

@@ -1,8 +1,8 @@
 import XCTest
 
-/// Harness tour for the lower nav bar (Home · Clips · Opinions · Messages —
-/// Search is the header's magnifying glass, Profile is in the sidebar) on
-/// Social, and since Blank 70 on the inbox and the Opinions home too, the
+/// Harness tour for the lower nav bar (Home · Search · Videos · Messages · Profile,
+/// the bar from before Opinions, restored 2026-10-22 when Opinions was taken
+/// out) on Social, and since Blank 70 on the inbox too, the
 /// Clubs removal, and the Blank 70 checks (test_b70_*, which also need
 /// `tools/seed_b70_tour.sh`). Needs the real backend
 /// on localhost:4000, or `TEST_RUNNER_API_ORIGIN` (NODE_ENV=development, a throwaway local database) seeded
@@ -16,7 +16,7 @@ import XCTest
 /// text size (screenshots then carry an `xxxl-` prefix).
 @MainActor
 final class NavBarVerifyTour: XCTestCase {
-    private let barIds = ["lower-nav-home", "lower-nav-videos", "lower-nav-opinions", "lower-nav-messages"]
+    private let barIds = ["lower-nav-home", "lower-nav-videos", "lower-nav-drops", "lower-nav-search", "lower-nav-messages"]
     private let identifier = "navtester"
     private let password = "NavTest#2026x"
     private var app = XCUIApplication()
@@ -122,7 +122,7 @@ final class NavBarVerifyTour: XCTestCase {
     /// returns to the landing page.
     private func backToSocial() {
         if !drawerOpen {
-            // On Opinions the feed's avatar is under the page: take the one on top.
+            // Take the avatar on top if more than one is in the tree.
             let avatars = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'"))
             if avatars.firstMatch.waitForExistence(timeout: 5) {
                 (avatars.allElementsBoundByIndex.first(where: \.isHittable) ?? avatars.firstMatch).tap()
@@ -135,9 +135,16 @@ final class NavBarVerifyTour: XCTestCase {
     }
 
     /// From the Social page: Home opens the sidebar, then one of its rows.
+    /// A sidebar row by its title — not the bar item of the same name (the
+    /// bar has a Profile too, under the open sidebar).
+    private func sidebarRow(_ row: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "(label == %@ OR identifier == %@) AND NOT (identifier BEGINSWITH 'lower-nav-')",
+                                         row, row)).firstMatch
+    }
+
     private func openFromSidebar(_ row: String, file: StaticString = #filePath, line: UInt = #line) {
         if !drawerOpen { bar("lower-nav-home").tap(); sleep(1) }
-        let target = app.buttons[row].firstMatch
+        let target = sidebarRow(row)
         XCTAssertTrue(target.waitForExistence(timeout: 5) && target.isHittable, "sidebar row \(row) missing", file: file, line: line)
         target.tap()
         sleep(1)
@@ -227,7 +234,7 @@ final class NavBarVerifyTour: XCTestCase {
         dismissSystemAlerts()
         closeDrawer()
 
-        // 01 — landing Social page: four items, FAB above the bar, Messages badge.
+        // 01 — landing Social page: five items, FAB above the bar, Messages badge.
         let seededPost = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'filler post'")).firstMatch
         XCTAssertTrue(seededPost.waitForExistence(timeout: 20), "seeded feed didn't load")
         dismissSystemAlerts()
@@ -235,11 +242,19 @@ final class NavBarVerifyTour: XCTestCase {
         if pill.exists { pill.tap(); sleep(1) }
         assertBarShown("Social landing")
         let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'lower-nav-'"))
-        XCTAssertEqual(items.count, 4, "the bar must have exactly four items")
+        XCTAssertEqual(items.count, 5, "the bar must have exactly five items")
         let xs = barIds.map { bar($0).frame.midX }
-        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Videos, Opinions, Messages left to right")
+        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Clips, Drops, Search, Messages left to right")
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Clips", "Opinions", "Messages"])
+                       ["Home", "Clips", "Drops", "Search", "Messages"])
+        XCTAssertFalse(app.buttons["lower-nav-opinions"].firstMatch.exists, "the bar still has Opinions")
+        // Clips is the app's own play-circle icon (as on the sidebar's Clips row).
+        XCTAssertTrue(bar("lower-nav-videos").images["NavVideos"].exists, "the bar's Clips icon isn't the NavVideos play circle")
+        // Drops: the feature's own icon, in the very middle of the bar.
+        XCTAssertTrue(bar("lower-nav-drops").images["NavDrops"].exists, "the bar's Drops icon isn't NavDrops")
+        let window0 = app.windows.firstMatch.frame
+        XCTAssertEqual(bar("lower-nav-drops").frame.midX, window0.midX, accuracy: 2, "Drops isn't in the middle of the bar")
+        XCTAssertFalse(app.buttons["lower-nav-profile"].firstMatch.exists, "Profile is still in the bar")
         // (a) every bar button is a full-size touch target.
         for id in barIds {
             let frame = bar(id).frame
@@ -258,10 +273,6 @@ final class NavBarVerifyTour: XCTestCase {
         let badgeExp = XCTNSPredicateExpectation(predicate: badged, object: messages)
         XCTAssertEqual(XCTWaiter().wait(for: [badgeExp], timeout: 15), .completed,
                        "Messages badge missing, label: \(messages.label)")
-        // The design's icons (2026-10-02), from the asset catalog.
-        for (id, icon) in zip(barIds, ["NavHome", "NavVideos", "NavOpinions", "NavMessages"]) {
-            XCTAssertTrue(bar(id).images[icon].exists, "bar \(id) icon isn't \(icon)")
-        }
         let headerSearch = app.buttons["feed-header-search"].firstMatch
         XCTAssertTrue(headerSearch.exists, "header search button lost its identifier")
         XCTAssertEqual(headerSearch.label, "Search", "header search button label")
@@ -313,7 +324,7 @@ final class NavBarVerifyTour: XCTestCase {
         // At the largest text sizes the drawer scrolls, so lower rows exist but
         // sit below the fold.
         for row in ["Social", "Clips", "Web Network", "Messages", "Profile"] {
-            let el = app.buttons[row].firstMatch
+            let el = sidebarRow(row)
             XCTAssertTrue(el.exists && (xxxl || el.isHittable), "drawer row \(row) not hittable")
         }
         shot("02a-drawer-open")
@@ -340,7 +351,7 @@ final class NavBarVerifyTour: XCTestCase {
         sleep(2)
         let noVideos = app.staticTexts["No Clips Yet"].firstMatch
         XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "Videos didn't open")
-        assertBarHidden("Videos")
+        assertBarHidden("Clips")
         shot("03a-videos")
         dump("03a-videos")
         goBack()
@@ -465,53 +476,21 @@ final class NavBarVerifyTour: XCTestCase {
         assertCurrent("lower-nav-home", on: "Social")
         shot("07c-social-from-inbox-home")
 
-        // 07b — Opinions (Blank 70): its home keeps the bar, with Opinions
-        // current; a pushed page (My Opinions) replaces it; the drawer avatar
-        // is still there.
-        bar("lower-nav-opinions").tap()
-        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "Opinions didn't open")
-        sleep(1)
-        assertBarShown("the Opinions home")
-        assertCurrent("lower-nav-opinions", on: "the Opinions home")
-        // Clear of the bar: the create button sits above it.
-        let create = app.buttons["opinions-create-topic"].firstMatch
-        XCTAssertTrue(create.exists && create.isHittable, "Create a topic isn't reachable over the bar")
-        XCTAssertLessThanOrEqual(create.frame.maxY, bar("lower-nav-home").frame.minY + 1, "Create a topic overlaps the bar")
-        // The feed's avatar is still under the Opinions screens: one must be on top.
-        let avatars = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'")).allElementsBoundByIndex
-        XCTAssertTrue(avatars.contains(where: \.isHittable), "Opinions has no drawer avatar")
-        noMoreController("Opinions")
-        shot("07b-opinions")
-        dump("07b-opinions")
-        app.buttons["My Opinions"].firstMatch.tap()
-        sleep(2)
-        assertBarHidden("My Opinions")
-        shot("07d-my-opinions-no-bar")
-        goBack()
-        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "back didn't return to the Opinions home")
-        assertBarShown("the Opinions home after My Opinions")
-        // Opinions → Messages → Opinions → Home, all from the bar.
-        bar("lower-nav-messages").tap()
-        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "the Opinions bar's Messages didn't open the inbox")
-        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still over the inbox")
-        assertCurrent("lower-nav-messages", on: "the inbox from Opinions")
-        bar("lower-nav-opinions").tap()
-        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "the inbox bar's Opinions didn't open Opinions")
-        assertCurrent("lower-nav-opinions", on: "Opinions from the inbox")
-        bar("lower-nav-videos").tap()
-        XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "the Opinions bar's Clips didn't open Clips")
-        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still over Clips")
-        goBack()
-        XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "back from Clips (opened from Opinions) didn't land on Social")
-        assertBarShown("Social after Clips from Opinions")
-        bar("lower-nav-opinions").tap()
-        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "Opinions didn't open again")
-        bar("lower-nav-home").tap()
-        XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "the Opinions bar's Home didn't go to Social")
-        XCTAssertFalse(app.buttons["My Opinions"].firstMatch.exists, "Opinions is still showing after Home")
-        XCTAssertFalse(drawerOpen, "Home from Opinions opened the sidebar instead of Social")
-        assertBarShown("Social after Opinions")
-        assertCurrent("lower-nav-home", on: "Social after Opinions")
+        // 07b — Search, from the header's magnifying glass and from the bar.
+        app.buttons["feed-header-search"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["Search for people, topics, or AI tools..."].firstMatch.waitForExistence(timeout: 8),
+                      "the header's Search didn't open Search")
+        assertBarHidden("Search from the header")
+        shot("07d-search-from-header")
+        backToSocial()
+        assertBarShown("Social after Search")
+        bar("lower-nav-search").tap()
+        XCTAssertTrue(app.textFields["Search for people, topics, or AI tools..."].firstMatch.waitForExistence(timeout: 8),
+                      "the bar's Search didn't open Search")
+        assertBarHidden("Search from the bar")
+        shot("07e-search-from-bar")
+        backToSocial()
+        assertBarShown("Social after the bar's Search")
 
         // 08 — Profile (from the sidebar): own profile, no Clubs tab.
         openFromSidebar("Profile")
@@ -586,6 +565,62 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertFalse(noVideos.exists, "back from Web Network returned to Videos: the drawer route stacked")
         assertBarShown("Social after drawer Videos → Web Network → back")
         shot("10-social-final")
+    }
+
+    // MARK: - Opinions removed (2026-10-22)
+
+    /// No way into Opinions is left: not the bar, the sidebar or its More
+    /// menu, Saved (Posts · Tools, as before Opinions) or a profile (no
+    /// L.Topics tab). Needs the navbar seed only.
+    func test_opinionsGone() async throws {
+        try await launchSignedIn()
+        let opinionsish = NSPredicate(format: "label CONTAINS[c] 'opinion' OR label CONTAINS 'L.Topic'")
+        XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["lower-nav-opinions"].firstMatch.exists, "the bar has Opinions")
+        XCTAssertTrue(bar("lower-nav-videos").images["NavVideos"].exists, "the bar's Clips icon isn't the NavVideos play circle")
+        XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "an Opinions button on Social")
+        shot("noop-01-social")
+
+        bar("lower-nav-home").tap()
+        sleep(1)
+        XCTAssertTrue(drawerOpen, "Home didn't open the sidebar")
+        let more = app.buttons["More"].firstMatch
+        if !more.isHittable { app.swipeUp(); sleep(1) }
+        more.tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["Help Centre"].firstMatch.waitForExistence(timeout: 5), "More didn't open")
+        XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "Opinions in the sidebar or its More menu")
+        shot("noop-02-sidebar-more")
+        app.swipeDown()
+        sleep(1)
+        openFromSidebar("Saved")
+        XCTAssertTrue(app.buttons["Posts"].firstMatch.waitForExistence(timeout: 8), "Saved didn't open")
+        XCTAssertTrue(app.buttons["Tools"].firstMatch.exists, "Saved has no Tools tab")
+        XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "Saved still has an Opinions tab")
+        shot("noop-03-saved")
+        // Saved is pushed on the feed's stack: Back returns to it.
+        goBack()
+        XCTAssertTrue(bar("lower-nav-home").waitForExistence(timeout: 8), "back from Saved didn't return to the feed")
+        openFromSidebar("Profile")
+        let handle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@\(identifier)")).firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 10), "the sidebar's Profile didn't open your profile")
+        for tab in ["Posts", "Projects", "Reposts"] {
+            XCTAssertTrue(app.buttons[tab].firstMatch.exists, "profile tab \(tab) missing")
+        }
+        XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "the profile still has L.Topics")
+        shot("noop-04-profile")
+
+        // Messages: the bar there is the same five, Messages current.
+        backToSocial()
+        XCTAssertTrue(bar("lower-nav-messages").waitForExistence(timeout: 8), "didn't get back to the feed")
+        bar("lower-nav-messages").tap()
+        XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "inbox didn't open")
+        sleep(1)
+        XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
+                       ["Home", "Clips", "Drops", "Search", "Messages"], "the inbox's bar")
+        assertCurrent("lower-nav-messages", on: "the inbox")
+        XCTAssertEqual(app.buttons.matching(opinionsish).count, 0, "an Opinions button on the inbox")
+        shot("noop-05-inbox")
     }
 
     // MARK: - Followers / Following lists open the tapped profile
@@ -1213,7 +1248,7 @@ final class NavBarVerifyTour: XCTestCase {
     }
 
     // MARK: - Blank 71 (client 2026-10-08)
-    // Seeds: seed_navbar_tour.sh + seed_opinions_tour.sh + seed_b71_tour.sh, the
+    // Seeds: seed_navbar_tour.sh + seed_b71_tour.sh, the
     // backend behind tools/delay_proxy.py (the inbox check holds its list back).
     // test_b71_feedVideo… instead needs seed_clips.sh served slowly (see it).
 
@@ -1401,83 +1436,6 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertLessThan((positions.max() ?? 0) - (positions.min() ?? 0), 2,
                           "round \(round): the latest message moved after it showed — the chat scrolled", file: file, line: line)
         shot("b71-chat-\(round)-opened")
-    }
-
-    /// Blank 71 (3): Opinions cards show the whole L.topic — long ones a size
-    /// smaller, never cut off — with a smaller @username and a one-line
-    /// "N opinions · Created …". Checked by eye on the screenshots (the
-    /// accessibility label carries the whole name either way).
-    func test_b71_opinionsCardsShowWholeTopicNames() async throws {
-        try await launchSignedIn()
-        bar("lower-nav-opinions").tap()
-        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 10), "Opinions didn't open")
-        sleep(2)
-        shot("b71-opinions-1-top")
-        dump("b71-opinions-1-top")
-        for slug in ["CricketvsFootballWhoOwnsTheWeekend", "IndiaVsPakistanWorldCupFinal2026Debate", "JantarMantarProtest2026", "CricketvsFootball"] {
-            let card = app.otherElements["topic-card-\(slug)"].firstMatch
-            for _ in 0..<8 where !isVisible(card) { app.swipeUp(); usleep(400_000) }
-            XCTAssertTrue(card.exists, "no card for L.\(slug)")
-            let label = card.buttons.firstMatch.label
-            XCTAssertTrue(label.contains("L.\(slug)"), "the card's name isn't L.\(slug): \(label)")
-            note("card L.\(slug): \(label)")
-        }
-        app.swipeDown(); app.swipeDown(); sleep(1)
-        shot("b71-opinions-2-long-names")
-        // The longest one's thread: its whole name in the header.
-        let longest = app.otherElements["topic-card-IndiaVsPakistanWorldCupFinal2026Debate"].firstMatch
-        for _ in 0..<8 where !isVisible(longest) { app.swipeUp(); usleep(400_000) }
-        longest.buttons["View opinion thread"].firstMatch.tap()
-        sleep(2)
-        shot("b71-opinions-3-long-thread-header")
-        goBack()
-    }
-
-    /// Blank 71 (5): a profile's L.Topics tab lists the topics that account
-    /// started — yours on your profile, theirs on someone else's — and a card
-    /// opens its thread.
-    func test_b71_profileListsTheLTopicsItsAccountStarted() async throws {
-        try await launchSignedIn()
-        openFromSidebar("Profile")
-        let handle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@\(identifier)")).firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: 10), "own profile didn't open")
-        let tab = app.buttons["L.Topics"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 5), "no L.Topics tab on the profile")
-        tab.tap()
-        let mine = app.otherElements["topic-card-Diwali2026"].firstMatch
-        _ = mine.waitForExistence(timeout: 5)
-        for _ in 0..<6 where !isVisible(mine) { app.swipeUp(); usleep(400_000) }
-        if !mine.exists { shot("b71-profile-0-missing"); dump("b71-profile-0-missing") }
-        XCTAssertTrue(mine.exists, "your L.Diwali2026 isn't on your profile")
-        XCTAssertFalse(app.otherElements["topic-card-Delhiprotest2026"].firstMatch.exists, "someone else's topic on your profile")
-        sleep(1)
-        shot("b71-profile-1-own-ltopics")
-
-        // Priya's profile (from your Following list): her three.
-        let following = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'Following' AND label != 'Following'")).firstMatch
-        for _ in 0..<4 where !isVisible(following) { app.swipeDown(); usleep(300_000) }
-        following.tap()
-        let priya = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "@priyasharma")).firstMatch
-        XCTAssertTrue(priya.waitForExistence(timeout: 10), "Priya isn't in your Following list")
-        priya.tap()
-        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 10), "Priya's profile didn't open")
-        app.buttons["L.Topics"].firstMatch.tap()
-        for slug in ["JantarMantarProtest2026", "WorkFromHome", "Delhiprotest2026"] {
-            let card = app.otherElements["topic-card-\(slug)"].firstMatch
-            for _ in 0..<6 where !card.exists { app.swipeUp(); usleep(300_000) }
-            XCTAssertTrue(card.exists, "Priya's L.\(slug) isn't on her profile")
-        }
-        XCTAssertFalse(app.otherElements["topic-card-Diwali2026"].firstMatch.exists, "your topic on Priya's profile")
-        app.swipeDown(); app.swipeDown(); sleep(1)
-        shot("b71-profile-2-priya-ltopics")
-
-        // A card opens its thread in Opinions.
-        let card = app.otherElements["topic-card-JantarMantarProtest2026"].firstMatch
-        for _ in 0..<6 where !isVisible(card) { app.swipeUp(); usleep(300_000) }
-        card.buttons["View opinion thread"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars.staticTexts["L.JantarMantarProtest2026"].waitForExistence(timeout: 10),
-                      "the card didn't open its thread")
-        shot("b71-profile-3-thread")
     }
 
     /// Drawer → Account options → Add an existing account, as `handle`.

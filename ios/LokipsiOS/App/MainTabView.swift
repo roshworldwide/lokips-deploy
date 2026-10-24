@@ -11,22 +11,23 @@ struct MainTabView: View {
     @State private var profilePath = NavigationPath()
     @State private var drawerOpen = false
 
-    // The Opinions screens (Features/Opinions, the LokipsOpinions package),
-    // opened from the Social page's lower nav bar. They lie over the tabs
-    // rather than being a sixth TabView tab: on iPhone a sixth tab sends the
-    // fifth and sixth into UIKit's "More" controller, which put a second
-    // navigation bar with a "More" back button on Activity and Profile. The
-    // store (on the Opinions API since Blank 67) lives here, so leaving
-    // Opinions keeps what it loaded; RootView's `.id(user.id)` makes a new one
-    // per account, so one account's opinion ID, votes and saves never show
-    // under another.
-    @State private var opinionsShown = false
-    @State private var opinionsStore = OpinionsStore()
-
     // The Send video / Send post screen, for every Share on a media post. Owned
     // here, at the session's root, so nothing a screen rebuilds can close it —
     // a feed card that owned it lost it to the refresh after WhatsApp and back.
     @State private var sendPresenter = SendPostPresenter.shared
+
+    // The reply composer, for every Reply in the app, owned here for the same
+    // reason: a card or reply row that owned it took it along when rebuilt.
+    @State private var replyPresenter = ReplyComposerPresenter.shared
+
+    // Drops (Features/LokipsDrops, the handoff as delivered — read its
+    // CLAUDE.md before changing it), the lower nav bar's middle item. It lies
+    // over the tabs rather than being a sixth TabView tab: on iPhone a sixth
+    // tab sends the fifth and sixth into UIKit's "More" controller, which put
+    // a second navigation bar on Activity and Profile. DropsFeature makes its
+    // own store each time it shows, and loads the latest.
+    @State private var dropsShown = false
+    @State private var dropsReload = UUID()
 
     // The system tab bar stays hidden app-wide; the Social landing page draws
     // its own LowerNavBar (Home opens this drawer), and every other screen
@@ -40,13 +41,19 @@ struct MainTabView: View {
         ZStack(alignment: .leading) {
             ZStack {
                 tabShell
-                    // Saved → Opinions lists what was saved in Opinions.
-                    .environment(\.opinionsStore, opinionsStore)
-                if opinionsShown {
-                    // Modal for VoiceOver, like the drawer: the feed's bar and
-                    // compose button are still under it.
-                    OpinionsRootView(store: opinionsStore, lowerNavBar: opinionsLowerNavBar)
-                        .accessibilityAddTraits(.isModal)
+                if dropsShown, let me = authStore.user?.id {
+                    // The app's own bar under it, as under any page the bar
+                    // leads to (Drops itself draws none). Modal for VoiceOver,
+                    // like the drawer: the feed's bar and compose button are
+                    // still under it.
+                    DropsFeature(
+                        api: LokipsDropsAPI(baseURL: BuildConfig.apiBaseURL, token: { await TokenStore.shared.read() }),
+                        meId: me,
+                        onOpenProfile: openProfileFromDrops
+                    )
+                    .id(dropsReload)
+                    .safeAreaInset(edge: .bottom, spacing: 0) { dropsLowerNavBar }
+                    .accessibilityAddTraits(.isModal)
                 }
             }
             .simultaneousGesture(
@@ -83,10 +90,12 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in open(url) }
-        .preference(key: LightOnlyScreenKey.self, value: opinionsShown)
         .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
             SendPostView(request: request)
                 .onAppear { sendPresenter.didShow(request) }
+        }
+        .sheet(item: $replyPresenter.request) { request in
+            PostReplyComposerSheet(target: request.target, onSubmit: request.onSubmit)
         }
     }
 
@@ -97,7 +106,7 @@ struct MainTabView: View {
         }
         AnalyticsLaunch.note(.deep_link)
         closeDrawer()
-        opinionsShown = false
+        dropsShown = false
         selection = .profile
         profilePath = NavigationPath()
         switch link {
@@ -114,11 +123,11 @@ struct MainTabView: View {
                 unreadNotifications: notificationStore.unreadCount,
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
-                // The bar's Opinions item opens the Opinions home.
-                openOpinions: showOpinionsHome,
+                openDrops: showDrops,
+                openSearch: openSearch,
                 openMessages: { selection = .messages },
                 behindDrawer: drawerOpen,
-                covered: opinionsShown,
+                covered: dropsShown,
                 path: $homePath
             )
             .toolbar(tabBarVisibility, for: .tabBar)
@@ -130,7 +139,7 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
-            InboxView(openHome: goHome, openOpinions: showOpinionsHome)
+            InboxView(openHome: goHome, openDrops: showDrops, openSearch: openSearch)
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Messages", systemImage: "envelope.fill") }
                 .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
@@ -152,19 +161,16 @@ struct MainTabView: View {
             routeFromPush(payload)
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
-            opinionsShown = false
+            dropsShown = false
             selection = .messages
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
-            opinionsShown = false
+            dropsShown = false
             selection = .search
         }
-        // Saved → Opinions: open Opinions at that topic's thread.
-        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenOpinion)) { note in
-            guard let topicId = note.userInfo?["topicId"] as? String else { return }
-            opinionsStore.openRequest = .init(topicId: topicId, opinionId: note.userInfo?["opinionId"] as? String)
-            closeDrawer()
-            opinionsShown = true
+        // A drop mention, from the Notifications list.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrops)) { _ in
+            showDrops()
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
             withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
@@ -175,39 +181,59 @@ struct MainTabView: View {
         withAnimation(.snappy(duration: 0.2)) { drawerOpen = false }
     }
 
-    // MARK: Lower nav bar (Blank 70: on Social, the inbox and the Opinions home)
+    // MARK: Lower nav bar (on Social, the inbox and Drops)
 
-    /// Home from the inbox or Opinions: the Social landing page itself, where
-    /// the bar's Home opens the drawer.
+    /// Home from the inbox or Drops: the Social landing page itself, where the
+    /// bar's Home opens the drawer.
     private func goHome() {
-        opinionsShown = false
+        dropsShown = false
         homePath = NavigationPath()
         selection = .social
     }
 
-    private func showOpinionsHome() {
-        opinionsStore.path = []
-        opinionsShown = true
+    /// The bar's Search: the Search page, as from the feed header's
+    /// magnifying glass.
+    private func openSearch() {
+        dropsShown = false
+        selection = .search
     }
 
-    /// The bar under the Opinions home. Clips opens on Social's stack, as from
-    /// the Social page (Opinions has no Clips route), so Back leads home.
-    private var opinionsLowerNavBar: LowerNavBar {
+    /// The bar's middle item.
+    private func showDrops() {
+        guard authStore.user != nil else { return }
+        closeDrawer()
+        dropsShown = true
+    }
+
+    /// The bar under Drops, Drops current. Clips opens on Social's stack, as
+    /// from the Social page, so Back leads home.
+    private var dropsLowerNavBar: LowerNavBar {
         LowerNavBar(
-            page: .opinions,
+            page: .drops,
             unreadMessages: inboxStore.totalUnread,
             openHome: goHome,
-            openVideos: {
+            openClips: {
                 goHome()
                 homePath.append(MoreRoute.videos)
             },
-            // The page you're on: fetch the latest topics.
-            openOpinions: { Task { await opinionsStore.loadHome() } },
+            // The page you're on: a fresh DropsFeature loads the latest.
+            openDrops: { dropsReload = UUID() },
+            openSearch: openSearch,
             openMessages: {
-                opinionsShown = false
+                dropsShown = false
                 selection = .messages
             }
         )
+    }
+
+    /// "by @handle" in the drop viewer: that person's Lokips profile, on
+    /// Social's stack. Closing Drops takes the viewer with it.
+    private func openProfileFromDrops(_ userId: String) {
+        guard let handle = LokipsDropsAPI.handle(forUserId: userId) else { return }
+        dropsShown = false
+        selection = .social
+        homePath = NavigationPath()
+        homePath.append(FeedTabView.Route.profile(handle))
     }
 
     private func handleDrawer(_ action: DrawerAction) {
@@ -219,10 +245,10 @@ struct MainTabView: View {
             // not on whatever was pushed there.
             if tab == .social { homePath = NavigationPath() }
             if tab == .profile { profilePath = NavigationPath() }
-            opinionsShown = false
+            dropsShown = false
             selection = tab
         case .more(let route):
-            opinionsShown = false
+            dropsShown = false
             selection = .social
             homePath = NavigationPath()
             homePath.append(route)
@@ -290,7 +316,7 @@ struct MainTabView: View {
     }
 
     private func routeFromPush(_ payload: LokipsPushPayload) {
-        opinionsShown = false
+        dropsShown = false
         switch payload.type {
         case .message:
             selection = .messages
@@ -312,6 +338,9 @@ struct MainTabView: View {
         // Opening the app on the feed is the honest landing.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
             selection = .social
+        // Someone mentioned you in their drop: Drops, where their ring is.
+        case .dropMention:
+            showDrops()
         }
     }
 }
@@ -319,15 +348,7 @@ struct MainTabView: View {
 extension Notification.Name {
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
     static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
-}
-
-/// True while a light-only screen is showing — the Opinions screens, which
-/// paint white pages but leave some text, their sheet and the status bar to
-/// the system, so the dark theme turned them white-on-white. LokipsApp renders
-/// the window light meanwhile: only the app's root can override the theme.
-struct LightOnlyScreenKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+    static let lokipsOpenDrops = Notification.Name("LokipsOpenDrops")
 }
 
 #Preview {

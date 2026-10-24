@@ -73,9 +73,20 @@ struct PostMediaGallery: View {
             VideoPosterView(urlString: urlString)
             if let controller = inlinePlayer {
                 let showing = controller.renderingURL != nil && controller.renderingURL == URL(string: urlString)
+                let failed = controller.failedURL != nil && controller.failedURL == URL(string: urlString)
                 FeedPlayerLayerView(player: controller.player, background: .clear)
                     .opacity(showing ? 1 : 0)
-                if !showing {
+                if failed {
+                    // Its file can't be played — the spinner used to stay up for ever.
+                    VStack(spacing: 8) {
+                        Image(systemName: "video.slash.fill").font(.system(size: 26))
+                        Text("Video unavailable").font(LokipsFont.sans(14, .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .shadow(radius: 4)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Video unavailable")
+                } else if !showing {
                     ProgressView()
                         .tint(.white)
                         .shadow(radius: 4)

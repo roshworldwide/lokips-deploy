@@ -47,11 +47,6 @@ object LokipsIcons {
         stroked("Megaphone", "m3 11 18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6")
     }
 
-    /** Up and down arrows in a circle — Opinions. */
-    val Opinions: ImageVector by lazy {
-        stroked("Opinions", CIRCLE, "M9.5 17V7", "M6.5 10l3-3 3 3", "M14.5 7v10", "M11.5 14l3 3 3-3")
-    }
-
     /** A drop with a plus inside a ring broken on the diagonals — Drops, the bottom bar's middle item. */
     val Drops: ImageVector by lazy {
         stroked(

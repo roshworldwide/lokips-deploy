@@ -138,7 +138,12 @@ final class FeedStore {
             mergePosts(posts)
             ImagePrefetch.warm(posts.flatMap { post -> [URL] in
                 var urls: [URL] = []
-                if let hero = post.heroMediaURL { urls.append(hero) }
+                // Photos only. A video's file handed to the image pipeline is
+                // downloaded whole — tens of MB a clip — only to fail to
+                // decode, and every feed refresh did that for every video in
+                // it, starving the clip actually playing of bandwidth: the
+                // "videos stuck loading" report (Blank 75).
+                if !post.isVideoPost, let hero = post.heroMediaURL { urls.append(hero) }
                 if let avatar = post.authorAvatar, let url = URL(string: avatar) { urls.append(url) }
                 return urls
             })

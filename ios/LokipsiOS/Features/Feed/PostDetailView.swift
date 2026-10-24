@@ -34,10 +34,6 @@ struct PostDetailView: View {
     @State private var isSubmitting = false
     @State private var pendingReplyIds: Set<String> = []
     @State private var failedReplyIds: Set<String> = []
-    /// The post's own reply icon opens the same popup the feed uses. It used
-    /// to fall through to PostActionsBar's empty default closure, so tapping
-    /// it did nothing at all on this screen.
-    @State private var postComposerTarget: ReplyComposerTarget?
 
     @State private var heroVideoController = FeedVideoPlayerController()
 
@@ -72,14 +68,17 @@ struct PostDetailView: View {
             }
         }
         .onDisappear { heroVideoController.release() }
-        // Anchored on the screen's root, not inside the ScrollView: a sheet
-        // attached to a scrolling subview is not reliably presented.
-        .sheet(item: $postComposerTarget) { target in
-            PostReplyComposerSheet(target: target) { content in
-                await submitReply(content: content, parentReplyId: nil)
-            }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+    }
+
+    /// The app's one reply composer (`ReplyComposerPresenter`), for every Reply
+    /// on this page — the post's, the reply page's, each reply row's. It used
+    /// to be a sheet here plus one on every reply row; a row's went with the
+    /// row whenever the list rebuilt or reflowed (the keyboard rising does
+    /// that). The reply goes through `submitReply`, so the optimistic insert,
+    /// pending/failed state and counters are the same whichever Reply it was.
+    private func openComposer(_ target: ReplyComposerTarget, parentReplyId: String?) {
+        ReplyComposerPresenter.shared.present(target) { content in
+            await submitReply(content: content, parentReplyId: parentReplyId)
         }
     }
 
@@ -125,7 +124,10 @@ struct PostDetailView: View {
                                 onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) },
                                 onLike: { toggleReplyLike(focused.id) },
                                 onRepost: { toggleReplyRepost(focused.id) },
-                                onSave: { toggleReplySave(focused.id) }
+                                onSave: { toggleReplySave(focused.id) },
+                                onReply: {
+                                    openComposer(ReplyComposerTarget(reply: focused), parentReplyId: focused.id)
+                                }
                             )
                         }
                     }
@@ -205,7 +207,7 @@ struct PostDetailView: View {
             .padding(.horizontal, 16)
 
             if !p.media.isEmpty {
-                let isVideo = p.mediaType == .video
+                let isVideo = p.isVideoPost
                 PostMediaGallery(
                     media: p.media,
                     isVideo: isVideo,
@@ -293,7 +295,7 @@ struct PostDetailView: View {
             Divider().overlay(Color.lokipsBorder)
             PostActionsBar(
                 post: p,
-                onReplyTap: { postComposerTarget = ReplyComposerTarget(post: p) },
+                onReplyTap: { openComposer(ReplyComposerTarget(post: p), parentReplyId: nil) },
                 showImpressions: false
             )
                 .padding(.horizontal, 16)
@@ -354,7 +356,7 @@ struct PostDetailView: View {
                     fontSize: 16
                 )
                 if !segment.media.isEmpty {
-                    PostMediaGallery(media: segment.media, isVideo: segment.mediaType == .video)
+                    PostMediaGallery(media: segment.media, isVideo: segment.isVideoPost)
                         .padding(.horizontal, -16)
                 }
             }
@@ -503,7 +505,7 @@ struct PostDetailView: View {
             onRepost: { toggleReplyRepost(reply.id) },
             onSave: { toggleReplySave(reply.id) },
             onDelete: { deleteReply(reply.id) },
-            onSubmitNested: { content in await submitReply(content: content, parentReplyId: reply.id) },
+            onReply: { openComposer(ReplyComposerTarget(reply: reply), parentReplyId: reply.id) },
             onOpenThread: isFocused ? nil : {
                 path.append(ReplyThreadRoute(postId: postId, replyId: reply.id))
             }
@@ -550,7 +552,7 @@ struct PostDetailView: View {
 
     private func startHeroVideoIfNeeded() {
         guard focusReplyId == nil else { heroVideoController.release(); return }
-        guard let p = visiblePost, p.mediaType == .video,
+        guard let p = visiblePost, p.isVideoPost,
               let first = p.media.first, let url = URL(string: first) else { return }
         heroVideoController.setActive(url: url)
     }
@@ -819,6 +821,7 @@ private struct ReplyHeroView: View {
     var onLike: () -> Void
     var onRepost: () -> Void
     var onSave: () -> Void
+    var onReply: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -874,7 +877,9 @@ private struct ReplyHeroView: View {
             Divider().overlay(Color.lokipsBorder)
 
             HStack(spacing: 0) {
-                heroAction(icon: "bubble.left", label: "Reply", count: reply.repliesCount, tint: .lokipsMuted) {}
+                // It did nothing at all; it opens the composer like every Reply.
+                heroAction(icon: "bubble.left", label: "Reply", count: reply.repliesCount, tint: .lokipsMuted,
+                           action: onReply)
                 Spacer(minLength: 0)
                 heroAction(
                     icon: "arrow.2.squarepath",
@@ -964,13 +969,11 @@ private struct ReplyRowView: View {
     var onRepost: () -> Void
     var onSave: () -> Void
     var onDelete: () -> Void
-    var onSubmitNested: (String) async -> Bool
+    /// Replying to a reply opens the SAME popup the feed uses (24 Sep 2026),
+    /// the app's one composer (Blank 74): no longer a sheet of this row's
+    /// own, which went with the row whenever the list rebuilt.
+    var onReply: () -> Void
     var onOpenThread: (() -> Void)?
-
-    /// Replying to a reply opens the SAME popup the feed uses. This row used to
-    /// expand a small inline box instead, which is the UI mismatch reported on
-    /// 24 Sep 2026 — the composer now looks identical wherever it is opened.
-    @State private var showReplyComposer: ReplyComposerTarget?
 
     private var canReplyHere: Bool { !isPending && !isFailed }
     private var canOpenThread: Bool { onOpenThread != nil && !isPending && !isFailed && !isFocused }
@@ -992,17 +995,6 @@ private struct ReplyRowView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .sheet(item: $showReplyComposer) { target in
-                PostReplyComposerSheet(target: target) { content in
-                    // Routed through the detail screen's own submit so the
-                    // optimistic insert, pending/failed state and the reply
-                    // counters all behave exactly as the inline box did — and
-                    // awaited, so a failure keeps the sheet open with the text.
-                    await onSubmitNested(content)
-                }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
-            }
             .contentShape(Rectangle())
             .onTapGesture {
                 if canOpenThread { onOpenThread?() }
@@ -1052,8 +1044,9 @@ private struct ReplyRowView: View {
                 label: "Reply",
                 count: reply.repliesCount,
                 tint: .lokipsMuted,
-                enabled: canReplyHere
-            ) { showReplyComposer = ReplyComposerTarget(reply: reply) }
+                enabled: canReplyHere,
+                action: onReply
+            )
             Spacer(minLength: 0)
             replyAction(
                 icon: "arrow.2.squarepath",

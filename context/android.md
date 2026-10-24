@@ -75,18 +75,18 @@ server treats as "seen": `PostCardView` logs one when a card composes, and
 ## Navigation notes
 
 The Social screen, and only that screen, has a bottom bar (`SocialBottomBar`
-in `FeedScreen.kt`): Home, Clips, Opinions, Messages — plus **Drops in the
+in `FeedScreen.kt`): Home, Clips, Messages — plus **Drops in the
 middle** (`LokipsIcons.Drops`, a drop with a plus in a broken ring) when the
 build has `BuildConfig.DROPS_ENABLED`; see "Drops" below. Home is always
 highlighted and opens the drawer. Its icons and the drawer's Clips /
-Messages / Opinions icons are `ui/components/LokipsIcons.kt`: lucide-style
+Messages icons are `ui/components/LokipsIcons.kt`: lucide-style
 outline vectors, because the design's icons have no Material equivalent. Web
 uses the same lucide shapes. `LokipsIcons.Reply` (a rounded-rectangle bubble)
 is the reply icon everywhere — post and reply action bars, reels, reply
 notifications, DM "Replying to" — matching web's `ReplyIcon`.
 
 Since 2026-10-06 `SocialBottomBar` (now `internal`, with a `SocialTab`
-`selected`) also sits under the **Inbox** and the **Opinions home**, wired by
+`selected`) also sits under the **Inbox** and **Drops**, wired by
 `WithSocialBar` in `MainScaffold`: Home pops back to Social, the other tabs
 `popUpTo<SocialRoute>` so sections don't stack. Icons are all `LokipsIcons`:
 `Share` (box + up arrow), `Repost` (two chasing arrows) and `Megaphone` (Ads
@@ -101,52 +101,16 @@ uses the drawer rows' type (Inter 20 Medium, 24dp icons), and every
 `surfaceContainer = colors.surface` — unset, Material paints menus its baseline
 lavender (fixed 2026-10-04).
 
-**Opinions** (`ui/feature/opinions/`) took Saved's row; Saved moved into the
-More dropdown. Its behaviour and copy come from the Opinions prototype
-(`OpinionsApp.tsx`, a Grok workspace). Its **cards are the iOS reference's**
-(`ios/LokipsiOS/Features/Opinions/OpinionsViews.swift`, 2026-10-04) but its
-**chrome is the Android app's** (also 2026-10-04): it follows the system theme
-like every other screen — the light-only `OpinionsLight` wrapper is gone, and
-`line` is `hover` in light, `border` in dark (dark `hover` is invisible on
-black). Home (`OpinionsScreen`), the thread (`LTopicDetailScreen`, routed by
-slug via `LTopicRoute`), `MyOpinionsScreen` and `CreateTopicScreen` use
-`OpinionsBar`, the app's 48dp centred bar (leading item, centred 17sp title,
-trailing items, `border` hairline): drawer avatar + "My Opinions" capsule on
-home, the app's ink `ArrowBack` `IconButton` elsewhere. Share is the feed's
-`Icons.Outlined.Share`. `CreateTopicScreen` pads for the IME itself (see the
-edge-to-edge gotcha below). `LTopicCard.kt` mirrors the Swift pieces — `TopicMark`, `BtMark`
-(FNV-1a over iOS's 5 colours, since Swift's `hashValue` isn't stable),
-`BlackPill`, `OutlinePill` — and SwiftUI styles map to Inter sp (.headline 17
-semibold, .body 17, .subheadline 15, .caption 12). Blank 65 C holds: votes are
-**outline triangles** (`VoteIcons`, SF Symbols' `arrowtriangle.*`; the thread
-bar's decorative pair is filled), 12dp apart with the views 24dp after; the
-compose sheet (a `surface` card; its bar is ComposePostScreen's — ✕, title,
-blue "Post" pill, `blueDisabled` until there's text) pins topic, "Writing in …" and `OpinionIdentityLine` (the draft's
-`BtMark`, "You'll appear as <opinion ID>" / "Anonymous to others, always.", the
-session's `opinionId` standing in until `GET /opinions/me` answers) above the
-outlined editor, which takes focus on open.
-**Deleting** (2026-10-04): an opinion's ⋯ is the feed post card's menu —
-"Delete opinion" (confirmed; `DELETE /opinions/:id`) on your own, "Report
-opinion" otherwise; a topic's creator (`LTopic.isMine`, default false) gets a ⋯
-in the thread bar with "Delete topic" (confirmed;
-`DELETE /opinions/topics/:idOrSlug`, takes its opinions with it), which pops
-back to the Opinions home or wherever the thread was opened from. Home, My
-Opinions and Saved reload on return; the profile's once-loaded L.Topics tab
-hides the card via `deletedTopicIds`.
-Thread, My Opinions and the compose sheet have stateless `*Content` /
-`ComposeOpinionSheet` bodies for the screenshot and `Blank65InteractionTest`
-tests. `TopicCard` is also the profile "L.Topics" tab's card. Screens hold
-their own ViewModels rather than a shared store, because a singleton would
-carry one account's opinion ID across an account switch.
-`LTopicDetailViewModel` keeps the thread ranked (`ThreadOrder`: score,
-upvotes, newest) and re-ranks only on the vote's server response, not the
-optimistic tap; votes go by opinion id read from current state, and rows
-`animateItem()` to their new rank (`LTopicDetailViewModelTest` covers this and
-topic delete). **Saved** has Posts | Tools | Opinions tabs (Ideas is hidden);
-Opinions lists saved L.Topics and saved opinions from `GET /opinions/saved`,
-and a row opens the topic, or the opinion focused inside it. Share copies the `ShareLinks.opinion*` URL to the clipboard,
-matching web; it doesn't open the share sheet. Topic logos are `data:` URLs,
-decoded inline rather than through Coil.
+**Opinions was removed on 2026-10-22** (user decision): the bottom-bar item,
+the drawer row, its screens (`ui/feature/opinions/`), `OpinionRepository`,
+`data/model/Opinion.kt`, the routes, the profile's L.Topics tab, Saved's
+Opinions tab, the help-centre FAQs, `ShareLinks.opinion*` and
+`User.opinionId` are all gone, with their tests and screenshot goldens. The
+backend keeps the data behind `OPINIONS_ENABLED` (default off, every
+`/opinions` route 404s); iOS still has the feature. Bringing it back on
+Android means restoring those files from git history (the last commit with
+them is the one before the removal), not re-enabling a flag.
+**Saved** has Posts | Tools tabs (Ideas is hidden).
 The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
 existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.
@@ -194,7 +158,14 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   parts of `POST /drops`; each drop comes back with them. `DropDto.stickers`
   stays a raw `JsonArray` and `decodeStickers` skips any sticker it can't read,
   so a new sticker type on the server never breaks the list. Keep the Kotlin
-  sticker model and the backend's `Stickers` Zod schema in step. GIFs are the
+  sticker model and the backend's `Stickers` Zod schema in step. **The sticker
+  gallery** (Stickers sheet, under the panel buttons) is the 40-sticker "Lokips
+  Drops — Desi Vibes" pack v1.1, one section per group: transparent WebPs in
+  `assets/drops/stickers/<id>.webp`, listed in `DROP_ART`, sent as
+  `{ type: "image", src: <id> }` (2026-10-21). It replaced the prototype's ten
+  drawn "graphic" stickers; this build skips a `graphic` from an older one. A
+  new sticker = its file + a `DROP_ART` row (`DropsLogicTest` checks every row
+  has its file). GIFs are the
   18 bundled in `assets/drops/gifs/` (animated from API 28), sent by id. (A
   GIF search was asked for on Tenor, but Google shut the Tenor API down on
   30 June 2026; GIPHY or KLIPY would need a key and a backend proxy.)
@@ -324,8 +295,7 @@ or seen-on-view marks every id in the group (bulk `/read`, batches of 100).
 `MainActivity`: the nav drawer's "Dark mode / Light mode" row
 (`ui/theme/ThemeMode`, SharedPreferences `lokips_ui`) overrides the system
 once used (2026-10-10); `MainActivity` re-applies `enableEdgeToEdge` with a
-matching status-bar style so the icons stay readable. Opinions screens are
-light-only by design and ignore it.
+matching status-bar style so the icons stay readable.
 
 ## Messages
 

@@ -25,9 +25,8 @@ Disallow: /edit-tool/
 Disallow: /mobile/create-post
 Disallow: /ads-office
 Disallow: /publish
-# Per-account Opinions screens. The topic pages above them stay crawlable.
-Disallow: /opinions/my-opinions
-Disallow: /opinions/new-topic
+# /opinions (removed 2026-10-22) is deliberately NOT blocked: those URLs now
+# redirect home and are served noindex, which a crawler only sees if it may fetch them.
 # Drops expire, so an indexed Drop is a guaranteed dead page (decision 2.7).
 Disallow: /drops
 

@@ -53,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
-import com.lokips.android.core.navigation.OpinionsRoute
 import com.lokips.android.core.navigation.InnovationRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.PremiumRoute
@@ -131,7 +130,6 @@ fun NavDrawer(
                 DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
                 DrawerRow(LokipsIcons.MessageCircle, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
-                DrawerRow(LokipsIcons.Opinions, "Opinions") { onNavigate(OpinionsRoute) }
                 DrawerRow(Icons.Outlined.Schedule, "Scheduled Posts") { onNavigate(ScheduledPostsRoute) }
                 DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
                 DrawerRow(Icons.Outlined.Diamond, "Executive Room") { onNavigate(PremiumRoute) }

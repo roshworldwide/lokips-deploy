@@ -35,16 +35,12 @@ describe('which routes a signed-out visitor may open', () => {
    * the spec's top opportunity. Actions on these pages are still gated, by
    * `requireAuth`; only reading is open.
    */
-  it('opens profiles and Opinions to signed-out visitors', () => {
+  it('opens profiles to signed-out visitors', () => {
     for (const path of [
       '/profile/arjun',
       '/profile/arjun/followers-following',
       '/followers/arjun',
       '/u/arjun',
-      '/opinions',
-      '/opinions/climate',
-      '/opinions/climate/op-9',
-      '/opinions/my-opinions',
     ]) {
       expect(isPublicPath(path), path).toBe(true);
     }

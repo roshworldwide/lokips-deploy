@@ -54,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -216,32 +215,26 @@ private fun MenuPanel(onPanel: (StickerPanel) -> Unit, place: (DropSticker) -> U
             Text(label, color = DropsPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
-    Text(
-        "Graphics",
-        color = DropsPalette.Ink,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
-    )
-    Grid(DropGraphic.entries, columns = 5) { graphic ->
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(DropsPalette.Wash)
-                .clickable(onClickLabel = graphic.label, role = Role.Button) { place(GraphicSticker(graphic = graphic)) },
-            contentAlignment = Alignment.Center,
-        ) {
-            // Drawn at full size, shown at half (the prototype's `scale-50`).
-            Box(
+    // The sticker pack, a section per group, in the pack's order.
+    DROP_ART.groupBy { it.group }.forEach { (group, art) ->
+        Text(
+            group,
+            color = DropsPalette.Ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
+        )
+        Grid(art, columns = 4) { sticker ->
+            ArtImage(
+                sticker.id,
                 Modifier
-                    .wrapContentSize(unbounded = true)
-                    .graphicsLayer {
-                        scaleX = 0.5f
-                        scaleY = 0.5f
-                    },
-            ) { GraphicFace(graphic) }
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(DropsPalette.Wash)
+                    .clickable(onClickLabel = sticker.label, role = Role.Button) { place(ImageSticker(src = sticker.id)) }
+                    .padding(4.dp),
+            )
         }
     }
 }

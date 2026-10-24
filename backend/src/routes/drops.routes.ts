@@ -76,6 +76,19 @@ export function splitSegments(durationSec: number | null): { start: number; end:
   return out;
 }
 
+/** The longest a photo stays up: the composers offer 15, 30, 45 or 60 seconds. */
+export const DROP_PHOTO_MAX_SEC = 60;
+
+/**
+ * A photo is one window from 0 to how long it stays up, sent as `duration`
+ * (iOS, 2026-10-23). Without one it is 0–0, and each client shows its own
+ * default, as before.
+ */
+export function photoWindow(durationSec: number | null): { start: number; end: number } {
+  if (!durationSec || !Number.isFinite(durationSec) || durationSec <= 0) return { start: 0, end: 0 };
+  return { start: 0, end: Math.min(Math.round(durationSec), DROP_PHOTO_MAX_SEC) };
+}
+
 /** A multipart text field sent before the file part, else undefined. */
 function field(fields: unknown, key: string): string | undefined {
   const part = (fields as Record<string, { value?: unknown } | undefined> | undefined)?.[key];
@@ -228,8 +241,10 @@ const EventFields = z
  * What the composer places on a drop — the prototype's sticker shapes, flat:
  * position in percent of the frame, then the face. Every field is bounded so a
  * client can't park arbitrary JSON here, and nothing is a free URL that other
- * viewers' apps would fetch: a GIF is the id of one the app bundles, and a
- * link's `href` is only ever shown as its label.
+ * viewers' apps would fetch: a GIF or an `image` (the bundled sticker pack,
+ * 2026-10-21) is the id of one the app bundles, and a link's `href` is only
+ * ever shown as its label. `graphic` is the prototype's drawn set, which the
+ * pack replaced; it stays accepted for builds already installed.
  */
 const Geom = {
   id: z.string().min(1).max(64),
@@ -255,6 +270,7 @@ const Sticker = z.discriminatedUnion('type', [
   z.object({ ...Geom, type: z.literal('link'), href: z.string().max(300).regex(/^https?:\/\//i),
     label: z.string().trim().min(1).max(100) }).strict(),
   z.object({ ...Geom, type: z.literal('graphic'), graphic: z.enum(GRAPHICS) }).strict(),
+  z.object({ ...Geom, type: z.literal('image'), src: z.string().regex(/^[a-z0-9_]{1,40}$/) }).strict(),
 ]);
 const Stickers = z.array(Sticker).max(20);
 
@@ -402,10 +418,10 @@ const routes: FastifyPluginAsync = async (app) => {
       const upload = await storeMedia(file, DROP_MAX_BYTES);
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
-      // length degrades to "one window, play to the end".
+      // length degrades to "one window, play to the end" (a photo: 0–0).
       const d = Number(field(file.fields, 'duration'));
       const duration = Number.isFinite(d) && d > 0 ? Math.min(d, 86_400) : null;
-      const windows = upload.kind === 'video' ? splitSegments(duration) : [{ start: 0, end: 0 }];
+      const windows = upload.kind === 'video' ? splitSegments(duration) : [photoWindow(duration)];
 
       const now = Date.now();
       const expiresAt = event ? event.expires_at : now + DROP_TTL_MS;

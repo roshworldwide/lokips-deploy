@@ -166,28 +166,9 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Opinions (src/pages/Opinions.tsx + src/components/opinions/) uses the app's
-   shadcn tokens above, like every other page.
-
-   Layout tokens for every Opinions root (the page, the profile L.Topics tab).
-   --op-top: where sticky headers start. At ≤768px the "header" rule further
-   down pins XLayout's top bar `fixed` over the scroll container, so they
-   start under it; wider, the bar (if shown) sits above the container.
-   --op-bar: the height of each screen's sticky header, so the thread's
-   topic rail can stick beneath it. */
-.op-root {
-  --op-top: 0px;
-  --op-bar: 4rem;
-}
-@media (max-width: 768px) {
-  .op-root {
-    --op-top: calc(52px + env(safe-area-inset-top));
-  }
-}
-
-/* Opinions opts out of the legacy element rules further down this file,
-   which were written for other pages and silently restyle it: every
-   `button` gets a 44px min-height/min-width (all widths), and on phones
+/* `.lk-reset` opts a subtree out of the legacy element rules further down
+   this file, which were written for other pages and silently restyle it:
+   every `button` gets a 44px min-height/min-width (all widths), and on phones
    10px 16px padding + 14px text, h1/h2 get fixed sizes, and a focused or
    (touch-sticky) hovered button loses its background — so a filled
    `bg-primary` button turns white-on-white after a tap.
@@ -195,55 +176,42 @@
    unlayered !important rules; none of these properties has a plain
    unlayered rule, so it lands on the Tailwind utility and each element
    keeps what its classes ask for. min-height/min-width do have plain
-   unlayered rules (the 44px), hence the explicit 0. Opinions also avoids
-   <header>/<main> (at
-   ≤768px those become fixed / get 52px padding) and class names containing
-   "topic" or "cover".
-   `.lk-reset` is the same opt-out for any other subtree that wants its
-   utilities to win (the feed's "N new posts" pill, the Clips grid). */
+   unlayered rules (the 44px), hence the explicit 0. A subtree that needs its
+   own look should also avoid <header>/<main> (at ≤768px those become fixed /
+   get 52px padding) and class names containing "topic" or "cover".
+   Used by the feed's "N new posts" pill, the Clips grid and the dialogs. */
 /* The second selector in each pair matches `.lk-reset` ON the element, not
    just on an ancestor. Both forms are needed and the descendant-only version
    was a trap: `<a class="lk-reset">` looks exactly like an opt-out, passes a
    "does it carry the class" test, and does NOTHING — an element is not its own
    descendant. The feed's post links were written that way and were all still
    44px tall, which is the bug this rule exists to prevent. */
-:is(.op-root, .lk-reset) :is(button, a, [role='button']),
+.lk-reset :is(button, a, [role='button']),
 :is(button, a, [role='button']).lk-reset {
   min-height: 0 !important;
   min-width: 0 !important;
   padding: revert-layer !important;
   font-size: revert-layer !important;
 }
-:is(.op-root, .lk-reset) :is(button, a, [role='button']):is(:hover, :focus, :active),
+.lk-reset :is(button, a, [role='button']):is(:hover, :focus, :active),
 :is(button, a, [role='button']).lk-reset:is(:hover, :focus, :active) {
   background: revert-layer !important;
   box-shadow: revert-layer !important;
   outline: revert-layer !important;
 }
-:is(.op-root, .lk-reset) :is(h1, h2, h3) {
+.lk-reset :is(h1, h2, h3) {
   font-size: revert-layer !important;
 }
-:is(.op-root, .lk-reset) :is(input, textarea):focus {
+.lk-reset :is(input, textarea):focus {
   border-color: revert-layer !important;
   box-shadow: revert-layer !important;
 }
 
-.op-bt-mark {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
-}
-
-/* The Opinions compose sheet (ComposeSheet in components/opinions/OpinionsUI.tsx)
-   places itself inside an overlay that spans the VISIBLE viewport, so the
-   on-screen keyboard never covers it. The legacy ≤640px rule further down pins
-   every [role="dialog"] `fixed` to the bottom of the LAYOUT viewport — under
-   the keyboard — so take this one back out of it. */
-.op-root [role='dialog'].op-compose {
-  position: relative !important;
-  inset: auto !important;
-}
-/* The same escape outside Opinions: a dialog marked `.lk-vv` fills a box that
-   JS places over the visible viewport (`useVisibleViewport`, hooks/
-   useKeyboardInset.ts) — SendPostDialog. */
+/* A dialog marked `.lk-vv` fills a box that JS places over the VISIBLE
+   viewport (`useVisibleViewport`, hooks/useKeyboardInset.ts) — SendPostDialog
+   — so the on-screen keyboard never covers it. The legacy ≤640px rule further
+   down pins every [role="dialog"] `fixed` to the bottom of the LAYOUT
+   viewport — under the keyboard — so take this one back out of it. */
 [role='dialog'].lk-vv {
   position: relative !important;
   inset: auto !important;

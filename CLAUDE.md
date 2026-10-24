@@ -84,7 +84,9 @@ These break quietly — no compiler error, no failing test. Verify against
   a Promise. A missing `await` yields a truthy Promise object instead of a row,
   so `if (row)` passes and the bug surfaces far away. ~429 call sites rely on
   this discipline.
-- **Opinions are pseudonymous; never pair an Opinion ID with an account.** Each
+- **Opinions are pseudonymous; never pair an Opinion ID with an account.**
+  (Switched off since 2026-10-22 — `OPINIONS_ENABLED`, default off; removed
+  from Android and web, data kept. The rule still holds for that data.) Each
   opinion is published with its author's `users.opinion_id` (migration 044) — a
   stable per-account handle, `authorOpinionId` in `serializeOpinion`
   (`routes/opinions.routes.ts`) — and never with the user id, a username or an

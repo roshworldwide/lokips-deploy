@@ -28,14 +28,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # The runner image already ships the Android SDK ($ANDROID_HOME). The
+      # android-actions/setup-android@v3 step that used to be here ran
+      # `sdkmanager --licenses` on cmdline-tools 16.0, which exits 1 — every run
+      # from 2026-10-10 on died there in ~25 s, before Gradle ever started.
+      # Accept whatever licenses are missing ourselves and never fail on it:
+      # the one AGP needs (android-sdk-license) is pre-accepted on the image,
+      # and AGP downloads any platform/build-tools it lacks under it.
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
 
       - name: Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
       - name: Assemble (debug)
         run: ./gradlew assembleDebug --stacktrace
+
+      # Uploaded before the tests and lint, so a red test still leaves an
+      # installable APK on the run page.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lokips-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace

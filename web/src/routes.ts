@@ -13,7 +13,7 @@
  * ## Paths are the app's, not the spec's
  *
  * Section 3.1 says to keep a path the app already has and only add new ones
- * where none exists. Four of the spec's illustrative URLs do not match this
+ * where none exists. Three of the spec's illustrative URLs do not match this
  * app, and the app wins:
  *
  * | Spec           | This app        | Why |
@@ -21,7 +21,6 @@
  * | `/web-network` | `/ai-network`   | `ROUTE_PATHS.AI_NETWORK`; `/marketplace` already 301s to it |
  * | `/tools/:slug` | `/tool/:id`     | `ROUTE_PATHS.TOOL_DETAIL`; tools are addressed by id, and there is no slug column yet |
  * | `/clip/:id`    | `/post/:postId` | Clips ARE posts. Section 3.1 allows this: serve the clip template when the post is a clip |
- * | `/opinions/:topicId/:slug` | `/opinions/:slug` | `pages/Opinions.tsx` resolves a topic by slug alone; slugs are unique (letters and digits only) |
  *
  * `/hashtag/:tag` and `/trending` have NO app route yet, so they are listed
  * under `PLANNED_ROUTES` rather than `PUBLIC_ROUTES`. Listing a route the app
@@ -63,9 +62,6 @@ const HANDLE_ANY_CASE = '[A-Za-z][A-Za-z0-9_]{2,19}';
 /** Post and tool ids as `lib/paginate.ts` makes them. */
 const ID = '[A-Za-z0-9_-]{1,64}';
 
-/** Opinions topic slug: `SLUG` in `opinions.routes.ts` is letters and digits. */
-const TOPIC_SLUG = '[A-Za-z0-9]{1,100}';
-
 export type PublicRouteKind =
   | 'home'
   | 'social'
@@ -74,8 +70,6 @@ export type PublicRouteKind =
   | 'videos'
   | 'networkHome'
   | 'tool'
-  | 'opinionsHome'
-  | 'opinionsTopic'
   | 'hashtag'
   | 'trending';
 
@@ -135,7 +129,6 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
     re: new RegExp(`^/tool/(${ID})$`),
     api: (m) => `/api/v1/seo/tool/${enc(m[1]!)}`,
   },
-  { kind: 'opinionsHome', path: ROUTE_PATHS.OPINIONS, re: /^\/opinions$/, api: null },
   /**
    * Hashtag hub. Unicode-aware on purpose: Hindi and other scripts are
    * first-class here, so the pattern is letters/marks/digits rather than
@@ -148,12 +141,6 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
     path: '/hashtag/:tag',
     re: /^\/hashtag\/([\p{L}\p{M}\p{N}_]{1,100})$/u,
     api: (m) => `/api/v1/seo/hashtag/${enc(m[1]!)}`,
-  },
-  {
-    kind: 'opinionsTopic',
-    path: `${ROUTE_PATHS.OPINIONS}/:slug`,
-    re: new RegExp(`^/opinions/(${TOPIC_SLUG})$`),
-    api: (m) => `/api/v1/seo/opinions/${enc(m[1]!)}`,
   },
 ] as const;
 
@@ -183,15 +170,10 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
     re: new RegExp(`^/post/${ID}/thread/${ID}$`),
     robots: 'noindex, follow',
   },
-  // Opinions sub-screens: per-account, and individual opinions stay out of
-  // search entirely (decision 2.4).
-  { path: '/opinions/my-opinions', re: /^\/opinions\/my-opinions$/, robots: 'noindex, nofollow' },
-  { path: '/opinions/new-topic', re: /^\/opinions\/new-topic$/, robots: 'noindex, nofollow' },
-  {
-    path: '/opinions/:slug/:opinionId',
-    re: new RegExp(`^/opinions/${TOPIC_SLUG}/${ID}$`),
-    robots: 'noindex, follow',
-  },
+  // Opinions left the web app on 2026-10-22: App.tsx redirects every old
+  // /opinions URL to the home feed. Crawlable but noindex, so search drops any
+  // topic page it already holds (a robots.txt block would hide the noindex).
+  { path: '/opinions/*', re: /^\/opinions(?:\/.*)?$/, robots: 'noindex, follow' },
 
   /**
    * Drops (spec section 3.2, decision 2.7): never indexed, and `nofollow`

@@ -42,7 +42,6 @@ const PUBLIC_EXACT: ReadonlySet<string> = new Set<string>([
   ROUTE_PATHS.HELP_CENTRE,
   ROUTE_PATHS.CONTACT_SUPPORT,
   '/innovation',
-  ROUTE_PATHS.OPINIONS,
   '/trending',
 ]);
 
@@ -60,12 +59,10 @@ const PUBLIC_PREFIXES: readonly string[] = [
   // Reopened 2026-10-20 for SEO. Google reads what the APP renders, not only
   // the renderer's first response (spec section 9.6), so a profile behind the
   // login wall cannot rank however good the server HTML is. Profiles are the
-  // spec's top opportunity and Opinions topic pages are meant to be indexed
-  // (decision 2.4). Actions on these pages stay gated by `requireAuth`.
+  // spec's top opportunity. Actions on these pages stay gated by `requireAuth`.
   '/profile/', // a profile and its followers-following tab
   '/followers/', // the /followers/:username alias
   '/u/', // the short share link -> profile
-  '/opinions', // topics and threads; the per-account screens gate themselves
 ];
 
 /**

@@ -24,7 +24,6 @@ export type PageType =
   | 'clip'
   | 'hashtag'
   | 'trending'
-  | 'opinions'
   | 'tool'
   | 'category'
   | 'other';
@@ -61,9 +60,6 @@ export function pageTypeOf(pathname: string): PageType {
         return 'hashtag';
       case 'trending':
         return 'trending';
-      case 'opinionsHome':
-      case 'opinionsTopic':
-        return 'opinions';
       case 'tool':
         return 'tool';
       case 'networkHome':

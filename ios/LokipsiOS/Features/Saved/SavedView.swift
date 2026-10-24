@@ -20,14 +20,13 @@ struct SavedView: View {
     private let toolService = ToolService()
     private let innovationService = InnovationService()
 
-    enum Tab: Hashable { case posts, tools, ideas, opinions }
+    enum Tab: Hashable { case posts, tools, ideas }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 savedTab("Posts", .posts)
                 savedTab("Tools", .tools)
-                savedTab("Opinions", .opinions)
             }
             .padding(.top, 8)
             Divider().overlay(Color.lokipsBorder)
@@ -71,10 +70,9 @@ struct SavedView: View {
     @ViewBuilder
     private var content: some View {
         switch tab {
-        case .posts:    postsList
-        case .tools:    toolsList
-        case .ideas:    ideasList
-        case .opinions: SavedOpinionsList()
+        case .posts:  postsList
+        case .tools:  toolsList
+        case .ideas:  ideasList
         }
     }
 
@@ -193,7 +191,6 @@ struct SavedView: View {
         case .posts: await loadPosts()
         case .tools: await loadTools()
         case .ideas: await loadIdeas()
-        case .opinions: break // kept by the Opinions store
         }
     }
 
@@ -224,7 +221,8 @@ struct SavedView: View {
         isLoadingIdeas = ideas.isEmpty
         ideasError = nil
         defer { isLoadingIdeas = false }
-        do { ideas = try await innovationService.list(limit: 200).filter(\.isSaved) }
+        // 100 is the most the server serves; 200 was refused (400) every time.
+        do { ideas = try await innovationService.list(limit: 100).filter(\.isSaved) }
         catch let e as APIError { ideasError = e.errorDescription }
         catch { ideasError = error.localizedDescription }
     }

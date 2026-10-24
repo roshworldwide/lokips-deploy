@@ -100,38 +100,6 @@ class ModelSerializationTest {
         assertEquals(0.0, json.decodeFromString<AnalyticsDashboard>(raw).overview.engagementRate!!, 0.0)
     }
 
-    @Test fun opinion_thread_decodes_without_author_identity() {
-        val raw = """
-          {"topic":{"id":"ltp_1","slug":"diwali2026","name":"L.diwali2026","description":"Plans?","logo":null,
-                    "createdAt":1,"opinionCount":1,"views":12,"creatorHandle":"alice","isSaved":true},
-           "opinions":[{"id":"opn_1","topicId":"ltp_1","authorOpinionId":"opinion7X9K2M","text":"Love it",
-                        "avatarSeed":"draft-ab12cd34","upvotes":3,"downvotes":1,"views":40,"createdAt":2,
-                        "myVote":"up","isSaved":false,"isMine":false}],
-           "nextCursor":null,"focus":null}
-        """.trimIndent()
-        val d = json.decodeFromString<LTopicDetailEnvelope>(raw)
-        assertEquals("alice", d.topic.creatorHandle)
-        assertTrue(d.topic.isSaved)
-        val o = d.opinions.single()
-        assertEquals("opinion7X9K2M", o.authorOpinionId)
-        assertEquals(2, o.score)
-        assertEquals("up", o.myVote)
-        assertFalse(o.isMine)
-        assertNull(o.topic)
-        assertNull(d.focus)
-    }
-
-    @Test fun my_opinions_carry_their_topic_and_self_user_gets_opinion_id() {
-        val mine = json.decodeFromString<MyOpinionsEnvelope>(
-            """{"opinionId":"opinionABC123","handle":"n","opinions":[{"id":"o","topicId":"t","authorOpinionId":"opinionABC123","text":"b","avatarSeed":"s","createdAt":1,"myVote":null,"isMine":true,"topic":{"id":"t","slug":"T","name":"L.T","description":"d"}}],"nextCursor":"c"}""",
-        )
-        assertEquals("L.T", mine.opinions.single().topic?.name)
-        assertNull(mine.opinions.single().myVote)
-        assertEquals("c", mine.nextCursor)
-        val user = json.decodeFromString<User>("""{"id":"u","name":"N","username":"n","opinionId":"opinionABC123"}""")
-        assertEquals("opinionABC123", user.opinionId)
-    }
-
     // ── Blank 65 payloads ────────────────────────────────────────────────────
 
     private val postJson =
@@ -185,28 +153,6 @@ class ModelSerializationTest {
         assertTrue(news.features[0].chips.isEmpty()) // null coerces to the default
         assertNull(news.features[1].webUrl)
         assertEquals("HTTP://a.b", HeroCard(kind = "external_article", articleUrl = " HTTP://a.b ").webUrl)
-    }
-
-    @Test fun saved_opinions_decode_topics_and_opinions_with_their_topic() {
-        val raw = """
-          {"topics":[{"id":"t1","slug":"diwali2026","name":"L.diwali2026","description":"Diwali plans","logo":null,
-                      "createdAt":1759000000000,"opinionCount":89,"views":6400,"creatorHandle":"diya","isSaved":true}],
-           "opinions":[{"id":"o1","topicId":"t1","authorOpinionId":"opnion7X9K2M","text":"Kaju katli","avatarSeed":"s1",
-                        "upvotes":145,"downvotes":3,"score":142,"views":5102,"createdAt":1759001000000,"myVote":"up",
-                        "isSaved":true,"isMine":false,
-                        "topic":{"id":"t1","slug":"diwali2026","name":"L.diwali2026","description":"Diwali plans"}}]}
-        """.trimIndent()
-        val r = json.decodeFromString<SavedOpinionsEnvelope>(raw)
-        assertEquals("diya", r.topics.single().creatorHandle)
-        val o = r.opinions.single()
-        assertEquals("L.diwali2026", o.topic?.name)
-        assertEquals(142, o.score)
-        assertEquals("up", o.myVote)
-    }
-
-    @Test fun my_opinions_carry_the_viewers_opinion_id() {
-        val r = json.decodeFromString<MyOpinionsEnvelope>("""{"opinionId":"opnion7X9K2M","handle":"bapu","opinions":[],"nextCursor":null}""")
-        assertEquals("opnion7X9K2M", r.opinionId)
     }
 
     /**

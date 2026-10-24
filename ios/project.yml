@@ -57,6 +57,7 @@ targets:
         excludes:
           - Config/Lokips.xcconfig
           - Resources/Lokips.storekit
+          - Features/LokipsDrops/*.md
     resources:
       - path: LokipsiOS/Resources/Assets.xcassets
       - path: LokipsiOS/Resources/Localizable.strings
@@ -81,6 +82,7 @@ targets:
         UIAppFonts:
           - Inter.ttf
           - JetBrainsMono.ttf
+          - Caveat-Bold.ttf
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIBackgroundModes:

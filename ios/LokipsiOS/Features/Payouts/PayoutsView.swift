@@ -179,14 +179,14 @@ struct PayoutsView: View {
         async let bankingAsync = (try? service.banking()) ?? nil
         let posts: [Post]
         if let user {
-            posts = (try? await postService.postsByUser(user.id, cursor: nil, limit: 200).posts) ?? []
+            posts = await postService.allPostsByUser(user.id) ?? []
         } else {
             posts = []
         }
         let (payoutResults, bankingResults) = await (payoutsAsync, bankingAsync)
 
-        let videoImpr = posts.filter { $0.mediaType == .video }.reduce(0) { $0 + $1.impressions }
-        let photoTextImpr = posts.filter { $0.mediaType != .video }.reduce(0) { $0 + $1.impressions }
+        let videoImpr = posts.filter { $0.isVideoPost }.reduce(0) { $0 + $1.impressions }
+        let photoTextImpr = posts.filter { !$0.isVideoPost }.reduce(0) { $0 + $1.impressions }
         let totalImpr = videoImpr + photoTextImpr
         let totalLow = Double(videoImpr) / 1_000_000.0 * 24_285.71 + Double(photoTextImpr) / 1_000_000.0 * 300.0
         let totalHigh = Double(videoImpr) / 1_000_000.0 * 42_500.0 + Double(photoTextImpr) / 1_000_000.0 * 500.0

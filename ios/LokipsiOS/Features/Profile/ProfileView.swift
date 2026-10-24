@@ -13,9 +13,7 @@ struct ProfileView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     enum ProfileTab: String, CaseIterable {
-        // L.Topics (client 2026-10-08): the topics the account created, as on
-        // web and Android, before About Us.
-        case posts, projects, reposts, ltopics, about
+        case posts, projects, reposts, about
     }
 
     private enum ProjectsSub { case live, offline }
@@ -202,7 +200,6 @@ struct ProfileView: View {
         case .posts: postsSection(for: user)
         case .projects: projectsSection(for: user)
         case .reposts: repostsSection(for: user)
-        case .ltopics: ProfileLTopicsList(userId: user.id, isSelf: isSelf)
         case .about: aboutSection(for: user)
         }
     }
@@ -548,7 +545,6 @@ struct ProfileView: View {
         case .posts: return "Posts"
         case .projects: return "Projects"
         case .reposts: return "Reposts"
-        case .ltopics: return "L.Topics"
         case .about: return "About Us"
         }
     }
@@ -559,8 +555,7 @@ struct ProfileView: View {
         switch tab {
         case .projects: Task { await loadProjects(for: user.id) }
         case .reposts: Task { await loadReposts(for: user.id) }
-        // L.Topics loads itself each time it shows (ProfileLTopicsList).
-        case .posts, .ltopics, .about: break
+        case .posts, .about: break
         }
     }
 
