@@ -1,0 +1,68 @@
+# Analytics + push portal — adminras.lokips.com
+#
+# Set "Base directory" = lokips-admin/ in the Netlify UI. This is a plain Vite
+# SPA (no Nitro, unlike admin.lokips.com/), so `publish` is just dist/.
+#
+# `vercel.json` is kept beside this file because the handoff shipped it and the
+# spec names Vercel, but **Netlify is the live host** — every other site in this
+# monorepo is on Netlify and one deploy story is worth more than matching the
+# spec's hosting paragraph. The two files must agree on `connect-src`; if you
+# change the API origin, change it in both.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Vite 8 needs Node ^20.19 || >=22.12. Pin 22 rather than inherit whatever
+  # Netlify's default is this month.
+  NODE_VERSION = "22"
+  # Public — baked into the bundle and visible in the admin's browser.
+  # NEVER put a secret in a VITE_ var. Redeploy after changing either of these.
+  #
+  # `false` is deliberate and the spec requires it (section 10.6): with mock on,
+  # this domain would serve fabricated analytics that anyone with the URL could
+  # sign into with any email and the code 123456. Sign-in therefore does not
+  # work until the admin API is deployed — that is the correct failure.
+  VITE_USE_MOCK = "false"
+  VITE_ADMIN_API_URL = "https://adminras-api.lokips.com"
+
+# SPA routing: TanStack Router owns every path, so a deep link like
+# /notifications/campaigns/abc must serve index.html rather than 404.
+# Status 200, not 301 — a redirect would change the URL in the address bar.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Ported from vercel.json. Deliberately stricter than admin.lokips.com's:
+    # `script-src 'self'` with no 'unsafe-inline', and `connect-src` naming the
+    # API origins instead of a blanket `https:` — this page holds a session
+    # cookie for the whole product's analytics, so it should be able to talk to
+    # exactly two hosts and nowhere else.
+    #
+    # If the API moves, this line and vercel.json both have to move with it, or
+    # every request is blocked by the browser with a CSP error and no network
+    # request at all — which looks like an API outage and is not one.
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://adminras-api.lokips.com https://adminras-api-staging.lokips.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    X-Robots-Tag = "noindex, nofollow"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+
+# Hashed filenames are immutable; index.html must never be cached or a deploy
+# keeps serving the old bundle (and the old asset hashes) to a returning admin.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"

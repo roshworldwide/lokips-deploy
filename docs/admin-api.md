@@ -138,12 +138,25 @@ Relevant existing variables: `JWT_SECRET`, `DATABASE_URL`, `PGSSL`,
 
 ---
 
+## Decisions taken (2026-10-22, Bapu)
+
+| Question | Answer |
+|---|---|
+| Portal domain | **`adminras.lokips.com`**. The curation panel keeps `admin.lokips.com`. |
+| Admin API origin | **`adminras-api.lokips.com`** (staging: `adminras-api-staging.lokips.com`) |
+| `WEBAUTHN_RP_ID` | **`adminras.lokips.com`** — fixed now, because every passkey is bound to the rpID it was registered against |
+| Frontend host | **Netlify**, headers ported from `vercel.json` into `lokips-admin/netlify.toml` |
+| `feat/event-tracking-v3` | **Merged** into `main` (`db5f9f7`), with the 056→061 ordering fix |
+
+---
+
 ## Blockers
 
 These need a decision or an action outside this repo before the matching part of
 the spec can be built.
 
-1. **`admin.lokips.com` is already taken.** It is the live Trending/News
+1. ~~**`admin.lokips.com` is already taken.**~~ **Resolved** — see Decisions
+   above. The original problem, kept because it explains the naming: It is the live Trending/News
    curation panel — `admin.lokips.com/` in this repo, a Vite + Nitro app on
    **Netlify**, talking to `backend/src/routes/heroCards.routes.ts` with
    `ADMIN_TOKENS` bearer auth (see `context/admin.md`). Spec section 1 puts the
@@ -153,13 +166,20 @@ the spec can be built.
    `WEBAUTHN_RP_ID` and the WebAuthn origin — a passkey registered against one
    rpID does not work on another, so this has to be settled **before** section 2
    is built, not after.
-2. **Vercel vs Netlify.** The handoff ships `vercel.json` (SPA rewrite, CSP,
-   HSTS, `noindex`). Every other site in this monorepo is on Netlify. Picking
-   Netlify means porting those headers to `netlify.toml` and `_redirects`;
-   picking Vercel means a second host in the deployment story.
-3. **`feat/event-tracking-v3` must be merged and deployed** before sections 4–8
-   can do anything real. It is a hard prerequisite, not a nicety: the analytics
-   endpoints read its views and the notification endpoints configure its engine.
+2. ~~**Vercel vs Netlify.**~~ **Resolved: Netlify.** Headers ported into
+   `lokips-admin/netlify.toml`; `vercel.json` is kept but is not what serves
+   the site. Both files pin `connect-src` to the API origin and must be changed
+   together.
+3. **`feat/event-tracking-v3` is merged** (`db5f9f7`) but **not yet deployed.**
+   Merging fixed the source dependency; the views and tables only exist once
+   the backend is released and `runMigrations()` applies 057, 060 and 061.
+   Until then every analytics endpoint still has nothing to read.
+
+   Merging it also surfaced a boot-breaking bug: the `rpt_*` views sat at
+   version 056, four migrations *before* the v3 `analytics_events` they select
+   from (060), so `CREATE VIEW` would have thrown and aborted the whole
+   migration run. Renumbered to 061, guarded by
+   `backend/test/migration-order.test.ts`.
 4. **Migration 055 is not applied in production.** `users.is_bot` comes from it,
    and every report has to exclude bots. See
    `.claude`-adjacent notes and `backend/scripts/verify-seo-sql.mjs`.

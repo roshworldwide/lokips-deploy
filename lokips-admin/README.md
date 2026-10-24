@@ -20,7 +20,26 @@ Sample sign-in: any email and password, then the code `123456`, or "Use a passke
 | `typecheck` | TypeScript strict check |
 | `lint` | ESLint |
 
-Host the `dist/` folder on Vercel or any static host. `vercel.json` sends every path to `index.html` so deep links work, adds security headers, and keeps the portal out of search engines (`public/robots.txt` does the same). The Content-Security-Policy allows API calls only to `https://admin-api.lokips.com` and `https://admin-api-staging.lokips.com`. If the admin API lives on another origin, change `connect-src` in `vercel.json` to match `VITE_ADMIN_API_URL`.
+**Live host: Netlify. Domain: `adminras.lokips.com`.** Set "Base directory"
+to `lokips-admin/` on the Netlify site; `netlify.toml` supplies the build
+command, publish directory, environment variables, the SPA rewrite and the
+security headers. `vercel.json` is kept because the handoff shipped it and the
+spec names Vercel, but it is not what serves the site.
+
+The spec puts this portal on `admin.lokips.com`. That domain is already the
+Trending/News curation panel (`admin.lokips.com/` in the monorepo), which the
+spec also says to keep separate — so this one is `adminras.lokips.com` and the
+admin API is `adminras-api.lokips.com`. **`WEBAUTHN_RP_ID` must be
+`adminras.lokips.com`**: a passkey is bound to the rpID it was registered
+against, so changing the domain later invalidates every passkey already added.
+
+Both host configs set the SPA rewrite, security headers and `noindex`
+(`public/robots.txt` does the latter too). The Content-Security-Policy allows
+API calls only to `https://adminras-api.lokips.com` and
+`https://adminras-api-staging.lokips.com`. If the admin API moves, change
+`connect-src` in **both** `netlify.toml` and `vercel.json` — otherwise the
+browser blocks every call before it is sent, which reads as an API outage and
+is not one.
 
 ## Environment
 
