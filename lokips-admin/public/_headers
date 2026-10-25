@@ -1,0 +1,21 @@
+# Security headers for deploys that do NOT read netlify.toml (Netlify Drop).
+# Keep in step with netlify.toml and vercel.json — if the admin API origin
+# changes, all three need it, or the browser blocks every call before sending
+# it and it looks like an API outage.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://adminras-api.lokips.com https://adminras-api-staging.lokips.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Robots-Tag: noindex, nofollow
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Hashed filenames are immutable.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# index.html must never be cached, or a deploy keeps serving the old bundle
+# and the old asset hashes to a returning admin.
+/index.html
+  Cache-Control: no-cache
