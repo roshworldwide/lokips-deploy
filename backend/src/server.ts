@@ -17,6 +17,8 @@ import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
 import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
 import { installNotifications } from './lib/notifications/install.js';
+import { installAutomations, runAutomationWorker, runCampaignSender } from './lib/automationEngine.js';
+import { runMetricsRefresh, runNightlyMetricsRefresh } from './lib/adminMetrics.js';
 import {
   runNudgeJobs,
   runReengagementJobs,
@@ -514,6 +516,53 @@ if (isMain) {
       setInterval(() => void runProfileViewsDigest(), 60 * 60 * 1000).unref();
       setInterval(() => void runMilestoneJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runNotificationCleanup(), 60 * 60 * 1000).unref();
+
+      /**
+       * The admin portal's engine — admin spec sections 4.2, 7.6 and 8.3.
+       *
+       * All of it runs HERE, in the main backend, because it needs the event
+       * stream and the push sender. The admin API only reads and writes
+       * configuration; it cannot send anything, which is the separation
+       * section 8.3 asks for and what lets the portal run as a restricted
+       * database role.
+       */
+      installAutomations();
+
+      // Every minute: due automation runs, and campaign batches. Both take
+      // their work with FOR UPDATE SKIP LOCKED or a status transition, so
+      // several instances running this at once is safe.
+      setInterval(() => {
+        void runAutomationWorker().catch((err) =>
+          app.log.error({ err }, 'automation worker failed'),
+        );
+        void runCampaignSender().catch((err) =>
+          app.log.error({ err }, 'campaign sender failed'),
+        );
+      }, 60 * 1000).unref();
+
+      /**
+       * Metrics refresh (section 4.2): today and yesterday every 15 minutes,
+       * and the last 7 days — plus 35 days of revenue — at 03:10 IST.
+       *
+       * Yesterday as well as today because late client events arrive after
+       * midnight; 35 days of revenue because a refund has to remove a booking
+       * from the day it was created, long after the fact.
+       */
+      setInterval(() => {
+        void runMetricsRefresh().catch((err) =>
+          app.log.error({ err }, 'metrics refresh failed'),
+        );
+      }, 15 * 60 * 1000).unref();
+
+      setInterval(() => {
+        // 03:10 IST. Checked on an hourly tick rather than scheduled, to match
+        // how every other job here handles its IST window.
+        const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+        if (ist.getUTCHours() !== 3) return;
+        void runNightlyMetricsRefresh().catch((err) =>
+          app.log.error({ err }, 'nightly metrics refresh failed'),
+        );
+      }, 60 * 60 * 1000).unref();
 
       // Notification Copy Deck v2 (lib/engagementPush.ts, lib/notifCrons.ts).
       // Batched engagement pushes flush every 2 minutes — the spec's 10-minute

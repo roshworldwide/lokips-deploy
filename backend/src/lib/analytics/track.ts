@@ -264,9 +264,30 @@ export function trackServer(
   }
 }
 
-/** Used by `POST /v1/events` for already-validated client events. */
+/**
+ * Used by `POST /v1/events` for already-validated client events.
+ *
+ * Emits on `eventBus` as well as buffering, because admin automations trigger
+ * on client events too — "Left Edit profile", "Left Drops", "Opened the app",
+ * "Opened a Drop event" are all app-sent (admin spec 8.2, and 8.3 says the
+ * matcher runs "when an event is stored, from `trackServer()` **or**
+ * `POST /v1/events`"). Before this, the bus only ever saw server events, so
+ * five of the twelve triggers could never have fired.
+ *
+ * `is_internal` and `is_bot` are not known until the flush stamps them, so
+ * listeners get `false` for both here and must re-check the account
+ * themselves. The automation matcher does exactly that; it is also why a
+ * client event may only ever trigger a message to the SAME user (8.3), so a
+ * faked event cannot reach anyone else.
+ */
 export function enqueueClientEvent(e: PendingEvent): void {
   enqueue(e);
+  try {
+    eventBus.emit(e.event_name, { ...e, is_internal: false, is_bot: false } as TrackedEvent);
+  } catch (err) {
+    // A listener that throws must not fail the ingest request.
+    console.error(`[analytics] client listener for ${e.event_name} threw:`, err);
+  }
 }
 
 /** Flush and stop the timer - for graceful shutdown and tests. */

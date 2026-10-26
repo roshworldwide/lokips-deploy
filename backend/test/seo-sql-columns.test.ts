@@ -175,6 +175,7 @@ const FILES = [
   join(SRC, 'admin', 'segments.ts'),
   join(SRC, 'admin', 'automations.ts'),
   join(SRC, 'admin', 'testPush.ts'),
+  join(SRC, 'lib', 'automationEngine.ts'),
 ];
 
 describe('the reconstructed schema', () => {
