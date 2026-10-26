@@ -11,8 +11,21 @@ import { sanitizeFilename } from '../lib/filenames.js';
 import { makeId } from '../lib/paginate.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { putObject } from '../lib/storage.js';
-import { parse, parseBody, parseParams, IdParam } from '../lib/validate.js';
+import { parse, parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
+import { authorAllowsReply, canReshareDrop, canSeeAuthorDrops, isMentioned, mentionAllowed, visibleAuthors } from '../lib/dropRules.js';
+import {
+  allowedMentions,
+  dropMetaFor,
+  parseMeta,
+  sendMentionCards,
+  stickerMentionHandles,
+  type StoredReshare,
+} from '../lib/dropMeta.js';
+import { settingForUsers } from '../lib/settings.js';
+import { absUrl } from '../lib/messageView.js';
+import { emailProvider } from '../providers/email.js';
 import { authorActiveSql } from './posts.routes.js';
+import { apiOrigin } from './messages.routes.js';
 
 /**
  * Drops — experimental, registered only when DROPS_ENABLED (migration 055).
@@ -30,6 +43,17 @@ import { authorActiveSql } from './posts.routes.js';
  *   POST   /drops/seen              { ring: <userId> | "event:<id>" }
  *   POST   /drops/events            multipart: cover (+ name, location, hours)
  *   DELETE /drops/events/:id        the event's creator only; takes its drops
+ *
+ * Drops v2 (iOS builds 51+, lib/dropMeta.ts and lib/dropRules.ts):
+ *   GET    /drops/:id               { drop, person | event, available, canReshare }
+ *   GET    /drops/people/:userId    { person }  one account's live drops (profile ring)
+ *   GET    /drops/mention-suggestions[?q=]  { people }
+ *   POST   /drops/:id/reports       { alreadyReported, hiddenSegmentIds }
+ *   POST   /drops takes `meta` (mentions by user id, a reshare); every drop
+ *   carries authorIsVerified, authorPlan, mentions and reshare. Who sees an
+ *   author's drops, and who may reply, follow their Settings (drops.audience,
+ *   lists.drops_hidden, drops.replies). A drop someone reported is gone from
+ *   their feeds.
  *
  * Like and view counts appear only on the viewer's own drops (spec: "Do not
  * invent them", and nobody else sees them). The owner of a drop cannot like or
@@ -139,6 +163,10 @@ interface DropRow {
   view_count: number | null;
   stickers_json: string | null;
   replies_off: boolean;
+  mentions_json: string | null;
+  reshare_json: string | null;
+  is_verified: number;
+  subscription_tier: string | null;
 }
 
 interface EventRow {
@@ -155,8 +183,8 @@ interface EventRow {
 // Params, in order: viewer ×5.
 const DROP_SELECT = `
   SELECT d.id, d.user_id, d.event_id, d.media_url, d.kind, d.start_sec, d.end_sec, d.created_at,
-         d.stickers_json, d.replies_off,
-         u.name, u.username, u.avatar_url, u.is_private,
+         d.stickers_json, d.replies_off, d.mentions_json, d.reshare_json,
+         u.name, u.username, u.avatar_url, u.is_private, u.is_verified, u.subscription_tier,
          EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = d.user_id) AS follows_author,
          EXISTS (SELECT 1 FROM drop_likes l WHERE l.drop_id = d.id AND l.user_id = ?) AS is_liked,
          EXISTS (SELECT 1 FROM drop_views v WHERE v.drop_id = d.id AND v.user_id = ?) AS is_seen,
@@ -165,7 +193,30 @@ const DROP_SELECT = `
     FROM drops d JOIN users u ON u.id = d.user_id`;
 const ORDER = 'ORDER BY d.created_at, d.start_sec';
 
-function serializeDrop(r: DropRow, me: string) {
+/** What serializing a page of drops needs beyond the rows, fetched once per page. */
+interface DropCtx {
+  meta: Map<string, { mentions: object[]; reshare?: object }>;
+  replyRule: Map<string, unknown>;
+  authorFollowsMe: Set<string>;
+}
+
+async function dropCtx(me: string, rows: DropRow[]): Promise<DropCtx> {
+  const authors = [...new Set(rows.map((r) => r.user_id))];
+  const [meta, replyRule, followers] = await Promise.all([
+    dropMetaFor(rows),
+    settingForUsers(authors, 'drops.replies'),
+    authors.length > 0
+      ? (getDb()
+          .prepare(`SELECT follower_id FROM follows WHERE followed_id = ? AND follower_id IN (${authors.map(() => '?').join(',')})`)
+          .all(me, ...authors) as Promise<{ follower_id: string }[]>)
+      : Promise.resolve([]),
+  ]);
+  return { meta, replyRule, authorFollowsMe: new Set(followers.map((f) => f.follower_id)) };
+}
+
+function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
+  const rule = ctx.replyRule.get(r.user_id);
+  const meta = ctx.meta.get(r.id);
   return {
     id: r.id,
     kind: r.kind,
@@ -180,20 +231,51 @@ function serializeDrop(r: DropRow, me: string) {
     isMine: r.user_id === me,
     isLiked: r.is_liked,
     // Spec: "If the account is private, only followers can reply." POST /:id/replies enforces it,
-    // and the composer's "Disable reply" (repliesOff) closes it for everyone.
-    canReply: r.user_id !== me && !r.replies_off && (!r.is_private || r.follows_author),
+    // and the composer's "Disable reply" (repliesOff) closes it for everyone; so
+    // does the author's drops.replies setting.
+    canReply:
+      r.user_id !== me &&
+      !r.replies_off &&
+      (!r.is_private || r.follows_author) &&
+      rule !== 'off' &&
+      (rule !== 'following' || ctx.authorFollowsMe.has(r.user_id)),
     likeCount: r.like_count,
     viewCount: r.view_count,
     // Additive (migration 059). Stored only after `Stickers` validated it.
     stickers: r.stickers_json ? (JSON.parse(r.stickers_json) as unknown[]) : [],
     repliesOff: r.replies_off,
+    // Drops v2 (iOS). Android ignores these.
+    authorIsVerified: r.is_verified === 1,
+    authorPlan: r.subscription_tier ?? 'free',
+    mentions: meta?.mentions ?? [],
+    ...(meta?.reshare ? { reshare: meta.reshare } : {}),
   };
+}
+
+/** One account's ring: `drops` is non-empty and all theirs. */
+function serializePerson(drops: DropRow[], me: string, ctx: DropCtx) {
+  return {
+    id: drops[0].user_id,
+    name: drops[0].name || drops[0].username,
+    handle: drops[0].username,
+    avatar: drops[0].avatar_url,
+    isVerified: drops[0].is_verified === 1,
+    plan: drops[0].subscription_tier ?? 'free',
+    segments: drops.map((d) => serializeDrop(d, me, ctx)),
+    unseen: isUnseen(drops, me),
+  };
+}
+
+/** The media of every drop `me` reported: those drops are gone from their feeds. */
+async function reportedMedia(me: string): Promise<Set<string>> {
+  const rows = (await getDb().prepare('SELECT media_url FROM drop_reports WHERE reporter_id = ?').all(me)) as { media_url: string }[];
+  return new Set(rows.map((r) => r.media_url));
 }
 
 /** "Unseen" ignores the viewer's own drops — you can't owe yourself a view. */
 const isUnseen = (rows: DropRow[], me: string) => rows.some((r) => !r.is_seen && r.user_id !== me);
 
-function serializeEvent(e: EventRow, drops: DropRow[], me: string) {
+function serializeEvent(e: EventRow, drops: DropRow[], me: string, ctx: DropCtx) {
   return {
     id: e.id,
     name: e.name,
@@ -203,7 +285,7 @@ function serializeEvent(e: EventRow, drops: DropRow[], me: string) {
     createdAt: e.created_at,
     expiresAt: e.expires_at,
     ownerId: e.user_id,
-    segments: drops.map((d) => serializeDrop(d, me)),
+    segments: drops.map((d) => serializeDrop(d, me, ctx)),
     unseen: isUnseen(drops, me),
   };
 }
@@ -211,9 +293,19 @@ function serializeEvent(e: EventRow, drops: DropRow[], me: string) {
 /** A live drop the viewer may see (author active, no block either way), else 404. */
 async function visibleDrop(id: string, me: string): Promise<{ id: string; user_id: string; replies_off: boolean }> {
   const row = (await getDb()
-    .prepare(`SELECT d.id, d.user_id, d.replies_off FROM drops d WHERE d.id = ? AND d.expires_at > ? AND ${authorActiveSql('d')}`)
-    .get(id, Date.now())) as { id: string; user_id: string; replies_off: boolean } | undefined;
+    .prepare(
+      `SELECT d.id, d.user_id, d.replies_off, d.event_id, d.mentions_json, d.stickers_json
+         FROM drops d WHERE d.id = ? AND d.expires_at > ? AND ${authorActiveSql('d')}`,
+    )
+    .get(id, Date.now())) as
+    | { id: string; user_id: string; replies_off: boolean; event_id: string | null; mentions_json: string | null; stickers_json: string | null }
+    | undefined;
   if (!row || (await isBlockedEitherWay(me, row.user_id))) throw NotFound('This drop is no longer available.');
+  // Outside an event, the author's audience applies; a mentioned person may
+  // always open the drop they're in.
+  if (!row.event_id && row.user_id !== me && !(await canSeeAuthorDrops(me, row.user_id)) && !(await isMentioned(row, me))) {
+    throw NotFound('This drop is no longer available.');
+  }
   return row;
 }
 
@@ -288,32 +380,39 @@ function stickersField(raw: string | undefined): string | null {
 }
 
 /**
- * Each account a Mention sticker names gets a `drop_mention` notification and a
- * push — once per post (a split video is one post), never the author, never
- * across a block, live accounts only. `payload.message` is what web and older
- * clients that don't know the type print after the name.
+ * Each account mentioned on a new drop — by user id in iOS's `meta`, or by an
+ * Android Mention sticker's handle — gets a `drop_mention` notification, a
+ * push, and a card in their chat with the author (lib/dropMeta.ts). Once per
+ * post (a split video is one post), never the author, never across a block,
+ * live accounts that allow it (mentions.who) only. `payload.message` is what
+ * web and older clients that don't know the type print after the name.
  */
-async function notifyMentions(me: string, dropId: string, stickersJson: string | null) {
-  const handles = [
-    ...new Set(
-      ((stickersJson ? JSON.parse(stickersJson) : []) as { type: string; handle?: string }[])
-        .filter((s) => s.type === 'mention' && s.handle)
-        .map((s) => s.handle!.replace(/^@/, '').toLowerCase()),
-    ),
-  ];
-  if (handles.length === 0) return;
+async function notifyMentions(
+  me: string,
+  drop: { id: string; kind: 'photo' | 'video'; mediaUrl: string; eventId: string | null; eventName: string | null },
+  stickersJson: string | null,
+  mentionIds: string[],
+  origin: string,
+  log: { error: (o: object, m: string) => void },
+) {
   const db = getDb();
-  const named = (await db
-    .prepare(`SELECT u.id FROM users u WHERE lower(u.username) = ANY(?::text[]) AND u.id <> ? AND ${activeUserSql('u')}`)
-    .all(handles, me)) as { id: string }[];
-  if (named.length === 0) return;
+  const handles = stickerMentionHandles(stickersJson);
+  const ids = new Set(mentionIds);
+  if (handles.length > 0) {
+    const named = (await db
+      .prepare(`SELECT u.id FROM users u WHERE lower(u.username) = ANY(?::text[]) AND u.id <> ? AND ${activeUserSql('u')}`)
+      .all(handles, me)) as { id: string }[];
+    for (const { id } of named) if (!ids.has(id) && (await mentionAllowed(me, id))) ids.add(id);
+  }
+  if (ids.size === 0) return;
   const actor = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as {
     name: string;
     username: string;
     avatar_url: string | null;
   };
   const name = actor.name || actor.username;
-  for (const { id } of named) {
+  const thumbnail = drop.kind === 'photo' ? absUrl(drop.mediaUrl, origin) : null;
+  for (const id of ids) {
     if (await isBlockedEitherWay(me, id)) continue;
     const notificationId = makeId('ntf');
     await db
@@ -327,7 +426,8 @@ async function notifyMentions(me: string, dropId: string, stickersJson: string |
           userName: name,
           userHandle: actor.username,
           userAvatar: actor.avatar_url,
-          dropId,
+          dropId: drop.id,
+          ...(thumbnail ? { dropThumbnailUrl: thumbnail } : {}),
           message: `${name} mentioned you in their drop`,
         }),
         Date.now(),
@@ -340,7 +440,34 @@ async function notifyMentions(me: string, dropId: string, stickersJson: string |
       notificationId,
     });
   }
+  await sendMentionCards(me, drop, [...ids], log);
 }
+
+const ReportBody = z
+  .object({
+    clientReportId: z.string().trim().min(1).max(64),
+    reason: z.enum([
+      'spam',
+      'nudity',
+      'harassment',
+      'hate',
+      'violence',
+      'self_harm',
+      'child_safety',
+      'illegal_goods',
+      'misinformation',
+      'impersonation',
+      'ip',
+      'other',
+    ]),
+    details: z.string().max(5000).optional(),
+    eventId: z.string().max(128).optional(),
+    reasonsVersion: z.number().int().min(1).max(1000).default(1),
+  })
+  .strip();
+const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
+const SuggestQuery = z.object({ q: z.string().max(100).optional() }).strip();
+const MODERATION_INBOX = 'support@lokips.com';
 
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/mine', { preHandler: requireUser }, async (req) => {
@@ -348,7 +475,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.expires_at > ? ${ORDER}`)
       .all(me, me, me, me, me, me, Date.now())) as DropRow[];
-    return { drops: rows.map((r) => serializeDrop(r, me)) };
+    const ctx = await dropCtx(me, rows);
+    return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
   });
 
   // Only accounts the viewer follows, and only their drops outside events (an
@@ -364,22 +492,18 @@ const routes: FastifyPluginAsync = async (app) => {
           ${ORDER}`,
       )
       .all(me, me, me, me, me, Date.now(), me)) as DropRow[];
+    // The author's audience (close friends, hidden from), and nothing the viewer reported.
+    const [allowed, reported] = await Promise.all([visibleAuthors(me, rows.map((r) => r.user_id)), reportedMedia(me)]);
     const byUser = new Map<string, DropRow[]>();
     for (const r of rows) {
-      if (hidden.has(r.user_id)) continue;
+      if (hidden.has(r.user_id) || !allowed.has(r.user_id) || reported.has(r.media_url)) continue;
       byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
     }
+    const ctx = await dropCtx(me, [...byUser.values()].flat());
     // Most recent drop first; the client then puts unseen rings in front.
     const people = [...byUser.values()]
       .sort((a, b) => b[b.length - 1].created_at - a[a.length - 1].created_at)
-      .map((drops) => ({
-        id: drops[0].user_id,
-        name: drops[0].name || drops[0].username,
-        handle: drops[0].username,
-        avatar: drops[0].avatar_url,
-        segments: drops.map((d) => serializeDrop(d, me)),
-        unseen: isUnseen(drops, me),
-      }));
+      .map((drops) => serializePerson(drops, me, ctx));
     return { people };
   });
 
@@ -396,12 +520,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await db
       .prepare(`${DROP_SELECT} WHERE d.event_id IS NOT NULL AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
       .all(me, me, me, me, me, now)) as DropRow[];
+    const reported = await reportedMedia(me);
     const byEvent = new Map<string, DropRow[]>();
     for (const r of rows) {
-      if (hidden.has(r.user_id)) continue;
+      if (hidden.has(r.user_id) || reported.has(r.media_url)) continue;
       byEvent.set(r.event_id!, [...(byEvent.get(r.event_id!) ?? []), r]);
     }
-    return { events: events.map((e) => serializeEvent(e, byEvent.get(e.id) ?? [], me)) };
+    const ctx = await dropCtx(me, [...byEvent.values()].flat());
+    return { events: events.map((e) => serializeEvent(e, byEvent.get(e.id) ?? [], me, ctx)) };
   });
 
   app.post(
@@ -415,6 +541,18 @@ const routes: FastifyPluginAsync = async (app) => {
       const event = eventId ? await visibleEvent(eventId, me) : null;
       const stickers = stickersField(field(file.fields, 'stickers'));
       const repliesOff = field(file.fields, 'repliesOff') === 'true';
+      // iOS `meta`: mentions by user id, and a drop reshared into this photo.
+      const meta = parseMeta(field(file.fields, 'meta'));
+      let reshare: StoredReshare | null = null;
+      if (meta.reshare) {
+        // The same rule as `canReshare` on GET /drops/:id, checked again here.
+        if (!(await canReshareDrop(meta.reshare.dropId, me))) throw Forbidden('This drop can no longer be added to yours.');
+        const original = (await getDb().prepare('SELECT user_id FROM drops WHERE id = ?').get(meta.reshare.dropId)) as { user_id: string };
+        reshare = { ...meta.reshare, authorId: original.user_id };
+      }
+      const mentions = await allowedMentions(me, meta.mentions);
+      const mentionsJson = mentions.length > 0 ? JSON.stringify(mentions) : null;
+      const reshareJson = reshare ? JSON.stringify(reshare) : null;
       const upload = await storeMedia(file, DROP_MAX_BYTES);
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
@@ -432,19 +570,270 @@ const routes: FastifyPluginAsync = async (app) => {
           await db
             .prepare(
               `INSERT INTO drops (id, user_id, event_id, media_url, kind, start_sec, end_sec, created_at, expires_at,
-                                  stickers_json, replies_off)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                  stickers_json, replies_off, mentions_json, reshare_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
-            .run(ids[i], me, event?.id ?? null, upload.url, upload.kind, w.start, w.end, now, expiresAt, stickers, repliesOff);
+            .run(
+              ids[i],
+              me,
+              event?.id ?? null,
+              upload.url,
+              upload.kind,
+              w.start,
+              w.end,
+              now,
+              expiresAt,
+              stickers,
+              repliesOff,
+              mentionsJson,
+              reshareJson,
+            );
         }
       })();
       const ph = ids.map(() => '?').join(',');
       const rows = (await db
         .prepare(`${DROP_SELECT} WHERE d.id IN (${ph}) ${ORDER}`)
         .all(me, me, me, me, me, ...ids)) as DropRow[];
-      await notifyMentions(me, ids[0], stickers);
+      await notifyMentions(
+        me,
+        { id: ids[0], kind: upload.kind, mediaUrl: upload.url, eventId: event?.id ?? null, eventName: event?.name ?? null },
+        stickers,
+        mentions.map((m) => m.userId),
+        apiOrigin(req),
+        req.log,
+      );
+      const ctx = await dropCtx(me, rows);
       reply.code(201);
-      return { drops: rows.map((r) => serializeDrop(r, me)) };
+      return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
+    },
+  );
+
+  // People to mention: those the viewer follows (most recent first), or a
+  // search. Only accounts the viewer may mention (lib/dropRules.ts), never
+  // themselves. Avatars are absolute: the app loads them as given.
+  app.get('/mention-suggestions', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const q = (parseQuery(req, SuggestQuery).q ?? '').trim().replace(/^@/, '');
+    const db = getDb();
+    const cols = 'u.id, u.name, u.username, u.avatar_url';
+    const active = `u.id <> ? AND u.deleted_at IS NULL AND ${activeUserSql('u')}`;
+    type Row = { id: string; name: string; username: string; avatar_url: string | null };
+    let rows: Row[];
+    if (q.length > 0) {
+      const like = q.replace(/[\\%_]/g, (c) => `\\${c}`);
+      rows = (await db
+        .prepare(
+          `SELECT ${cols} FROM users u
+            WHERE ${active} AND (u.username ILIKE ? OR u.name ILIKE ?)
+            ORDER BY (u.username ILIKE ?) DESC, u.is_verified DESC, u.username
+            LIMIT 40`,
+        )
+        .all(me, `${like}%`, `%${like}%`, `${like}%`)) as Row[];
+    } else {
+      rows = (await db
+        .prepare(
+          `SELECT ${cols} FROM follows f JOIN users u ON u.id = f.followed_id
+            WHERE f.follower_id = ? AND ${active}
+            ORDER BY f.created_at DESC
+            LIMIT 40`,
+        )
+        .all(me, me)) as Row[];
+    }
+    const hidden = await hiddenUserIds(me);
+    const origin = apiOrigin(req);
+    const people: { id: string; name: string; handle: string; avatarUrl?: string }[] = [];
+    for (const r of rows) {
+      if (people.length >= 20) break;
+      if (hidden.has(r.id) || !(await mentionAllowed(me, r.id))) continue;
+      const avatar = absUrl(r.avatar_url, origin);
+      people.push({ id: r.id, name: r.name || r.username, handle: r.username, ...(avatar ? { avatarUrl: avatar } : {}) });
+    }
+    return { people };
+  });
+
+  // One account's live drops, for the ring on their profile. The same rule as
+  // their `dropsRing`: nothing to show is a 404 and the app removes the ring.
+  app.get('/people/:userId', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { userId } = parseParams(req, UserIdParam);
+    if (!(await canSeeAuthorDrops(me, userId))) throw NotFound('No drops to show.');
+    const reported = userId === me ? new Set<string>() : await reportedMedia(me);
+    const rows = ((await getDb()
+      .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.event_id IS NULL AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
+      .all(me, me, me, me, me, userId, Date.now())) as DropRow[]).filter((r) => !reported.has(r.media_url));
+    if (rows.length === 0) throw NotFound('No drops to show.');
+    return { person: serializePerson(rows, me, await dropCtx(me, rows)) };
+  });
+
+  /**
+   * One drop with its context — a `drop_mention` notification, the chat card,
+   * and the reshare composer open it. `person` holds the author's live drops
+   * the viewer may see (only the mentioning post's own windows when the viewer
+   * is there by mention alone); `event` holds the event's. An expired drop
+   * answers `available: false`; one the viewer may not see is a 404.
+   */
+  app.get('/:id', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const db = getDb();
+    const base = (await db
+      .prepare(
+        `SELECT d.user_id, d.event_id, d.media_url, d.expires_at, d.mentions_json, d.stickers_json,
+                (u.deleted_at IS NULL AND ${activeUserSql('u')}) AS author_active
+           FROM drops d JOIN users u ON u.id = d.user_id WHERE d.id = ?`,
+      )
+      .get(id)) as
+      | {
+          user_id: string;
+          event_id: string | null;
+          media_url: string;
+          expires_at: number;
+          mentions_json: string | null;
+          stickers_json: string | null;
+          author_active: boolean;
+        }
+      | undefined;
+    const gone = () => NotFound('This drop is no longer available.');
+    if (!base || !base.author_active) throw gone();
+    const mine = base.user_id === me;
+    let seesAuthor = mine;
+    if (!mine) {
+      if (await isBlockedEitherWay(me, base.user_id)) throw gone();
+      if ((await reportedMedia(me)).has(base.media_url)) throw gone();
+      if (!base.event_id) {
+        seesAuthor = await canSeeAuthorDrops(me, base.user_id);
+        if (!seesAuthor && !(await isMentioned(base, me))) throw gone();
+      }
+    }
+    const now = Date.now();
+    const one = (await db.prepare(`${DROP_SELECT} WHERE d.id = ?`).all(me, me, me, me, me, id)) as DropRow[];
+    if (Number(base.expires_at) <= now) {
+      return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+    }
+
+    if (base.event_id) {
+      const event = (await db
+        .prepare(`SELECT * FROM drop_events e WHERE e.id = ? AND e.expires_at > ? AND ${authorActiveSql('e')}`)
+        .get(base.event_id, now)) as EventRow | undefined;
+      if (!event || (!mine && (await isBlockedEitherWay(me, event.user_id)))) {
+        return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+      }
+      const [hidden, reported] = await Promise.all([hiddenUserIds(me), reportedMedia(me)]);
+      const rows = ((await db
+        .prepare(`${DROP_SELECT} WHERE d.event_id = ? AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
+        .all(me, me, me, me, me, event.id, now)) as DropRow[]).filter((r) => !hidden.has(r.user_id) && !reported.has(r.media_url));
+      const ctx = await dropCtx(me, [...one, ...rows]);
+      return { drop: serializeDrop(one[0], me, ctx), event: serializeEvent(event, rows, me, ctx), available: true, canReshare: false };
+    }
+
+    const reported = mine ? new Set<string>() : await reportedMedia(me);
+    const rows = ((await db
+      .prepare(
+        `${DROP_SELECT} WHERE d.user_id = ? AND d.event_id IS NULL AND d.expires_at > ? ${seesAuthor ? '' : 'AND d.media_url = ?'} ${ORDER}`,
+      )
+      .all(me, me, me, me, me, base.user_id, now, ...(seesAuthor ? [] : [base.media_url]))) as DropRow[]).filter(
+      (r) => !reported.has(r.media_url),
+    );
+    const ctx = await dropCtx(me, rows);
+    return {
+      drop: serializeDrop(one[0], me, ctx),
+      person: serializePerson(rows, me, ctx),
+      available: true,
+      canReshare: mine ? false : await canReshareDrop(id, me),
+    };
+  });
+
+  /**
+   * Report a drop. A retry with the same `clientReportId` answers the first
+   * result again, and a drop is only ever counted once per reporter. Every
+   * window of the reported drop is hidden from the reporter from now on.
+   */
+  app.post(
+    '/:id/reports',
+    { preHandler: requireUser, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const me = currentUserId(req);
+      const { id } = parseParams(req, IdParam);
+      const body = parseBody(req, ReportBody);
+      const db = getDb();
+      const segmentsOf = async (authorId: string | null, mediaUrl: string) =>
+        ((await db.prepare('SELECT id FROM drops WHERE user_id = ? AND media_url = ? ORDER BY start_sec').all(authorId, mediaUrl)) as {
+          id: string;
+        }[]).map((r) => r.id);
+
+      const prior = (await db
+        .prepare('SELECT author_id, media_url, drop_id FROM drop_reports WHERE reporter_id = ? AND client_report_id = ?')
+        .get(me, body.clientReportId)) as { author_id: string | null; media_url: string; drop_id: string } | undefined;
+      if (prior) {
+        const ids = await segmentsOf(prior.author_id, prior.media_url);
+        return { alreadyReported: false, hiddenSegmentIds: ids.length > 0 ? ids : [prior.drop_id] };
+      }
+
+      const drop = (await db.prepare('SELECT user_id, media_url, event_id FROM drops WHERE id = ?').get(id)) as
+        | { user_id: string; media_url: string; event_id: string | null }
+        | undefined;
+      if (!drop) throw NotFound('This drop is no longer available.');
+      if (drop.user_id === me) throw BadRequest("You can't report your own drop.");
+
+      // Trimmed, at most 500 characters (the app's own limit); "Other" needs a reason.
+      const trimmed = (body.details ?? '').trim();
+      const details = [...trimmed].slice(0, 500).join('') || null;
+      if (body.reason === 'other' && (details ?? '').replace(/\s/g, '').length < 10) {
+        throw BadRequest('Tell us a little more (at least 10 characters).');
+      }
+      const ids = await segmentsOf(drop.user_id, drop.media_url);
+      const hiddenSegmentIds = ids.length > 0 ? ids : [id];
+      const already = await db.prepare('SELECT 1 FROM drop_reports WHERE reporter_id = ? AND media_url = ?').get(me, drop.media_url);
+      if (already) return { alreadyReported: true, hiddenSegmentIds };
+
+      const reportId = makeId('drpt');
+      try {
+        await db
+          .prepare(
+            `INSERT INTO drop_reports (id, reporter_id, drop_id, author_id, media_url, client_report_id, reason, details,
+                                       event_id, reasons_version, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            reportId,
+            me,
+            id,
+            drop.user_id,
+            drop.media_url,
+            body.clientReportId,
+            body.reason,
+            details,
+            body.eventId ?? drop.event_id,
+            body.reasonsVersion,
+            Date.now(),
+          );
+      } catch (err) {
+        // Two reports of this drop at once: a retry of this same report
+        // answers like a retry, a second report like "already reported".
+        if ((err as { code?: string })?.code !== '23505') throw err;
+        const same = await db
+          .prepare('SELECT 1 FROM drop_reports WHERE reporter_id = ? AND client_report_id = ?')
+          .get(me, body.clientReportId);
+        return { alreadyReported: !same, hiddenSegmentIds };
+      }
+      // No moderation queue reads drop reports yet, so a person is told.
+      void emailProvider()
+        .send({
+          to: MODERATION_INBOX,
+          subject: `[drop report] ${body.reason} · ${reportId}`,
+          text: [
+            `Reason: ${body.reason}`,
+            details ? `Details: ${details}` : null,
+            `Drop: ${id} (author ${drop.user_id})`,
+            `Media: ${absUrl(drop.media_url, apiOrigin(req))}`,
+            `Reporter: ${me}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        })
+        .catch((err: unknown) => req.log.error({ err }, 'drop report email failed'));
+      reply.code(201);
+      return { alreadyReported: false, hiddenSegmentIds };
     },
   );
 
@@ -496,6 +885,8 @@ const routes: FastifyPluginAsync = async (app) => {
         )
         .get(me, drop.user_id)) as { is_private: number; follows: boolean };
       if (gate.is_private && !gate.follows) throw Forbidden('Only followers can reply to this drop.');
+      // The author's Settings: drops.replies (everyone | following | off).
+      if (!(await authorAllowsReply(drop.user_id, me))) throw Forbidden('Replies are off for this drop.');
 
       const replyId = makeId('drr');
       const now = Date.now();
@@ -571,6 +962,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const { ring } = parseBody(req, SeenBody);
     const eventId = ring.startsWith('event:') ? ring.slice('event:'.length) : null;
     const now = Date.now();
+    // Someone outside the author's audience only ever opened the drops they're
+    // mentioned in, so only those count as seen.
+    if (!eventId && ring !== me && !(await canSeeAuthorDrops(me, ring))) {
+      const candidates = (await getDb()
+        .prepare('SELECT id, mentions_json, stickers_json FROM drops WHERE user_id = ? AND event_id IS NULL AND expires_at > ?')
+        .all(ring, now)) as { id: string; mentions_json: string | null; stickers_json: string | null }[];
+      for (const d of candidates) {
+        if (!(await isMentioned(d, me)) || (await isBlockedEitherWay(me, ring))) continue;
+        await getDb()
+          .prepare('INSERT INTO drop_views (drop_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+          .run(d.id, me, now);
+      }
+      return { ok: true };
+    }
     await getDb()
       .prepare(
         `INSERT INTO drop_views (drop_id, user_id, created_at)
@@ -619,7 +1024,7 @@ const routes: FastifyPluginAsync = async (app) => {
         )
         .run(id, me, event.name, event.cover_url, event.location, event.hours, now, event.expires_at);
       reply.code(201);
-      return { event: serializeEvent(event, [], me) };
+      return { event: serializeEvent(event, [], me, await dropCtx(me, [])) };
     },
   );
 

@@ -21,10 +21,35 @@ import { activeUserSql } from '../lib/accountStatus.js';
 import { effectiveMediaType, safeParse } from '../lib/serializers.js';
 import { canMessageSql, messagingCheck, NotAcceptingMessages, PostUnavailable } from '../lib/messaging.js';
 import { publishedSql } from './posts.routes.js';
+import {
+  activityFor,
+  conversationRequest,
+  previewExtras,
+  requestFlags,
+  serializeMessages,
+  type MessageRow,
+} from '../lib/messageView.js';
+import { forbidDuringRequest, mediaForSend } from '../lib/messageMedia.js';
+import { makeReceipt } from '../lib/deliveryReceipt.js';
+import { getSetting, settingForUsers } from '../lib/settings.js';
+import { mutedWordPatterns } from '../lib/mutedWords.js';
+import { deleteObject, deletePrivateObject, isPrivateRef } from '../lib/storage.js';
+
+/** The API's own origin, for absolute URLs in responses (voice notes, local media). */
+export function apiOrigin(req: { protocol: string; hostname: string }): string {
+  return `${req.protocol}://${req.hostname}`;
+}
+
+/** Message kinds the composer may only send once a request is accepted. */
+const REQUEST_LOCKED_TYPES = new Set(['image', 'video', 'voice', 'file', 'poll', 'gif']);
+const MEDIA_TYPES = new Set(['image', 'video', 'voice', 'file']);
+
+/** Length the way people count it (code points), not JS UTF-16 units. */
+const chars = (s: string) => [...s].length;
 
 const FindOrCreateBody = z.object({ targetUserId: z.string().min(1).max(128) }).strict();
 const DeleteMessageBody = z.object({ scope: z.enum(['me', 'everyone']) }).strict();
-const MessageParams = z
+export const MessageParams = z
   .object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) })
   .strict();
 const ShareRecipientsQuery = z
@@ -50,9 +75,21 @@ function safeIdList(json: string | null): string[] {
     return [];
   }
 }
+
+/**
+ * Every body shape the clients send to POST …/messages:
+ *   - legacy text / photo:  {body, mediaUrl?, document?, replyTo?}
+ *   - a share:              {body, sharedPostId}
+ *   - composer v2 media:    {clientId, type, text, mediaIds:[id], voice?, replyTo?, body,
+ *                            mediaUrl?/document? on the legacy-upload fallback}
+ *   - a poll:               {clientId, type:'poll', text:'', mediaIds:[], poll, body:''}
+ * Unknown keys are dropped rather than refused, so a newer client's extra
+ * field never turns a send into a 400.
+ */
 const SendMessageBody = z
   .object({
     body: z.string().max(5000).default(''),
+    text: z.string().max(5000).optional(),
     mediaUrl: z.string().url().max(2048).nullable().optional(),
     document: z.object({ name: z.string().max(255), size: z.number().int().nonnegative() }).optional(),
     replyTo: z.string().min(1).max(128).optional(),
@@ -60,14 +97,27 @@ const SendMessageBody = z
     // along as the sender's note, which the spec renders as a normal bubble
     // ABOVE the card rather than as a caption inside it.
     sharedPostId: z.string().min(1).max(128).optional(),
+    // Composer v2 (migration 064).
+    clientId: z.string().trim().min(1).max(64).optional(),
+    type: z.enum(['text', 'image', 'video', 'voice', 'file', 'poll', 'gif']).optional(),
+    mediaIds: z.array(z.string().min(1).max(2048)).max(1).optional(),
+    voice: z
+      .object({
+        durationSec: z.number().finite().min(0).max(3600).optional(),
+        waveform: z.array(z.number().finite()).max(512).optional(),
+      })
+      .optional(),
+    poll: z
+      .object({
+        question: z.string().max(2000),
+        options: z.array(z.string().max(1000)).max(50),
+        multiple: z.boolean().default(true),
+      })
+      .optional(),
   })
-  .strict()
-  .refine((b) => b.body.trim().length > 0 || b.mediaUrl || b.document || b.sharedPostId, {
-    message: 'message must have content, media, a document, or a shared post',
-    path: ['body'],
-  });
+  .strip();
 
-async function ensureParticipant(conversationId: string, userId: string) {
+export async function ensureParticipant(conversationId: string, userId: string) {
   const ok = await getDb()
     .prepare('SELECT 1 FROM conversation_participants WHERE conversation_id = ? AND user_id = ?')
     .get(conversationId, userId);
@@ -160,7 +210,6 @@ async function loadSharedPosts(postIds: string[], viewerId: string): Promise<Map
   return out;
 }
 
-
 /**
  * A "message request" is the sender's first message into a conversation whose
  * recipient does not follow them back. Extracted so the push copy and the
@@ -187,6 +236,58 @@ async function isMessageRequest(conversationId: string, senderId: string, messag
   return false;
 }
 
+/** Participant stubs for a thread or inbox row. `subscriptionTier` is never "basic" (the live old app decodes it strictly). */
+type ParticipantRow = {
+  id: string;
+  name: string;
+  username: string;
+  avatar_url: string | null;
+  is_bot: number;
+  is_verified: number;
+  subscription_tier: string | null;
+};
+function participantJson(p: ParticipantRow) {
+  const tier = p.subscription_tier === 'portfolio' || p.subscription_tier === 'bureaucrat' ? p.subscription_tier : 'free';
+  return {
+    id: p.id,
+    name: p.name,
+    username: p.username,
+    avatar: p.avatar_url,
+    isVerified: p.is_verified === 1,
+    subscriptionTier: tier,
+    ...botBadge(p.is_bot),
+  };
+}
+
+/** The line a push or notification row shows for a message with no text. */
+function kindLine(type: string | undefined): string | null {
+  switch (type) {
+    case 'image':
+      return '📷 Photo';
+    case 'video':
+      return '📹 Video';
+    case 'voice':
+      return '🎤 Voice message';
+    case 'file':
+      return '📎 File';
+    case 'poll':
+      return '📊 Poll';
+    case 'gif':
+      return 'GIF';
+    default:
+      return null;
+  }
+}
+
+/** One message as `viewer` sees it, from its id (the send answer and the single-message GET). */
+export async function loadOneMessage(messageId: string, viewer: string, origin: string): Promise<Record<string, unknown> | null> {
+  const row = (await getDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId)) as MessageRow | undefined;
+  if (!row) return null;
+  const shared = row.shared_post_id ? await loadSharedPosts([row.shared_post_id], viewer) : new Map();
+  const [msg] = await serializeMessages([row], viewer, origin, shared);
+  return msg;
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/conversations', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
@@ -197,23 +298,46 @@ const routes: FastifyPluginAsync = async (app) => {
     await db
       .prepare('UPDATE conversation_participants SET last_delivered_at = ? WHERE user_id = ?')
       .run(Date.now(), me);
+    // A declined request leaves the decliner's inbox (hidden_at) until the
+    // requester writes again.
     const convos = (await db
       .prepare(
         `SELECT c.*, cp.unread_count
          FROM conversations c
          JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.user_id = ?
+         WHERE cp.hidden_at IS NULL
          ORDER BY c.last_message_at DESC LIMIT 200`,
       )
-      .all(me)) as { id: string; created_at: number; last_message_at: number; unread_count: number }[];
+      .all(me)) as {
+      id: string;
+      created_at: number;
+      last_message_at: number;
+      unread_count: number;
+      request_from: string | null;
+      request_status: string | null;
+    }[];
 
-    const out = await Promise.all(convos.map(async (c) => {
+    // Muted words with the "message requests" scope hide a request whose
+    // messages contain one.
+    const requestPatterns = await mutedWordPatterns(me, 'message_requests');
+    const all = await Promise.all(convos.map(async (c) => {
+      const flags = await requestFlags(c, me);
+      if (
+        flags.incomingRequest &&
+        requestPatterns.length > 0 &&
+        (await db
+          .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id <> ? AND body ILIKE ANY (?::text[]) LIMIT 1')
+          .get(c.id, me, requestPatterns))
+      ) {
+        return null;
+      }
       const participants = (await db
         .prepare(
-          `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot
+          `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified, u.subscription_tier
            FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
            WHERE cp.conversation_id = ?`,
         )
-        .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null; is_bot: number }[];
+        .all(c.id)) as ParticipantRow[];
       // The media/share columns let the inbox label a body-less message
       // ("Photo", "Shared a clip") instead of guessing — clients used to call
       // every empty body a photo, so a shared clip read as "📷 Photo".
@@ -225,15 +349,20 @@ const routes: FastifyPluginAsync = async (app) => {
       // fail the whole inbox.
       const lastMsg = (await db
         .prepare(
-          `SELECT m.body, m.sender_id, m.created_at, m.media_url, m.document_json, m.shared_post_id,
-                  m.deleted_for_everyone,
-                  p.media_type AS shared_post_media_type, p.media_json AS shared_post_media_json
-             FROM messages m LEFT JOIN posts p ON p.id = m.shared_post_id
+          `SELECT m.id, m.body, m.sender_id, m.created_at, m.media_url, m.document_json, m.shared_post_id,
+                  m.deleted_for_everyone, m.type, m.voice_json, m.media_id, m.drop_mention_json,
+                  p.media_type AS shared_post_media_type, p.media_json AS shared_post_media_json,
+                  pu.username AS shared_post_author,
+                  (p.id IS NOT NULL AND p.deleted_at IS NULL) AS shared_post_alive
+             FROM messages m
+             LEFT JOIN posts p ON p.id = m.shared_post_id
+             LEFT JOIN users pu ON pu.id = p.user_id
             WHERE m.conversation_id = ? AND strpos(m.deleted_for_json, ?) = 0
             ORDER BY m.created_at DESC, m.id DESC LIMIT 1`,
         )
         .get(c.id, JSON.stringify(me))) as
         | {
+            id: string;
             body: string;
             sender_id: string;
             created_at: number;
@@ -241,25 +370,32 @@ const routes: FastifyPluginAsync = async (app) => {
             document_json: string | null;
             shared_post_id: string | null;
             deleted_for_everyone: number;
+            type: string | null;
+            voice_json: string | null;
+            media_id: string | null;
+            drop_mention_json: string | null;
             shared_post_media_type: string | null;
             shared_post_media_json: string | null;
+            shared_post_author: string | null;
+            shared_post_alive: boolean | null;
           }
         | undefined;
       // Deleted for everyone = a tombstone: the row says only that, whatever it
       // carried (rows wiped before 2026-10-05 may still hold a shared_post_id).
       const wiped = lastMsg?.deleted_for_everyone === 1;
+      const sharedType =
+        wiped || !lastMsg?.shared_post_id
+          ? null
+          : effectiveMediaType(lastMsg.shared_post_media_type, safeParse<unknown>(lastMsg.shared_post_media_json));
       return {
         id: c.id,
         createdAt: c.created_at,
         lastMessageAt: c.last_message_at,
         unreadCount: c.unread_count,
-        participants: participants.map((p) => ({
-          id: p.id,
-          name: p.name,
-          username: p.username,
-          avatar: p.avatar_url,
-          ...botBadge(p.is_bot),
-        })),
+        participants: participants.map(participantJson),
+        // Real JSON booleans: the app fails the whole inbox on a 1/0 here.
+        pendingRequest: flags.pendingRequest,
+        incomingRequest: flags.incomingRequest,
         lastMessage: lastMsg
           ? {
               body: wiped ? '' : lastMsg.body,
@@ -276,17 +412,22 @@ const routes: FastifyPluginAsync = async (app) => {
               // no recognisable media URL — e.g. a text post).
               mediaUrl: wiped ? null : lastMsg.media_url,
               sharedPostId: wiped ? null : lastMsg.shared_post_id,
-              sharedPostMediaType:
-                wiped || !lastMsg.shared_post_id
-                  ? null
-                  : effectiveMediaType(lastMsg.shared_post_media_type, safeParse<unknown>(lastMsg.shared_post_media_json)),
+              sharedPostMediaType: sharedType,
               documentName: wiped ? null : documentName(lastMsg.document_json),
               deletedForEveryone: wiped,
+              // Messages v2 preview fields (type, voiceDurationSec, fileName,
+              // pollQuestion, shared, dropMention).
+              ...(wiped
+                ? {}
+                : await previewExtras({
+                    ...lastMsg,
+                    shared_post_media_type: sharedType,
+                  })),
             }
           : null,
       };
     }));
-    return { conversations: out };
+    return { conversations: all.filter((c) => c !== null) };
   });
 
   app.post('/conversations', { preHandler: requireUser }, async (req, reply) => {
@@ -352,7 +493,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /**
    * Who the caller may send a post to — the "Search people" list on the Send
-   * video screen (spec "Send video & inbox share v2" §4).
+   * video screen (spec "Send video & inbox share v2" §4), and the New message
+   * suggestions.
    *
    * This is NOT `/search?type=users`. That endpoint ranks by verification and
    * account age and applies no messaging rules at all, so it happily lists
@@ -413,9 +555,9 @@ const routes: FastifyPluginAsync = async (app) => {
         // The eligibility set is an inner query so the outer one can filter on
         // `follows_me`, which is computed per row and therefore not referenceable
         // from the WHERE clause that produces it.
-        `SELECT e.id, e.name, e.username, e.avatar_url, e.is_bot, e.is_verified, e.follows_me
+        `SELECT e.id, e.name, e.username, e.avatar_url, e.is_bot, e.is_verified, e.follows_me, e.subscription_tier
          FROM (
-           SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified,
+           SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified, u.subscription_tier,
                   CASE WHEN f_them_me.follower_id IS NOT NULL THEN 1 ELSE 0 END AS follows_me
            FROM users u
            -- they follow me → ranks them first (and is the list-only half of
@@ -445,6 +587,7 @@ const routes: FastifyPluginAsync = async (app) => {
       is_bot: number;
       is_verified: number;
       follows_me: number;
+      subscription_tier: string | null;
     }[];
 
     const last = rows[rows.length - 1];
@@ -455,6 +598,9 @@ const routes: FastifyPluginAsync = async (app) => {
         username: r.username,
         avatar: r.avatar_url,
         isVerified: r.is_verified === 1,
+        // Required by the iOS app (builds 51+) — a missing key fails the
+        // whole list. Its decoder reads any string (or null) leniently.
+        plan: r.subscription_tier ?? 'free',
         // Lets the client group "Followers" above "Other people" without a
         // second request, which is how the spec lays the list out.
         followsMe: r.follows_me === 1,
@@ -488,20 +634,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const rows = (await getDb()
       .prepare(`SELECT * FROM messages WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .all(...params, q.limit)) as {
-      id: string;
-      conversation_id: string;
-      sender_id: string;
-      body: string;
-      media_url: string | null;
-      document_json: string | null;
-      reply_to: string | null;
-      shared_post_id: string | null;
-      created_at: number;
-      read_at: number | null;
-      deleted_for_everyone: number;
-      deleted_for_json: string;
-    }[];
+      .all(...params, q.limit)) as MessageRow[];
 
     // Cards the viewer can't open come back null (loadSharedPosts), with
     // `sharedPostId` kept so the client renders "no longer available".
@@ -515,49 +648,42 @@ const routes: FastifyPluginAsync = async (app) => {
     // waiting for the inbox list to be primed (which showed "Conversation" + "?").
     const participants = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, cp.last_delivered_at
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified, u.subscription_tier, cp.last_delivered_at
          FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
          WHERE cp.conversation_id = ?`,
       )
-      .all(id)) as {
-      id: string; name: string; username: string; avatar_url: string | null; is_bot: number; last_delivered_at: number | null;
-    }[];
+      .all(id)) as (ParticipantRow & { last_delivered_at: number | null })[];
+
+    const conv = await conversationRequest(id);
+    const flags = conv ? await requestFlags(conv, me) : { pendingRequest: false, incomingRequest: false };
+    // Typing / recording: not during a request, not across a block, and not
+    // for someone who turned their own indicator off ("you won't see theirs
+    // either").
+    let activity: { userId: string; state: string }[] = [];
+    if (!flags.pendingRequest && !flags.incomingRequest && (await getSetting<boolean>(me, 'messages.typing_indicator')) !== false) {
+      const others = participants.filter((p) => p.id !== me).map((p) => p.id);
+      let blocked = false;
+      for (const o of others) if (await isBlockedEitherWay(me, o)) blocked = true;
+      if (!blocked) activity = activityFor(id, me);
+    }
+
+    const visible = rows.filter((r) => !safeIdList(r.deleted_for_json).includes(me));
+    // "Delete for me" hides the row for that user only; "delete for
+    // everyone" keeps a tombstone both sides render as "This message was
+    // deleted" (WhatsApp behaviour).
+    const messages = await serializeMessages(visible, me, apiOrigin(req), sharedPosts);
     return {
       participants: participants.map((p) => ({
-        id: p.id,
-        name: p.name,
-        username: p.username,
-        avatar: p.avatar_url,
-        ...botBadge(p.is_bot),
+        ...participantJson(p),
         // Lets the sender derive per-message ticks: read (readAt set) →
         // delivered (createdAt <= other's lastDeliveredAt) → sent.
         lastDeliveredAt: p.last_delivered_at ?? 0,
       })),
-      messages: rows
-        // "Delete for me" hides the row for that user only; "delete for
-        // everyone" keeps a tombstone both sides render as "This message was
-        // deleted" (WhatsApp behaviour).
-        .filter((r) => !safeIdList(r.deleted_for_json).includes(me))
-        .map((r) => {
-          const wiped = r.deleted_for_everyone === 1;
-          return {
-            id: r.id,
-            conversationId: r.conversation_id,
-            senderId: r.sender_id,
-            body: wiped ? '' : r.body,
-            mediaUrl: wiped ? null : r.media_url,
-            document: wiped || !r.document_json ? null : JSON.parse(r.document_json),
-            replyTo: wiped ? null : r.reply_to,
-            // Additive (migration 049) — older shipped clients ignore both.
-            sharedPostId: wiped ? null : r.shared_post_id,
-            sharedPost: wiped || !r.shared_post_id ? null : (sharedPosts.get(r.shared_post_id) ?? null),
-            createdAt: r.created_at,
-            readAt: r.read_at,
-            deletedForEveryone: wiped,
-          };
-        })
-        .reverse(),
+      messages: messages.reverse(),
       nextCursor: next,
+      pendingRequest: flags.pendingRequest,
+      incomingRequest: flags.incomingRequest,
+      activity,
     };
   });
 
@@ -567,9 +693,81 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureParticipant(conversationId, me);
     const body = parseBody(req, SendMessageBody);
     const db = getDb();
+    const origin = apiOrigin(req);
+
+    // Idempotency (composer v2): the same clientId from the same sender is the
+    // same message — answer the first one again instead of storing a second.
+    if (body.clientId) {
+      const prior = (await db
+        .prepare('SELECT id, conversation_id FROM messages WHERE sender_id = ? AND client_id = ?')
+        .get(me, body.clientId)) as { id: string; conversation_id: string } | undefined;
+      if (prior) {
+        if (prior.conversation_id !== conversationId) throw BadRequest('clientId was already used in another conversation');
+        reply.code(200);
+        return { message: await loadOneMessage(prior.id, me, origin) };
+      }
+    }
+
     const others = (await db
       .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
       .all(conversationId, me)) as { user_id: string }[];
+
+    // What the message is. `text` and `body` carry the same caption; `body` is
+    // what every client reads back.
+    const type = body.type;
+    const note0 = (body.text ?? body.body) || body.body;
+    let mediaUrl: string | null = body.mediaUrl ?? null;
+    let documentJson: string | null = body.document ? JSON.stringify(body.document) : null;
+    let mediaId: string | null = null;
+    let voiceJson: string | null = null;
+    let poll: { question: string; options: string[]; multiple: boolean } | null = null;
+
+    if (type && MEDIA_TYPES.has(type)) {
+      const ref = body.mediaIds?.[0];
+      if (!ref) throw BadRequest('mediaIds is required for a media message');
+      if (/^https?:\/\//i.test(ref)) {
+        // The legacy-upload fallback: the "id" is the /uploads URL itself.
+        if (type === 'image' || type === 'video') mediaUrl = mediaUrl ?? ref;
+        else {
+          mediaUrl = mediaUrl ?? ref;
+          if (!body.document) throw BadRequest('a document {name, size} is required for this attachment');
+        }
+      } else {
+        const m = await mediaForSend(ref, me, conversationId, type as 'image' | 'video' | 'voice' | 'file');
+        mediaId = m.id;
+        if (type === 'image' || type === 'video') mediaUrl = m.storage_ref;
+        // A voice note or file is private: the app downloads it through the
+        // authenticated voice / file endpoints, never a bare URL.
+        if (type === 'voice' || type === 'file') mediaUrl = null;
+        if (type === 'file') documentJson = JSON.stringify({ name: m.name ?? 'file', size: Number(m.size_bytes) });
+      }
+      if (type === 'voice') {
+        // Bounded, never refused: a retry after a relaunch has no voice block.
+        const d = body.voice?.durationSec;
+        const duration = typeof d === 'number' && Number.isFinite(d) ? Math.min(Math.max(d, 0), 600) : 0;
+        const wave = (body.voice?.waveform ?? []).slice(0, 64).map((n) => Math.min(100, Math.max(0, Math.round(n))));
+        voiceJson = JSON.stringify({ durationSec: Math.round(duration * 100) / 100, waveform: wave });
+      }
+    } else if (type === 'poll') {
+      if (!body.poll) throw BadRequest('poll is required for a poll message');
+      const question = body.poll.question.trim();
+      if (question.length === 0 || chars(question) > 200) throw BadRequest('The question must be 1–200 characters.');
+      const seen = new Set<string>();
+      const options: string[] = [];
+      for (const raw of body.poll.options) {
+        const o = raw.trim();
+        if (o.length === 0 || chars(o) > 100) throw BadRequest('Each option must be 1–100 characters.');
+        const k = o.toLocaleLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        options.push(o);
+      }
+      if (options.length < 2 || options.length > 12) throw BadRequest('A poll needs 2 to 12 different options.');
+      poll = { question, options, multiple: body.poll.multiple };
+    } else if (type === 'gif') {
+      throw BadRequest('GIF messages are not available yet.');
+    }
+    if (type && note0 && chars(note0) > 2000 && type !== 'text') throw BadRequest('A caption can be at most 2000 characters.');
 
     // A SHARE is re-checked against the recipient's CURRENT settings even in
     // an established thread (decision P-b, 2026-10-05): the Send screen lists
@@ -605,105 +803,195 @@ const routes: FastifyPluginAsync = async (app) => {
 
     // A share's note is optional; a whitespace-only one is no note at all, so
     // it can't render as an empty bubble above the card or win the inbox label.
-    const note = sharedPost && body.body.trim().length === 0 ? '' : body.body;
+    const note = sharedPost && note0.trim().length === 0 ? '' : note0;
+    const hasContent = note.trim().length > 0 || !!mediaUrl || !!documentJson || !!mediaId || !!poll || !!sharedPost;
+    if (!hasContent) throw BadRequest('message must have content, media, a document, or a shared post');
+
+    // Message requests (migration 064). Until the recipient accepts, replies or
+    // follows back, the requester may send text only — unless the recipient
+    // allows media from people they don't follow.
+    const conv = await conversationRequest(conversationId);
+    const flags = conv ? await requestFlags(conv, me) : { pendingRequest: false, incomingRequest: false };
+    if (flags.pendingRequest && (type && REQUEST_LOCKED_TYPES.has(type))) {
+      const allowMedia =
+        type !== 'poll' &&
+        (await settingForUsers(others.map((o) => o.user_id), 'messages.media_from_non_followers'))
+          .values()
+          .next().value === true;
+      if (!allowMedia) throw forbidDuringRequest();
+    }
+
+    // A reply that points outside this thread would break the foreign key.
+    let replyTo: string | null = body.replyTo ?? null;
+    if (replyTo) {
+      const ok = await db.prepare('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?').get(replyTo, conversationId);
+      if (!ok) replyTo = null;
+    }
+
     const messageId = makeId('msg');
     const now = Date.now();
+    const storedType = type && type !== 'text' ? type : type === 'text' ? 'text' : null;
 
-    await db.transaction(async () => {
-      await db.prepare(
-        `INSERT INTO messages (id, conversation_id, sender_id, body, media_url, document_json, reply_to, shared_post_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        messageId,
-        conversationId,
-        me,
-        note,
-        body.mediaUrl ?? null,
-        body.document ? JSON.stringify(body.document) : null,
-        body.replyTo ?? null,
-        sharedPost?.id ?? null,
-        now,
-      );
-      // A DM share counts on the post like any other share (its `shares`
-      // number), attributed to the 'dm' channel.
-      if (sharedPost) {
-        await db
-          .prepare('INSERT INTO post_shares (post_id, user_id, channel, created_at) VALUES (?, ?, ?, ?)')
-          .run(sharedPost.id, me, 'dm', now);
-      }
-      await db.prepare('UPDATE conversations SET last_message_at = ? WHERE id = ?').run(now, conversationId);
-      await db.prepare(
-        'UPDATE conversation_participants SET unread_count = unread_count + 1 WHERE conversation_id = ? AND user_id <> ?',
-      ).run(conversationId, me);
-
-      // notify each other participant
-      const others = (await db
-        .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
-        .all(conversationId, me)) as { user_id: string }[];
-      const meRow = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as
-        | { name: string; username: string; avatar_url: string | null }
-        | undefined;
-      const senderName = meRow?.name ?? 'Someone';
-      // A share with no note says what arrived — "sent you a message" over an
-      // empty preview told the recipient nothing.
-      const isClip = sharedPost?.mediaType === 'video';
-      const shareLine = sharedPost && note.length === 0 ? `${senderName} shared ${isClip ? 'a clip' : 'a post'} with you` : null;
-      const ins = db.prepare(
-        `INSERT INTO notifications (id, user_id, actor_id, type, conversation_id, payload_json, created_at)
-         VALUES (?, ?, ?, 'message', ?, ?, ?)`,
-      );
-      for (const o of others) {
-        await ins.run(
-          makeId('ntf'),
-          o.user_id,
-          me,
+    try {
+      await db.transaction(async () => {
+        await db.prepare(
+          `INSERT INTO messages (id, conversation_id, sender_id, body, media_url, document_json, reply_to, shared_post_id,
+                                 created_at, client_id, type, media_id, voice_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          messageId,
           conversationId,
-          JSON.stringify({
-            userName: meRow?.name,
-            userHandle: meRow?.username,
-            userAvatar: meRow?.avatar_url,
-            messagePreview: shareLine ?? note.slice(0, 200),
-            // Additive: lets a client open the shared post from the row.
-            ...(sharedPost ? { sharedPostId: sharedPost.id } : {}),
-          }),
+          me,
+          note,
+          mediaUrl,
+          documentJson,
+          replyTo,
+          sharedPost?.id ?? null,
           now,
+          body.clientId ?? null,
+          storedType,
+          mediaId,
+          voiceJson,
         );
-        // Muting the sender silences the push (the message still arrives).
-        if (!(await isMuted(o.user_id, me))) {
-          // A "message request" (spec §4): the sender's first message to a
-          // recipient who does not follow them back yet.
-          const recipientFollowsSender = await db
-            .prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?')
-            .get(o.user_id, me);
-          const isFirstMessage = !(await db
-            .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND id <> ? LIMIT 1')
-            .get(conversationId, me, messageId));
-          const isRequest = !recipientFollowsSender && isFirstMessage;
-
-          // The v3 engine sends this type from its own trigger. Firing both would
-          // push the same event twice during the rollout, so the v2 path runs
-          // only while the engine is off.
-          if (!v3Enabled()) {
-            void pushTo(o.user_id, {
-              title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
-              body: isRequest
-                ? renderOrEmpty('message_request', 'A', { name: senderName }).body
-                : shareLine
-                  ? isClip
-                    ? 'Tap to watch.'
-                    : 'Tap to see.'
-                  : note.length > 0
-                    ? note.slice(0, 60)
-                    : 'sent you a message',
-              type: 'message',
-              category: 'dm',
-              conversationId,
-              actorId: me,
-            });
+        if (mediaId) {
+          // Conditional, so two sends racing with the same upload can't both attach it.
+          const attached = await db
+            .prepare(`UPDATE message_media SET status = 'attached', message_id = ? WHERE id = ? AND status = 'uploaded'`)
+            .run(messageId, mediaId);
+          if (attached.changes !== 1) throw new AppError(409, 'MediaAlreadySent', 'This attachment was already sent.');
+        }
+        if (poll) {
+          await db
+            .prepare('INSERT INTO message_polls (message_id, question, multiple) VALUES (?, ?, ?)')
+            .run(messageId, poll.question, poll.multiple);
+          for (const [i, text] of poll.options.entries()) {
+            await db
+              .prepare('INSERT INTO message_poll_options (id, message_id, position, text) VALUES (?, ?, ?, ?)')
+              .run(makeId('opt'), messageId, i, text);
           }
         }
+
+        // Request bookkeeping.
+        const isFirstMessage = !(await db
+          .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND id <> ? LIMIT 1')
+          .get(conversationId, messageId));
+        if (conv && !conv.request_status && isFirstMessage && others.length > 0) {
+          // A brand-new thread to someone who doesn't follow the sender opens
+          // as a request. Older threads stay grandfathered (status NULL).
+          let followedByAll = true;
+          for (const o of others) {
+            if (!(await db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?').get(o.user_id, me))) {
+              followedByAll = false;
+            }
+          }
+          if (!followedByAll) {
+            await db
+              .prepare(`UPDATE conversations SET request_from = ?, request_status = 'pending' WHERE id = ?`)
+              .run(me, conversationId);
+          }
+        } else if (conv && conv.request_from && conv.request_from !== me && conv.request_status === 'pending') {
+          // The recipient replying is an acceptance.
+          await db.prepare(`UPDATE conversations SET request_status = 'accepted' WHERE id = ?`).run(conversationId);
+        } else if (conv && conv.request_from === me && conv.request_status === 'declined') {
+          // Writing again after a decline brings the chat back, as a request.
+          await db.prepare(`UPDATE conversations SET request_status = 'pending' WHERE id = ?`).run(conversationId);
+        }
+        // Any new message unhides the thread for everyone.
+        await db.prepare('UPDATE conversation_participants SET hidden_at = NULL WHERE conversation_id = ?').run(conversationId);
+
+        // A DM share counts on the post like any other share (its `shares`
+        // number), attributed to the 'dm' channel.
+        if (sharedPost) {
+          await db
+            .prepare('INSERT INTO post_shares (post_id, user_id, channel, created_at) VALUES (?, ?, ?, ?)')
+            .run(sharedPost.id, me, 'dm', now);
+        }
+        await db.prepare('UPDATE conversations SET last_message_at = ? WHERE id = ?').run(now, conversationId);
+        await db.prepare(
+          'UPDATE conversation_participants SET unread_count = unread_count + 1 WHERE conversation_id = ? AND user_id <> ?',
+        ).run(conversationId, me);
+
+        // notify each other participant
+        const meRow = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as
+          | { name: string; username: string; avatar_url: string | null }
+          | undefined;
+        const senderName = meRow?.name ?? 'Someone';
+        // A share with no note says what arrived — "sent you a message" over an
+        // empty preview told the recipient nothing.
+        const isClip = sharedPost?.mediaType === 'video';
+        const shareLine = sharedPost && note.length === 0 ? `${senderName} shared ${isClip ? 'a clip' : 'a post'} with you` : null;
+        const contentLine = note.length > 0 ? note : kindLine(type);
+        const ins = db.prepare(
+          `INSERT INTO notifications (id, user_id, actor_id, type, conversation_id, payload_json, created_at)
+           VALUES (?, ?, ?, 'message', ?, ?, ?)`,
+        );
+        for (const o of others) {
+          await ins.run(
+            makeId('ntf'),
+            o.user_id,
+            me,
+            conversationId,
+            JSON.stringify({
+              userName: meRow?.name,
+              userHandle: meRow?.username,
+              userAvatar: meRow?.avatar_url,
+              messagePreview: shareLine ?? (contentLine ?? '').slice(0, 200),
+              // Additive: lets a client open the shared post from the row.
+              ...(sharedPost ? { sharedPostId: sharedPost.id } : {}),
+            }),
+            now,
+          );
+          // Muting the sender silences the push (the message still arrives).
+          if (!(await isMuted(o.user_id, me))) {
+            // A "message request" (spec §4): the sender's first message to a
+            // recipient who does not follow them back yet.
+            const recipientFollowsSender = await db
+              .prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?')
+              .get(o.user_id, me);
+            const isFirstFromMe = !(await db
+              .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND id <> ? LIMIT 1')
+              .get(conversationId, me, messageId));
+            const isRequest = !recipientFollowsSender && isFirstFromMe;
+
+            // The v3 engine sends this type from its own trigger. Firing both would
+            // push the same event twice during the rollout, so the v2 path runs
+            // only while the engine is off.
+            if (!v3Enabled()) {
+              void pushTo(o.user_id, {
+                title: shareLine ?? (isRequest ? `${senderName} sent a message request` : senderName),
+                body: isRequest
+                  ? renderOrEmpty('message_request', 'A', { name: senderName }).body
+                  : shareLine
+                    ? isClip
+                      ? 'Tap to watch.'
+                      : 'Tap to see.'
+                    : contentLine
+                      ? contentLine.slice(0, 60)
+                      : 'sent you a message',
+                type: isRequest ? 'message_request' : 'message',
+                category: 'dm',
+                conversationId,
+                actorId: me,
+                // Lets the iOS notification extension post the delivered tick.
+                deliveryReceipt: makeReceipt(conversationId, o.user_id, now),
+              });
+            }
+          }
+        }
+      })();
+    } catch (err) {
+      // Two sends with the same clientId racing: the loser answers the winner.
+      if (body.clientId && (err as { code?: string })?.code === '23505') {
+        const prior = (await db
+          .prepare('SELECT id FROM messages WHERE sender_id = ? AND client_id = ?')
+          .get(me, body.clientId)) as { id: string } | undefined;
+        if (prior) {
+          reply.code(200);
+          return { message: await loadOneMessage(prior.id, me, origin) };
+        }
       }
-    })();
+      throw err;
+    }
 
     // After commit (section 4.1). No message text and no recipient list -
     // section 5.4 allows the conversation id and nothing more.
@@ -716,7 +1004,7 @@ const routes: FastifyPluginAsync = async (app) => {
         // Recomputed here rather than reused from the loop above, which runs
         // per recipient and only inside the not-muted branch.
         is_request: await isMessageRequest(conversationId, me, messageId),
-        has_media: !!body.mediaUrl || !!sharedPost,
+        has_media: !!mediaUrl || !!mediaId || !!sharedPost,
         length_bucket:
           noteLen < 50 ? 'under_50' : noteLen < 280 ? '50_280' : noteLen <= 1000 ? '280_1000' : 'over_1000',
       },
@@ -724,24 +1012,7 @@ const routes: FastifyPluginAsync = async (app) => {
     );
 
     reply.code(201);
-    return {
-      message: {
-        id: messageId,
-        conversationId,
-        senderId: me,
-        body: note,
-        mediaUrl: body.mediaUrl ?? null,
-        document: body.document ?? null,
-        replyTo: body.replyTo ?? null,
-        // Additive — the same share fields GET …/messages carries, so the
-        // sender's card renders from this response without a refetch.
-        sharedPostId: sharedPost?.id ?? null,
-        sharedPost,
-        createdAt: now,
-        readAt: null,
-        deletedForEveryone: false,
-      },
-    };
+    return { message: await loadOneMessage(messageId, me, origin) };
   });
 
   /**
@@ -750,6 +1021,7 @@ const routes: FastifyPluginAsync = async (app) => {
    *                    `deleted_for_json`); the other side is unaffected.
    *   scope=everyone — tombstones it for both sides; only the SENDER may do
    *                    this, and the UI renders "This message was deleted".
+   *                    Its attachment, poll and reactions go with it.
    */
   app.post('/conversations/:id/messages/:messageId/delete', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
@@ -758,18 +1030,36 @@ const routes: FastifyPluginAsync = async (app) => {
     const { scope } = parseBody(req, DeleteMessageBody);
     const db = getDb();
     const row = (await db
-      .prepare('SELECT sender_id, deleted_for_json FROM messages WHERE id = ? AND conversation_id = ?')
-      .get(messageId, id)) as { sender_id: string; deleted_for_json: string } | undefined;
+      .prepare('SELECT sender_id, deleted_for_json, media_id FROM messages WHERE id = ? AND conversation_id = ?')
+      .get(messageId, id)) as { sender_id: string; deleted_for_json: string; media_id: string | null } | undefined;
     if (!row) throw NotFound('message');
 
     if (scope === 'everyone') {
       if (row.sender_id !== me) throw Forbidden('you can only delete your own messages for everyone');
-      // The share goes too: a tombstone carries nothing but the fact of it.
-      await db
-        .prepare(
-          "UPDATE messages SET deleted_for_everyone = 1, body = '', media_url = NULL, document_json = NULL, shared_post_id = NULL WHERE id = ?",
-        )
-        .run(messageId);
+      const media = row.media_id
+        ? ((await db.prepare('SELECT storage_ref FROM message_media WHERE id = ?').get(row.media_id)) as
+            | { storage_ref: string | null }
+            | undefined)
+        : undefined;
+      await db.transaction(async () => {
+        // The share goes too: a tombstone carries nothing but the fact of it.
+        await db
+          .prepare(
+            `UPDATE messages SET deleted_for_everyone = 1, body = '', media_url = NULL, document_json = NULL,
+                    shared_post_id = NULL, voice_json = NULL, drop_mention_json = NULL
+              WHERE id = ?`,
+          )
+          .run(messageId);
+        await db.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(messageId);
+        await db.prepare('DELETE FROM message_polls WHERE message_id = ?').run(messageId);
+        await db.prepare('DELETE FROM message_poll_options WHERE message_id = ?').run(messageId);
+        if (row.media_id) await db.prepare('DELETE FROM message_media WHERE id = ?').run(row.media_id);
+      })();
+      // The bytes too, best effort, once the row no longer points at them.
+      if (media?.storage_ref) {
+        const ref = media.storage_ref;
+        void (isPrivateRef(ref) ? deletePrivateObject(ref) : deleteObject(ref)).catch(() => {});
+      }
     } else {
       const list = safeIdList(row.deleted_for_json);
       if (!list.includes(me)) {
@@ -786,9 +1076,17 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureParticipant(id, me);
     const db = getDb();
     const now = Date.now();
+    // The unread badge clears either way. The "seen" tick is withheld while
+    // the chat is still a request (reading a request isn't answering it), and
+    // when the reader has turned read receipts off.
+    const conv = await conversationRequest(id);
+    const flags = conv ? await requestFlags(conv, me) : { pendingRequest: false, incomingRequest: false };
+    const receipts = !flags.incomingRequest && (await getSetting<boolean>(me, 'messages.read_receipts')) !== false;
     await db.transaction(async () => {
       await db.prepare('UPDATE conversation_participants SET unread_count = 0 WHERE conversation_id = ? AND user_id = ?').run(id, me);
-      await db.prepare('UPDATE messages SET read_at = ? WHERE conversation_id = ? AND sender_id <> ? AND read_at IS NULL').run(now, id, me);
+      if (receipts) {
+        await db.prepare('UPDATE messages SET read_at = ? WHERE conversation_id = ? AND sender_id <> ? AND read_at IS NULL').run(now, id, me);
+      }
     })();
     return { ok: true };
   });

@@ -11,7 +11,7 @@ import { installNotificationTriggers } from './triggers.js';
  * dry run (section 14) a one-line change rather than a mocking exercise.
  */
 export function installNotifications(): void {
-  setPushSender(async ({ userId, title, body, type, deepLink, variant, groupKey, notificationId }) => {
+  setPushSender(async ({ userId, title, body, type, deepLink, variant, groupKey, notificationId, extra }) => {
     // Imported lazily: pushNotify pulls in the APNs and FCM clients, and the
     // engine must stay importable (and testable) without them.
     const { pushTo } = await import('../pushNotify.js');
@@ -31,6 +31,8 @@ export function installNotifications(): void {
       // earlier push on the phone rather than stacking (section 2.5).
       collapseId: groupKey ?? notificationId,
       variant,
+      ...(extra?.conversationId ? { conversationId: extra.conversationId } : {}),
+      ...(extra?.deliveryReceipt ? { deliveryReceipt: extra.deliveryReceipt } : {}),
     } as never);
 
     // pushTo returns void, so "did anyone receive it" is answered by whether

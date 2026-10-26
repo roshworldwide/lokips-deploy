@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import type { MultipartFile } from '@fastify/multipart';
 import { extname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { requireUser } from '../auth/middleware.js';
@@ -20,15 +21,16 @@ const ALLOWED_EXT = new Set([
   '.html', '.css', '.json', '.ipynb',
 ]);
 
-// Must match the multipart `fileSize` limit registered in server.ts. Videos need
-// the larger cap; images are far smaller.
-const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+// The largest file this route takes: a post video (the iOS composer allows
+// 200 MB from builds 51+, the same as a drop). Set per request, above the
+// 50 MB multipart default in server.ts; every other type has its own, smaller
+// ceiling below, enforced while the bytes stream in.
+const UPLOAD_MAX_BYTES = 200 * 1024 * 1024;
 
 /**
- * Per-type size ceilings (checklist 4.2). The multipart plugin enforces one
- * blanket 50 MB cap, which is the video budget — it let a 50 MB "avatar"
- * through. These are applied after the buffer is read, against the real byte
- * length, so a lying Content-Length changes nothing.
+ * Per-type size ceilings (checklist 4.2). One blanket cap (the video budget)
+ * once let a 50 MB "avatar" through. These are counted against the real bytes
+ * as they arrive, so a lying Content-Length changes nothing.
  */
 const MAX_BYTES_BY_EXT: Record<string, number> = {
   '.png': 10 * 1024 * 1024,
@@ -37,9 +39,9 @@ const MAX_BYTES_BY_EXT: Record<string, number> = {
   '.gif': 10 * 1024 * 1024,
   '.webp': 10 * 1024 * 1024,
   '.svg': 2 * 1024 * 1024,
-  '.mp4': 50 * 1024 * 1024,
-  '.webm': 50 * 1024 * 1024,
-  '.mov': 50 * 1024 * 1024,
+  '.mp4': 200 * 1024 * 1024,
+  '.webm': 200 * 1024 * 1024,
+  '.mov': 200 * 1024 * 1024,
   '.pdf': 20 * 1024 * 1024,
 };
 
@@ -138,9 +140,25 @@ function mediaMeta(buffer: Buffer, fields: unknown): {
     out.width = Math.round(w);
     out.height = Math.round(h);
   }
-  // 24h is far past any plausible upload and well past the 50MB size ceiling.
+  // 24h is far past any plausible upload and well past the 200MB size ceiling.
   if (d && d <= 86_400) out.duration = d;
   return out;
+}
+
+/**
+ * The file's bytes, refusing more than `maxBytes` for its type. Past the cap
+ * the rest is drained, not kept, so a 200 MB ".jpg" never sits in memory.
+ */
+async function readCapped(file: MultipartFile, maxBytes: number, ext: string): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of file.file) {
+    size += chunk.length;
+    if (size <= maxBytes) chunks.push(chunk as Buffer);
+  }
+  if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
+  if (size > maxBytes) throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
+  return Buffer.concat(chunks);
 }
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -149,20 +167,14 @@ const routes: FastifyPluginAsync = async (app) => {
     { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
     async (req) => {
       if (!req.isMultipart()) throw BadRequest('multipart/form-data expected');
-      const file = await req.file();
+      const file = await req.file({ limits: { fileSize: UPLOAD_MAX_BYTES } });
       if (!file) throw BadRequest('no file uploaded');
 
       const safeName = sanitizeFilename(file.filename);
       const ext = extname(safeName).toLowerCase();
       if (!ALLOWED_EXT.has(ext)) throw BadRequest(`disallowed file type: ${ext || '(none)'}`);
 
-      const body = await file.toBuffer();
-      if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
-
-      const maxBytes = MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES;
-      if (body.length > maxBytes) {
-        throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
-      }
+      const body = await readCapped(file, MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES, ext);
 
       const check = MAGIC[ext];
       if (check && !check(body)) throw BadRequest(`file content does not match its ${ext} extension`);

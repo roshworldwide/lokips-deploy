@@ -119,6 +119,20 @@ const EnvSchema = z
     // Public web base URL — used to build links inside emails (password reset etc.)
     APP_BASE_URL: z.string().default('https://lokips.com'),
 
+    // ─── Settings v2 / account security (iOS builds 51+) ─────────────────────────
+    // Passkeys stay off (not offered in Settings, auth/config says false) until
+    // the iOS app carries the `webcredentials:lokips.com` entitlement AND
+    // https://lokips.com/.well-known/apple-app-site-association lists the app.
+    PASSKEYS_ENABLED: boolEnv(false),
+    APP_WEBAUTHN_RP_ID: z.string().default('lokips.com'),
+    APP_WEBAUTHN_ORIGIN: z.string().default('https://lokips.com'),
+    // The Grievance Officer page (IT Rules 2021) is offered only once these are
+    // set — the details must be the real, published ones.
+    GRIEVANCE_OFFICER_NAME: z.string().optional(),
+    GRIEVANCE_OFFICER_DESIGNATION: z.string().optional(),
+    GRIEVANCE_OFFICER_EMAIL: z.string().optional(),
+    GRIEVANCE_OFFICER_ADDRESS: z.string().optional(),
+
     // ─── AI search answers: OpenAI API. Optional — when OPENAI_API_KEY is
     // unset, Web Network search falls back to the deterministic client-side
     // message and no network call is made. ───────────────────────────────────────

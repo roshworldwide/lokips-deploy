@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { hashPassword, verifyPassword } from '../auth/hash.js';
 import { currentUserId, currentSessionId, requireUser } from '../auth/middleware.js';
-import { Conflict, Unauthorized, BadRequest, NotFound } from '../lib/errors.js';
+import { AppError, Conflict, Unauthorized, BadRequest, NotFound } from '../lib/errors.js';
+import { NAME_RULE_MESSAGE, nameHasBadgeSymbols } from '../lib/displayName.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { selfUser, safeParse, type UserRow } from '../lib/serializers.js';
@@ -30,6 +31,18 @@ import { smsProvider } from '../providers/sms.js';
 import { env } from '../env.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { notifyEngagement } from '../lib/engagementPush.js';
+import {
+  claimChallenge,
+  createLoginChallenge,
+  isEnabled as twoStepEnabled,
+  LOGIN_CHALLENGE_TRIES,
+  spendChallenge,
+  useBackupCode,
+  verifyCode,
+} from '../lib/twoStep.js';
+import { loginOptions as passkeyLoginOptions, verifyLogin as verifyPasskeyLogin } from '../lib/appPasskeys.js';
+import { passkeysEnabled } from '../lib/settings.js';
+import { maybeLoginAlert } from '../lib/loginAlerts.js';
 
 const usernameRegex = /^[a-z][a-z0-9_]{2,19}$/;
 
@@ -134,6 +147,14 @@ const LoginBody = z
   })
   .strict();
 
+const TwoStepLoginBody = z
+  .object({
+    challengeId: z.string().min(1).max(64),
+    code: z.string().max(32).optional(),
+    backupCode: z.string().max(64).optional(),
+  })
+  .strict();
+
 const ExistsQuery = z.object({ identifier: z.string().trim().min(1).max(254) }).strict();
 // No `max` on purpose: a value that isn't a valid username — however long, e.g.
 // a paragraph pasted into the field — is answered 200 `invalid`, never a 400 the
@@ -172,7 +193,9 @@ const OnboardingBody = z
 
 /** Create a session row + sign a JWT that embeds its sid (so it can be revoked). */
 async function issueToken(app: FastifyInstance, req: FastifyRequest, user: { id: string; username: string }): Promise<string> {
-  const sid = await createSession(user.id, (req.headers['user-agent'] as string | undefined) ?? null);
+  const userAgent = (req.headers['user-agent'] as string | undefined) ?? null;
+  const sid = await createSession(user.id, userAgent);
+  void maybeLoginAlert(user.id, sid, userAgent); // Settings: security.login_alerts
   return app.jwt.sign({ sub: user.id, username: user.username, sid });
 }
 
@@ -222,6 +245,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/signup', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = parseBody(req, SignupBody);
     assertPasswordPolicy(body.password);
+    if (nameHasBadgeSymbols(body.name)) throw new AppError(422, 'NameNotAllowed', NAME_RULE_MESSAGE);
     const db = getDb();
 
     await sweepExpiredPendingSignups();
@@ -352,8 +376,84 @@ const routes: FastifyPluginAsync = async (app) => {
       throw Unauthorized('invalid credentials');
     }
     await clearAttempts(lockKey); // a good password wipes the streak
+    // Two-step on (iOS builds 51+): no session yet, the code comes next. The
+    // app keeps challengeId in memory; nothing about the user is sent.
+    if (await twoStepEnabled(row.id)) {
+      return { challenge: 'two_step', challengeId: await createLoginChallenge(row.id) };
+    }
     const token = await issueToken(app, req, row);
     trackServer('login_succeeded', row.id, { method: 'password' }, req);
+    return { token, user: selfUser(row, await loadUserExtras(row.id)) };
+  });
+
+  /**
+   * The second step of a two-step login: a 6-digit code or one backup code.
+   *   200 { token, user }
+   *   401 wrong code (the app shows "That code didn't work.")
+   *   409 the challenge is used up (five wrong codes) or expired: log in again
+   *   429 too many wrong codes for this account
+   */
+  app.post('/login/two-step', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const body = parseBody(req, TwoStepLoginBody);
+    // Both limits are spent BEFORE the code is checked, atomically, so
+    // parallel guesses can't each see "no tries used yet".
+    const claim = await claimChallenge(body.challengeId);
+    if (!claim) throw Conflict('Too many attempts. Log in again.');
+    const userId = claim.userId;
+    const lockKey = throttleKey('two_step', userId);
+    await assertNotLocked(lockKey);
+    if ((await recordAttempt(lockKey, LOGIN_RULE)) > LOGIN_RULE.max) {
+      throw new AppError(429, 'TooManyRequests', 'Too many wrong codes. Try again later.');
+    }
+    const ok =
+      body.code !== undefined
+        ? await verifyCode(userId, body.code)
+        : body.backupCode !== undefined
+          ? await useBackupCode(userId, body.backupCode)
+          : false;
+    if (!ok) {
+      trackServer('login_failed', userId, { method: 'two_step', reason: 'other' }, req);
+      if (claim.attempts >= LOGIN_CHALLENGE_TRIES) throw Conflict('Too many attempts. Log in again.');
+      throw Unauthorized("That code didn't work.");
+    }
+    if (!(await spendChallenge(body.challengeId))) throw Conflict('Too many attempts. Log in again.');
+    await clearAttempts(lockKey);
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId)) as
+      | (UserRow & { deleted_at?: number | null })
+      | undefined;
+    if (!row || row.deleted_at) throw Unauthorized('invalid credentials');
+    const token = await issueToken(app, req, row);
+    trackServer('login_succeeded', row.id, { method: 'two_step' }, req);
+    return { token, user: selfUser(row, await loadUserExtras(row.id)) };
+  });
+
+  /** What the login screen may offer. Passkeys stay off until the app's
+   *  webcredentials association exists (PASSKEYS_ENABLED). */
+  app.get('/config', async () => ({ passkeys: passkeysEnabled() }));
+
+  app.post('/passkey/options', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async () => {
+    if (!passkeysEnabled()) throw NotFound('passkeys are not available');
+    return passkeyLoginOptions();
+  });
+
+  // A passkey is a whole login on its own: it never asks for the two-step code.
+  app.post('/passkey', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    if (!passkeysEnabled()) throw NotFound('passkeys are not available');
+    const userId = await verifyPasskeyLogin(req.body as never);
+    if (!userId) {
+      trackServer('login_failed', null, { method: 'passkey', reason: 'other' }, req);
+      throw Unauthorized('passkey not recognised');
+    }
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId)) as
+      | (UserRow & { deleted_at?: number | null; status?: string; deletion_scheduled_at?: number | null })
+      | undefined;
+    if (!row || row.deleted_at) throw Unauthorized('invalid credentials');
+    if (row.status === 'pending_deletion' && row.deletion_scheduled_at != null && row.deletion_scheduled_at <= Date.now()) {
+      await permanentlyDeleteUser(row.id);
+      throw Unauthorized('invalid credentials');
+    }
+    const token = await issueToken(app, req, row);
+    trackServer('login_succeeded', row.id, { method: 'passkey' }, req);
     return { token, user: selfUser(row, await loadUserExtras(row.id)) };
   });
 

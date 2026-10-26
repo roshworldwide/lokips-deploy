@@ -1,5 +1,6 @@
 import { getDb } from '../db.js';
 import { revokeAllSessions } from './sessions.js';
+import { deleteObject, deletePrivateObject, isPrivateRef } from './storage.js';
 import { makeId } from './paginate.js';
 
 /** Grace period between "delete my account" and the irreversible purge. */
@@ -67,6 +68,21 @@ const OWNED_BY_USER: { table: string; column: string }[] = [
   { table: 'drop_views', column: 'user_id' },
   { table: 'drops', column: 'user_id' },
   { table: 'drop_events', column: 'user_id' },
+  // Settings v2 / messages v2 (migrations 064–066). The users row is kept, so
+  // their ON DELETE CASCADE never fires: each is listed here. The stored files
+  // behind message_media and data_exports are deleted after the scrub.
+  { table: 'user_settings', column: 'user_id' },
+  { table: 'user_two_step', column: 'user_id' },
+  { table: 'login_challenges', column: 'user_id' },
+  { table: 'passkeys', column: 'user_id' },
+  { table: 'webauthn_challenges', column: 'user_id' },
+  { table: 'email_changes', column: 'user_id' },
+  { table: 'data_exports', column: 'user_id' },
+  { table: 'muted_words', column: 'user_id' },
+  { table: 'user_jobs', column: 'user_id' },
+  { table: 'message_media', column: 'user_id' },
+  { table: 'message_reactions', column: 'user_id' },
+  { table: 'message_poll_votes', column: 'user_id' },
 ];
 
 /**
@@ -97,6 +113,17 @@ export async function permanentlyDeleteUser(userId: string): Promise<void> {
   const known = new Set(present.map((r) => `${r.table_name}.${r.column_name}`));
   const targets = OWNED_BY_USER.filter(({ table, column }) => known.has(`${table}.${column}`));
 
+  // Files to remove once the rows are gone: message attachments and data
+  // downloads (a full copy of the account). Read now, deleted after commit.
+  const files: string[] = [];
+  for (const table of ['message_media', 'data_exports']) {
+    if (!known.has(`${table}.storage_ref`)) continue;
+    const rows = (await db
+      .prepare(`SELECT storage_ref FROM ${table} WHERE user_id = ? AND storage_ref IS NOT NULL`)
+      .all(userId)) as { storage_ref: string }[];
+    files.push(...rows.map((r) => r.storage_ref));
+  }
+
   await db.transaction(async () => {
     for (const { table, column } of targets) {
       await db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).run(userId);
@@ -107,6 +134,7 @@ export async function permanentlyDeleteUser(userId: string): Promise<void> {
       ['notifications', 'user_id', 'actor_id'],
       ['user_blocks', 'blocker_id', 'blocked_id'],
       ['user_mutes', 'muter_id', 'muted_id'],
+      ['user_lists', 'user_id', 'member_id'],
     ] as const) {
       if (!known.has(`${table}.${a}`)) continue;
       await db.prepare(`DELETE FROM ${table} WHERE ${a} = ? OR ${b} = ?`).run(userId, userId);
@@ -126,4 +154,7 @@ export async function permanentlyDeleteUser(userId: string): Promise<void> {
 
   await revokeAllSessions(userId);
   await logAccountStatus(userId, 'permanently_deleted');
+  for (const ref of files) {
+    await (isPrivateRef(ref) ? deletePrivateObject(ref) : deleteObject(ref)).catch(() => {});
+  }
 }

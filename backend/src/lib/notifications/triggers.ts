@@ -1,3 +1,5 @@
+import { makeReceipt } from '../deliveryReceipt.js';
+import { mentionAllowed } from '../dropRules.js';
 import { getDb } from '../../db.js';
 import { eventBus, type TrackedEvent } from '../analytics/track.js';
 import { cleanSnippet, formatName } from './render.js';
@@ -168,6 +170,13 @@ export function installNotificationTriggers(): void {
       .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
       .all(conversationId, e.user_id)) as { user_id: string }[];
     const name = await nameVar(e.user_id);
+    // The delivered tick covers messages up to the one this push is for — its
+    // own time, not this handler's (a later message must not tick early).
+    const sentAt = Number(
+      ((await getDb()
+        .prepare('SELECT MAX(created_at) AS t FROM messages WHERE conversation_id = ? AND sender_id = ? AND created_at <= ?')
+        .get(conversationId, e.user_id, e.occurred_at)) as { t: number | null } | undefined)?.t ?? e.occurred_at,
+    );
     for (const o of others) {
       await notify({
         // A request is its own type so it can carry its own copy and its
@@ -181,6 +190,8 @@ export function installNotificationTriggers(): void {
         // No message text here: section 5.4 allows the conversation id and
         // nothing else. The preview is read from the thread by the sender.
         vars: { name, message_preview: '' },
+        // The delivered tick, posted by the iOS notification extension.
+        pushExtra: { conversationId, deliveryReceipt: makeReceipt(conversationId, o.user_id, sentAt) },
       });
     }
   });
@@ -230,6 +241,8 @@ export function installNotificationTriggers(): void {
     const mentioned = str(e, 'mentioned_user_id');
     if (!sourceId || !mentioned || !e.user_id) return;
     if (sourceType === 'drop') return; // Drops is not built.
+    // Their Settings: "Who can mention you" (mentions.who), and never across a block.
+    if (!(await mentionAllowed(e.user_id, mentioned))) return;
     // One notification per object: a reply that mentions you is a reply.
     if (await alreadyNotifiedExempt(mentioned, sourceId)) return;
     const snippet =

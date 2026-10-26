@@ -58,6 +58,17 @@ export interface NotifyInput extends NotifyContext {
    * a deck.
    */
   copy?: { title: string; body: string };
+  /**
+   * Extra fields for the push itself, not the in-app row: a message push
+   * carries its conversation and the signed delivery receipt the iOS
+   * notification extension posts back (lib/deliveryReceipt.ts).
+   */
+  pushExtra?: PushExtra;
+}
+
+export interface PushExtra {
+  conversationId?: string;
+  deliveryReceipt?: { u: string; exp: number; sig: string };
 }
 
 export interface NotifyResult {
@@ -267,6 +278,7 @@ export interface Sender {
     groupKey: string | null;
     notificationId: string;
     category: Category;
+    extra?: PushExtra;
   }): Promise<number>;
 }
 
@@ -434,6 +446,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
           groupKey,
           notificationId: rowId,
           category,
+          extra: input.pushExtra,
         });
 
     if (!dryRun && accepted === 0) {

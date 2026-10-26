@@ -107,7 +107,14 @@ describe('drops', () => {
 
     await getDb().prepare('UPDATE users SET is_private = 1 WHERE id = ?').run(b.user.id);
     const [privateDrop] = (await upload('/drops', b, 'p.jpg', JPEG)).json().drops;
-    expect((await post(`/drops/${privateDrop.id}/replies`, a, { text: 'hi' })).statusCode).toBe(403);
+    // Outside the author's audience (Drops v2: drops.audience) the drop isn't
+    // visible at all, so it is "no longer available" rather than a refusal.
+    expect((await post(`/drops/${privateDrop.id}/replies`, a, { text: 'hi' })).statusCode).toBe(404);
+    // Someone it mentions can open it, but a private account still takes
+    // replies only from followers.
+    const meta = JSON.stringify({ mentions: [{ userId: a.user.id, x: 0.5, y: 0.5, scale: 1, rotation: 0 }] });
+    const [mentioning] = (await upload('/drops', b, 'p.jpg', JPEG, { meta })).json().drops;
+    expect((await post(`/drops/${mentioning.id}/replies`, a, { text: 'hi' })).statusCode).toBe(403);
     expect(drop.canReply).toBe(false); // own drop
     expect((await get('/drops/people', b)).json().people[0].segments[0].canReply).toBe(true);
     await getDb().prepare('UPDATE users SET is_private = 0 WHERE id = ?').run(b.user.id);
@@ -223,9 +230,10 @@ describe('drops', () => {
     const stickers = [mention(b.user.username.toUpperCase(), 'm1'), mention(`@${b.user.username}`, 'm2'), mention(a.user.username, 'm3')];
     const res = await upload('/drops', a, 'v.mp4', MP4, { duration: '70', stickers: JSON.stringify(stickers) });
     expect(res.statusCode).toBe(201);
+    // a's mentions only (an earlier test has b mention a).
     const rows = (await getDb()
-      .prepare(`SELECT user_id, actor_id, payload_json FROM notifications WHERE type = 'drop_mention'`)
-      .all()) as { user_id: string; actor_id: string; payload_json: string }[];
+      .prepare(`SELECT user_id, actor_id, payload_json FROM notifications WHERE type = 'drop_mention' AND actor_id = ?`)
+      .all(a.user.id)) as { user_id: string; actor_id: string; payload_json: string }[];
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ user_id: b.user.id, actor_id: a.user.id });
     expect(JSON.parse(rows[0].payload_json).dropId).toBe(res.json().drops[0].id);

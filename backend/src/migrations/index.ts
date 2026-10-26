@@ -46,6 +46,9 @@ import { m060 } from './060_analytics_events_v3.js';
 import { m061 } from './061_analytics_reporting_views.js';
 import { m062 } from './062_admin_portal.js';
 import { m063 } from './063_admin_metrics_and_config.js';
+import { m064 } from './064_messages_v2.js';
+import { m065 } from './065_drops_v2.js';
+import { m066 } from './066_settings_security.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -107,6 +110,10 @@ const ALL: Migration[] = [
   m061,
   m062,
   m063,
+  // iOS builds 51+: messages v2, drops v2, settings v2 and account security.
+  m064,
+  m065,
+  m066,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

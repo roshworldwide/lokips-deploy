@@ -13,6 +13,7 @@ import { env, corsOrigins, adminOrigins } from './env.js';
 import { initDb, closeDb, getDb } from './db.js';
 import { AppError } from './lib/errors.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
+import { sweepExpiredExports } from './lib/dataExport.js';
 import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
 import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
@@ -41,6 +42,9 @@ import postsRoutes from './routes/posts.routes.js';
 import repliesRoutes from './routes/replies.routes.js';
 import interactionsRoutes from './routes/interactions.routes.js';
 import messagesRoutes from './routes/messages.routes.js';
+import messageExtrasRoutes from './routes/messageExtras.routes.js';
+import meRoutes from './routes/me.routes.js';
+import settingsRootRoutes from './routes/settingsRoot.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import clubsRoutes from './routes/clubs.routes.js';
 import opinionsRoutes from './routes/opinions.routes.js';
@@ -93,6 +97,23 @@ function answerFromCache(req: FastifyRequest, reply: FastifyReply, sid: string |
   });
 }
 
+/**
+ * iOS builds 51+ build the Drops mention search as
+ * `baseURL.appending(path: "/drops/mention-suggestions?q=…")`, which encodes
+ * the `?` into the path: `/api/v1/drops/mention-suggestions%3Fq=riya%2520s`.
+ * Turned back into a query here (the term arrives encoded twice, so it is
+ * decoded once on top of the query parser's own pass).
+ */
+export function fixMentionSearchUrl(url: string): string {
+  const m = /^(\/api\/v1\/drops\/mention-suggestions)%3F(.*)$/i.exec(url);
+  if (!m) return url;
+  try {
+    return `${m[1]}?${decodeURIComponent(m[2])}`;
+  } catch {
+    return `${m[1]}?${m[2]}`;
+  }
+}
+
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -111,6 +132,9 @@ export async function buildServer(): Promise<FastifyInstance> {
           'req.body.currentPassword',
           'req.body.token',
           'req.body.code',
+          'req.body.totp',
+          'req.body.backupCode',
+          'req.body.idToken',
           'password',
           'newPassword',
           'currentPassword',
@@ -128,6 +152,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     trustProxy: env.NODE_ENV === 'production' ? 1 : true,
     bodyLimit: 12 * 1024 * 1024, // 12 MB
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
+    rewriteUrl: (req) => fixMentionSearchUrl(req.url ?? '/'),
   });
 
   // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
@@ -283,8 +308,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     sign: { expiresIn: '60d' },
   });
   await app.register(multipart, {
-    // Video posts need a much higher per-file cap than images. Kept in sync with
-    // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
+    // The default per-file cap. Routes that take bigger files raise it per
+    // request: POST /uploads (post videos, 200 MB) and POST /drops (200 MB).
     limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
   // Only these render INLINE. Everything else the upload allowlist accepts -
@@ -388,6 +413,9 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(repliesRoutes);
       await api.register(interactionsRoutes);
       await api.register(messagesRoutes);
+      await api.register(messageExtrasRoutes); // messages v2 (iOS builds 51+)
+      await api.register(meRoutes, { prefix: '/me' }); // Settings v2 (iOS builds 51+)
+      await api.register(settingsRootRoutes); // /auth/reauth, /interests, /legal/*, /support/problems
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
       if (env.OPINIONS_ENABLED) await api.register(opinionsRoutes, { prefix: '/opinions' });
@@ -489,6 +517,8 @@ if (isMain) {
       // keeps the timer from holding the process open at shutdown.
       void runAccountLifecycleJobs(app.log);
       setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
+      // Data downloads (Settings v2) are deleted once their 7 days are up.
+      setInterval(() => void sweepExpiredExports(), 60 * 60 * 1000).unref();
 
       // Cache mode's health check (lib/staleCache.ts): every 10 minutes while
       // live, with exponential backoff while the database is unreachable.
