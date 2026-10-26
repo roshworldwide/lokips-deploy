@@ -37,13 +37,35 @@ const ctx = (over: Partial<NotifyContext> = {}): NotifyContext => ({
 const types = Object.keys(RULES);
 
 describe('rule table', () => {
+  /**
+   * The two types whose words do NOT come from the deck.
+   *
+   * A campaign's and an automation's copy is written in the admin portal and
+   * stored on their own row (admin spec 7.6), then passed to `notify()` as
+   * `input.copy`. They are the one deliberate exception to "every rule has a
+   * template", and listing them here is what keeps the rule below strict for
+   * everything else — the alternative is deleting the check that a type
+   * nobody wrote copy for can never be sent.
+   */
+  const COPY_FROM_CALLER = new Set(['campaign', 'automation']);
+
   it('covers every template in the deck, and defines nothing extra', () => {
     const tpl = new Set(templateTypes());
     const ruled = new Set(types);
     // A template with no rule can never be sent; a rule with no template
     // renders nothing. Either is a bug, so both directions are checked.
     expect([...tpl].filter((t) => !ruled.has(t))).toEqual([]);
-    expect([...ruled].filter((t) => !tpl.has(t))).toEqual([]);
+    expect([...ruled].filter((t) => !tpl.has(t) && !COPY_FROM_CALLER.has(t))).toEqual([]);
+  });
+
+  it('keeps the caller-supplied types to exactly the two the spec names', () => {
+    // So a third one cannot be added without someone deciding to.
+    for (const t of COPY_FROM_CALLER) {
+      expect(types, `${t} should still have a rule`).toContain(t);
+      // Both are nudges: capped, push-only, governed by "reminders" (7.7).
+      expect(RULES[t].category, t).toBe('capped_nudge');
+      expect(RULES[t].pref, t).toBe('reminders');
+    }
   });
 
   it('uses the config values the spec names', () => {

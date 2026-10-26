@@ -31,6 +31,9 @@ async function main(): Promise<void> {
   const { adminAuthRoutes } = await import('./routes/auth.routes.js');
   const { adminInviteRoutes } = await import('./routes/invites.routes.js');
   const { adminTeamRoutes } = await import('./routes/team.routes.js');
+  const { adminMetricsRoutes } = await import('./routes/metrics.routes.js');
+  const { adminNotificationRoutes } = await import('./routes/notifications.routes.js');
+  const { adminAutomationRoutes } = await import('./routes/automations.routes.js');
 
   /**
    * `initDb()` is deliberately NOT called.
@@ -57,6 +60,18 @@ async function main(): Promise<void> {
     'admin_auth_failures',
     'admin_activity',
     'admin_security_log',
+    // Sections 4 to 8. Listed so a half-applied migration names the table
+    // that is missing rather than 500ing on the first dashboard load.
+    'admin_daily_metrics',
+    'admin_drop_event_stats',
+    'admin_drop_event_totals',
+    'user_activity_summary',
+    'notification_templates',
+    'notification_rules',
+    'campaigns',
+    'campaign_recipients',
+    'automations',
+    'automation_runs',
   ]) {
     const row = await getDb()
       .prepare(
@@ -77,6 +92,9 @@ async function main(): Promise<void> {
   await app.register(adminAuthRoutes);
   await app.register(adminInviteRoutes);
   await app.register(adminTeamRoutes);
+  await app.register(adminMetricsRoutes);
+  await app.register(adminNotificationRoutes);
+  await app.register(adminAutomationRoutes);
 
   const close = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'admin api shutting down');

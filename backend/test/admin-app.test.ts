@@ -31,10 +31,16 @@ describe('admin app', () => {
     const { adminAuthRoutes } = await import('../src/admin/routes/auth.routes.js');
     const { adminInviteRoutes } = await import('../src/admin/routes/invites.routes.js');
     const { adminTeamRoutes } = await import('../src/admin/routes/team.routes.js');
+    const { adminMetricsRoutes } = await import('../src/admin/routes/metrics.routes.js');
+    const { adminNotificationRoutes } = await import('../src/admin/routes/notifications.routes.js');
+    const { adminAutomationRoutes } = await import('../src/admin/routes/automations.routes.js');
     app = await buildAdminApp();
     await app.register(adminAuthRoutes);
     await app.register(adminInviteRoutes);
     await app.register(adminTeamRoutes);
+    await app.register(adminMetricsRoutes);
+    await app.register(adminNotificationRoutes);
+    await app.register(adminAutomationRoutes);
     await app.ready();
   });
 
@@ -52,15 +58,66 @@ describe('admin app', () => {
   });
 
   it('401s every protected GET with no cookie', async () => {
+    /**
+     * Every read surface in the portal. The point is coverage rather than
+     * depth: a new endpoint registered without `requireAdmin` would serve the
+     * product's analytics to anyone who found the URL, and the preHandler is
+     * applied per plugin — so forgetting one plugin opens all of its routes
+     * at once.
+     */
     for (const url of [
       '/admin/team',
       '/admin/activity',
       '/admin/account/sessions',
       '/admin/account/passkeys',
       '/admin/meta/last-updated',
+      '/admin/metrics/overview?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/metrics/timeseries?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z&metric=dau&interval=day',
+      '/admin/metrics/retention?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/metrics/funnel?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/metrics/platform-split?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/metrics/top-categories?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/drops/summary?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/drops/events/top?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/revenue/summary?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/revenue/bookings?from=2026-10-01T00:00:00Z&to=2026-10-20T00:00:00Z',
+      '/admin/notifications/rules',
+      '/admin/notifications/templates',
+      '/admin/notifications/templates/new_follower',
+      '/admin/notifications/templates/new_follower/versions',
+      '/admin/notifications/abtests',
+      '/admin/notifications/campaigns',
+      '/admin/segments',
+      '/admin/automations',
+      '/admin/automations/events',
+      '/admin/automations/attributes',
     ]) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode, url).toBe(401);
+    }
+  });
+
+  it('401s every protected write with no cookie', async () => {
+    // Same reasoning, for the side that changes things.
+    for (const [method, url] of [
+      ['PUT', '/admin/notifications/rules'],
+      ['PUT', '/admin/notifications/templates/new_follower'],
+      ['POST', '/admin/notifications/templates/new_follower/toggle'],
+      ['POST', '/admin/notifications/campaigns'],
+      ['POST', '/admin/automations'],
+      ['PUT', '/admin/automations/abc'],
+      ['POST', '/admin/automations/abc/toggle'],
+      ['POST', '/admin/automations/abc/test'],
+      ['POST', '/admin/team/invite'],
+      ['DELETE', '/admin/team/abc'],
+    ] as const) {
+      const res = await app.inject({
+        method,
+        url,
+        headers: { origin: ORIGIN, 'content-type': 'application/json' },
+        payload: {},
+      });
+      expect(res.statusCode, `${method} ${url}`).toBe(401);
     }
   });
 

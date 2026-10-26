@@ -272,6 +272,37 @@ export const RULES: Record<string, Rule> = {
   inapp_low_reach: { category: 'inapp', deepLink: (c) => `lokips://post/${id(c, 'postId')}` },
   inapp_notifications_tune: { category: 'inapp', deepLink: () => 'lokips://settings/notifications' },
   inapp_drop_event_created: { category: 'inapp', unwired: DROPS_UNBUILT, deepLink: (c) => `lokips://drops/event/${id(c, 'dropEventId')}` },
+
+  /**
+   * Campaigns and automations composed in the admin portal - admin spec 7.7.
+   *
+   * Both are reminders Lokips chose to send, so v3 treats them as nudges:
+   * `capped_nudge` means they count toward the daily cap AND the limit of two
+   * nudges a day, `reminders` is the preference that governs them, quiet hours
+   * apply, and `writesInAppRow` is already false for this category - which is
+   * what section 7.7 means by "push only". A campaign to every user must not
+   * add an in-app row for every user.
+   *
+   * No `cooldownMs`: "one user gets a given campaign once" is enforced
+   * structurally instead, by `campaign_recipients`' (campaign_id, user_id)
+   * primary key and, for automations, by `automation_runs`' UNIQUE
+   * (automation_id, trigger_event_id) plus the frequency check. A per-type
+   * cooldown here would be wrong anyway - it would make two DIFFERENT
+   * campaigns block each other.
+   *
+   * The deep link is whichever one the admin chose, carried on the context,
+   * because unlike every other type here there is no fixed destination.
+   */
+  campaign: {
+    category: 'capped_nudge',
+    pref: 'reminders',
+    deepLink: (c) => c.ids?.deepLink ?? 'lokips://home',
+  },
+  automation: {
+    category: 'capped_nudge',
+    pref: 'reminders',
+    deepLink: (c) => c.ids?.deepLink ?? 'lokips://home',
+  },
 };
 
 /** Nudges share a category, a preference and a one-shot `nudge_log` entry. */

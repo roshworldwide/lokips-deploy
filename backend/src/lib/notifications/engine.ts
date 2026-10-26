@@ -48,6 +48,16 @@ export interface NotifyInput extends NotifyContext {
   variant?: TemplateKey;
   /** Set when the caller already knows the object is gone. */
   objectDeleted?: boolean;
+  /**
+   * Copy supplied by the caller instead of rendered from the deck.
+   *
+   * For `campaign` and `automation` only, whose words live on the campaign or
+   * automation row rather than in `notification_templates` (admin spec 7.6).
+   * Every other type must leave this unset, so that all notification copy
+   * stays auditable in one place - which is the whole reason v3 moved it into
+   * a deck.
+   */
+  copy?: { title: string; body: string };
 }
 
 export interface NotifyResult {
@@ -313,7 +323,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
     const vars = { ...(input.vars ?? {}) };
     if (existing) vars.count = String(existing.group_count + 1);
 
-    const copy = render(input.type, variant, vars);
+    const copy = input.copy ?? render(input.type, variant, vars);
     if (!copy) {
       // A notification with no words is a bug, not something to paper over
       // with a default string.
