@@ -16,7 +16,7 @@ import { verifyPassword } from '../auth/hash.js';
 import { AppError } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
-import { assertNotLocked, clearAttempts, LOGIN_RULE, recordAttempt, throttleKey } from '../lib/authThrottle.js';
+import { assertNotLocked, clearAttempts, LOGIN_RULE, spendAttempt, throttleKey } from '../lib/authThrottle.js';
 import { grievanceOfficer, invalidValue, notAllowed, SettingsError } from '../lib/settings.js';
 import { markPasswordStep, markReauthed, passwordStepFresh, reauthRequired } from '../lib/reauth.js';
 import * as twoStep from '../lib/twoStep.js';
@@ -87,13 +87,9 @@ const routes: FastifyPluginAsync = async (app) => {
       const body = parseBody(req, ReauthBody);
       const lockKey = throttleKey('reauth', me);
       await assertNotLocked(lockKey);
-      // Every try is counted BEFORE it is checked (one atomic upsert), so a
+      // Every try is counted BEFORE it is checked (lib/authThrottle.ts), so a
       // burst of parallel guesses shares the same five tries.
-      const spendTry = async () => {
-        if ((await recordAttempt(lockKey, LOGIN_RULE)) > LOGIN_RULE.max) {
-          throw new SettingsError(429, 'locked', 'Too many attempts. Try again in 15 minutes.');
-        }
-      };
+      const spendTry = () => spendAttempt(lockKey, LOGIN_RULE);
 
       if (body.password !== undefined) {
         const row = (await getDb().prepare('SELECT password_hash FROM users WHERE id = ?').get(me)) as

@@ -12,11 +12,20 @@ api.lokips.com {
 	handle /uploads/* {
 		header Cache-Control "public, max-age=604800, immutable"
 		root * /srv
-		file_server
+		# Private files live in this volume too (uploads/.private). Only the
+		# API hands them out, after checking who is asking: never serve them
+		# (or any other dot-path) from here.
+		file_server {
+			hide .*
+		}
 	}
 
 	handle {
-		reverse_proxy backend:4000
+		reverse_proxy backend:4000 {
+			# Only Fly's edge may set this; here it would be whatever the
+			# client sent (the API ignores it off Fly as well).
+			header_up -Fly-Client-IP
+		}
 	}
 
 	header {

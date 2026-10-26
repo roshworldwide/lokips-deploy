@@ -114,6 +114,25 @@ export function fixMentionSearchUrl(url: string): string {
   }
 }
 
+/**
+ * The address a client's per-IP rate-limit bucket is keyed on.
+ *
+ * On Fly, `Fly-Client-IP` is stamped by Fly's edge, which overwrites any copy
+ * the caller sent, so it is the sounder key. Anywhere else — the EC2 stack
+ * behind Caddy — nothing overwrites it: it is just a header the client chose,
+ * and trusting it let one host rotate it to get a fresh bucket per request.
+ * There `req.ip` is used, which `trustProxy` reads from the X-Forwarded-For
+ * entry the proxy itself added. Fly sets FLY_APP_NAME in every machine.
+ */
+export function rateLimitKey(
+  req: { headers: Record<string, string | string[] | undefined>; ip: string },
+  onFly = !!process.env.FLY_APP_NAME,
+): string {
+  const flyIp = req.headers['fly-client-ip'];
+  if (onFly && typeof flyIp === 'string' && flyIp) return flyIp;
+  return req.ip;
+}
+
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -261,19 +280,13 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
-    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
-    // caller (any client-supplied copy is overwritten), so it is a sounder
-    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
-    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
-    // real brute-force defence; this layer just bounds a single noisy host.
-    keyGenerator: (req) => {
-      const flyIp = req.headers['fly-client-ip'];
-      if (typeof flyIp === 'string' && flyIp) return flyIp;
-      return req.ip;
-    },
+    // See rateLimitKey: Fly-Client-IP only where Fly's edge stamps it. The
+    // per-account throttles in lib/authThrottle.ts are the real brute-force
+    // defence; this layer just bounds a single noisy host.
+    keyGenerator: (req) => rateLimitKey(req),
     // Loopback is exempt so the local dev server and the in-process test
     // harness aren't throttled. In production nothing reaches the API from
-    // 127.0.0.1 (Fly's proxy forwards with the real client address).
+    // 127.0.0.1 (the proxy forwards with the real client address).
     allowList: ['127.0.0.1'],
   });
 
@@ -330,6 +343,10 @@ export async function buildServer(): Promise<FastifyInstance> {
     root: resolve(process.cwd(), env.UPLOAD_DIR),
     prefix: '/uploads/',
     decorateReply: false,
+    // Private files live under UPLOAD_DIR/.private and are only handed out by
+    // the API after a permission check. @fastify/static serves dot-paths by
+    // default ('allow'); 'ignore' answers 404, as if they weren't there.
+    dotfiles: 'ignore',
     setHeaders: (res, path) => {
       const dot = path.lastIndexOf('.');
       const ext = dot === -1 ? '' : path.slice(dot).toLowerCase();

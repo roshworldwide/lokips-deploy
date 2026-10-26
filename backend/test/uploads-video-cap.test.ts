@@ -51,4 +51,26 @@ describe('upload size caps', () => {
     const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0xff, 0xd9]);
     expect((await upload('small.jpg', jpg)).statusCode).toBe(200);
   });
+
+  it('never serves a private upload from /uploads', async () => {
+    const boundary = '----lokipsPrivate';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="visibility"\r\n\r\nprivate\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="notes.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+      Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(40, 2)]),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/uploads',
+      headers: { ...u.auth, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload,
+    });
+    expect(res.statusCode).toBe(200);
+    const ref = res.json().url as string;
+    expect(ref.startsWith('private:')).toBe(true);
+    const id = ref.slice('private:'.length);
+    expect((await app.inject({ method: 'GET', url: `/uploads/.private/${id}` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: `/uploads/%2Eprivate/${id}` })).statusCode).toBe(404);
+  });
 });

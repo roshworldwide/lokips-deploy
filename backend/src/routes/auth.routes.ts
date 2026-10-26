@@ -13,9 +13,9 @@ import { makeId } from '../lib/paginate.js';
 import { selfUser, safeParse, type UserRow } from '../lib/serializers.js';
 import {
   assertNotLocked,
-  recordAttempt,
   clearAttempts,
   consumeOrThrow,
+  spendAttempt,
   throttleKey,
   LOGIN_RULE,
   OTP_RULE,
@@ -347,14 +347,14 @@ const routes: FastifyPluginAsync = async (app) => {
     // account gives the same answer whether or not it exists.
     const lockKey = throttleKey('login', ident);
     await assertNotLocked(lockKey);
+    // Every try is counted up front, success included (cleared below), so
+    // parallel guesses share the 5 — and "no such user" counts the same as a
+    // wrong password, or username enumeration would be free.
+    await spendAttempt(lockKey, LOGIN_RULE);
     const row = (await db
       .prepare('SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1')
       .get(ident, ident)) as (UserRow & { password_hash: string }) | undefined;
-    // Every failure path below records an attempt, including "no such user" -
-    // otherwise username enumeration is free (valid names lock out, invalid
-    // ones never do).
     if (!row || (row as UserRow & { deleted_at?: number }).deleted_at) {
-      await recordAttempt(lockKey, LOGIN_RULE);
       trackServer('login_failed', null, { method: 'password', reason: 'no_account' }, req);
       throw Unauthorized('invalid credentials');
     }
@@ -366,12 +366,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const lifecycle = row as UserRow & { status?: string; deletion_scheduled_at?: number | null };
     if (lifecycle.status === 'pending_deletion' && lifecycle.deletion_scheduled_at != null && lifecycle.deletion_scheduled_at <= Date.now()) {
       await permanentlyDeleteUser(row.id);
-      await recordAttempt(lockKey, LOGIN_RULE);
       throw Unauthorized('invalid credentials');
     }
     const ok = await verifyPassword(body.password, row.password_hash);
     if (!ok) {
-      await recordAttempt(lockKey, LOGIN_RULE);
       trackServer('login_failed', row.id, { method: 'password', reason: 'wrong_password' }, req);
       throw Unauthorized('invalid credentials');
     }
@@ -402,9 +400,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = claim.userId;
     const lockKey = throttleKey('two_step', userId);
     await assertNotLocked(lockKey);
-    if ((await recordAttempt(lockKey, LOGIN_RULE)) > LOGIN_RULE.max) {
-      throw new AppError(429, 'TooManyRequests', 'Too many wrong codes. Try again later.');
-    }
+    await spendAttempt(lockKey, LOGIN_RULE);
     const ok =
       body.code !== undefined
         ? await verifyCode(userId, body.code)
@@ -509,11 +505,10 @@ const routes: FastifyPluginAsync = async (app) => {
       // login, so an open session can't be used as an unmetered password oracle.
       const changeKey = throttleKey('pwchange', userId);
       await assertNotLocked(changeKey);
+      // Counted before checking, so parallel guesses share the budget.
+      await spendAttempt(changeKey, LOGIN_RULE);
       const ok = await verifyPassword(body.currentPassword, row.password_hash);
-      if (!ok) {
-        await recordAttempt(changeKey, LOGIN_RULE);
-        throw BadRequest('Current password is incorrect.');
-      }
+      if (!ok) throw BadRequest('Current password is incorrect.');
       await clearAttempts(changeKey);
       const hash = await hashPassword(body.newPassword);
       await db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, Date.now(), userId);
@@ -562,13 +557,13 @@ const routes: FastifyPluginAsync = async (app) => {
     // can be walked exhaustively by someone who can't read the mail (1.6).
     const guessKey = throttleKey('pwreset-code', ident);
     await assertNotLocked(guessKey);
+    // Counted before checking: a burst of parallel guesses shares the cap
+    // instead of each reading "no guesses yet".
+    await spendAttempt(guessKey, OTP_CONFIRM_RULE);
     const user = (await db.prepare('SELECT id FROM users WHERE email = ? OR username = ?').get(ident, ident)) as
       | { id: string }
       | undefined;
-    if (!user) {
-      await recordAttempt(guessKey, OTP_CONFIRM_RULE);
-      throw BadRequest('invalid or expired code');
-    }
+    if (!user) throw BadRequest('invalid or expired code');
     const row = (await db
       .prepare(
         `SELECT token FROM password_resets
@@ -576,10 +571,7 @@ const routes: FastifyPluginAsync = async (app) => {
           ORDER BY expires_at DESC LIMIT 1`,
       )
       .get(user.id, body.code, Date.now())) as { token: string } | undefined;
-    if (!row) {
-      await recordAttempt(guessKey, OTP_CONFIRM_RULE);
-      throw BadRequest('invalid or expired code');
-    }
+    if (!row) throw BadRequest('invalid or expired code');
     await clearAttempts(guessKey);
     const hash = await hashPassword(body.password);
     await db.transaction(async () => {
@@ -655,14 +647,12 @@ const routes: FastifyPluginAsync = async (app) => {
     // walkable. Wrong guesses lock the address (checklist 1.2).
     const guessKey = throttleKey('emailotp-confirm', email);
     await assertNotLocked(guessKey);
+    await spendAttempt(guessKey, OTP_CONFIRM_RULE); // counted before checking, as above
     const row = (await db.prepare('SELECT code, expires_at FROM email_verifications WHERE email = ?').get(email)) as
       | { code: string; expires_at: number }
       | undefined;
     if (!devBypass(body.code)) {
-      if (!row || row.code !== body.code || row.expires_at < Date.now()) {
-        await recordAttempt(guessKey, OTP_CONFIRM_RULE);
-        throw BadRequest('invalid or expired code');
-      }
+      if (!row || row.code !== body.code || row.expires_at < Date.now()) throw BadRequest('invalid or expired code');
     }
     await clearAttempts(guessKey);
 

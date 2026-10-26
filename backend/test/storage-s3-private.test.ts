@@ -141,4 +141,17 @@ describe('private files in S3 (production storage)', () => {
     expect(link.url.startsWith('https://')).toBe(true);
     expect(h.signed).toContain(key);
   });
+
+  it('streams a private file kept on this disk instead of signing an S3 link to nothing', async () => {
+    const { putPrivateObject, signPrivateUrl, readPrivateObject } = await import('../src/lib/storage.js');
+    // S3 is set and Supabase isn't (the EC2 stack): putPrivateObject keeps
+    // project-library files on disk.
+    const ref = await putPrivateObject('proj_abc123.zip', Buffer.from('PK-project'), 'application/zip');
+    const id = ref.slice('private:'.length);
+    expect([...h.objects.keys()].some((k) => k.endsWith(id))).toBe(false);
+    const before = h.signed.length;
+    expect(await signPrivateUrl(id, 300)).toBeNull();
+    expect(h.signed.length).toBe(before);
+    expect((await readPrivateObject(id))?.toString()).toBe('PK-project');
+  });
 });

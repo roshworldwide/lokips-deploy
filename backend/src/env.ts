@@ -40,9 +40,10 @@ const EnvSchema = z
 
     // ─── Object storage: AWS S3 (preferred), else Supabase Storage, else local
     // disk (UPLOAD_DIR + /uploads static) — checked in that order, so dev needs
-    // no cloud account. S3 is used for PUBLIC objects only (putObject); private
-    // objects (putPrivateObject, below) stay on Supabase/local disk until an S3
-    // equivalent is needed. ─────────────────────────────────────────────────────
+    // no cloud account. Public objects (putObject) go to S3. Private objects from
+    // putPrivateObject stay on Supabase/local disk (UPLOAD_DIR/.private, which
+    // neither /uploads server serves); message attachments and data downloads
+    // (putFile) use S3 `private/` when S3 is set and Supabase isn't. ──────────────
     S3_BUCKET: z.string().optional(),
     S3_REGION: z.string().default('ap-south-1'),
     // Credentials are optional: the AWS SDK also reads the standard

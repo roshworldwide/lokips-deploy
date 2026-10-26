@@ -461,6 +461,11 @@ export async function putPrivateObject(id: string, body: Buffer, contentType: st
  */
 export async function signPrivateUrl(id: string, ttlSeconds = 300): Promise<string | null> {
   assertSafeObjectId(id);
+  // A copy on this server's disk is streamed by the caller instead. That is
+  // where putPrivateObject keeps files when Supabase isn't configured —
+  // including the EC2 stack, where S3 IS configured, so signing an S3 URL for
+  // it would hand out a link to nothing.
+  if (existsSync(resolve(privateDir(), id))) return null;
   const signS3 = () =>
     getSignedUrl(s3(), new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: `${PRIVATE_S3_PREFIX}/${id}` }), {
       expiresIn: ttlSeconds,
