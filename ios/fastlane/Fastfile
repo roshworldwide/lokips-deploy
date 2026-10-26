@@ -2,6 +2,9 @@ require "shellwords"
 
 default_platform(:ios)
 
+APP_ID = "com.lokips.ios"
+NSE_ID = "com.lokips.ios.NotificationService"
+
 # Fails the lane if the archived app strongly imports an OS symbol that the
 # oldest installed simulator runtime lacks, i.e. the build would die in dyld
 # on older iPhones. swift-collections 1.7.0 + Xcode 27 did exactly that
@@ -64,10 +67,24 @@ platform :ios do
     UI.message("Uploading build #{latest + 1}")
 
     cert(api_key: api_key, output_path: "build/signing")
-    sigh(api_key: api_key, app_identifier: "com.lokips.ios", output_path: "build/signing",
-         force: true)
-    profile_name = lane_context[SharedValues::SIGH_NAME]
-    UI.message("Signing with profile: #{profile_name}")
+    # One profile per target: the app, and the notification service extension
+    # that posts a message's delivered tick (its own App ID). A single
+    # PROVISIONING_PROFILE_SPECIFIER for every target fails on the extension.
+    profiles = {}
+    { "LokipsiOS" => APP_ID, "LokipsNotificationService" => NSE_ID }.each do |target, bundle_id|
+      sigh(api_key: api_key, app_identifier: bundle_id, output_path: "build/signing", force: true)
+      profiles[bundle_id] = lane_context[SharedValues::SIGH_NAME]
+      update_code_signing_settings(
+        path: "LokipsiOS.xcodeproj",
+        use_automatic_signing: false,
+        targets: [target],
+        team_id: ENV.fetch("DEVELOPMENT_TEAM"),
+        code_sign_identity: "Apple Distribution",
+        bundle_identifier: bundle_id,
+        profile_name: profiles[bundle_id],
+      )
+      UI.message("#{target} signs with profile: #{profiles[bundle_id]}")
+    end
 
     build_app(
       project: "LokipsiOS.xcodeproj",
@@ -82,7 +99,7 @@ platform :ios do
         method: "app-store",
         signingStyle: "manual",
         teamID: ENV.fetch("DEVELOPMENT_TEAM"),
-        provisioningProfiles: { "com.lokips.ios" => profile_name },
+        provisioningProfiles: profiles,
       },
       xcargs: [
         "-authenticationKeyPath", ENV.fetch("APP_STORE_CONNECT_API_KEY_PATH"),
@@ -90,7 +107,6 @@ platform :ios do
         "-authenticationKeyIssuerID", ENV.fetch("APP_STORE_CONNECT_API_ISSUER_ID"),
         "CODE_SIGN_STYLE=Manual",
         "CODE_SIGN_IDENTITY=Apple Distribution",
-        "PROVISIONING_PROFILE_SPECIFIER=#{profile_name}",
         "DEVELOPMENT_TEAM=#{ENV.fetch('DEVELOPMENT_TEAM')}",
       ].shelljoin,
     )
