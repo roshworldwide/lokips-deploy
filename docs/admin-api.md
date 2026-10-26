@@ -8,22 +8,57 @@ unmodified). Its `src/api/types.ts` and `src/api/http.ts` are the contract.
 
 | Spec section | State |
 |---|---|
-| 1 Hosting and domains | **Config written, not deployed.** `lokips-admin/netlify.toml`; the Netlify site and DNS are still to create |
+| 1 Hosting and domains | **DNS live, build wrong.** `adminras.lokips.com` CNAMEs to the Netlify site, but that project is a **Netlify Drop** deploy still serving the hero-cards panel — see Hosting below |
 | 2 Sign-in | **Built** — `backend/src/admin/` |
-| 3 Tracking additions | Not started |
-| 4 Analytics endpoints | Not started |
-| 5 Drops endpoints | Not started |
-| 6 Revenue endpoints | Not started |
-| 7 Notifications endpoints | Not started |
-| 8 Automations engine | Not started |
+| 3 Tracking additions | **Built** — catalogue only; the apps must send the new client events |
+| 4 Analytics endpoints | **Built** |
+| 5 Drops endpoints | **Built** |
+| 6 Revenue endpoints | **Built** — but see the revenue split below |
+| 7 Notifications endpoints | **Built** |
+| 8 Automations engine | **Built** |
 | 9 Team, activity, sessions | **Built** |
 | 10 Frontend changes | **Built** — passkeys, `/invite`, `/forgot`, `/reset` |
 | 11 Security checklist | Partly — see below |
 | 12 Tests | The database-free half; the rest needs Postgres |
 | 13 Rollout | Not started |
 
-Sections 3–8 are all downstream of Tracking v3 and Notifications v3, which are
-merged but **not deployed**, so there is still nothing for them to read.
+Everything is downstream of Tracking v3 and Notifications v3, which are merged
+but **not deployed**, so there is still nothing in any database for the
+endpoints to read. Deploying the backend is what turns this on.
+
+### What will still read zero after the deploy
+
+Three things are built and correct but have no data behind them yet. Worth
+knowing before anyone reads the dashboard as a product fact:
+
+1. **Drops events are not tracked.** `drops.routes.ts` makes no
+   `trackServer()` call, so none of the 22 drop events is ever emitted. The
+   `drops_posted`, `drop_views` and `drop_likes` metrics therefore stay 0.
+   Mitigated for the parts that can be: `lib/adminSummaries.ts` computes the
+   per-Drop-event counters and the Drops segments from the `drops` and
+   `drop_views` **tables** instead, so the Top Drop events card and the
+   "Dropped in the last 7 days" segment work without the event pipeline.
+2. **The new client events need the apps.** `profile_edit_closed`,
+   `drops_closed` and `wn_tool_clicked`'s `query_id` are app-sent (spec
+   section 3). Until iOS, Android and web send them, the "Left Edit profile"
+   and "Left Drops" automations never trigger and `wn_click_rate` reads 0.
+3. **`profile_completed` and `photo_added` need emitting.** Both are server
+   events the catalogue now defines but no write path emits yet, so the
+   funnel's "Completed profile" step and the "Add a profile photo"
+   automation's cancel condition are inert.
+
+### The revenue split has no data model
+
+`lokipsSharePaise` reports the whole gross and `payoutsPendingPaise` reports 0,
+because that is what the data says. Nothing in this backend defines a platform
+fee, commission or take rate; `payouts` has no link to a booking (no
+`order_id`, and no `pending` status); and these are Lokips' own fixed-price
+services (`srv-1`…`srv-10` in `lib/orders.ts`), not a marketplace taking a cut.
+
+**This needs a product decision, not a query.** If Developer Help becomes a
+marketplace, it needs a fee column and a link from payouts to bookings.
+Inventing a percentage would put a fabricated number on an investor-facing
+page. See `backend/src/admin/services.ts`.
 
 ### What is built
 
@@ -34,6 +69,13 @@ API and must stay that way.
 ```
 backend/src/admin/
   server.ts     entry point; checks its tables exist, never runs migrations
+  range.ts      IST date ranges — every bucket is an IST calendar day
+  metricsRead.ts  sum / avg / last / rate over admin_daily_metrics
+  services.ts   srv-* -> the two revenue buckets, and why there is no split
+  segments.ts   the 8 campaign segments, as SQL
+  automations.ts  the 12 triggers and 8 condition attributes
+  copyRules.ts  the server half of copy-rules.ts, wording kept identical
+  testPush.ts   the Test button — bypasses the caps on purpose
   app.ts        CORS, CSRF, rate limits, error envelope, requireAdmin
   session.ts    the __Host- cookie, 30-min idle / 12-hour absolute
   password.ts   argon2id via hash-wasm
@@ -42,11 +84,22 @@ backend/src/admin/
   lockout.ts    5 per email / 20 per IP per 15 minutes
   secrets.ts    AES-256-GCM for the TOTP seeds, ADMIN_ENC_KEY
   activity.ts   admin_activity (shown) and admin_security_log (not shown)
-  routes/       auth, invites, team
+  routes/       auth, invites, team, metrics, notifications, automations
   cli/invite.ts npm run admin:invite -- --email <address>
+
+backend/src/lib/
+  adminMetrics.ts     the refresh job (runs in the MAIN backend)
+  adminSummaries.ts   user_activity_summary + Drop-event counters
+  automationEngine.ts matcher, worker and campaign sender (main backend)
 ```
 
-Tables: migration `062_admin_portal`.
+Tables: migrations `062_admin_portal` and `063_admin_metrics_and_config`.
+
+**Where things run** (section 8.3): the admin API only reads and writes
+configuration. The refresh job, the automation matcher and worker, and the
+campaign sender all run in the **main backend**, wired in `server.ts`, because
+they need the event bus and the push sender. Configuration changes are picked
+up within 60 seconds.
 
 New environment variables (`src/env.ts`): `ADMIN_API`, `ADMIN_API_PORT`,
 `ADMIN_WEB_ORIGIN`, `WEBAUTHN_RP_ID`, `ADMIN_ENC_KEY`, `ADMIN_INVITE_BASE_URL`.
@@ -203,6 +256,37 @@ this one.
 
 Relevant existing variables: `JWT_SECRET`, `DATABASE_URL`, `PGSSL`,
 `PG_POOL_MAX`, `CORS_ORIGIN`, `ADMIN_TOKENS`, `ADMIN_ALLOWED_ORIGINS`.
+
+---
+
+## Hosting, as it actually stands
+
+`adminras.lokips.com` resolves (CNAME to `adminraslokips.netlify.app`), but the
+portal is not what it serves.
+
+**The Netlify projects are all "Netlify Drop" deploys** — dragged-in folders,
+with no repository connected. Two consequences that are easy to miss:
+
+- **`netlify.toml` is never read.** It only applies to a Git-connected build,
+  so the SPA rewrite and every security header were absent. `public/_redirects`
+  and `public/_headers` now carry them instead, because Vite copies `public/`
+  into `dist/` and they travel with the folder.
+- **There is no "Base directory" setting**, so the project cannot be pointed at
+  `lokips-admin/`. It still serves `admin.lokips.com/`, the hero-cards panel —
+  which is why the domain shows an admin-token login.
+
+To finish: either connect the repo (base directory `lokips-admin`, which also
+makes `netlify.toml` apply), or build locally and drag `lokips-admin/dist`.
+
+A plain `npm run build` is refused if `VITE_USE_MOCK=true` is in `.env`, which
+it is for anyone who has run the portal locally. Measured: mock on emits a
+`mock-*.js` chunk and `member1@example.com`; mock off or unset emits neither.
+Use `VITE_USE_MOCK=false VITE_ADMIN_API_URL=https://adminras-api.lokips.com npm run build`,
+or `ALLOW_MOCK_BUILD=1` for a deliberate demo bundle.
+
+**`admin.lokips.com` is currently broken**: its CNAME points at
+`lokipsadmin.netlify.app`, a name that stopped existing when the project was
+renamed. The curation panel needs its own site, or that record should go.
 
 ---
 

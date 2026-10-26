@@ -1,6 +1,11 @@
 import type { Db } from '../db.js';
 import { getDb } from '../db.js';
 import { idsInBucket } from '../admin/services.js';
+import {
+  refreshDropEventStats,
+  refreshSummaries,
+  refreshUserActivitySummary,
+} from './adminSummaries.js';
 
 /**
  * `admin_metrics_refresh` — section 4.2 of the admin spec.
@@ -433,6 +438,9 @@ const istDateOf = (ms: number) => new Date(ms + IST_OFFSET_MS).toISOString().sli
 export async function runMetricsRefresh(now = Date.now(), db: Db = getDb()): Promise<void> {
   await refreshDay(istDateOf(now - DAY_MS), db);
   await refreshDay(istDateOf(now), db);
+  // The segment and Drop-event tables the portal reads. Nothing else writes
+  // them, so skipping this leaves every campaign audience at zero.
+  await refreshSummaries(now, 2, db);
   await refreshLiveMetrics(db);
   await stampRefreshed(db, now);
 }
@@ -446,6 +454,11 @@ export async function runMetricsRefresh(now = Date.now(), db: Db = getDb()): Pro
 export async function runNightlyMetricsRefresh(now = Date.now(), db: Db = getDb()): Promise<void> {
   for (let i = 0; i <= 7; i++) await refreshDay(istDateOf(now - i * DAY_MS), db);
   for (let i = 8; i <= 35; i++) await refreshRevenue(db, istDateOf(now - i * DAY_MS), 'all');
+  await refreshSummaries(now, 8, db);
+  // A full rebuild overnight, so an account the incremental pass missed —
+  // one whose only change was a column this does not watch — is still right
+  // by morning.
+  await refreshUserActivitySummary(0, db);
   await refreshLiveMetrics(db);
   await stampRefreshed(db, now);
 }
@@ -466,8 +479,10 @@ export async function backfillMetrics(now = Date.now(), db: Db = getDb()): Promi
   let days = 0;
   for (let t = oldest; t <= now; t += DAY_MS) {
     await refreshDay(istDateOf(t), db);
+    await refreshDropEventStats(istDateOf(t), db);
     days++;
   }
+  await refreshUserActivitySummary(0, db);
   await refreshLiveMetrics(db);
   await stampRefreshed(db, now);
   return days;
