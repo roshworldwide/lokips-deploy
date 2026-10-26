@@ -10,6 +10,8 @@ struct VideoReel: Identifiable {
     let authorName: String
     let authorHandle: String
     let authorAvatar: String?
+    var authorIsVerified = false
+    var authorPlan: SubscriptionTier = .free
     let video: String
     var caption: String = ""
     var likes: Int
@@ -166,6 +168,7 @@ struct VideosView: View {
             seek = nil
             progress.removeAll()
             if let newValue { shownReelIds.insert(newValue) }
+            warmAhead(after: newValue)
             // Every time a reel becomes current: the server keeps viewed videos
             // back until none are left unviewed, then serves the least recently
             // shown first, so each showing moves the video's last-seen time.
@@ -298,7 +301,8 @@ struct VideosView: View {
                                    reelId: reel.postId, fraction: fraction, duration: duration
                                )
                            }
-                       })
+                       },
+                       knownAspect: reel.mediaAspect)
                 .frame(width: size.width, height: size.height)
                 .clipped()
 
@@ -347,7 +351,14 @@ struct VideosView: View {
                 HStack(spacing: 10) {
                     UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)
                         .onTapGesture { openProfile(reel) }
-                    Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
+                    // Over video: both badges take a shadow so they survive
+                    // a white frame (A3).
+                    NameWithBadges(text: reel.authorName,
+                                   isVerified: reel.authorIsVerified,
+                                   plan: reel.authorPlan,
+                                   nameFont: .lokips(15, .semibold),
+                                   color: .white,
+                                   overMedia: true)
                         .onTapGesture { openProfile(reel) }
                     if reel.authorId != authStore.user?.id {
                         Button { toggleFollow(reel) } label: {
@@ -589,6 +600,23 @@ struct VideosView: View {
         maybeLoadMore(after: currentId)
     }
 
+    /// The next `ReelAssets.ahead` reels after `id` read their header and
+    /// first frame now — the up-next page's `prepare` reaches only one, and
+    /// the lazy stack hasn't built the rest — so each starts at once when
+    /// it's swiped to (2026-10-24). Their video isn't fetched ahead: an item
+    /// on a player downloads its whole file even paused (see `PlayerUIView`),
+    /// which for several reels at once starved the one being watched.
+    private func warmAhead(after id: String?) {
+        guard let id, let i = reels.firstIndex(where: { $0.id == id }) else { return }
+        for reel in reels.dropFirst(i + 1).prefix(ReelAssets.ahead) {
+            guard let url = URL(string: reel.video) else { continue }
+            Task {
+                _ = await ReelAssets.prepare(url)
+                _ = await PosterFrameCache.image(for: url)
+            }
+        }
+    }
+
     private func maybeLoadMore(after id: String?) {
         guard let id,
               let index = reels.firstIndex(where: { $0.id == id }),
@@ -675,6 +703,7 @@ struct VideosView: View {
         reelSerial += 1
         return VideoReel(
             id: "\(p.id)#\(reelSerial)", authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
+            authorIsVerified: p.authorIsVerified, authorPlan: p.authorSubscriptionTier,
             video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
             liked: p.isLiked, reposted: p.isReposted, postId: p.id,
             mediaAspect: p.mediaMeta.first.flatMap { $0 }?.aspect
@@ -694,6 +723,9 @@ struct ReelPlayer: UIViewRepresentable {
     var onLoadingChange: (Bool) -> Void = { _ in }
     var onErrorChange: (Bool) -> Void = { _ in }
     var onProgress: (Double, Double) -> Void = { _, _ in }
+    /// The clip's shape from the post's stored `mediaMeta`, when it has one,
+    /// so fit or fill is right before the first frame is decoded.
+    var knownAspect: CGFloat? = nil
 
     func makeUIView(context: Context) -> PlayerUIView {
         let v = PlayerUIView()
@@ -707,7 +739,7 @@ struct ReelPlayer: UIViewRepresentable {
         view.onLoadingChange = onLoadingChange
         view.onErrorChange = onErrorChange
         view.onProgress = onProgress
-        view.configure(urlString: url)
+        view.configure(urlString: url, knownAspect: knownAspect)
         view.setActive(isActive)
         if isUpNext { view.prepare() }
         view.player?.isMuted = muted
@@ -742,6 +774,11 @@ struct ReelPlayer: UIViewRepresentable {
         private var current: String?
         private var isActiveReel = false
         private var prepared = false
+        /// This clip has failed once and been given a fresh asset (`failed`).
+        private var retried = false
+        /// Bumped by every `attachItem`, so a failure reported for an item
+        /// that has since been replaced is ignored.
+        private var attachSerial = 0
         private var posterLoading = false
         private let posterView = UIImageView()
         private var statusObs: NSKeyValueObservation?
@@ -771,11 +808,12 @@ struct ReelPlayer: UIViewRepresentable {
 
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-        func configure(urlString: String) {
+        func configure(urlString: String, knownAspect: CGFloat? = nil) {
             guard current != urlString, URL(string: urlString) != nil else { return }
             detachItem()
             current = urlString
             prepared = false
+            retried = false
             posterLoading = false
             posterView.image = nil
             posterView.isHidden = false
@@ -788,8 +826,12 @@ struct ReelPlayer: UIViewRepresentable {
             // Fit is the default and the safe one: a horizontal clip must never
             // be cover-cropped into this 9:16 frame (that cut the subject's
             // forehead off). Only once the clip's own size says it is itself
-            // vertical do we switch to fill — see `applyGravity`.
-            playerLayer.videoGravity = .resizeAspect
+            // vertical do we switch to fill. The stored size says so up front
+            // (the still and the player then start in their final shape); a
+            // clip without one waits for `presentationSize` below.
+            let fill = knownAspect.map { MediaAspect.shouldFill(shape: MediaAspect.classify(aspect: $0), in: .vertical) } ?? false
+            playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+            posterView.contentMode = fill ? .scaleAspectFill : .scaleAspectFit
             if isActiveReel { attachItem() }
         }
 
@@ -807,7 +849,13 @@ struct ReelPlayer: UIViewRepresentable {
             prepared = true
             loadPoster(url)
             Task { @MainActor [weak self] in
-                let playable = await ReelAssets.prepare(url)
+                var playable = await ReelAssets.prepare(url)
+                // A no from a cached asset may be that asset's own stale
+                // failure (see `ReelAssets`): ask once more on a fresh one.
+                if !playable {
+                    ReelAssets.forget(url)
+                    playable = await ReelAssets.prepare(url)
+                }
                 guard let self, self.current == current else { return }
                 if !playable { self.onErrorChange(true) }
             }
@@ -834,7 +882,15 @@ struct ReelPlayer: UIViewRepresentable {
             loadPoster(url)
             seekTarget = nil
             isSeeking = false
+            attachSerial += 1
+            let serial = attachSerial
             let item = AVPlayerItem(asset: ReelAssets.asset(for: url))
+            // B8: "Captions on videos" — a track selection, nothing else.
+            // Autoplay deliberately isn't read here: Clips is a reel the
+            // person opened to watch, and it has no manual play control, so
+            // "Never" would leave a page of frozen frames with no way out
+            // (`docs/settings-ios.md`).
+            MediaPolicy.applyCaptions(to: item)
             onLoadingChange(true)
             onErrorChange(false)
             // `presentationSize` is .zero until the first frame is decoded, so
@@ -844,6 +900,9 @@ struct ReelPlayer: UIViewRepresentable {
                 // Classified out here, on whatever thread KVO fired on, so only
                 // a Bool crosses the hop — the AVPlayerItem itself is not
                 // Sendable and must not be captured into the main-queue block.
+                // Zero (no frame decoded yet) says nothing: keep what
+                // `configure` chose from the stored size.
+                guard MediaAspect.classify(size: item.presentationSize) != nil else { return }
                 let fill = Self.fills(item.presentationSize)
                 // KVO does not promise the main thread, so hop first and only
                 // then assert isolation — `playerLayer` is MainActor-isolated
@@ -869,7 +928,7 @@ struct ReelPlayer: UIViewRepresentable {
             }
             itemStatusObs = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 guard item.status == .failed else { return }
-                DispatchQueue.main.async { [weak self] in self?.onLoadingChange(false); self?.onErrorChange(true) }
+                DispatchQueue.main.async { [weak self] in self?.failed(serial) }
             }
             timeObs = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
@@ -886,9 +945,28 @@ struct ReelPlayer: UIViewRepresentable {
             ) { [weak player] _ in player?.seek(to: .zero); player?.play() })
             noteTokens.append(NotificationCenter.default.addObserver(
                 forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
-            ) { [weak self] _ in MainActor.assumeIsolated { self?.onLoadingChange(false); self?.onErrorChange(true) } })
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.failed(serial) } })
             quickStart = QuickStart(player: player, item: item)
             player.replaceCurrentItem(with: item)
+        }
+
+        /// The clip on screen failed. The first failure is retried on a fresh
+        /// asset before the reel is given up (`skip`): a cached asset can fail
+        /// at once for reasons that aren't the file's — its signed media link
+        /// has expired, or a passing network or decoder error stuck to it —
+        /// and skipping on that ran the pager through several playable clips
+        /// in a row as it opened, before one played.
+        private func failed(_ serial: Int) {
+            guard serial == attachSerial else { return }
+            guard !retried, isActiveReel, let current, let url = URL(string: current) else {
+                onLoadingChange(false)
+                onErrorChange(true)
+                return
+            }
+            retried = true
+            ReelAssets.forget(url)
+            detachItem()
+            attachItem()
         }
 
         /// Off screen: the item goes, and with it its download.
@@ -946,18 +1024,35 @@ struct ReelPlayer: UIViewRepresentable {
 /// The Clips player's assets, one per clip URL, the last few kept: the reel
 /// up next reads its header into the same asset the player then plays, so
 /// starting it costs no second round of header reads.
+///
+/// An asset is kept for `maxAge` only. A clip URL redirects to a signed S3
+/// link that expires after an hour, and an asset keeps the link it was
+/// redirected to — reused later in the app's life (Clips opened again), it
+/// fails at once although the clip is fine, and the player skipped it.
 @MainActor
 enum ReelAssets {
-    private static var assets: [URL: AVURLAsset] = [:]
+    private static var assets: [URL: (asset: AVURLAsset, made: Date)] = [:]
     private static var order: [URL] = []
+    private static let maxAge: TimeInterval = 10 * 60
+    /// Reels read ahead of the current one (`VideosView.warmAhead`). The
+    /// cache keeps 6 assets, so the current reel, these and the ones just
+    /// left all fit.
+    static let ahead = 3
 
     static func asset(for url: URL) -> AVURLAsset {
-        if let hit = assets[url] { return hit }
+        if let hit = assets[url], Date().timeIntervalSince(hit.made) < maxAge { return hit.asset }
+        forget(url)
         let asset = AVURLAsset(url: url)
-        assets[url] = asset
+        assets[url] = (asset, Date())
         order.append(url)
         if order.count > 6 { assets[order.removeFirst()] = nil }
         return asset
+    }
+
+    /// Drops a clip's asset, so the next use starts on a fresh one.
+    static func forget(_ url: URL) {
+        assets[url] = nil
+        order.removeAll { $0 == url }
     }
 
     /// Whether the clip can play at all, read from its header only (a gone

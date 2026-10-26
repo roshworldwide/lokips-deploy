@@ -25,6 +25,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
     }
 
+    /// iOS woke the app because background uploads finished (B2). The
+    /// completion handler is called once `MessageUploadSession` says it has
+    /// delivered everything.
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == MessageUploadSession.backgroundIdentifier else {
+            completionHandler()
+            return
+        }
+        MessageUploadSession.backgroundCompletionHandler = .init(completionHandler)
+        // Touching the session is what makes URLSession reconnect to it and
+        // start delivering the finished tasks.
+        _ = MessageUploadSession.background
+    }
+
     func application(
         _ application: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error

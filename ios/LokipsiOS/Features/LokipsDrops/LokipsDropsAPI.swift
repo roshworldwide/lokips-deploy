@@ -16,11 +16,44 @@ protocol DropsServing: Sendable {
     func loadFeed() async throws -> DropsFeed
     func createEvent(name: String, coverJPEG: Data, location: String, hours: Int) async throws -> DropEvent
     func deleteEvent(id: String) async throws
-    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int) async throws -> [DropSegment]
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int, meta: DropPostMeta?) async throws -> [DropSegment]
     func deleteDrop(id: String, eventId: String?) async throws
     func sendReply(segmentId: String, text: String) async throws
     func setLiked(segmentId: String, liked: Bool) async throws
     func markSeen(ringId: String) async throws
+
+    // Mentions, reshares and opening one drop on its own. Each has a default
+    // that answers "nothing", so a server without these routes behaves as a
+    // server with no mentions rather than failing.
+    func loadPerson(userId: String) async throws -> DropPerson?
+    func loadDrop(id: String) async throws -> DropLookup?
+    /// Reports the drop this segment belongs to (C2). Throws
+    /// `DropReportError`. Follow and unfollow are **not** here: the viewer
+    /// calls the app's own `FollowService`, as the profile does.
+    func reportDrop(segmentId: String, reason: DropReportReason, details: String?,
+                    eventId: String?, clientReportId: UUID) async throws -> DropReportResult
+    func suggestedMentions() async throws -> [MentionCandidate]
+    func searchMentions(query: String) async throws -> [MentionCandidate]
+    /// Who saw this drop and who liked it — **own drops only**, which the
+    /// server enforces. Empty from a backend that doesn't have the route.
+    func viewers(segmentId: String) async throws -> [DropViewer]
+}
+
+extension DropsServing {
+    /// The call every existing caller already makes.
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int) async throws -> [DropSegment] {
+        try await postDrop(fileURL: fileURL, kind: kind, eventId: eventId, seconds: seconds, meta: nil)
+    }
+
+    func loadPerson(userId: String) async throws -> DropPerson? { nil }
+    func loadDrop(id: String) async throws -> DropLookup? { nil }
+    func reportDrop(segmentId: String, reason: DropReportReason, details: String?,
+                    eventId: String?, clientReportId: UUID) async throws -> DropReportResult {
+        throw DropReportError.server
+    }
+    func suggestedMentions() async throws -> [MentionCandidate] { [] }
+    func searchMentions(query: String) async throws -> [MentionCandidate] { [] }
+    func viewers(segmentId: String) async throws -> [DropViewer] { [] }
 }
 
 struct LokipsDropsAPI: DropsServing {
@@ -62,9 +95,17 @@ struct LokipsDropsAPI: DropsServing {
     /// `duration`: the server keeps it as the photo's window (0–seconds). A
     /// server from before 2026-10-23 keeps 0–0, which `segment` plays for the
     /// first length.
-    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int) async throws -> [DropSegment] {
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int,
+                  meta: DropPostMeta? = nil) async throws -> [DropSegment] {
         var fields: [(String, String)] = []
         if let eventId, !eventId.isEmpty { fields.append(("eventId", eventId)) }
+        // One more text field before the file, which is the order the server
+        // reads them in. A server that doesn't know `meta` ignores it.
+        if let meta, !meta.isEmpty,
+           let json = try? JSONEncoder().encode(meta),
+           let text = String(data: json, encoding: .utf8) {
+            fields.append(("meta", text))
+        }
         var file = fileURL
         var cleanup: URL?
         let filename: String
@@ -120,9 +161,147 @@ struct LokipsDropsAPI: DropsServing {
         _ = try await raw(path: "/drops/seen", method: "POST", body: try JSONEncoder().encode(["ring": ringId]))
     }
 
+    /// One person's live drops, for the profile ring's "View drop" and for
+    /// opening a drop the viewer couldn't otherwise reach.
+    func loadPerson(userId: String) async throws -> DropPerson? {
+        guard let wire: PersonWire.Envelope = try? await send(path: "/drops/people/\(userId)") else { return nil }
+        return person(wire.person)
+    }
+
+    /// One drop, with whether the viewer may still see or reshare it.
+    func loadDrop(id: String) async throws -> DropLookup? {
+        guard let wire: DropLookupWire = try? await send(path: "/drops/\(id)") else { return nil }
+        guard let segment = segment(wire.drop) else { return nil }
+        return DropLookup(
+            segment: segment,
+            person: wire.person.map(person),
+            event: wire.event.map(event),
+            available: wire.available ?? true,
+            canReshare: wire.canReshare ?? false
+        )
+    }
+
+    func suggestedMentions() async throws -> [MentionCandidate] {
+        let wire: MentionsWire = try await send(path: "/drops/mention-suggestions")
+        return wire.people
+    }
+
+    func searchMentions(query: String) async throws -> [MentionCandidate] {
+        let escaped = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let wire: MentionsWire = try await send(path: "/drops/mention-suggestions?q=\(escaped)")
+        return wire.people
+    }
+
+    /// `POST /drops/{segmentId}/reports` (C2). The same `clientReportId` on
+    /// a retry gets the first answer back, so a report never counts twice.
+    func reportDrop(segmentId: String, reason: DropReportReason, details: String?,
+                    eventId: String?, clientReportId: UUID) async throws -> DropReportResult {
+        struct Body: Encodable {
+            let clientReportId: String
+            let reason: String
+            let details: String?
+            let eventId: String?
+            let reasonsVersion: Int
+        }
+        let body = try JSONEncoder().encode(Body(
+            clientReportId: clientReportId.uuidString,
+            reason: reason.rawValue,
+            details: details,
+            eventId: eventId,
+            reasonsVersion: DropReportRules.reasonsVersion
+        ))
+        // Its own request rather than `raw`: that helper throws one generic
+        // error for every failure, and this call has to tell 429 from 404
+        // from everything else (A4.3).
+        var request = URLRequest(url: baseURL.appending(path: "/drops/\(segmentId)/reports"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token = await token() {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        request.httpBody = body
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let wire = try? JSONDecoder().decode(ReportWire.self, from: data)
+            switch status {
+            case 200, 201:
+                return DropReportResult(alreadyReported: wire?.alreadyReported ?? false,
+                                        hiddenSegmentIds: wire?.hiddenSegmentIds ?? [])
+            case 404:
+                throw DropReportError.notFound(hiddenSegmentIds: wire?.hiddenSegmentIds ?? [])
+            case 429:
+                throw DropReportError.rateLimited
+            default:
+                throw DropReportError.server
+            }
+        } catch let error as DropReportError {
+            throw error
+        } catch let error as URLError {
+            switch error.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotConnectToHost:
+                throw DropReportError.offline
+            default:
+                throw DropReportError.server
+            }
+        } catch {
+            throw DropReportError.server
+        }
+    }
+
+    struct ReportWire: Decodable {
+        var alreadyReported: Bool?
+        var hiddenSegmentIds: [String]?
+    }
+
     /// The handle of someone whose drops have loaded, for opening their
     /// Lokips profile ("by @handle" passes only the user id).
     static func handle(forUserId id: String) -> String? { DropsHandles.handle(id) }
+
+    /// `GET /drops/:id/viewers`. One list for both sections of the activity
+    /// sheet: a liker is a viewer with `liked` set, so the two counts come
+    /// from the same rows and cannot disagree.
+    func viewers(segmentId: String) async throws -> [DropViewer] {
+        let wire: ViewersWire = try await send(path: "/drops/\(segmentId)/viewers")
+        return wire.viewers.map {
+            DropViewer(id: $0.id,
+                       name: $0.name.isEmpty ? $0.handle : $0.name,
+                       handle: $0.handle,
+                       avatarURL: $0.avatar.flatMap(URL.init(string:)),
+                       liked: $0.liked ?? false,
+                       viewedAt: Date(timeIntervalSince1970: ($0.viewedAt ?? 0) / 1000))
+        }
+    }
+
+    private struct ViewersWire: Decodable {
+        struct Row: Decodable {
+            let id: String
+            let name: String
+            let handle: String
+            let avatar: String?
+            let liked: Bool?
+            let viewedAt: Double?
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try c.decode(String.self, forKey: .id)
+                name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+                handle = try c.decodeIfPresent(String.self, forKey: .handle) ?? ""
+                avatar = try? c.decodeIfPresent(String.self, forKey: .avatar)
+                liked = try? c.decodeIfPresent(Bool.self, forKey: .liked)
+                viewedAt = try? c.decodeIfPresent(Double.self, forKey: .viewedAt)
+            }
+            enum CodingKeys: String, CodingKey { case id, name, handle, avatar, liked, viewedAt }
+        }
+        let viewers: [Row]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            viewers = try c.decodeIfPresent([Row].self, forKey: .viewers) ?? []
+        }
+        enum CodingKeys: String, CodingKey { case viewers }
+    }
 
     // MARK: Requests
 
@@ -213,17 +392,50 @@ struct LokipsDropsAPI: DropsServing {
         var end = d.endSec ?? 0
         // A photo the server keeps as 0–0 plays for the first length, not 1 second.
         if kind == .photo, end <= start { end = start + Double(DropRules.photoSeconds[0]) }
+        // Pulled out one at a time: all of it inline was more than the type
+        // checker would take in one expression.
+        let verified = d.authorIsVerified ?? false
+        let plan = SubscriptionTier(raw: d.authorPlan)
+        let mentions = (d.mentions ?? []).map { mention($0) }
+        let reshared = d.reshare.map { reshare($0) }
+        let poster = absoluteURL(d.posterUrl)
         return DropSegment(
             id: d.id, kind: kind, mediaURL: url, start: start, end: end,
             postedAt: Date(timeIntervalSince1970: d.postedAt / 1000),
             authorId: d.authorId, authorName: d.authorName, authorHandle: d.authorHandle,
-            eventId: d.eventId, isMine: d.isMine
+            eventId: d.eventId, isMine: d.isMine,
+            authorIsVerified: verified, authorPlan: plan,
+            mentions: mentions, reshare: reshared,
+            color: d.color, posterURL: poster
         )
+    }
+
+    /// Avatar URLs come back relative to the API's origin, like every other
+    /// media URL here, so they go through `absoluteURL` rather than straight
+    /// into `URL(string:)`.
+    func mention(_ m: MentionWire) -> DropMention {
+        DropMention(userId: m.userId, handle: m.handle ?? "", name: m.name,
+                    avatarURL: absoluteURL(m.avatarUrl),
+                    isVerified: m.isVerified ?? false,
+                    plan: m.plan.map(SubscriptionTier.init(raw:)) ?? .free,
+                    x: m.x ?? 0.5, y: m.y ?? 0.5, scale: m.scale ?? 1, rotation: m.rotation ?? 0)
+    }
+
+    func reshare(_ r: ReshareWire) -> DropReshare {
+        DropReshare(dropId: r.dropId, authorId: r.authorId ?? "", handle: r.handle ?? "",
+                    name: r.name, avatarURL: absoluteURL(r.avatarUrl),
+                    isVerified: r.isVerified ?? false,
+                    plan: r.plan.map(SubscriptionTier.init(raw:)) ?? .free,
+                    rect: NormalizedRect(x: r.rect?.x ?? 0.11, y: r.rect?.y ?? 0.11,
+                                         w: r.rect?.w ?? 0.78, h: r.rect?.h ?? 0.78),
+                    rotation: r.rotation ?? 0)
     }
 
     func person(_ p: PersonWire) -> DropPerson {
         DropPerson(id: p.id, name: p.name, handle: p.handle, avatarURL: absoluteURL(p.avatar),
-                   segments: p.segments.compactMap(segment), unseen: p.unseen)
+                   segments: p.segments.compactMap(segment), unseen: p.unseen,
+                   isVerified: p.isVerified ?? false,
+                   plan: p.plan.map(SubscriptionTier.init(raw:)) ?? .free)
     }
 
     func event(_ e: EventWire) -> DropEvent {
@@ -244,7 +456,52 @@ struct LokipsDropsAPI: DropsServing {
         var authorHandle: String
         var eventId: String?
         var isMine: Bool
+        var authorIsVerified: Bool?
+        var authorPlan: String?
+        // All optional: a server that has never heard of mentions sends none
+        // of them and the drop decodes as it always did.
+        var mentions: [MentionWire]?
+        var reshare: ReshareWire?
+        var color: String?
+        var posterUrl: String?
     }
+
+    struct MentionWire: Decodable {
+        var userId: String
+        var handle: String?
+        var name: String?
+        var avatarUrl: String?
+        var isVerified: Bool?
+        var plan: String?
+        var x: Double?
+        var y: Double?
+        var scale: Double?
+        var rotation: Double?
+    }
+
+    struct ReshareWire: Decodable {
+        var dropId: String
+        var authorId: String?
+        var handle: String?
+        var name: String?
+        var avatarUrl: String?
+        var isVerified: Bool?
+        var plan: String?
+        var rect: RectWire?
+        var rotation: Double?
+
+        struct RectWire: Decodable { var x, y, w, h: Double }
+    }
+
+    struct DropLookupWire: Decodable {
+        var drop: DropWire
+        var person: PersonWire?
+        var event: EventWire?
+        var available: Bool?
+        var canReshare: Bool?
+    }
+
+    struct MentionsWire: Decodable { var people: [MentionCandidate] }
 
     struct PersonWire: Decodable {
         var id: String
@@ -253,6 +510,9 @@ struct LokipsDropsAPI: DropsServing {
         var avatar: String?
         var segments: [DropWire]
         var unseen: Bool
+        var isVerified: Bool?
+        var plan: String?
+        struct Envelope: Decodable { var person: PersonWire }
     }
 
     struct EventWire: Decodable {

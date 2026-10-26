@@ -439,6 +439,15 @@ struct EditProfileView: View {
 
     private func save() async {
         errorMessage = nil
+        // C2: a display name may not carry a tick-like symbol, because a
+        // typed one would pass for the verified seal. The server refuses it
+        // too, with this exact wording — this only saves the round trip.
+        let typedName = strip(isCompany ? companyName : name)
+            .trimmingCharacters(in: .whitespaces)
+        if let refusal = DisplayNameRules.refusal(for: typedName) {
+            errorMessage = refusal
+            return
+        }
         isSubmitting = true
         defer { isSubmitting = false }
 
@@ -479,6 +488,8 @@ struct EditProfileView: View {
 
         await authStore.updateProfile(payload)
         if let err = authStore.lastError {
+            // A 422 from the name rule arrives with its own `message`, which
+            // `errorDescription` surfaces unchanged.
             errorMessage = err.errorDescription
         } else {
             ToastCenter.shared.show("Profile updated", systemImage: "checkmark.circle.fill", tint: .green)

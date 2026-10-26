@@ -37,6 +37,8 @@ struct MainTabView: View {
 
     enum Tab: Hashable { case social, search, messages, activity, profile }
 
+    @Environment(\.dropsSession) private var dropsSession
+
     var body: some View {
         ZStack(alignment: .leading) {
             ZStack {
@@ -47,8 +49,7 @@ struct MainTabView: View {
                     // like the drawer: the feed's bar and compose button are
                     // still under it.
                     DropsFeature(
-                        api: LokipsDropsAPI(baseURL: BuildConfig.apiBaseURL, token: { await TokenStore.shared.read() }),
-                        meId: me,
+                        store: dropsSession.store(for: me),
                         onOpenProfile: openProfileFromDrops
                     )
                     .id(dropsReload)
@@ -134,7 +135,11 @@ struct MainTabView: View {
             .tabItem { Label("Social", systemImage: "house.fill") }
             .tag(Tab.social)
 
-            SearchView()
+            SearchView(
+                openHome: goHome,
+                openDrops: showDrops,
+                openMessages: { selection = .messages }
+            )
                 .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
@@ -254,6 +259,23 @@ struct MainTabView: View {
             homePath.append(route)
         case .comingSoon(let name):
             ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")
+        case .developerConsult:
+            // The drawer closes first and the sheet follows it, rather than
+            // sliding up through a menu that is still on screen.
+            Task {
+                await Analytics.shared.track(.developerConsultOpened, [
+                    "source": .string("side_menu"),
+                ])
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(0.2))
+                InAppBrowser.present(
+                    AppLinks.developerConsult,
+                    tint: AppLinks.developerConsultTint,
+                    closeButton: true,
+                    openExternallyIfUnavailable: true
+                )
+            }
         }
     }
 

@@ -74,7 +74,8 @@ struct PostCardView: View {
                     media: post.media,
                     isVideo: isVideo,
                     onVideoTap: isVideo ? { onOpenVideo?(post) } : nil,
-                    inlinePlayer: isVideo ? inlinePlayer : nil
+                    inlinePlayer: isVideo ? inlinePlayer : nil,
+                    mediaMeta: post.mediaMeta
                 )
                 .padding(.top, 12)
             }
@@ -164,14 +165,12 @@ struct PostCardView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Button { onOpenProfile(post.authorHandle) } label: {
-                        Text(post.authorName)
-                            .font(LokipsFont.sans(15, .bold))
-                            .foregroundStyle(.lokipsInk)
-                            .lineLimit(1)
+                        NameWithBadges(text: post.authorName,
+                                       isVerified: post.authorIsVerified,
+                                       plan: post.authorSubscriptionTier,
+                                       nameFont: .lokips(15, .bold))
                     }
                     .buttonStyle(.plain)
-
-                    SubscriptionBadge(tier: post.authorSubscriptionTier, size: 15)
 
                     Text("@\(post.authorHandle)")
                         .font(LokipsFont.sans(14))

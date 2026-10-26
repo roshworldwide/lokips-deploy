@@ -33,6 +33,7 @@ final class LowerNavBarTests: XCTestCase {
         let variants: [(String, LowerNavBar.Page, ColorScheme, Int)] = [
             ("light", .home, .light, 0), ("dark", .home, .dark, 0),
             ("badge", .home, .light, 3), ("inbox", .messages, .light, 0), ("drops", .drops, .light, 0),
+            ("search", .search, .light, 0),
         ]
         for (name, page, scheme, unread) in variants {
             let bar = LowerNavBar(page: page, unreadMessages: unread, openHome: {}, openClips: {},

@@ -20,6 +20,10 @@ struct LoginView: View {
     @State private var showSignup: Bool = false
     @State private var showSocialMessage = false
     @State private var socialProvider = ""
+    /// B9: the two-step code step, and the passkey button.
+    @State private var twoStepCode = ""
+    @State private var usingBackupCode = false
+    @State private var passkeysOffered = false
 
     var body: some View {
         ScrollView {
@@ -32,10 +36,17 @@ struct LoginView: View {
                     .foregroundStyle(.lokipsInk)
                     .padding(.bottom, 8)
 
-                if step == 1 { step1 } else { step2 }
+                if authStore.twoStepChallengeId != nil {
+                    twoStepStep
+                } else if step == 1 {
+                    step1
+                } else {
+                    step2
+                }
             }
             .padding(24)
         }
+        .task { await offerPasskeysIfSupported() }
         .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -65,6 +76,15 @@ struct LoginView: View {
             socialButton("Sign in with Google") {
                 Image("GoogleG").resizable().scaledToFit().frame(width: 20, height: 20)
             }
+            if passkeysOffered {
+                Button { Task { await loginWithPasskey() } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "faceid")
+                        Text("Log in with a passkey")
+                    }
+                }
+                .buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))
+            }
             socialButton("Sign in with Apple") {
                 Image(systemName: "apple.logo").font(.system(size: 18)).foregroundStyle(.lokipsInk)
             }
@@ -90,6 +110,44 @@ struct LoginView: View {
                 .buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))
 
             signupFooter
+        }
+    }
+
+    /// A6.5's code step. It replaces the password step while the server is
+    /// holding this login for a code; nothing else about logging in changes.
+    private var twoStepStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(usingBackupCode
+                 ? "Enter one of your backup codes."
+                 : "Enter the 6-digit code from your authenticator app.")
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(.lokipsMuted)
+
+            LokipsFloatingField(label: usingBackupCode ? "Backup code" : "Code", text: $twoStepCode)
+                .textContentType(usingBackupCode ? .none : .oneTimeCode)
+                .keyboardType(usingBackupCode ? .asciiCapable : .numberPad)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: twoStepCode) { _, _ in serverError = nil }
+
+            errorText
+
+            Button { Task { await submitTwoStep() } } label: {
+                HStack(spacing: 8) {
+                    if isLoading { ProgressView().tint(.white) }
+                    Text("Log in")
+                }
+            }
+            .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: !twoStepCode.isEmpty))
+            .disabled(twoStepCode.isEmpty || isLoading)
+            .padding(.top, 8)
+
+            Button(usingBackupCode ? "Use your authenticator app" : "Use a backup code") {
+                usingBackupCode.toggle()
+                twoStepCode = ""
+                serverError = nil
+            }
+            .buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))
         }
     }
 
@@ -201,6 +259,55 @@ struct LoginView: View {
         step = 2
     }
 
+    /// A6.5's wording, from what the server answered.
+    private func submitTwoStep() async {
+        serverError = nil
+        isLoading = true
+        let priorId = authStore.user?.id
+        await authStore.completeTwoStep(code: usingBackupCode ? nil : twoStepCode,
+                                        backupCode: usingBackupCode ? twoStepCode : nil)
+        isLoading = false
+        if let newUser = authStore.user, newUser.id != priorId {
+            dismiss()
+            return
+        }
+        twoStepCode = ""
+        switch authStore.lastError {
+        case .rateLimited:
+            serverError = "Too many wrong codes. Try again in an hour."
+        case .invalidCredentials:
+            serverError = "That code didn't work."
+        case .notFound, .conflict:
+            // The challenge is over: five wrong codes end it (C4.2).
+            serverError = "Too many attempts. Log in again."
+            authStore.cancelTwoStep()
+        default:
+            serverError = authStore.lastError?.errorDescription ?? "That code didn't work."
+        }
+    }
+
+    /// C4.4. The row only appears when the server says passkeys are on, so
+    /// a build ahead of the backend shows nothing.
+    private func offerPasskeysIfSupported() async {
+        passkeysOffered = (try? await authService.authConfig().passkeys) == true
+    }
+
+    private func loginWithPasskey() async {
+        serverError = nil
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let options = try await authService.passkeyLoginOptions()
+            guard let challenge = Data(base64URL: options.challenge),
+                  let credential = try await PasskeyAuthority.shared.assert(challenge: challenge) else { return }
+            let response = try await authService.passkeyLogin(PasskeyCredentialBody(json: credential))
+            await authStore.adopt(response)
+            dismiss()
+        } catch {
+            serverError = "Couldn't log in with a passkey."
+        }
+    }
+
     private func login() async {
         guard !password.isEmpty else { localError = "Please enter your password"; return }
         localError = nil
@@ -211,6 +318,11 @@ struct LoginView: View {
         isLoading = false
         if let newUser = authStore.user, newUser.id != priorId {
             dismiss()
+        } else if authStore.twoStepChallengeId != nil {
+            // Held for a code (B9): the code step takes over, and this is
+            // not an error.
+            twoStepCode = ""
+            usingBackupCode = false
         } else {
             serverError = authStore.lastError?.errorDescription ?? "Sign-in failed"
         }

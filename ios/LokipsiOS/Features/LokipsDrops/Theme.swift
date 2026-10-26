@@ -66,12 +66,26 @@ struct DropThumb: View {
 
 struct RingLabel: View {
     var text: String
+    /// A4: under the circles the seal shows and the plan badge doesn't —
+    /// the label is only as wide as the ring, and two badges would leave no
+    /// room for the name.
+    var isVerified = false
+
     var body: some View {
-        Text(text)
-            .font(DropTheme.label)
-            .foregroundStyle(DropTheme.ink)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .frame(width: DropTheme.ring)
+        if isVerified {
+            NameWithBadges(text: text,
+                           isVerified: true,
+                           nameFont: .system(11, .medium),
+                           color: DropTheme.ink,
+                           showPlan: false)
+                .frame(width: DropTheme.ring)
+        } else {
+            Text(text)
+                .font(DropTheme.label)
+                .foregroundStyle(DropTheme.ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(width: DropTheme.ring)
+        }
     }
 }

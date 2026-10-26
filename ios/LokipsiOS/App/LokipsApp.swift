@@ -10,6 +10,9 @@ struct LokipsApp: App {
     @State private var inboxStore = InboxStore()
     @State private var pushTokenStore = PushTokenStore()
     @State private var subscriptionStore = SubscriptionStore()
+    /// One Drops store for the signed-in account, so the Drops tab, Messages
+    /// and Profile all read the same drops and the same seen state (B2).
+    @State private var dropsSession = DropsSession()
 
     @State private var activeUserId: String?
 
@@ -24,6 +27,7 @@ struct LokipsApp: App {
                 .environment(\.inboxStore, inboxStore)
                 .environment(\.pushTokenStore, pushTokenStore)
                 .environment(\.subscriptionStore, subscriptionStore)
+                .environment(\.dropsSession, dropsSession)
                 .task {
                     // Listening before the first "open this video" is posted: a
                     // `shared` first touched by VideosView missed that one.
@@ -78,6 +82,11 @@ struct LokipsApp: App {
                 resetAccountScopedState()
             }
             activeUserId = user.id
+            dropsSession.use(userId: user.id)
+            // Only when the new Settings screen is on: touching the store
+            // parses the settings schema, and a build with the flag off
+            // should never pay for that.
+            if SettingsFeatureFlags.isOn { SettingsStore.shared.use(accountId: user.id) }
             await Analytics.shared.identify(
                 userId: user.id,
                 accountType: user.type.rawValue,
@@ -92,6 +101,11 @@ struct LokipsApp: App {
             await pushTokenStore.resyncIfPossible()
         case .signedOut:
             activeUserId = nil
+            dropsSession.use(userId: nil)
+            // The settings cache holds preferences only, but it is per
+            // account and goes with the account (B3).
+            SettingsCache.removeAll()
+            if SettingsFeatureFlags.isOn { SettingsStore.shared.use(accountId: "") }
             await Analytics.shared.endSession()
             await Analytics.shared.identify(userId: nil, accountType: nil, plan: nil, isInternal: false)
             await pushTokenStore.handleSignOut()

@@ -82,7 +82,12 @@ struct InboxView: View {
                         }
                     }
                 }
-                .task { await inboxStore.refresh() }
+                .task {
+                    await inboxStore.refresh()
+                    // The top chats' messages and media start loading now, so
+                    // a chat opens on them (ThreadPrefetch).
+                    ThreadPrefetch.warm(inboxStore.conversations.map(\.id), viewerId: authStore.user?.id ?? "")
+                }
                 .refreshable { await inboxStore.refresh() }
                 .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { note in
                     guard
@@ -140,11 +145,22 @@ struct InboxView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(other?.name ?? "Unknown")
-                        .font(.system(size: 15, weight: conv.unreadCount > 0 ? .bold : .semibold))
-                        .lineLimit(1)
-                    if let tier = other?.subscriptionTier {
-                        SubscriptionBadge(tier: tier, size: 13)
+                    NameWithBadges(
+                        text: other?.name ?? "Unknown",
+                        isVerified: other?.verified ?? false,
+                        plan: other?.plan ?? .free,
+                        nameFont: .system(15, conv.unreadCount > 0 ? .bold : .semibold)
+                    )
+                    // A message request waiting for the viewer's answer (A3).
+                    if conv.incomingRequest == true {
+                        Text(MessagesCopy.requestLabel)
+                            .font(LokipsFont.sans(11, .semibold))
+                            .foregroundStyle(.lokipsBlue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.lokipsBlue.opacity(0.12))
+                            .clipShape(Capsule())
+                            .accessibilityIdentifier("inbox-request-tag")
                     }
                     Spacer()
                     if let when = conv.lastMessage?.createdAt ?? conv.lastMessageAt {

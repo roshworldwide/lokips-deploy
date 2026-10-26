@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 #if canImport(UIKit)
 import PhotosUI
@@ -182,13 +183,9 @@ struct PostDetailView: View {
                 .buttonStyle(.plain)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4) {
-                        Text(p.authorName)
-                            .font(LokipsFont.sans(18, .bold))
-                            .foregroundStyle(.lokipsInk)
-                            .lineLimit(1)
-                        SubscriptionBadge(tier: p.authorSubscriptionTier, size: 16)
-                    }
+                    NameWithBadges(text: p.authorName, isVerified: p.authorIsVerified,
+                                   plan: p.authorSubscriptionTier,
+                                   nameFont: .lokips(18, .bold))
                     Text("@\(p.authorHandle)")
                         .font(LokipsFont.sans(14))
                         .foregroundStyle(.lokipsMuted)
@@ -217,7 +214,8 @@ struct PostDetailView: View {
                         )
                         path.append(MoreRoute.videos)
                     } : nil,
-                    inlinePlayer: isVideo ? heroVideoController : nil
+                    inlinePlayer: isVideo ? heroVideoController : nil,
+                    mediaMeta: p.mediaMeta
                 )
             }
 
@@ -330,11 +328,10 @@ struct PostDetailView: View {
             UserAvatar(name: segment.authorName, imageURL: segment.authorAvatar, size: 40)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(segment.authorName)
-                        .font(LokipsFont.sans(15, .semibold))
-                        .foregroundStyle(.lokipsInk)
-                        .lineLimit(1)
-                    SubscriptionBadge(tier: segment.authorSubscriptionTier, size: 14)
+                    NameWithBadges(text: segment.authorName,
+                                   isVerified: segment.authorIsVerified,
+                                   plan: segment.authorSubscriptionTier,
+                                   nameFont: .lokips(15, .semibold))
                     Text("@\(segment.authorHandle)")
                         .font(LokipsFont.sans(14))
                         .foregroundStyle(.lokipsMuted)
@@ -356,7 +353,8 @@ struct PostDetailView: View {
                     fontSize: 16
                 )
                 if !segment.media.isEmpty {
-                    PostMediaGallery(media: segment.media, isVideo: segment.isVideoPost)
+                    PostMediaGallery(media: segment.media, isVideo: segment.isVideoPost,
+                                     mediaMeta: segment.mediaMeta)
                         .padding(.horizontal, -16)
                 }
             }
@@ -831,16 +829,11 @@ private struct ReplyHeroView: View {
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 4) {
-                        Text(reply.authorName)
-                            .font(LokipsFont.sans(16, .bold))
-                            .foregroundStyle(.lokipsInk)
-                            .lineLimit(1)
-                            .onTapGesture { onOpenProfile(reply.authorHandle) }
-                        if let tier = reply.authorSubscriptionTier {
-                            SubscriptionBadge(tier: tier, size: 14)
-                        }
-                    }
+                    NameWithBadges(text: reply.authorName,
+                                   isVerified: reply.authorIsVerified,
+                                   plan: reply.authorSubscriptionTier ?? .free,
+                                   nameFont: .lokips(16, .bold))
+                    .onTapGesture { onOpenProfile(reply.authorHandle) }
                     Text("@\(reply.authorHandle)")
                         .font(LokipsFont.sans(14))
                         .foregroundStyle(.lokipsMuted)
@@ -1005,13 +998,10 @@ private struct ReplyRowView: View {
 
     private var headerLine: some View {
         HStack(spacing: 4) {
-            Text(reply.authorName)
-                .font(LokipsFont.sans(14, .semibold))
-                .foregroundStyle(.lokipsInk)
-                .lineLimit(1)
-            if let tier = reply.authorSubscriptionTier {
-                SubscriptionBadge(tier: tier, size: 12)
-            }
+            NameWithBadges(text: reply.authorName,
+                           isVerified: reply.authorIsVerified,
+                           plan: reply.authorSubscriptionTier ?? .free,
+                           nameFont: .lokips(14, .semibold))
             if isAuthor {
                 Text("Author")
                     .font(LokipsFont.sans(10, .semibold))
@@ -1318,7 +1308,18 @@ struct ReplyAttachToolbar: View {
             return
         }
         do {
-            let resp = try await UploadService().upload(data: data, filename: "clip.mp4", mime: "video/mp4")
+            // Measured like the post composer's clips (2026-10-25): the
+            // backend can't read a container, so a clip's shape can only
+            // come from here, and a reply saved without one leaves its card
+            // to work the shape out by fetching the video — which is what
+            // was starving the clip actually playing on a busy screen.
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "mov"
+            let local = await MediaScratchFile.write(data, fileExtension: ext)
+            defer { MediaScratchFile.remove(local) }
+            let resp = try await UploadService().uploadVideo(
+                data: data, filename: "clip.mp4", mime: "video/mp4",
+                asset: local.map { AVURLAsset(url: $0) }
+            )
             draft.videoURL = resp.url
         } catch let err as APIError {
             draft.error = err.errorDescription ?? "Video upload failed."

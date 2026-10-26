@@ -52,11 +52,19 @@ final class NotificationStore {
         if unreadCount > 0 { unreadCount -= 1 }
     }
 
-    func markRead(_ id: String) async {
+    /// False when the server didn't store it, so the caller can try again.
+    /// A 404 means the notification is gone, which needs no retry.
+    @discardableResult
+    func markRead(_ id: String) async -> Bool {
         if unreadCount > 0 { unreadCount -= 1 }
-        do { try await service.markRead(id) }
-        catch {
+        do {
+            try await service.markRead(id)
+            return true
+        } catch APIError.notFound {
+            return true
+        } catch {
             unreadCount += 1
+            return false
         }
     }
 

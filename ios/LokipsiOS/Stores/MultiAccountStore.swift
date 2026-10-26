@@ -6,6 +6,14 @@ struct SavedAccount: Codable, Identifiable, Hashable, Sendable {
     let name: String
     let username: String
     let avatar: String?
+    /// The badges last seen for this account (A8). Optional so accounts
+    /// saved before this shipped still decode; they pick their badges up the
+    /// next time the account is used or the drawer refreshes them.
+    var isVerified: Bool?
+    var plan: SubscriptionTier?
+
+    var verified: Bool { isVerified ?? false }
+    var tier: SubscriptionTier { plan ?? .free }
 }
 
 enum MultiAccountStore {

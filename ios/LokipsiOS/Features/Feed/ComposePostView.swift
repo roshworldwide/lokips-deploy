@@ -2,6 +2,7 @@ import SwiftUI
 #if canImport(UIKit)
 import PhotosUI
 import UniformTypeIdentifiers
+import AVFoundation
 #endif
 
 let lokipsCommonEmojis = ["😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍"]
@@ -50,7 +51,7 @@ struct ComposePostView: View {
     private let uploadService = UploadService()
 
     private let charLimit: Int = 5000
-    private let maxVideoBytes = 50 * 1024 * 1024
+    private let maxVideoBytes = 200 * 1024 * 1024
 
     var body: some View {
         ScrollView {
@@ -361,6 +362,9 @@ struct ComposePostView: View {
                 .disabled(!canSubmit || isSubmitting)
             }
         }
+        // Opens ready to type: the cursor is in the post, not behind a tap
+        // on "What's going on?".
+        .onAppear { focusEditor() }
         .onChange(of: pickerItem) { _, newValue in
             Task { await loadPickedImage(newValue) }
         }
@@ -405,6 +409,20 @@ struct ComposePostView: View {
             Image(systemName: name).font(.system(size: 18)).foregroundStyle(.lokipsBlue)
         }
         .accessibilityLabel(label ?? name)
+    }
+
+    /// Puts the cursor in the post's text. Focus asked for while this sheet
+    /// is still sliding up — or while the photo picker over it is still
+    /// sliding away — doesn't reliably take, and asked for under the picker
+    /// it can leave the editor marked focused with no keyboard attached, so
+    /// typing and paste do nothing while the pick uploads. So it waits the
+    /// slide out first, and refocuses after every pick so the post stays
+    /// editable while its media uploads.
+    private func focusEditor() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            editorFocused = true
+        }
     }
 
     private func comingSoon(_ feature: String) {
@@ -459,7 +477,7 @@ struct ComposePostView: View {
            let img = UIImage(data: data) {
             attachedImage = img
             removeVideo()
-            if text.isEmpty { editorFocused = true }
+            focusEditor()
             await uploadImage(img)
         }
     }
@@ -471,7 +489,7 @@ struct ComposePostView: View {
         uploadedVideoURL = nil
         attachedImage = nil
         uploadedImageURL = nil
-        if text.isEmpty { editorFocused = true }
+        focusEditor()
         uploadingVideo = true
         defer { uploadingVideo = false }
         do {
@@ -486,10 +504,19 @@ struct ComposePostView: View {
                 return
             }
             let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "mov"
-            let poster = await posterFrame(for: data, fileExtension: ext)
+            let local = await MediaScratchFile.write(data, fileExtension: ext)
+            defer { MediaScratchFile.remove(local) }
+            var poster: UIImage?
+            if let local { poster = await PosterFrameCache.image(for: local) }
             guard hasAttachedVideo else { return }
             attachedVideoPoster = poster
-            let resp = try await uploadService.upload(data: data, filename: "clip.mp4", mime: "video/mp4")
+            // `uploadVideo` measures the clip (rotated to how it displays) so
+            // the post is saved with its shape: every card and the Clips
+            // player then take their final shape before the video loads.
+            let resp = try await uploadService.uploadVideo(
+                data: data, filename: "clip.mp4", mime: "video/mp4",
+                asset: local.map { AVURLAsset(url: $0) }
+            )
             guard hasAttachedVideo else { return }
             uploadedVideoURL = resp.url
         } catch let err as APIError {
@@ -506,18 +533,6 @@ struct ComposePostView: View {
         attachedVideoPoster = nil
         uploadedVideoURL = nil
         videoPickerItem = nil
-    }
-
-    private func posterFrame(for data: Data, fileExtension: String) async -> UIImage? {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("compose-\(UUID().uuidString).\(fileExtension)")
-        defer { try? FileManager.default.removeItem(at: url) }
-        do {
-            try data.write(to: url)
-        } catch {
-            return nil
-        }
-        return await PosterFrameCache.image(for: url)
     }
 
     private func uploadImage(_ image: UIImage) async {

@@ -9,6 +9,9 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     let authorHandle: String
     var authorAvatar: String?
     var authorSubscriptionTier: SubscriptionTier?
+    /// As on `Post`: not sent by the server yet, so no seal shows on a reply
+    /// header until it is (`docs/verified-badge-backend-todo.md`).
+    var authorIsVerified: Bool = false
 
     var content: String
     var mentionedUsers: [String]
@@ -30,6 +33,7 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, postId, parentReplyId, userId
         case authorName, authorHandle, authorAvatar, authorSubscriptionTier
+        case authorIsVerified
         case content, mentionedUsers, isHidden, hiddenBy
         case timestamp, createdAt
         case likes, reposts, repliesCount, saves
@@ -48,6 +52,7 @@ extension Reply {
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
         authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier)
+        authorIsVerified = (try? c.decodeIfPresent(Bool.self, forKey: .authorIsVerified)).flatMap { $0 } ?? false
         content = try c.decode(String.self, forKey: .content)
         mentionedUsers = try c.decodeIfPresent([String].self, forKey: .mentionedUsers) ?? []
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false

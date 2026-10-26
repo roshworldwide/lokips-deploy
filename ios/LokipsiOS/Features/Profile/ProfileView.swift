@@ -42,6 +42,12 @@ struct ProfileView: View {
     @State private var followEpoch = 0
     @State private var showAvatarViewer = false
 
+    // The drop ring on the header avatar (A3), behind `profile_drop_ring_v1`.
+    @Environment(\.dropsSession) private var dropsSession
+    @State private var ring: DropRingState = .none
+    @State private var ringSheetShown = false
+    @State private var ringViewerShown = false
+
     @State private var showEdit = false
     @State private var showCompose = false
     @State private var isVerifying = false
@@ -80,7 +86,14 @@ struct ProfileView: View {
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                // Lazy, as the Social feed is. A plain stack built every post
+                // at once — and each one's `.onAppear` fired, so the last
+                // post's load-more chained through the whole history — and
+                // every video card fetched its poster at the same time: a
+                // creator's profile queued dozens of clip downloads ahead of
+                // the one autoplaying, which sat on its spinner and never
+                // played (2026-10-24).
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if notFound {
                         EmptyStateView(
                             systemImage: "person.crop.circle.badge.questionmark",
@@ -192,6 +205,40 @@ struct ProfileView: View {
                     .onAppear { showAvatarViewer = false }
             }
         }
+        // A3: the ring's two choices.
+        .sheet(isPresented: $ringSheetShown) {
+            if let user = profileUser {
+                DropRingSheet(
+                    hasPhoto: avatarURL(of: user) != nil,
+                    onViewDrop: { openRingDrop(user) },
+                    onViewPhoto: {
+                        DropsTracking.photoViewed(isSelf: user.id == authStore.user?.id,
+                                                  userId: user.id)
+                        AvatarViewer.present($showAvatarViewer)
+                    }
+                )
+            }
+        }
+        .fullScreenCover(isPresented: $ringViewerShown) {
+            if let user = profileUser, let store = dropsSession.store {
+                ViewerView(
+                    store: store,
+                    route: user.id == store.meId ? .mine : .person(user.id),
+                    onOpenProfile: { _ in ringViewerShown = false },
+                    onDropIn: { _ in },
+                    singlePerson: true
+                )
+                // Watching them turns the ring silver (C5): the store is
+                // what knows, since it marked them seen.
+                .onDisappear { refreshRing(for: user) }
+            }
+        }
+        .onChange(of: profileUser?.id) { _, _ in
+            if let user = profileUser { refreshRing(for: user) }
+        }
+        .onChange(of: profileUser?.dropsRing) { _, _ in
+            if let user = profileUser { refreshRing(for: user) }
+        }
     }
 
     @ViewBuilder
@@ -252,18 +299,17 @@ struct ProfileView: View {
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text(user.name)
-                    .font(LokipsFont.sans(22, .bold))
-                    .foregroundStyle(.lokipsInk)
+                // A5: name, then the seal, then the crown — the profile used
+                // to show the crown first and search the tick first.
+                NameWithBadges(text: user.name, isVerified: user.isVerified,
+                               plan: user.subscriptionTier,
+                               nameFont: .lokips(22, .bold), userType: user.type)
                 if user.type == .company {
                     Text("Organization").font(LokipsFont.sans(10, .bold)).foregroundStyle(.lokipsMuted)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.lokipsHover).clipShape(Capsule())
                 }
-                SubscriptionBadge(tier: user.subscriptionTier, size: 40)
-                if user.isVerified {
-                    VerifiedBadge(userType: user.type, size: 18)
-                } else if isSelf {
+                if !user.isVerified, isSelf {
                     verifyPill
                 }
             }
@@ -326,16 +372,59 @@ struct ProfileView: View {
     /// the initial-letter fallback stays a plain picture.
     @ViewBuilder
     private func avatar(for user: User) -> some View {
-        let circle = UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
-            .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
-        if avatarURL(of: user) != nil {
-            Button { AvatarViewer.present($showAvatarViewer) } label: { circle }
+        // The outer frame stays 80 whether or not a ring shows: the ring and
+        // its gap come out of the photo, so the header never moves (A3).
+        let ringed = DropRingAvatar(ring: ring, diameter: 80) { inner in
+            UserAvatar(name: user.name, imageURL: user.avatar, size: inner)
+                .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
+        }
+        let hasPhoto = avatarURL(of: user) != nil
+
+        if ring.showsRing {
+            Button {
+                // Nothing to view on someone else's default avatar, so the
+                // drop opens straight away.
+                if hasPhoto { ringSheetShown = true } else { openRingDrop(user) }
+            } label: { ringed }
+                .buttonStyle(.plain)
+                .accessibilityLabel(ringAccessibilityLabel(for: user))
+                .accessibilityHint("Shows options")
+                .accessibilityIdentifier("profile-avatar")
+        } else if hasPhoto {
+            Button { AvatarViewer.present($showAvatarViewer) } label: { ringed }
                 .buttonStyle(.plain)
                 .accessibilityLabel("View profile photo")
                 .accessibilityIdentifier("profile-avatar")
         } else {
-            circle
+            ringed
         }
+    }
+
+    private func ringAccessibilityLabel(for user: User) -> String {
+        "\(user.name)'s profile picture. " + (ring == .unseen ? "Has a new drop." : "Has a drop.")
+    }
+
+    /// A3's "View drop": that person's drops only, closing back to the
+    /// profile. If nothing is live any more, the ring goes and nothing opens.
+    private func openRingDrop(_ user: User) {
+        guard let store = dropsSession.store else { return }
+        Task {
+            guard await store.ensurePerson(userId: user.id) else {
+                ring = .none
+                return
+            }
+            DropsTracking.ringOpened(source: "profile")
+            ringViewerShown = true
+        }
+    }
+
+    /// The ring the server sent, unless the store has watched them since.
+    private func refreshRing(for user: User) {
+        guard DropsFeatureFlags.profileRing else {
+            ring = .none
+            return
+        }
+        ring = dropsSession.store?.ring(for: user.id) ?? DropRingState(raw: user.dropsRing)
     }
 
     private func avatarURL(of user: User) -> URL? {

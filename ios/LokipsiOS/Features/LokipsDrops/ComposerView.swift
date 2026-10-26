@@ -8,59 +8,36 @@ import UniformTypeIdentifiers
 struct ComposerView: View {
     @Bindable var store: DropsStore
     var eventId: String?
+    /// What the system picker returned. This screen is never presented without
+    /// it, so there is no "pick something" state of ours to get stuck on.
+    var media: PhotosPickerItem
     @Environment(\.dismiss) private var dismiss
-    @State private var ask = true
-    @State private var picker: PhotosPickerItem?
     @State private var preview: UIImage?
     @State private var fileURL: URL?
     @State private var kind: DropKind = .photo
     @State private var seconds = 15
     @State private var more = false
     @State private var replyOff = false
+    @State private var loading = true
     @State private var error: String?
+    /// Mentions being placed on this drop (A2.1). Data, never painted into
+    /// the photo: the viewer draws them, so they work on video too and stay
+    /// tappable.
+    @State private var mentions: [PlacedMention] = []
+    @State private var mentionSheet = false
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             DropTheme.stage.ignoresSafeArea()
             VStack(spacing: 0) {
-                HStack {
-                    Button { if ask { ask = false } else { dismiss() } } label: {
-                        Image(systemName: "xmark")
-                            .frame(width: 40, height: 40)
-                            .overlay(Circle().stroke(.white.opacity(0.3), lineWidth: 1))
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .zIndex(2)
-                HStack {
-                    Text("Your media").font(.body.weight(.semibold))
-                    Spacer()
-                    PhotosPicker(selection: $picker, matching: .any(of: [.images, .videos])) {
-                        Text("Manage").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).frame(height: 36).background(.white.opacity(0.15), in: Capsule())
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                if let preview {
-                    // Over a clear view that takes the space offered, so a tall
-                    // photo can't widen the composer past the screen's edges.
-                    Color.clear.overlay { Image(uiImage: preview).resizable().scaledToFill() }.clipped()
-                } else {
-                    Spacer()
-                    Image(systemName: "camera").font(.system(size: 28)).foregroundStyle(.white.opacity(0.8))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 160)
-                        .background(.white.opacity(0.08))
-                    Spacer()
-                }
+                mediaArea
                 if fileURL != nil && kind == .photo {
                     Picker("Length", selection: $seconds) {
                         ForEach(DropRules.photoSeconds, id: \.self) { Text("\($0)s").tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     .padding(.bottom, 8)
                 }
                 if let error { Text(error).font(.footnote).padding(.bottom, 8) }
@@ -79,13 +56,75 @@ struct ComposerView: View {
                 .padding(.bottom, 16)
             }
             .foregroundStyle(.white)
+            chrome
+        }
+        .task { await load(media) }
+        .sheet(isPresented: $mentionSheet) {
+            MentionSheet(store: store, chosen: Set(mentions.map(\.userId))) { person in
+                toggle(person)
+            }
+        }
+    }
+
+    /// The photo or video, filling everything above the bottom bar and
+    /// running up behind the status bar. Nothing is drawn over it but the two
+    /// edge shades.
+    @ViewBuilder
+    private var mediaArea: some View {
+        if let preview {
+            // Over a clear view that takes the space offered, so a tall photo
+            // can't widen the composer past the screen's edges.
+            GeometryReader { geo in
+                let media = DropGeometry.mediaRect(
+                    mediaSize: preview.size, container: geo.size, fill: true
+                )
+                Color.clear
+                    .overlay { Image(uiImage: preview).resizable().scaledToFill() }
+                    .clipped()
+                    .overlay { ComposerEdgeShades() }
+                    .overlay {
+                        MentionStickerLayer(mentions: $mentions, mediaRect: media)
+                    }
+            }
+            .coordinateSpace(.named(DropCanvas.space))
+            .ignoresSafeArea(edges: .top)
+        } else {
+            // Only while the pick is being read, or for a video whose first
+            // frame wouldn't decode.
+            Spacer()
+            Group { if loading { ProgressView().tint(.white) } }
+                .frame(maxWidth: .infinity)
+                .frame(height: 160)
+                .background(.white.opacity(0.08))
+            Spacer()
+        }
+    }
+
+    /// Close and the tool rail, both on dark frosted glass so they read over
+    /// any media (A3.1). Inside the safe area, over everything else.
+    private var chrome: some View {
+        HStack(alignment: .top, spacing: 0) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(FrostedDark(shape: Circle()))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("composer-close")
+            // Level with the first tool's icon: the panel starts 12 down and
+            // pads 10, and that icon is 34 tall, so its centre is 39 below
+            // the safe area — 22 more than this button's own half-height.
+            .padding(.top, 17)
+            .padding(.leading, 12)
+
+            Spacer(minLength: 0)
+
             if preview != nil {
-                VStack(alignment: .trailing, spacing: 12) {
-                    tool("Aa", "Text")
-                    tool(icon: "music.note", "Music").opacity(0.4)
-                    tool(icon: "face.smiling", "Stickers")
-                    tool(icon: "at", "Mention")
-                    tool(icon: "ellipsis", "More") { more.toggle() }
+                VStack(alignment: .trailing, spacing: 10) {
+                    ComposerToolPanel(tools: tools)
                     if more {
                         Button(replyOff ? "Reply disabled" : "Disable reply") { replyOff.toggle() }
                             .font(.subheadline.weight(.semibold))
@@ -95,62 +134,51 @@ struct ComposerView: View {
                             .background(.white, in: Capsule())
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(.top, 88)
+                .padding(.top, 12)
                 .padding(.trailing, 12)
             }
-            if ask { accessCard }
         }
-        .onChange(of: picker) { _, item in
-            Task { await load(item) }
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var accessCard: some View {
-        VStack(spacing: 8) {
-            Spacer()
-            Text("Photos and videos stay on this device. Lokips opens only what you pick for a drop.")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(DropTheme.ink)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
-                .background(DropTheme.paper, in: Capsule())
-            accessButton("Allow full access", fill: DropTheme.blue, text: .white) { ask = false }
-            accessButton("Select photos and videos", fill: .white, text: DropTheme.ink) { ask = false }
-            accessButton("Don't allow", fill: .white.opacity(0.9), text: DropTheme.muted) { ask = false }
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 24)
-    }
-
-    private func accessButton(_ title: String, fill: Color, text: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(text)
-                .frame(maxWidth: .infinity).frame(height: 48).background(fill, in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func tool(_ title: String, _ name: String) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.subheadline.weight(.semibold)).frame(width: 36, height: 36).background(.white.opacity(0.16), in: Circle())
-            Text(name).font(.system(size: 10))
-        }
-    }
-
-    private func tool(icon: String, _ name: String, action: @escaping () -> Void = {}) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: icon).frame(width: 36, height: 36).background(.white.opacity(0.16), in: Circle())
-                Text(name).font(.system(size: 10))
-            }
-        }
-        .buttonStyle(.plain)
+    /// Today's tools, in today's order, doing exactly what they did.
+    private var tools: [ComposerTool] {
+        [
+            ComposerTool(
+                id: "text", label: "Text",
+                icon: AnyView(Text("Aa").font(.system(size: 20, weight: .semibold))),
+                action: {}
+            ),
+            ComposerTool(
+                id: "music", label: "Music",
+                icon: AnyView(Image(systemName: "music.note")),
+                enabled: false, action: {}
+            ),
+            ComposerTool(
+                id: "stickers", label: "Stickers",
+                icon: AnyView(Image(systemName: "face.smiling")),
+                action: {}
+            ),
+            ComposerTool(
+                id: "mention", label: "Mention",
+                icon: AnyView(Image(systemName: "at")),
+                enabled: DropsFeatureFlags.mentions,
+                action: { mentionSheet = true }
+            ),
+            ComposerTool(
+                id: "more", label: "More",
+                icon: AnyView(Image(systemName: "ellipsis")),
+                active: more,
+                action: { more.toggle() }
+            ),
+        ]
     }
 
     private func load(_ item: PhotosPickerItem?) async {
         guard let item else { return }
+        loading = true
+        error = nil
+        defer { loading = false }
         // A video: neither URL nor image data loads one from the photo picker.
         // Its first frame is the preview.
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }),
@@ -173,7 +201,26 @@ struct ComposerView: View {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
             try? image.jpegData(compressionQuality: 0.9)?.write(to: url)
             fileURL = url
+        } else {
+            // Nothing readable came back — iCloud not downloaded, or a
+            // format UIImage won't open. Close and pick again: the composer
+            // no longer re-picks from inside itself.
+            error = "That file couldn't be opened."
         }
+    }
+
+    /// Tapping someone already on the drop takes their sticker off again —
+    /// the tick in the sheet is what says who is in.
+    private func toggle(_ person: MentionCandidate) {
+        if let index = mentions.firstIndex(where: { $0.userId == person.id }) {
+            mentions.remove(at: index)
+            return
+        }
+        guard mentions.count < DropRules.maxMentions else { return }
+        mentions.append(PlacedMention(
+            userId: person.id, handle: person.handle, name: person.name,
+            avatarURL: person.avatarURL
+        ))
     }
 
     private func post() async {
@@ -182,8 +229,12 @@ struct ComposerView: View {
             error = "That file is over 200 MB."
             return
         }
+        let meta = mentions.isEmpty
+            ? nil
+            : DropPostMeta(mentions: mentions.map(\.placement), reshare: nil)
         do {
-            try await store.post(fileURL: fileURL, kind: kind, eventId: eventId, seconds: seconds)
+            try await store.post(fileURL: fileURL, kind: kind, eventId: eventId,
+                                 seconds: seconds, meta: meta)
             dismiss()
         } catch {
             self.error = "This drop couldn't be saved."

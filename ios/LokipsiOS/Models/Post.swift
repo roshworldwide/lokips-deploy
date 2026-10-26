@@ -7,6 +7,11 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     let authorHandle: String
     var authorAvatar: String?
     var authorSubscriptionTier: SubscriptionTier = .free
+    /// Whether the author is verified (C1 of the badge spec). **The server
+    /// does not send this yet** — see `docs/verified-badge-backend-todo.md`.
+    /// Until it does, this stays false and post headers show no seal, which
+    /// is the spec's own fallback.
+    var authorIsVerified: Bool = false
 
     var content: String
     var media: [String]
@@ -41,7 +46,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, userId, authorName, authorHandle, authorAvatar
-        case authorSubscriptionTier
+        case authorSubscriptionTier, authorIsVerified
         case content, media, mediaType, mediaMeta, hashtags
         case threadId, parentId, isThreadHead
         case replySettings, timestamp, createdAt
@@ -60,6 +65,7 @@ extension Post {
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
         authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier) ?? .free
+        authorIsVerified = (try? c.decodeIfPresent(Bool.self, forKey: .authorIsVerified)).flatMap { $0 } ?? false
         content = try c.decode(String.self, forKey: .content)
         media = try c.decode([String].self, forKey: .media)
         mediaType = try c.decodeIfPresent(PostMediaType.self, forKey: .mediaType)

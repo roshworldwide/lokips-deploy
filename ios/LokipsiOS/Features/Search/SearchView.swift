@@ -1,7 +1,18 @@
+// Design locked for the Trending and News tabs: matches the App Store build
+// and Android. See docs/design/search-trending-news.md. Don't restyle
+// without approval from Bapu.
+
 import SwiftUI
 
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
+    @Environment(\.inboxStore) private var inboxStore
+
+    /// The lower nav bar's Home, Drops and Messages, from MainTabView — the
+    /// bar shows under Search too, as it does under the feed and the inbox.
+    var openHome: () -> Void = {}
+    var openDrops: () -> Void = {}
+    var openMessages: () -> Void = {}
 
     /// Before a search: Trending | News | Clips (Blank 65 — Clips replaced People).
     enum BrowseTab: String, CaseIterable {
@@ -9,17 +20,8 @@ struct SearchView: View {
         case news = "News"
         case clips = "Clips"
 
-        var icon: String {
-            switch self {
-            case .trending: return "chart.line.uptrend.xyaxis"
-            case .news:     return "newspaper"
-            case .clips:    return "NavVideos"
-            }
-        }
-
-        /// Clips draws the lower nav bar's and sidebar's Clips icon from the
-        /// asset catalog (Blank 70); the others are SF Symbols.
-        var iconIsAsset: Bool { self == .clips }
+        // The tabs carried icons for a while. The locked design is labels
+        // only (A2), so they are gone rather than left unread.
     }
 
     /// Search results: Posts | People | Tools | Clips (Blank 65).
@@ -39,9 +41,11 @@ struct SearchView: View {
         }
     }
 
+    /// Search's post results: Latest first and selected by default, then Top
+    /// (2026-10-24).
     enum PostSortOption: String, CaseIterable {
-        case top = "Top"
         case latest = "Latest"
+        case top = "Top"
     }
 
     @State private var query: String = ""
@@ -107,11 +111,29 @@ struct SearchView: View {
                     recentsList
                 } else {
                     browseTabBar
-                    Divider().overlay(Color.lokipsBorder)
+                    Rectangle().fill(SearchFrost.hairline).frame(height: 1)
                     browseContent
                 }
             }
             .background(Color.lokipsBackground)
+            // On the Search page itself: anything pushed over it — a post, a
+            // profile, Clips — replaces the bar, as on Social and the inbox.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // It steps aside while the field is in use, so it doesn't
+                // ride up on the keyboard (the inbox's bar does the same).
+                if !searchFocused {
+                    LowerNavBar(
+                        page: .search,
+                        unreadMessages: inboxStore.totalUnread,
+                        openHome: openHome,
+                        openClips: { path.append(MoreRoute.videos) },
+                        openDrops: openDrops,
+                        // The page you're on: put the cursor in the field.
+                        openSearch: { searchFocused = true },
+                        openMessages: openMessages
+                    )
+                }
+            }
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: path.count) { _, _ in searchFocused = false }
             .onChange(of: browseTab) { _, tab in
@@ -239,32 +261,21 @@ struct SearchView: View {
                     searchFocused = false
                     browseTab = tab
                 } label: {
+                    // A2: labels only. The icons added later are gone —
+                    // the design locked with the App Store build and
+                    // Android has none.
                     VStack(spacing: 0) {
-                        HStack(spacing: 6) {
-                            Group {
-                                if tab.iconIsAsset {
-                                    Image(tab.icon)
-                                        .renderingMode(.template)
-                                        .resizable()
-                                        .frame(width: 16, height: 16)
-                                } else {
-                                    Image(systemName: tab.icon)
-                                        .font(.system(size: 14))
-                                }
-                            }
-                            .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
-                            // Decorative: the title names the tab (an asset
-                            // icon would read out as "NavVideos").
-                            .accessibilityHidden(true)
-                            Text(tab.rawValue)
-                                .font(LokipsFont.sans(14, isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                        Text(tab.rawValue)
+                            .font(LokipsFont.sans(17, isSelected ? .bold : .semibold))
+                            .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
+                            .frame(maxHeight: .infinity)
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                                .frame(width: geo.size.width * 0.4, height: 3)
+                                .frame(maxWidth: .infinity, alignment: .center)
                         }
-                        .frame(maxHeight: .infinity)
-                        Capsule()
-                            .fill(isSelected ? Color.lokipsBlue : Color.clear)
-                            .frame(height: 3)
-                            .padding(.horizontal, 24)
+                        .frame(height: 3)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -288,7 +299,7 @@ struct SearchView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if let hero = trendingHero {
-                    SearchHeroStack(cards: [hero]) { openCard($0) }
+                    SearchHeroBand(cards: [hero]) { openCard($0) }
                 }
                 if topicsLoading && topics.isEmpty {
                     ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
@@ -306,7 +317,11 @@ struct SearchView: View {
                 } else {
                     SearchSectionHeader(title: "Rising in India")
                     ForEach(topics, id: \.hashtag) { row in
-                        trendingRow(row)
+                        SearchTrendRow(rank: row.rank, row: row) {
+                            let clean = row.hashtag.hasPrefix("#")
+                                ? String(row.hashtag.dropFirst()) : row.hashtag
+                            path.append(FeedTabView.Route.hashtag(clean))
+                        }
                     }
                 }
             }
@@ -314,36 +329,12 @@ struct SearchView: View {
         .refreshable { await refreshTrending(force: true) }
     }
 
-    private func trendingRow(_ row: TrendingRow) -> some View {
-        let clean = row.hashtag.hasPrefix("#") ? String(row.hashtag.dropFirst()) : row.hashtag
-        return VStack(spacing: 0) {
-            Button { path.append(FeedTabView.Route.hashtag(clean)) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    // The category comes from the server's categorizer; the
-                    // `/trending/topics` fallback has none.
-                    Text("\(row.rank) · \(row.category ?? "Trending")")
-                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                    Text("#\(clean)")
-                        .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
-                    Text(postsOnLokips(row.postCount))
-                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Divider().overlay(Color.lokipsBorder)
-        }
-    }
-
     /// The admin's heroes → "More stories" (articles) → the #news posts, unchanged.
     private var newsTab: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if !newsHeroes.isEmpty {
-                    SearchHeroStack(cards: newsHeroes) { openCard($0) }
+                    SearchHeroBand(cards: newsHeroes) { openCard($0) }
                 }
                 if !newsFeatures.isEmpty {
                     SearchSectionHeader(title: "More stories")
@@ -544,13 +535,10 @@ struct SearchView: View {
                             HStack(spacing: 10) {
                                 UserAvatar(name: u.name, imageURL: u.avatar, size: 38)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    HStack(spacing: 4) {
-                                        Text(u.name)
-                                            .font(LokipsFont.sans(14, .semibold))
-                                            .foregroundStyle(.lokipsInk).lineLimit(1)
-                                        if u.isVerified { VerifiedBadge(userType: u.type, size: 13) }
-                                        SubscriptionBadge(tier: u.subscriptionTier, size: 12)
-                                    }
+                                    NameWithBadges(text: u.name, isVerified: u.isVerified,
+                                                   plan: u.subscriptionTier,
+                                                   nameFont: .lokips(14, .semibold),
+                                                   userType: u.type)
                                     Text("@\(u.username)")
                                         .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
                                     if !u.bio.isEmpty {
@@ -623,6 +611,9 @@ struct SearchView: View {
         async let cards: Void = refreshNewsCards()
         if let page = try? await postService.newsPosts(limit: 20) {
             feedStore.cache(page.posts)
+            // The whole page's media starts loading now, rows below the fold
+            // included, so they're in by the time they're scrolled to.
+            ImagePrefetch.warm(posts: page.posts)
             news = page.posts
             newsCursor = page.nextCursor
             SearchSessionCache.news = page.posts
@@ -645,6 +636,7 @@ struct SearchView: View {
         defer { newsLoadingMore = false }
         guard let page = try? await postService.newsPosts(cursor: cursor, limit: 20) else { return }
         feedStore.cache(page.posts)
+        ImagePrefetch.warm(posts: page.posts)
         let existing = Set(news.map(\.id))
         news += page.posts.filter { !existing.contains($0.id) }
         newsCursor = page.nextCursor

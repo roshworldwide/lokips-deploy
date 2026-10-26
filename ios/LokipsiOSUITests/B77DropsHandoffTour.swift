@@ -241,11 +241,11 @@ final class B77DropsHandoffTour: XCTestCase {
         try await launchSignedIn()
         openDrops()
         app.buttons["+ Drop"].firstMatch.tap()
-        let allow = app.buttons["Allow full access"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 5), "no access card on the composer")
-        shot("b77-07-access-card")
-        allow.tap()
-        app.buttons["Manage"].firstMatch.tap()
+        // Adding media opens the system picker itself — no access card and no
+        // "Your media" page of ours before it.
+        XCTAssertFalse(app.buttons["Allow full access"].firstMatch.waitForExistence(timeout: 1),
+                       "a permission sheet of ours is back in front of the picker")
+        shot("b77-07-system-picker")
         pickFromLibrary("Photo")
         let thirty = app.buttons["30s"].firstMatch
         XCTAssertTrue(thirty.waitForExistence(timeout: 15), "no photo length after picking a photo")
@@ -263,8 +263,6 @@ final class B77DropsHandoffTour: XCTestCase {
 
         // A video through the same composer.
         app.buttons["+ Drop"].firstMatch.tap()
-        if app.buttons["Allow full access"].firstMatch.waitForExistence(timeout: 5) { app.buttons["Allow full access"].firstMatch.tap() }
-        app.buttons["Manage"].firstMatch.tap()
         pickFromLibrary("Video")
         sleep(3)
         shot("b77-08b-composer-video")

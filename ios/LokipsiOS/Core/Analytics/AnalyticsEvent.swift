@@ -73,6 +73,58 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case creatorEligibilityReached      = "creator_eligibility_reached"
     case payoutRequested                = "payout_requested"
 
+    /// Messages composer v2 (D1). No message text, caption, poll text, file
+    /// name or anyone else's user id ever rides on these — `conversation_id`
+    /// only, as Tracking v3 says.
+    case composerPlusOpened             = "composer_plus_opened"
+    case composerOptionTapped           = "composer_option_tapped"
+    case cameraOpened                   = "camera_opened"
+    case cameraCaptured                 = "camera_captured"
+    case voiceRecordFinished            = "voice_record_finished"
+    case mediaPermissionResult          = "media_permission_result"
+    case pollComposerClosed             = "poll_composer_closed"
+
+    /// Drops mentions, reshares and the profile ring (D2 of
+    /// `Lokips_Mentions_Previews_Ring_iOS.md`). Ids and flags only — never a
+    /// handle, a name or any text.
+    /// The Drops viewer's options sheet and the report flow (D1 of
+    /// `Lokips_Drops_Viewer_Menu_Report_iOS.md`). `drop_reported` itself is
+    /// a server event, so the count is right even if the app is closed.
+    case dropOptionsOpened              = "drop_options_opened"
+    case dropOptionsAction              = "drop_options_action"
+    case dropReportStarted              = "drop_report_started"
+    case dropReportReasonSelected       = "drop_report_reason_selected"
+    case dropReportAbandoned            = "drop_report_abandoned"
+    case dropReportFailed               = "drop_report_failed"
+
+    case dropMentionCardOpened          = "drop_mention_card_opened"
+    case dropReshareStarted             = "drop_reshare_started"
+    case dropReshareDiscarded           = "drop_reshare_discarded"
+    case dropTagChipShown               = "drop_tag_chip_shown"
+    case dropRingOpened                 = "drop_ring_opened"
+    case profilePhotoViewed             = "profile_photo_viewed"
+
+    /// The message actions overlay (D1 of
+    /// `Lokips_Message_Actions_Reactions_iOS.md`).
+    case messageActionsOpened           = "message_actions_opened"
+    case messageActionSelected          = "message_action_selected"
+
+    /// The new Settings & Privacy screen (D1 of `Lokips_Settings_iOS.md`).
+    /// Keys, counts and screen ids only: never a search query, a typed
+    /// value, a list member, an email or a code.
+    case settingsOpened                 = "settings_opened"
+    case settingsPageViewed             = "settings_page_viewed"
+    case settingsSearchUsed             = "settings_search_used"
+    case settingChanged                 = "setting_changed"
+    case settingSaveFailed              = "setting_save_failed"
+    case settingsV2Fallback             = "settings_v2_fallback"
+    case privacyCheckupStarted          = "privacy_checkup_started"
+    case privacyCheckupCompleted        = "privacy_checkup_completed"
+    case privacyCheckupCardDismissed    = "privacy_checkup_card_dismissed"
+
+    /// The side menu's Developer Consult row, which opens the sister site.
+    case developerConsultOpened         = "developer_consult_opened"
+
     case reportSubmitted                = "report_submitted"
     case userBlocked                    = "user_blocked"
     case shareExternal                  = "share_external"
@@ -108,7 +160,20 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
              .adImpression, .adClicked, .toolPromoted,
              .creatorEligibilityReached, .payoutRequested:
             return .p1
-        case .reportSubmitted, .userBlocked, .shareExternal,
+        case .settingsOpened, .settingsPageViewed, .settingsSearchUsed,
+             .settingChanged, .settingSaveFailed, .settingsV2Fallback,
+             .privacyCheckupStarted,
+             .privacyCheckupCompleted, .privacyCheckupCardDismissed,
+             .developerConsultOpened,
+             .messageActionsOpened, .messageActionSelected,
+             .dropOptionsOpened, .dropOptionsAction, .dropReportStarted,
+             .dropReportReasonSelected, .dropReportAbandoned, .dropReportFailed,
+             .dropMentionCardOpened, .dropReshareStarted, .dropReshareDiscarded,
+             .dropTagChipShown, .dropRingOpened, .profilePhotoViewed,
+             .composerPlusOpened, .composerOptionTapped, .cameraOpened,
+             .cameraCaptured, .voiceRecordFinished, .mediaPermissionResult,
+             .pollComposerClosed,
+             .reportSubmitted, .userBlocked, .shareExternal,
              .appOpenedFromDeepLink, .apiError:
             return .p2
         }

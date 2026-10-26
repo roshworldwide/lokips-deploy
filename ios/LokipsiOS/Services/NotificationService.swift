@@ -33,22 +33,36 @@ struct NotificationService {
         return r.count
     }
 
+    /// The server takes at most this many ids per call and refuses the
+    /// whole call above it.
+    static let seenBatchLimit = 100
+
+    /// Read as `EmptyResponse` so a refusal (a 429 from the per-IP limit, a
+    /// 400, a 5xx) throws: the no-result `request(_:)` doesn't check the
+    /// status, so a read the server never stored used to look like it had
+    /// worked — until the next fresh load, such as signing in again, showed
+    /// it unread.
     func markSeen(_ ids: [String]) async throws {
-        guard !ids.isEmpty else { return }
-        try await client.request(
-            Endpoint(path: "/notifications/read", method: .POST, body: NotificationSeenBody(ids: ids))
-        )
+        for start in stride(from: 0, to: ids.count, by: Self.seenBatchLimit) {
+            let batch = Array(ids[start..<min(start + Self.seenBatchLimit, ids.count)])
+            _ = try await client.request(
+                Endpoint(path: "/notifications/read", method: .POST, body: NotificationSeenBody(ids: batch)),
+                as: EmptyResponse.self
+            )
+        }
     }
 
     func markRead(_ id: String) async throws {
-        try await client.request(
-            Endpoint(path: "/notifications/\(id)/read", method: .POST)
+        _ = try await client.request(
+            Endpoint(path: "/notifications/\(id)/read", method: .POST),
+            as: EmptyResponse.self
         )
     }
 
     func markAllRead() async throws {
-        try await client.request(
-            Endpoint(path: "/notifications/read-all", method: .POST)
+        _ = try await client.request(
+            Endpoint(path: "/notifications/read-all", method: .POST),
+            as: EmptyResponse.self
         )
     }
 }

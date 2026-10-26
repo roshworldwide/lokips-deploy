@@ -87,11 +87,11 @@ targets:
           UIColorName: LaunchBackground
         UIBackgroundModes:
           - remote-notification
-        NSCameraUsageDescription: Take photos to attach to posts and update your avatar.
+        NSCameraUsageDescription: Lokips uses the camera so you can take photos and videos and send them in messages.
         NSPhotoLibraryUsageDescription: Choose photos to attach to posts and update your avatar.
         NSPhotoLibraryAddUsageDescription: Save images you've shared on Lokips back to your library.
         NSContactsUsageDescription: Find friends from your contacts who are already on Lokips. (Optional — never uploaded without your permission.)
-        NSMicrophoneUsageDescription: Record voice messages and video clips for posts and direct messages.
+        NSMicrophoneUsageDescription: Lokips uses the microphone to record voice messages and the sound in videos you record.
         NSSpeechRecognitionUsageDescription: Transcribe your voice to search Lokips hands-free.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
@@ -129,12 +129,32 @@ targets:
       - package: Nuke
         product: NukeUI
       - package: KeychainAccess
+      # Embedded in the app: posts a message push's delivery receipt as the
+      # push lands, so the sender's second tick doesn't wait for the app.
+      - target: LokipsNotificationService
+
+  LokipsNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LokipsNotificationService
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios.NotificationService
+        PRODUCT_NAME: LokipsNotificationService
+        PRODUCT_MODULE_NAME: LokipsNotificationService
+        INFOPLIST_FILE: LokipsNotificationService/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   LokipsiOSTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: LokipsiOSTests
+      - path: LokipsNotificationService/DeliveryReceipt.swift
       - path: LokipsiOS/Resources/Lokips.storekit
         buildPhase: resources
     dependencies:
