@@ -48,9 +48,18 @@ function buildSchema(): Map<string, Set<string>> {
   sources.push(readFileSync(join(SRC, 'bots', 'schema.ts'), 'utf8'));
 
   for (const text of sources) {
-    // CREATE TABLE [IF NOT EXISTS] name ( body )
+    /**
+     * CREATE TABLE [IF NOT EXISTS] name ( body ) [trailing clauses] ;
+     *
+     * The trailing-clause part is load-bearing. `analytics_events` is declared
+     * `) PARTITION BY RANGE (occurred_at);` in migration 060, and a pattern
+     * that ended at `)\s*;` skipped that table entirely — so the parser kept
+     * only the v1 columns from migration 035 and called every v3 column
+     * (`event_name`, `occurred_at`, `props`) nonexistent. A schema parser that
+     * quietly drops a table is how this whole file goes vacuous.
+     */
     const createRe =
-      /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([\s\S]*?)\n\s*\)\s*;/gi;
+      /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([\s\S]*?)\n\s*\)[^;]*;/gi;
     for (const m of text.matchAll(createRe)) {
       const table = m[1]!;
       for (const rawLine of m[2]!.split('\n')) {
@@ -138,9 +147,29 @@ function references(sql: string): { alias: string; column: string }[] {
   return out;
 }
 
+/**
+ * Every file whose SQL this checks.
+ *
+ * The admin API joined the list after the same class of bug reappeared the
+ * moment it was written: `drop_events.ends_at` (the column is `expires_at`),
+ * plus `deleted_at` and `is_hidden` that the table does not have at all, and a
+ * `payouts.order_id` join on a table with no such column and no 'pending'
+ * status. Four more of exactly the thing this test is for.
+ */
 const FILES = [
   join(SRC, 'routes', 'seo.routes.ts'),
   join(SRC, 'migrations', '055_seo_search_visibility.ts'),
+  join(SRC, 'admin', 'routes', 'metrics.routes.ts'),
+  join(SRC, 'admin', 'routes', 'team.routes.ts'),
+  join(SRC, 'admin', 'routes', 'auth.routes.ts'),
+  join(SRC, 'admin', 'routes', 'invites.routes.ts'),
+  join(SRC, 'admin', 'session.ts'),
+  join(SRC, 'admin', 'lockout.ts'),
+  join(SRC, 'admin', 'activity.ts'),
+  join(SRC, 'admin', 'metricsRead.ts'),
+  join(SRC, 'admin', 'passkeys.ts'),
+  join(SRC, 'lib', 'adminMetrics.ts'),
+  join(SRC, 'lib', 'notifications', 'seed.ts'),
 ];
 
 describe('the reconstructed schema', () => {
@@ -164,9 +193,27 @@ describe('the reconstructed schema', () => {
     expect(SCHEMA.get('users')!.has('is_bot')).toBe(true); // bots/schema.ts
     expect(SCHEMA.get('posts')!.has('club_id')).toBe(true);
   });
+
+  it('found the columns the admin work depends on', () => {
+    // The four bugs writing the admin API produced, pinned so a parser
+    // regression cannot quietly stop checking for them.
+    expect(SCHEMA.get('drop_events')!.has('expires_at')).toBe(true);
+    expect(SCHEMA.get('drop_events')!.has('ends_at')).toBe(false); // the bug
+    expect(SCHEMA.get('drop_events')!.has('deleted_at')).toBe(false); // the bug
+    expect(SCHEMA.get('drop_events')!.has('is_hidden')).toBe(false); // the bug
+    expect(SCHEMA.get('payouts')!.has('order_id')).toBe(false); // the bug
+    // And the tables the admin adds, so the parser is reading 062/063 at all.
+    expect(SCHEMA.has('admin_users')).toBe(true);
+    expect(SCHEMA.has('admin_sessions')).toBe(true);
+    expect(SCHEMA.has('admin_daily_metrics')).toBe(true);
+    expect(SCHEMA.has('notification_templates')).toBe(true);
+    expect(SCHEMA.has('campaigns')).toBe(true);
+    expect(SCHEMA.has('automation_runs')).toBe(true);
+    expect(SCHEMA.get('service_bookings')!.has('amount_inr')).toBe(true);
+  });
 });
 
-describe('every column the SEO SQL names exists', () => {
+describe('every column the SQL names exists', () => {
   for (const file of FILES) {
     const name = file.split(/[\\/]/).pop()!;
     it(`${name}`, () => {
