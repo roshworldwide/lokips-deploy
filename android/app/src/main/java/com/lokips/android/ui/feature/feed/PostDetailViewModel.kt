@@ -146,6 +146,9 @@ class PostDetailViewModel @Inject constructor(
                     return@launch
                 }
             }
+            // Opening the post is seeing it — report it the way a feed card on
+            // screen is reported, so the next feed doesn't serve it as unseen.
+            feedStore.recordImpression(postId)
             // Unroll the thread alongside the replies rather than before them —
             // it's a separate request and replies shouldn't wait on it.
             anchor?.let { post -> viewModelScope.launch { loadThread(post) } }

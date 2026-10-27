@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.MutedWords
@@ -7,15 +8,11 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.repository.PostRepository.FeedKind
 import com.lokips.android.store.AccountBlockStore
 import com.lokips.android.store.FeedStore
-import com.lokips.android.store.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -23,17 +20,17 @@ import javax.inject.Inject
  * Social-home feed VM — reads from the SSOT [FeedStore]. The web home shows a
  * single "Social" feed (no For-You/Following sub-tabs), so we bind to FOR_YOU.
  *
- * Auto-update: the screen polls [pollForNewPosts] while RESUMED. Genuinely-new
- * posts by OTHER users are buffered in [newPostsCount] behind a "N new posts"
- * pill; [showNewPosts] prepends them. Polling never mutates the visible list,
- * so scroll position is never yanked.
+ * One feed per load: the server builds at most 20 posts the viewer hasn't seen
+ * yet and there is no load-more. [refresh] (pull-to-refresh or the end-of-feed
+ * button) swaps in a brand-new feed. Nothing is polled or appended behind the
+ * user's back. Besides a refresh, the list only changes when the viewer comes
+ * back to Social after more than 2 minutes away ([onShown]), as on iOS.
  */
 @HiltViewModel
 class FeedViewModel @Inject constructor(
     val feedStore: FeedStore,
     private val mutedWords: MutedWords,
     private val accountBlockStore: AccountBlockStore,
-    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     private val kind = FeedKind.FOR_YOU
@@ -47,51 +44,24 @@ class FeedViewModel @Inject constructor(
 
     val tabState: StateFlow<FeedStore.TabState> = feedStore.tab(kind)
 
-    /** Posts found by the poll but not yet shown — newest first (server order). */
-    private val pendingNew = MutableStateFlow<List<Post>>(emptyList())
-    val newPostsCount: StateFlow<Int> =
-        pendingNew.map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
     init {
         viewModelScope.launch { if (feedStore.posts(kind).isEmpty()) feedStore.refresh(kind) }
     }
 
-    fun refresh() = viewModelScope.launch {
-        feedStore.refresh(kind)
-        // A full refresh already surfaced everything new — the pill would be stale.
-        pendingNew.value = emptyList()
-    }
-
-    fun loadMore() = viewModelScope.launch { feedStore.loadMore(kind) }
+    fun refresh() = viewModelScope.launch { feedStore.refresh(kind) }
 
     /**
-     * One background poll of page 1. Buffers posts that are (a) not already in
-     * the tab, (b) not the viewer's own, (c) not muted/blocked, (d) not already
-     * buffered. No-op while the initial load/refresh is still settling.
+     * The screen came on screen: opened, back from another page, or the app
+     * back in the foreground. After more than 2 minutes away that loads a new
+     * feed, which the screen starts from the top like any refresh; a short trip
+     * (opening a post) keeps the feed where it was. Elapsed realtime, so time
+     * with the phone asleep counts as away.
      */
-    suspend fun pollForNewPosts() {
-        val tab = feedStore.tab(kind).value
-        if (tab.isRefreshing || tab.postIds.isEmpty()) return
-        val fresh = runCatching { feedStore.peekNewPosts(kind) }.getOrNull() ?: return
-        if (fresh.isEmpty()) return
-        val myId = sessionManager.user?.id
-        val alreadyBuffered = pendingNew.value.map(Post::id).toSet()
-        val newOnes = fresh.filter {
-            it.userId != myId &&
-                it.id !in alreadyBuffered &&
-                !mutedWords.isMuted(it.content) &&
-                !accountBlockStore.isHidden(it.userId)
-        }
-        if (newOnes.isEmpty()) return
-        // Newer polls return newer posts — keep them ahead of the older buffer.
-        pendingNew.update { newOnes + it }
+    fun onShown() {
+        val due = feedStore.socialFeedShown(SystemClock.elapsedRealtime())
+        if (due && !tabState.value.isRefreshing) refresh()
     }
 
-    /** Tap on the "N new posts" pill — prepend the buffer and clear it. */
-    fun showNewPosts() {
-        val pending = pendingNew.value
-        if (pending.isEmpty()) return
-        feedStore.prependAll(pending, kind)
-        pendingNew.value = emptyList()
-    }
+    /** The screen went off screen: another page on top, or the app in the background. */
+    fun onHidden() = feedStore.socialFeedHidden(SystemClock.elapsedRealtime())
 }

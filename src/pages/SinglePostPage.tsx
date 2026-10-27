@@ -10,7 +10,8 @@ import { UniversalPostActions } from '@/components/UniversalPostActions';
 import { FeedVideo } from '@/components/feed/FeedVideo';
 import { Post } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
-import { fetchPost, logImpression } from '@/lib/api/posts';
+import { fetchPost } from '@/lib/api/posts';
+import { feedImpressions } from '@/lib/impressions';
 import { useUniversalPostActions } from '@/contexts/UniversalPostActionsContext';
 import { useReplies } from '@/contexts/ReplyContext';
 import { ApiError, friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
@@ -40,8 +41,9 @@ export default function SinglePostPage() {
       const fetched = await fetchPost(postId);
       setPost(fetched);
       hydratePost(fetched);
-      // Fire-and-forget impression log so view counts increment.
-      void logImpression(postId);
+      // The root post is on screen: report it (retried if the server
+      // doesn't take it) so view counts increment and the feed treats it as seen.
+      feedImpressions.report(postId);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load post'));
     } finally {

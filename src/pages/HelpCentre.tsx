@@ -17,7 +17,7 @@ const HELP_CATEGORIES = [
 const ALL_FAQS = [
   // Getting Started
   { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, join clubs, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
-  { category: 'getting-started', question: 'How do I create an account?', answer: 'Click "Sign Up" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you\'re interested in and following some accounts. Your personalized feed will be ready immediately.' },
+  { category: 'getting-started', question: 'How do I create an account?', answer: 'Click "Sign Up" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you\'re interested in and following some accounts. Your feed will be ready immediately.' },
   { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
   { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, join clubs, and message others at no cost. Some premium features may be introduced in the future.' },
   
@@ -31,7 +31,7 @@ const ALL_FAQS = [
   // Feed & Posts
   { category: 'feed', question: 'How do I create a post?', answer: 'Click on the "What\'s going on?" composer at the top of your Social feed. Type your content, optionally add images, and click "Post". You can also create thread posts by clicking the thread icon.' },
   { category: 'feed', question: 'How do I use hashtags?', answer: 'Add # before a word in your post (e.g., #AI, #WebDev). Hashtags make your posts discoverable. Clicking a hashtag shows all posts with that tag.' },
-  { category: 'feed', question: 'How does the feed algorithm work?', answer: 'Your feed is personalized based on: topics you selected during onboarding, accounts you follow, posts you\'ve liked and engaged with, and trending content on the platform.' },
+  { category: 'feed', question: 'How does the feed algorithm work?', answer: 'Each time you open Lokips or refresh Social (pull down, or tap Refresh Feed at the end) you get a new feed of up to 20 posts. It starts with up to 5 new posts from accounts you follow, newest first, followed by posts from the 4 topics trending most right now, and is filled up with posts from other accounts on Lokips. Posts you have already seen don\'t come back while there are new ones to show, so refresh for more. Your own posts aren\'t in your feed; you\'ll find them on your profile. The Videos tab shows videos you haven\'t watched yet first, in a shuffled order, and avoids playing the same account twice in a row.' },
   { category: 'feed', question: 'How do I save a post?', answer: 'Click the bookmark icon on any post. Saved posts appear in your Profile → Saved tab.' },
   { category: 'feed', question: 'How do I report a post?', answer: 'Click the ⋯ (three dots) menu on any post and select "Report post". Choose the reason and submit. Our team will review it.' },
   { category: 'feed', question: 'Can I pin a post to my profile?', answer: 'Yes! Click ⋯ on your own post and select "Pin to profile". The pinned post appears at the top of your profile for all visitors.' },

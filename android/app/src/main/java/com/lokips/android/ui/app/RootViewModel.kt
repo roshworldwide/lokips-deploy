@@ -71,6 +71,29 @@ class RootViewModel @Inject constructor(
                     }
                 }
         }
+        // The feed cache belongs to one account (its feed, liked/saved state and
+        // the posts it has already reported as seen), so clear it on sign-out and
+        // whenever a DIFFERENT account signs in — a switch goes SignedIn(A) →
+        // SignedIn(B), which the class-keyed collector above never sees. Mirrors
+        // iOS `LokipsApp.handleAuthChange` → `resetAccountScopedState`.
+        viewModelScope.launch {
+            var activeUserId: String? = null
+            sessionManager.phase.collect { phase ->
+                when (phase) {
+                    is AuthPhase.SignedIn -> {
+                        val previous = activeUserId
+                        if (previous != null && previous != phase.user.id) feedStore.reset()
+                        activeUserId = phase.user.id
+                    }
+                    AuthPhase.SignedOut -> {
+                        activeUserId = null
+                        feedStore.reset()
+                    }
+                    is AuthPhase.PendingEmailVerification -> Unit
+                    AuthPhase.Bootstrapping -> Unit
+                }
+            }
+        }
     }
 
     fun signOut() {

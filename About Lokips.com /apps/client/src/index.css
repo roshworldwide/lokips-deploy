@@ -1,0 +1,208 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Newsreader:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap");
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+==========================================================================
+【AI HANDOVER NOTE】
+1. DESIGN PHILOSOPHY:
+   - Editorial Minimalism: Inspired by about.x.com, this design system prioritizes content hierarchy through bold typography and generous whitespace. The approach is 'content-first' — letting legal/corporate information breathe while maintaining professional authority.
+   - Swiss Typography meets Tech: Clean grids, strong vertical rhythm, and precise alignment create a sense of trust and clarity essential for legal documentation. The design balances approachability (for community guidelines) with formality (for privacy/terms).
+   - Dualistic Identity: Reflecting Lokips' yin-yang logo (black/white balance with location pins), the color system uses high-contrast foundations (pure white backgrounds, near-black text) with strategic blue accents that echo the brand's primary color (#1D9BF0).
+
+2. TYPOGRAPHY:
+   - Sans (Inter): Selected for its exceptional legibility at all sizes, neutral professionalism, and wide weight range (400-900). Inter's geometric precision suits legal text while remaining approachable for community content. Used for UI, body text, navigation, and data-heavy sections.
+   - Serif (Newsreader): A modern editorial serif for large headlines and hero sections, providing editorial gravitas. Its high contrast and elegant proportions create visual impact in hero areas (text-6xl/7xl) while maintaining readability. Italic variants add sophistication to pull quotes or emphasis.
+   - Mono (JetBrains Mono): For technical references, code snippets, email addresses, and data tables. Its clarity ensures accuracy in legal citations and contact information.
+
+3. COLOR SYSTEM:
+   - Brand Foundation: Primary blue (Hue 203°) derived from Lokips' #1D9BF0, mapped to --primary for CTAs, links, and interactive elements. A deeper variant (#0B69C7, Hue 207°) provides hover states and emphasis.
+   - High-Contrast Base: --background is pure white (L 1.0) for maximum readability of dense legal text. --foreground uses near-black slate (L 0.15, Hue 222°) for WCAG AAA compliance, ensuring accessibility across all content types.
+   - Semantic Clarity: --destructive uses a professional red (Hue 0°) for warnings/account termination notices. --success (Hue 152°) for confirmation states. --muted provides subtle backgrounds for code blocks, footnotes, and secondary content without competing with primary text.
+   - Accent Strategy: --accent uses a lighter blue (L 0.96 in light mode) for hover states, selected text, and subtle highlights. --ring matches --primary for focus indicators, maintaining brand consistency in interactive states.
+
+4. USAGE GUIDE:
+   - Layout: Full-width hero sections with centered content containers (max-w-7xl), then multi-column grids (2-3 cols) for feature modules and legal sections. Sticky top navigation with logo + horizontal links. Large footer with sitemap grid.
+   - Typography Scale: Hero headlines at text-6xl/7xl (Newsreader serif), section titles at text-4xl/5xl (Inter bold), body at text-base/lg (Inter regular). Generous line-height (1.6-1.8) for legal text readability.
+   - Spacing: Liberal use of whitespace — section padding py-24/32, content gaps gap-16/24. Thin horizontal dividers (border-t) separate major sections.
+   - Interactive Elements: Blue primary buttons with subtle hover lift, underlined links in body text, focus rings for accessibility. Cards with subtle border (--border) and hover state (--accent background).
+   - Special Effects: Minimal — focus on content clarity. Optional: subtle gradient overlays in hero (white to --accent/5), thin accent lines (1px blue) flanking headlines, number counters with tabular-nums.
+   - Dark Mode: Inverted contrast (dark background L 0.12, light foreground L 0.95) with slightly elevated blue saturation for visibility. Maintains editorial feel with reduced eye strain for extended reading of legal documents.
+==========================================================================
+*/
+
+:root {
+  /* Typography */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: JetBrains Mono, 'Courier New', monospace;
+  
+  /* Radius */
+  --radius: 0.5rem;
+
+  /* Core UI Tokens */
+  --background: oklch(1.0 0 0);
+  --foreground: oklch(0.15 0.01 222);
+  --card: oklch(0.99 0 0);
+  --card-foreground: oklch(0.15 0.01 222);
+  --popover: oklch(1.0 0 0);
+  --popover-foreground: oklch(0.15 0.01 222);
+  --primary: oklch(0.58 0.19 233);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.01 222);
+  --secondary-foreground: oklch(0.15 0.01 222);
+  --muted: oklch(0.97 0.005 222);
+  --muted-foreground: oklch(0.48 0.01 222);
+  --accent: oklch(0.96 0.02 233);
+  --accent-foreground: oklch(0.15 0.01 222);
+  --destructive: oklch(0.55 0.22 15);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.92 0.005 222);
+  --input: oklch(0.92 0.005 222);
+  --ring: oklch(0.58 0.19 233);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.58 0.19 233);
+  --chart-2: oklch(0.65 0.18 207);
+  --chart-3: oklch(0.72 0.15 152);
+  --chart-4: oklch(0.68 0.16 280);
+  --chart-5: oklch(0.62 0.20 50);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.99 0 0);
+  --sidebar-foreground: oklch(0.15 0.01 222);
+  --sidebar-primary: oklch(0.58 0.19 233);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.96 0.02 233);
+  --sidebar-accent-foreground: oklch(0.15 0.01 222);
+  --sidebar-border: oklch(0.92 0.005 222);
+  --sidebar-ring: oklch(0.58 0.19 233);
+}
+
+.dark {
+  --background: oklch(0.12 0.01 222);
+  --foreground: oklch(0.95 0.005 222);
+  --card: oklch(0.14 0.01 222);
+  --card-foreground: oklch(0.95 0.005 222);
+  --popover: oklch(0.12 0.01 222);
+  --popover-foreground: oklch(0.95 0.005 222);
+  --primary: oklch(0.65 0.22 233);
+  --primary-foreground: oklch(0.12 0.01 222);
+  --secondary: oklch(0.20 0.015 222);
+  --secondary-foreground: oklch(0.95 0.005 222);
+  --muted: oklch(0.18 0.01 222);
+  --muted-foreground: oklch(0.65 0.01 222);
+  --accent: oklch(0.22 0.03 233);
+  --accent-foreground: oklch(0.95 0.005 222);
+  --destructive: oklch(0.60 0.24 15);
+  --destructive-foreground: oklch(0.95 0.005 222);
+  --border: oklch(0.25 0.015 222);
+  --input: oklch(0.25 0.015 222);
+  --ring: oklch(0.65 0.22 233);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.65 0.22 233);
+  --chart-2: oklch(0.70 0.20 207);
+  --chart-3: oklch(0.75 0.18 152);
+  --chart-4: oklch(0.72 0.19 280);
+  --chart-5: oklch(0.68 0.22 50);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.14 0.01 222);
+  --sidebar-foreground: oklch(0.95 0.005 222);
+  --sidebar-primary: oklch(0.65 0.22 233);
+  --sidebar-primary-foreground: oklch(0.12 0.01 222);
+  --sidebar-accent: oklch(0.22 0.03 233);
+  --sidebar-accent-foreground: oklch(0.95 0.005 222);
+  --sidebar-border: oklch(0.25 0.015 222);
+  --sidebar-ring: oklch(0.65 0.22 233);
+}
+
+@theme inline {
+  /* Shadcn Core Mapping */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Charts Mapping */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Sidebar Mapping */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Typography */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* Radius */
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans min-h-screen;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight;
+  }
+
+  code, pre {
+    @apply font-mono;
+  }
+
+  ::selection {
+    @apply bg-primary/20 text-primary;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-muted-foreground/20 rounded-full hover:bg-muted-foreground/40;
+  }
+}

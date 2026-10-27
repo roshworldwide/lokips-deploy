@@ -25,7 +25,7 @@ struct NavDrawer: View {
     private var items: [(icon: String, label: String, action: DrawerAction)] {
         [
             ("person.2",                 "Social",            .section(.social)),
-            ("play.square.stack",        "Videos",            .more(.videos)),
+            ("asset:NavVideos",          "Clips",             .more(.videos)),
             ("globe",                    "Web Network",       .more(.tools)),
             ("bubble.left",              "Messages",          .section(.messages)),
             ("person",                   "Profile",           .section(.profile)),
@@ -174,6 +174,14 @@ struct NavDrawer: View {
                 Group {
                     if icon == GemIcon.sentinel {
                         GemIcon(size: 22)
+                    } else if icon.hasPrefix("asset:") {
+                        // An asset-catalog icon: Clips uses the lower nav bar's,
+                        // so both show the same play circle.
+                        Image(String(icon.dropFirst("asset:".count)))
+                            .renderingMode(.template)
+                            .resizable()
+                            .frame(width: 24, height: 24)
+                            .foregroundStyle(.lokipsInk)
                     } else {
                         Image(systemName: icon)
                             .font(.system(size: 22))

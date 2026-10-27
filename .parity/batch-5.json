@@ -1,0 +1,171 @@
+{
+ "batch": 5,
+ "files": [
+  "ios/LokipsiOS/Features/Auth/SignupView.swift",
+  "ios/LokipsiOS/Features/Services/ServiceDetailView.swift",
+  "ios/LokipsiOS/Features/Tools/PublishToolView.swift",
+  "ios/LokipsiOS/Features/Videos/VideosView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Reel share text omits the post deep link",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android VideosScreen.kt:105-114: `// Deep link back to the post, mirroring web's origin/#/social?post=ID` then `val shareUrl = \"https://lokips.com/#/social?post=${reel.id}\"`, `EXTRA_TEXT = shareUrl`, `EXTRA_SUBJECT = reel.caption.ifEmpty { \"Check this video\" }`. Web Videos.tsx:166-176 `handleShare` builds `${origin}${pathname}#/social?post=${reel.id}` and passes it as `navigator.share({ title: reel.content || 'Check this video', url: shareUrl })`, falling back to `navigator.clipboard.writeText(shareUrl)`.",
+   "iosCurrent": "VideosView.swift:275 `private func shareText(_ reel: VideoReel) -> String { \"Watch \\(reel.authorName)'s video on Lokips\" }`, used by `ShareLink(item: shareText(reel))` at :209. No URL, so the recipient has no way to reach the video. Grepping `social?post=` across `ios/LokipsiOS/` returns exactly one hit \u2014 PostDetailView.swift:983 `ShareLink(item: \"https://lokips.com/#/social?post=\\(reply.postId)\")` \u2014 so the deep-link pattern already exists in the iOS codebase and simply was not applied here.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "VideosView.swift:275 \u2014 change `shareText(_:)` to return the deep link `\"https://lokips.com/#/social?post=\\(reel.id)\"` (matching PostDetailView.swift:983's existing pattern). Better still, use the `ShareLink(item:subject:message:)` overload at :209 so the subject carries `reel.caption.isEmpty ? \"Check this video\" : reel.caption` and the item is the URL, matching Android's EXTRA_TEXT/EXTRA_SUBJECT split. Prefer `ShareLink(item: URL(string:)!)` over a String so iOS renders a link preview.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel playback progress bar is missing",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android VideosScreen.kt:420-433 polls ExoPlayer 4x/sec inside `LaunchedEffect(isActive, url)` \u2014 resets `onProgress(0f)` when the page goes inactive, otherwise loops `if (duration > 0) onProgress((currentPosition / duration).coerceIn(0f, 1f)); delay(250)`. VideosScreen.kt:345-360 renders the bar as the last child of the bottom-left column, BELOW the View Post button (annotated \"Instagram-style playback progress \u2026 sitting BELOW the View Post button (issue 10)\"): `Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.3f)))` containing `Box(Modifier.fillMaxWidth(progress).height(3.dp).background(Color.White))`. Web Videos.tsx:340-345 drives the same state from `onTimeUpdate` and :533-548 renders `marginTop: 12, height: 3, borderRadius: 2, background: 'rgba(255,255,255,0.35)'` with a white fill.",
+   "iosCurrent": "VideosView.swift:218-260 \u2014 the bottom-left VStack is author row \u2192 caption \u2192 \"View Post \u2192\" button and stops. `ReelPlayer.PlayerUIView.configure` (:404-421) installs only `p.observe(\\.timeControlStatus)` for the buffering spinner; grepping the whole iOS tree for `addPeriodicTimeObserver` returns zero hits, so no playback position is tracked anywhere and no progress UI exists.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "Add `var onProgress: (Double) -> Void = { _ in }` to ReelPlayer and, in `PlayerUIView.configure`, install `p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main)` that reports `currentTime / duration` when `duration.isNumeric && duration.seconds > 0` (retain the returned token and remove it in `teardown()` alongside the existing `statusObs?.invalidate()`, or you'll leak the player). Hold `@State private var progress: [String: Double]` keyed by reel id in VideosView, reset to 0 in the existing `.onChange(of: currentId)` at :98, and append the bar as the last child of the bottom VStack after the View Post button (:257): a `Capsule().fill(.white.opacity(0.3)).frame(height: 3)` with a `GeometryReader`-sized `Capsule().fill(.white)` overlay at `width * fraction`.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel player has no \"Video failed to load\" error overlay",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android VideosScreen.kt:399 `var errored by remember { mutableStateOf(false) }`, :410-412 `override fun onPlayerError(error: PlaybackException) { errored = true }` on the installed `Player.Listener`, and :451-461 (annotated \"Hard error overlay \u2014 mirrors web's \u26a0\ufe0f 'Video failed to load'\") renders a centered Column with `Text(\"\u26a0\ufe0f\", LokipsType.sans(48), Color.White)`, a 16dp Spacer, and `Text(\"Video failed to load\", LokipsType.sans(16), Color.White)`. Web Videos.tsx:346-353 sets `videoError` from `<video onError>` and :377-390 renders the identical overlay (48px \u26a0\ufe0f with marginBottom 16, then 16px \"Video failed to load\").",
+   "iosCurrent": "VideosView.swift:404-421 \u2014 `configure` builds `AVPlayer(url:)` and observes only `\\.timeControlStatus`; it never inspects `AVPlayerItem.status`, never observes `\\.currentItem?.status`, and never subscribes to `.AVPlayerItemFailedToPlayToEndTime`. Grepping the iOS tree for \"Video failed\", \"failed to load\", `AVPlayerItem.status` and `playerItem` returns zero hits. A broken video URL therefore parks `timeControlStatus` at `.waitingToPlayAtSpecifiedRate` forever, so :181-183 shows the spinner indefinitely over a black frame with no explanation and no way out except swiping away.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "Add `var onErrorChange: (Bool) -> Void = { _ in }` to ReelPlayer; in `PlayerUIView.configure` also observe `p.observe(\\.currentItem?.status)` (or KVO the item directly) and fire `onErrorChange(true)` on `.failed`, plus register for `.AVPlayerItemFailedToPlayToEndTime` on `p.currentItem`. Keep the new observation token and tear it down in `teardown()`. In VideosView track `@State private var erroredReels: Set<String>` and, inside `reelPage`'s ZStack, replace the spinner branch at :181-183 with: if errored, `VStack(spacing: 16) { Text(\"\u26a0\ufe0f\").font(.system(size: 48)); Text(\"Video failed to load\").font(LokipsFont.sans(16)).foregroundStyle(.white) }`; else if loading, the existing ProgressView. Clear the reel's entry from the set when `configure` swaps to a new URL.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel author avatar is not tappable to open the profile",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android VideosScreen.kt:322 `UserAvatar(reel.authorName, reel.authorAvatar, size = 40.dp, modifier = Modifier.clickable { onOpenProfile() })`, with `onOpenProfile: (VideoReel) -> Unit` a first-class parameter of VideosContent wired at VideosScreen.kt:104 as `onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) }` and routed to ProfileRoute from MainScaffold. (Note: web's avatar div at Videos.tsx:459-479 carries no onClick, so this one is Android-only \u2014 but Android is the stated reference and it is a real dead end on iOS.)",
+   "iosCurrent": "VideosView.swift:221 `UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)` \u2014 no `.onTapGesture`, no Button wrapper, and the author name Text at :223 is inert too. `openComments` at :299-302 (`path.append(FeedTabView.Route.post(pid))`) is the only navigation the screen performs; `FeedTabView.Route.profile` is never appended anywhere in the file. There is no path from the reels player to an author's profile.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt"
+   ],
+   "fixHint": "In VideosView.swift attach `.onTapGesture { path.append(FeedTabView.Route.profile(reel.authorHandle)) }` to the UserAvatar at :221 (and, if you also apply the @handle fix, to the author-name Text). The `path` binding is already the same NavigationPath `openComments` pushes `FeedTabView.Route.post(_:)` onto at :301, so `.profile(_:)` resolves in the same stack with no new plumbing. Consider calling `dismiss()` first or verifying the full-screen reels presentation lets the pushed profile render.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel author row shows the @handle, which web and Android deliberately omit",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android VideosScreen.kt:323-324 renders one line with an explicit instruction comment: `// Author name only \u2014 web deliberately omits the @handle here.` followed by `Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)`. Web Videos.tsx:479-490 carries the matching instruction in its markup \u2014 `{/* Username \u2014 NO user ID, just name */}` \u2014 around a single span at `fontSize: 15, fontWeight: 700` with a text shadow. Both clients independently document the omission as intentional.",
+   "iosCurrent": "VideosView.swift:222-225 renders a two-line VStack: `Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)` plus `Text(\"@\\(reel.authorHandle)\").font(LokipsFont.sans(13)).foregroundStyle(.white.opacity(0.85))`. The extra line also pushes the Follow pill and everything below it, so the overlay's vertical rhythm differs from both references.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "VideosView.swift:222-225 \u2014 collapse the VStack to the single `Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)` and delete the @handle Text, keeping it as a direct child of the HStack at :220. Carry the reference comment across (\"Author name only \u2014 web deliberately omits the @handle here\") so a future audit doesn't re-add it. Keep `reel.authorHandle` on the model \u2014 it's still needed for the profile-tap fix.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel overlay adds a caption block not present on web or Android",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Neither reference client draws the post text over the video. Android's bottom-left column (VideosScreen.kt:310-360) is exactly author row \u2192 \"View Post \u2192\" button \u2192 progress bar, with no caption Text. Web's bottom block (Videos.tsx:443-549) is user-info row \u2192 View Post button \u2192 progress bar. `reel.caption` / `reel.content` is used only as the share subject/title (VideosScreen.kt:112, Videos.tsx:170).",
+   "iosCurrent": "VideosView.swift:241-249, commented \"// Instagram-style caption (the post's text), truncated.\", inserts between the author row and the View Post button: `Text(reel.caption).font(LokipsFont.sans(14)).foregroundStyle(.white).lineLimit(2).shadow(color: .black.opacity(0.5), radius: 3, y: 1).padding(.trailing, 56)`, guarded on `!reel.caption.isEmpty`. It is an addition, not a substitution \u2014 everything the references render is still there.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "Delete the caption block at VideosView.swift:241-249 if strict three-client parity is the goal. `reel.caption` stays in use \u2014 it is the right share subject for the deep-link share fix. This one is a genuine product call rather than a defect: the caption is a reasonable Instagram-style affordance, so consider adding it to Android and web instead of stripping it from iOS.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Reel overlay adds an \"n / N\" position pill not present on web or Android",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android VideosScreen.kt:261-282 \u2014 the reel top bar Row contains a single child: the 40dp circular back button (`Color.Black.copy(alpha = 0.35f)`, white ArrowBack at 18dp). No counter, no trailing element. Web Videos.tsx:275-297 renders the 40px round back button and, conditionally at :299+, only a \"Tap to unmute\" pill \u2014 no index counter on either client.",
+   "iosCurrent": "VideosView.swift:189-200 \u2014 the top HStack is backButton, `Spacer()`, then `Text(\"\\(idx(reel) + 1) / \\(reels.count)\")` at LokipsFont.sans(13, .semibold) white, 10/5 padding, in a `.black.opacity(0.35)` Capsule, with the `idx(_:)` helper at :274. Purely additive. Note the counter is also somewhat misleading given the cursor pagination at :331-339 \u2014 `reels.count` is only the pages loaded so far, so the denominator grows as the user scrolls.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Videos/VideosView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/videos/VideosScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Videos.tsx"
+   ],
+   "fixHint": "VideosView.swift:192-196 \u2014 delete the Spacer and the counter Text so the top bar is just `HStack { backButton; Spacer() }` as at :129-132 in the empty state. `idx(_:)` at :274 becomes unused; remove it too. The changing denominator under pagination is an independent argument for dropping it.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Signup date-of-birth selectors are equal width instead of the reference's wider Month",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified. Web `Auth.tsx:949-968` gives Month `relative flex-[2]` and Day/Year `relative flex-1` \u2014 Month is twice as wide. Android `SignupScreen.kt:334-338` passes `Modifier.weight(1.4f)` / `weight(1f)` / `weight(1.1f)` to `DobMenu` for Month/Day/Year. Both clients deliberately widen Month for the long month names.",
+   "iosCurrent": "Confirmed. `SignupView.swift:90-94` is a plain `HStack(spacing: 8)` of three `dobMenu` calls, and `dobMenu` (:105-121) ends in `.frame(height: 52).frame(maxWidth: .infinity)` \u2014 all three take exactly one third. Note the auditor's truncation claim is overstated: at 24pt page padding (SignupView.swift:52) each cell is ~110pt on a 393pt device and ~104pt at 375pt, leaving ~70-76pt of text width against roughly 66pt for \"September\" at 14pt \u2014 it fits on stock devices and only clips at larger Dynamic Type. The verified defect is the proportion, not guaranteed truncation. Everything else on the control (52pt height, 8pt corner radius, chevron.down, `dobError` red border, 8pt gap) already matches the references.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/SignupView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/SignupScreen.kt",
+    "src/pages/Auth.tsx"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/Auth/SignupView.swift` add a `weight: CGFloat` parameter to `dobMenu` (:105) and apply proportional sizing to the label \u2014 simplest is to keep `.frame(maxWidth: .infinity)` and add `.layoutPriority` plus a `GeometryReader`-free approach: wrap the HStack children in `Color.clear.frame(maxWidth: .infinity)`-style spacers, or use `.frame(maxWidth: .infinity)` with `.containerRelativeFrame(.horizontal, count: 35, span:)` (span 14 / 10 / 11 to hit Android's 1.4 / 1.0 / 1.1). Call sites at :91-93 become `dobMenu(\"Month\", \u2026, weight: 1.4)`, `weight: 1.0`, `weight: 1.1`.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Publish success screen replaced by a toast \u2014 no \"Tool Published! \ud83c\udf89\" confirmation state",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android PublishToolScreen.kt:135-136 short-circuits the whole screen \u2014 `ui.publishedToolName?.let { name -> PublishSuccessState(...) }` \u2014 and the VM sets that state at :704 `_ui.update { it.copy(isSubmitting = false, publishedToolName = created.name, publishedLive = isPublished) }` (fields declared :650-652). PublishSuccessState (:436-472) keeps the \"Publish\" top bar with a back arrow, then centers a 64dp Icons.Filled.CheckCircle tinted colors.success, \"Tool Published! \ud83c\udf89\" at 22/Bold, the branching body copy at 15/muted (\"\\\"{name}\\\" is now live on the Web Network and searchable by everyone.\" vs \"\\\"{name}\\\" is saved to your profile as an offline project.\"), and a LokipsPillButton \"Done\". Web does the full-screen equivalent: ToolPublishSuccessModal.tsx:122 \"Published Successfully!\" and :126-127 \"\\\"{toolName}\\\" published as Private\" / \"\\\"{toolName}\\\" is now live on Web Network\".",
+   "iosCurrent": "PublishToolView.swift:378-384 fires a one-line toast then immediately pops: `ToastCenter.shared.show(listingLive ? \"Tool Published! \ud83c\udf89 \\\"\\(created.name)\\\" is now live on the Web Network.\" : \"Tool Published! \ud83c\udf89 \\\"\\(created.name)\\\" is saved to your profile.\", systemImage: \"checkmark.circle.fill\", tint: .green); dismiss()`. Grep over the entire ios/ tree for `Published Successfully|PublishSuccess|publishedToolName|publishedLive` returns zero hits, so no success state exists in any form. body (:46-61) only branches on `authStore.isSignedIn` \u2014 the \"Return Home\" action at :54 is the unrelated Authentication Required empty state. Net effect: the confirmation auto-dismisses while the user is simultaneously being navigated away, so the offline-project explanation in particular is easy to miss entirely.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/PublishToolView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/PublishToolScreen.kt",
+    "src/components/ToolPublishSuccessModal.tsx",
+    "src/pages/Publish.tsx"
+   ],
+   "fixHint": "In PublishToolView.swift add `@State private var publishedToolName: String?` and `@State private var publishedLive = false` (the twins of PublishToolScreen.kt:650-652). In submit() (:378-384) replace the toast+dismiss with `publishedToolName = created.name; publishedLive = listingLive` and do NOT call dismiss(). In body (:46-61) add the short-circuit branch ahead of `form`, keeping `.navigationTitle(\"Publish\")` and the default back button so the top bar matches Android: a centered VStack with `Image(systemName: \"checkmark.circle.fill\").font(.system(size: 64)).foregroundStyle(.green)`, `Text(\"Tool Published! \ud83c\udf89\").font(LokipsFont.sans(22, .bold))`, the branching copy at `LokipsFont.sans(15)` / `.lokipsMuted` (\"\\\"\\(name)\\\" is now live on the Web Network and searchable by everyone.\" vs \"\\\"\\(name)\\\" is saved to your profile as an offline project.\"), and a pill \"Done\" button calling `dismiss()`. Use the app's existing success/green token rather than raw `.green` if one exists in Theme/DesignSystem.swift.",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Service booking form uses 15pt inputs instead of the 17pt design-system size",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's shared LokipsTextField.kt:54 and :63 render both the value and the placeholder at `fontSize = 17.sp` with `padding(horizontal = 12.dp, vertical = 14.dp)`, and ServiceBookingSheet.kt:507 renders the PickerField's selected value at `LokipsType.sans(17)` with the same 12/14 padding. iOS's own design system agrees: `LokipsTextFieldStyle` at DesignSystem.swift:172-181 uses `LokipsFont.sans(17)` with 12/14 padding \u2014 so 17pt is the cross-client standard for form inputs.",
+   "iosCurrent": "ServiceDetailView.swift's private `FormTextField` sets `.font(LokipsFont.sans(15))` at :654 with `.padding(.horizontal, 12).padding(.vertical, 12)`, and the private `PickerField`'s selected-value label sets `.font(LokipsFont.sans(15))` at :686 (its 12/14 padding does match). Every field across all nine service-booking variants therefore renders two points smaller than Android and than iOS's own standard input; the text field is also 2pt shorter vertically. Corner radius (8), border and surface colour already match.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Services/ServiceDetailView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/components/LokipsTextField.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/services/ServiceBookingSheet.kt"
+   ],
+   "fixHint": "ServiceDetailView.swift:654 and :686 \u2014 change both `.font(LokipsFont.sans(15))` to `LokipsFont.sans(17)`, and bump FormTextField's `.padding(.vertical, 12)` at :655 to 14 so it matches PickerField and Android's 12/14. Both types are `private struct`s local to this file, so the blast radius is the booking sheets only. Re-check the nine booking variants afterwards for any field that now wraps.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  }
+ ]
+}

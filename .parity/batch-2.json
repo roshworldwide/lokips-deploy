@@ -1,0 +1,296 @@
+{
+ "batch": 2,
+ "files": [
+  "ios/LokipsiOS/Features/Jobs/ApplyJobView.swift",
+  "ios/LokipsiOS/Features/Jobs/JobApplicationDetailView.swift",
+  "ios/LokipsiOS/Features/Jobs/JobDetailView.swift",
+  "ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+  "ios/LokipsiOS/Features/Jobs/PostJobView.swift",
+  "ios/LokipsiOS/Models/EnumTypes.swift",
+  "ios/LokipsiOS/Models/Job.swift",
+  "ios/LokipsiOS/Utilities/DateFormatting.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Jobs feed rows have no inline \"Apply \u2192\" quick-apply",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android JobsListScreen.kt hosts `ApplyJobScreen` from the LIST (applyingJob state, comment \"Inline quick-apply \u2014 mirrors the web JobCard 'Apply \u2192'\"), passes `showApplyButton = !ui.isCompany` into `JobRow`, and `JobRow` ends with a right-aligned row: `job.hasApplied` \u2192 dead \"\u2713 ${job.appliedLabel}\" success capsule, else a white-on-blue \"Apply \u2192\" capsule (13sp semibold, 16dp/7dp) calling `onApply()`. Success \u2192 `viewModel.markApplied(job.id)` (optimistic single-row flip); a 409 \u2192 `viewModel.load()`. Web JobCard is identical: `{showApplyButton && (\u2026<AppliedBadge/> : <button>Apply \u2192</button>)}` with `showApplyButton={!isCompany}` (Work.tsx:2612) and `onApply` switching to view='apply'.",
+   "iosCurrent": "Verified: JobsListView.row(for:) contains only the type pill, salary pill and (when `job.appliedLabel != nil`) the \u2713 Applied capsule \u2014 no Apply affordance. `grep -rn ApplyJobView ios/LokipsiOS` returns exactly one call site: JobDetailView.swift:41. The list has no `isCompany` notion at all beyond the company-only \"Post a job\" menu item, and no sheet state.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "In JobsListView: add `@State private var applyingJob: Job?`. In `row(for:)`, after the pill HStack, add a trailing-aligned row gated on `authStore.user?.type != .company` \u2014 when `job.appliedLabel == nil` render an \"Apply \u2192\" capsule (13pt semibold, white on .lokipsBlue, 16/7 padding) whose Button sets `applyingJob = job`; keep the existing \u2713 capsule for the applied case. Present `.sheet(item: $applyingJob) { job in NavigationStack { ApplyJobView(job: job) { \u2026 } } }`. For the optimistic flip, mutate the local array in the onApplied closure (`if let i = jobs.firstIndex(where: { $0.id == job.id }) { jobs[i].hasApplied = true }`) rather than relying only on the existing `.lokipsJobApplied` full reload. Make sure the outer row Button doesn't swallow the tap \u2014 use `.buttonStyle(.plain)` on the inner button and keep it outside the row's tap target (SwiftUI nested Buttons need the row to be a `.contentShape` + `onTapGesture`, or the inner control placed in an overlay).",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Post a job: no \"\ud83d\udd25 Post as HOT Job\" toggle, credit gating, or promote-on-create",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android PostJobViewModel.load() fetches `jobRepository.credits()`; PostJobContent renders a final section with a flame icon + \"Post as HOT Job\" (15sp semibold, HotOrange) and subtitle \"Pin at top of feed & search \u00b7 $hotJobs available\", or a tappable blue \"No credits \u2014 buy in \u2726 Luxury\" routing to JobCreditsScreen; Switch `enabled = hotJobs > 0`, `checkedTrackColor = HotOrange`. submit() does `if (postAsHot) runCatching { jobRepository.promote(created.id) }` after create, and toasts \"\ud83d\udd25 Hot job posted\" vs \"Job posted\". Web PostJobPage has the same toggle plus a relabelled submit button (\"\ud83d\udd25 Post as HOT Job\").",
+   "iosCurrent": "Verified: PostJobView state is only title/company/location/mode/type/salary/experience/description/skillsRaw/isSubmitting/error. No `service.credits()` call, no toggle, no promote, always toasts \"Job posted\". PARTIAL MITIGATION worth noting: iOS does implement promote-with-a-credit \u2014 JobDetailView.swift:120-133 (Promote button, publisher-only) + :47-56 (confirmationDialog \"Use 1 hot-job credit\") + :214-225 (`service.promote`). So the capability exists, just not at post time; and PostJobView is pushed from MoreRouteView with no `onPosted`, so after posting the user is popped back and has to find the job to promote it.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/PostJobView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/PostJobScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "In PostJobView add `@State private var postAsHot = false` and `@State private var credits: JobCredits?`; load with `.task { credits = try? await service.credits() }` (JobService.credits() already exists \u2014 ApplyJobView.swift:138 uses it). Add a final Section with a `Toggle` labelled flame + \"Post as HOT Job\", subtitle \"Pin at top of feed & search \u00b7 \\(credits?.hotJobs ?? 0) available\", `.disabled((credits?.hotJobs ?? 0) == 0)`, and when 0 credits a Button routing to JobCreditsView (mirror ApplyJobView.swift:109-115, which already does exactly this pattern for hotApps). In submit(), after `service.create(payload)` succeeds: `if postAsHot { try? await service.promote(job.id) }` and toast \"\ud83d\udd25 Hot job posted\" instead of \"Job posted\".",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Job row is missing the 2-line description preview",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android JobRow: `if (job.description.isNotEmpty()) Text(job.description, style = sans(13), color = colors.muted, maxLines = 2, overflow = Ellipsis)` \u2014 comment \"2-line description preview (web JobCard line-clamp-2)\" \u2014 placed after the location line, before the type/salary pills. Web JobCard: `<p className=\"text-muted-foreground text-sm mb-3 line-clamp-2\">{job.description}</p>` between the title and the meta row.",
+   "iosCurrent": "Verified: JobsListView.row(for:) lines 177-184 go title \u2192 company \u2192 locationLine \u2192 pill HStack. `job.description` is never read in the list (it is only rendered on JobDetailView.swift:91-95).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "In JobsListView.row(for:), after the `job.locationLine` Text (line 183) insert: `if !job.description.isEmpty { Text(job.description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2) }`.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Job row is missing the tag chips (up to 5)",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android JobRow renders `job.tags.take(5)` in a horizontally scrollable Row of capsules (11sp medium, colors.ink on colors.hover, 8dp/3dp, 6dp spacing) after the type/salary pills \u2014 comment \"Tag chips \u2014 up to 5 (web JobCard tags.slice(0, 5))\". Web JobCard renders `job.tags.slice(0, 5)` as `px-3 py-1 bg-muted rounded-full text-xs font-medium` chips.",
+   "iosCurrent": "Verified: `grep -rn '\\.tags' ios/LokipsiOS/Features/Jobs/` returns zero hits, even though Job.swift:18/55 decodes `tags: [String]`. Related (not claimed but same root): PostJobView never populates `CreateJobPayload.tags` either, whereas web sends `tags: [type, mode, ...skills].slice(0, 6)` (Work.tsx:1761) \u2014 so jobs posted from iOS carry no tags at all.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+    "ios/LokipsiOS/Models/Job.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "In JobsListView.row(for:), after the type/salary pill HStack add: `if !job.tags.isEmpty { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { ForEach(job.tags.prefix(5), id: \\.self) { tag in Text(tag).font(LokipsFont.sans(11, .medium)).padding(.horizontal, 8).padding(.vertical, 3).background(Color.lokipsHover).clipShape(Capsule()) } } } }`. While there, consider setting `tags` in PostJobView's CreateJobPayload the way web does so iOS-posted jobs are not tagless (`CreateJobPayload.tags` already exists at Job.swift:112 and the backend accepts it).",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Post a job: \"Details\" section (responsibilities / requirements / benefits) is missing",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android PostJobContent has `FormSection(\"Details\")` with three multi-line fields, each behind a 13sp muted label and separated by FieldDivider: \"Key responsibilities\" (placeholder \"\u2022 Lead development of\u2026\\n\u2022 Collaborate with\u2026\", minHeight 90dp), \"Requirements\" (\"\u2022 B.Tech in CS\\n\u2022 3+ years Python\u2026\", 90dp), \"Benefits & perks\" (\"\u2022 Health insurance\\n\u2022 Stock options\u2026\", 70dp). Web PostJobPage has the identical three textareas (rows 4/4/3) with the same placeholders.",
+   "iosCurrent": "Verified: PostJobView's Form is exactly four sections \u2014 \"The role\", \"Logistics\", \"Description\", the unlabelled skills section \u2014 plus the error section. No responsibilities/requirements/benefits input.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/PostJobView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/PostJobScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Add `@State private var responsibilities/requirements/benefits = \"\"` and a `Section(\"Details\")` with three `TextField(\u2026, axis: .vertical).lineLimit(4...8)` using the exact reference placeholders. IMPORTANT: do NOT add them to `CreateJobPayload` \u2014 backend `CreateJobBody` is `.strict()` (backend/src/routes/jobs.routes.ts:15-26) and has no such columns; neither Android nor web sends them either (Android's comment: \"collected for structural parity with the web Post-a-Job form\"). This is a display-parity change only.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Post a job: \"Application\" section (deadline / contact email / website) is missing",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android: `FormSection(\"Application\", footer = \"https:// is added automatically.\")` with three `capitalize = false` fields \u2014 \"Application deadline (e.g. 2026-08-31)\", \"Contact email\", \"Company website (company.com)\". Web PostJobPage has Application Deadline (`type=\"date\"`), Contact Email (prefilled `currentUser?.email`), and Company Website with the hint \"https:// will be added automatically\" and an onBlur that prepends https://.",
+   "iosCurrent": "Verified: PostJobView collects none of these; the last input section is the skills TextField with footer \"Up to 30 skills.\", then the error section.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/PostJobView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/PostJobScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Add a `Section { \u2026 } footer: { Text(\"https:// is added automatically.\") }` with three fields: deadline (or a `DatePicker` to match web's date input, which is the iOS-idiomatic equivalent), contact email (`.keyboardType(.emailAddress)`, prefill from `authStore.user?.email` like web does), and website (`.textInputAutocapitalization(.never)`, prepend `https://` on commit). Same caveat as the Details section: do NOT extend `CreateJobPayload` \u2014 the backend body schema is `.strict()` and rejects unknown keys, and Android deliberately keeps these client-side only.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Post a job: \"\u2728 Ask AI\" JD-generation affordance is missing",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "Android puts a right-aligned HotOrange capsule (`Icons.Outlined.AutoAwesome` 14dp + \"Ask AI\" 13sp bold white, 12dp/6dp, fully rounded) on the same row as the 13sp muted \"Job description\" label; tapping toasts \"AI JD generation is coming soon\" with the sparkle icon tinted HotOrange. Web has \"\u2728 Ask AI\" next to the Job Description label, alerting about upcoming Claude-API JD generation. Both are non-functional coming-soon affordances.",
+   "iosCurrent": "Verified: PostJobView's `Section(\"Description\")` is just the TextField. iOS does have the sibling affordance \u2014 JobApplicationsView.swift:50-65 renders exactly this capsule in the toolbar with toast \"AI screening is coming soon\" \u2014 so the pattern exists and only the Post-a-Job instance is missing. Severity downgraded from medium: the button is a no-op toast on every platform.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/PostJobView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/PostJobScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Give the Description section a custom header: `Section { TextField(\u2026) } header: { HStack { Text(\"Description\"); Spacer(); Button { ToastCenter.shared.show(\"AI JD generation is coming soon\", systemImage: \"sparkles\", tint: .orange) } label: { HStack(spacing: 4) { Image(systemName: \"sparkles\"); Text(\"Ask AI\") }.font(LokipsFont.sans(13, .bold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(Color.orange).clipShape(Capsule()) }.buttonStyle(.plain) } }`. Copy the styling verbatim from JobApplicationsView.swift:51-64.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Work header is missing the direct \"\u2726 Luxury\" button and the manage-work gear",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android JobsTopBar's CenterEnd Row is: \"\u2726 Luxury\" capsule (13sp bold, white on HotOrange, 12dp/6dp, RoundedCornerShape(50)) \u2192 onOpenCredits; 8dp spacer; 22dp `Icons.Outlined.Settings` \u2192 onOpenManage; then the \u22ee DropdownMenu (Post a job [company-only] / Manage work / \u2726 Luxury). Web header right side: a gradient `linear-gradient(135deg,#FF6B35,#8B5CF6)` \"\u2726 Luxury\" pill plus a `<Settings className=\"w-5 h-5\"/>` button (Work.tsx:2507).",
+   "iosCurrent": "Verified: JobsListView.swift:30-49 has a single `.topBarTrailing` Menu labelled `ellipsis.circle` with the three items. Both references keep the same three items IN the overflow menu too and add the pill/gear on top of it \u2014 so this is a discoverability gap on a monetization CTA, not an unreachable feature.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Add two more `ToolbarItem(placement: .topBarTrailing)` before the existing Menu (SwiftUI renders them right-to-left, so declare the Menu first if you want it outermost): a Button labelled `Text(\"\u2726 Luxury\").font(LokipsFont.sans(13, .bold)).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6).background(Color.orange).clipShape(Capsule())` \u2192 `path.append(MoreRoute.jobCredits)`, and a `Image(systemName: \"gearshape\")` Button \u2192 `path.append(ManageWorkRoute())`. Keep the existing Menu items unchanged \u2014 both references duplicate them. If toolbar width is a concern, the gear is the droppable half (it is pure duplication); the Luxury pill is the one both references treat as a primary CTA.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Job detail applied-state is missing the \"can't be withdrawn\" caption",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "Android `AppliedFooter` (JobDetailScreen.kt) is a Column with 6dp spacing: the \u2713 + appliedLabel success capsule, then `Text(\"You can only apply once \u2014 applications can't be withdrawn.\", style = sans(13), color = colors.muted)`. Web's applied branch has the equivalent line at Work.tsx:649: \"You've applied for this role. Applications can't be withdrawn once submitted.\"",
+   "iosCurrent": "Verified: JobDetailView.applyButton(for:) applied branch (lines 142-154) renders the capsule and ends at `.accessibilityIdentifier(\"jobAppliedState\")`. No caption. The iOS code comment above it even states the same rule (\"one application per job, and withdrawal is not allowed\") but never surfaces it to the user.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobDetailScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Wrap the applied branch in `VStack(alignment: .leading, spacing: 6)` and append `Text(\"You can only apply once \u2014 applications can't be withdrawn.\").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)` under the capsule.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Rejected applications read \"Applied \u00b7 Rejected\" instead of \"Applied \u00b7 Not selected\"",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android Job.kt `appliedLabel`: `REJECTED -> \"Applied \u00b7 Not selected\"` (PENDING/null \u2192 \"Applied\", SHORTLISTED \u2192 \"Applied \u00b7 Shortlisted\", ACCEPTED \u2192 \"Applied \u00b7 Accepted\"). Web `appliedStateLabel()` in src/lib/api/jobs.ts:118-133 is identical, with the explicit comment: \"'Rejected' is the publisher's word, not something to say back to the candidate in a button.\" Both references keep \"Rejected\" only for the PUBLISHER-facing pill.",
+   "iosCurrent": "Verified: Job.swift:74-78 builds `\"Applied \u00b7 \\(status.label)\"` and Job.swift:84-91 maps `.rejected -> \"Rejected\"`, so the candidate sees \"Applied \u00b7 Rejected\" on both the feed row (JobsListView.swift:193-203) and the job-detail footer (JobDetailView.swift:142-154). Shortlisted/Accepted/pending all match the references; only rejected drifts.",
+   "iosFiles": [
+    "ios/LokipsiOS/Models/Job.swift",
+    "ios/LokipsiOS/Features/Jobs/JobDetailView.swift",
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/data/model/Job.kt",
+    "src/lib/api/jobs.ts"
+   ],
+   "fixHint": "Do NOT just change `JobApplicationStatus.label` \u2014 it is shared by exactly two call sites with opposite audiences (Job.swift:77 applicant-facing, JobApplicationDetailView.swift:212 publisher-facing), so flipping `.rejected` there would wrongly relabel the publisher's pill. Instead rewrite `Job.appliedLabel` as its own switch: `guard hasApplied else { return nil }; switch applicationStatus { case .shortlisted: \"Applied \u00b7 Shortlisted\"; case .accepted: \"Applied \u00b7 Accepted\"; case .rejected: \"Applied \u00b7 Not selected\"; default: \"Applied\" }` \u2014 mirroring Android Job.kt and web appliedStateLabel().",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Apply payload copies \"why interested\" into coverNote, duplicating the answer for publishers",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android ApplyJobScreen.kt:167-178 sends the two answers as distinct fields: `coverNote = coverLetter.trim()` (empty string when no letter) and `whyInterested = whyInterested.trim().ifEmpty { null }`. Web sends `coverNote: application.coverLetter || undefined` (Work.tsx:2361). Backend `coverNote: z.string().max(2000).optional()` (backend/src/routes/jobs.routes.ts:281) so omitting it is legal. Publishers then render both unguarded: Android `AnswerBlock(\"Why are you interested?\", app.whyInterested)` + `AnswerBlock(\"Cover letter\", app.coverNote)` (JobApplicationsScreen.kt:405-406), web `{app.whyInterested}` card + `{app.coverNote && \u2026}` Cover Letter card (Work.tsx:1513-1527) \u2014 AnswerBlock/the card simply don't render when the value is blank.",
+   "iosCurrent": "Verified: ApplyJobView.swift:157 sends `coverNote: letter ?? why ?? \"\"`, so a candidate who leaves the optional cover letter blank has their required why-interested paragraph persisted as the cover note as well. iOS masks this locally with the `note != app.whyInterested` guard at JobApplicationDetailView.swift:146, but Android and web have no such guard \u2014 a publisher on those clients sees the identical paragraph under both \"Why are you interested?\" and \"Cover letter\". This is written into the database, so it is not fixable on the read side.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/ApplyJobView.swift",
+    "ios/LokipsiOS/Features/Jobs/JobApplicationDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/ApplyJobScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "ApplyJobView.swift:157 \u2192 `coverNote: letter ?? \"\"` (drop the `?? why` fallback) and delete the now-misleading comment at :154-156. `ApplyJobPayload.coverNote` already defaults to `\"\"` (Job.swift:181) and the backend accepts it as optional/empty. The `note != app.whyInterested` guard at JobApplicationDetailView.swift:146 can then stay purely as defensive cover for already-stored legacy rows.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Work-mode filter chip reads \"Onsite\" instead of \"On-site\"",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android has a dedicated `modeLabel(mode)` used by FilterChips: REMOTE \u2192 \"Remote\", HYBRID \u2192 \"Hybrid\", ONSITE \u2192 \"On-site\", commented \"Web parity: mode labels \u2026\". Web's FILTERS array (Work.tsx:2236) is `['All','Hot','Remote','Hybrid','On-site','Full-time','Part-time','Internship','Contract','Freelance']`, and `displayJobMode()` in src/lib/api/jobs.ts maps `onsite: 'On-site'`.",
+   "iosCurrent": "Verified: JobsListView.swift:97-101 builds the mode chip with `mode.rawValue.capitalized` and `JobMode.onsite` has raw value `\"onsite\"` (EnumTypes.swift:35), so the chip renders \"Onsite\". iOS is also self-inconsistent \u2014 PostJobView.swift:34 hardcodes the correct \"On-site\". Scope note: `Job.locationLine` also produces \"Onsite\" but Android's locationLine does the same lowercase/capitalize trick, so leave that alone; only the chip diverges.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+    "ios/LokipsiOS/Models/EnumTypes.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Add a `label(for mode: JobMode) -> String` helper next to the existing `label(for type: JobType)` in JobsListView.swift (remote \u2192 \"Remote\", hybrid \u2192 \"Hybrid\", onsite \u2192 \"On-site\") and use it at line 98 instead of `mode.rawValue.capitalized`. Better: put both helpers on the enums in EnumTypes.swift as `var displayName: String` so JobsListView, JobDetailView and PostJobView share one source (all three currently duplicate the JobType switch). Do not change the raw values \u2014 they are the wire format.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Publisher-facing status pill says \"Under Review\" instead of \"Pending\"",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android `ApplicationStatusPill` \u2014 doc-commented \"The application's current status, publisher-facing wording\" \u2014 maps PENDING \u2192 \"Pending\" (PillBlue), SHORTLISTED \u2192 \"Shortlisted\", ACCEPTED \u2192 \"Accepted\", REJECTED \u2192 \"Rejected\". Web `displayApplicationStatus()` (src/lib/api/jobs.ts:103-111) is the same map with `pending: 'Pending'`. \"\u23f3 Under Review\" is reserved for the applicant's own Applied-Jobs view.",
+   "iosCurrent": "Verified: JobApplicationDetailView.swift:212 renders `Text(status.label)` and Job.swift:85 maps `.pending -> \"Under Review\"`, so the publisher opening a fresh application sees \"Under Review\". The applicant-facing badge on iOS is separate and correct \u2014 ManageWorkView.swift:170 has its own switch with \"\u23f3 Under Review\" and should not be touched.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobApplicationDetailView.swift",
+    "ios/LokipsiOS/Models/Job.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobApplicationsScreen.kt",
+    "src/lib/api/jobs.ts"
+   ],
+   "fixHint": "Change Job.swift:85 to `case .pending: return \"Pending\"`. Verified safe: `JobApplicationStatus.label` has exactly two call sites (`grep -rn 'status.label' ios/LokipsiOS`) \u2014 JobApplicationDetailView.swift:212 (the pill being fixed) and Job.swift:77, which never reaches `.pending` because `appliedLabel` short-circuits pending to plain \"Applied\" on line 76. ManageWorkView's badge uses its own local switch and is unaffected.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Jobs-list empty state uses different copy and adds a Clear-filters button",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android: `EmptyStateView(icon = Icons.Outlined.WorkOutline, title = \"No jobs found\", message = \"Try adjusting your filters or search query\")` \u2014 no action. Web (Work.tsx:2617-2622) is identical: a Briefcase icon, `<h3>No jobs found</h3>`, `<p>Try adjusting your filters or search query</p>`, and no button.",
+   "iosCurrent": "Verified: JobsListView.swift:141-146 uses title \"No jobs match these filters\", message \"Try clearing a filter or searching for something else.\", plus `action: (\"Clear filters\", \u2026)`.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Align the strings only: `title: \"No jobs found\"`, `message: \"Try adjusting your filters or search query\"`. KEEP the `action: (\"Clear filters\", \u2026)` closure \u2014 `EmptyStateView.action` is optional (Components/EmptyStateView.swift:9) and a one-tap recovery is a genuine iOS improvement over both references, not a bug; removing it would be a regression. Severity downgraded from medium because only the wording actually diverges.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Job-type ordering puts Contract before Internship on chips and the picker",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android defines `internal val jobTypeOrder = listOf(FULL_TIME, PART_TIME, INTERNSHIP, CONTRACT)` with the comment \"matches the web ordering (Full-time, Part-time, Internship, Contract) rather than raw `enum entries`\", and uses it for both FilterChips and the Post-a-Job employment-type selector. Web FILTERS (Work.tsx:2236) and the Job Type `<select>` (Work.tsx:1869-1870) both put Internship before Contract.",
+   "iosCurrent": "Verified: `JobType` declares `fullTime, partTime, contract, internship` (EnumTypes.swift:39-44); JobsListView.swift:102 iterates `JobType.allCases`, and PostJobView.swift:36-41 hardcodes the same Contract-then-Internship order.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+    "ios/LokipsiOS/Features/Jobs/PostJobView.swift",
+    "ios/LokipsiOS/Models/EnumTypes.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobsListScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "Add `static let displayOrder: [JobType] = [.fullTime, .partTime, .internship, .contract]` to `JobType` in EnumTypes.swift, iterate that instead of `allCases` at JobsListView.swift:102, and swap the last two `Text(...).tag(...)` lines in PostJobView.swift:39-40. Reordering the enum cases themselves also works (raw values are explicit so the wire format is unaffected), but a named `displayOrder` is safer against future `allCases` consumers.",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Application detail shows a relative \"Applied 3d\" instead of the full date-time",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android JobApplicationDetail renders `Text(\"Applied ${RelativeTime.fullDateTime(app.appliedAt)}\")` next to the ApplicationStatusPill \u2014 the publisher gets an exact timestamp on the application itself, while `RelativeTime.short` is used only on the inbox rows (JobApplicationRow). Web's Application header shows the absolute date plus a relative suffix.",
+   "iosCurrent": "Verified: JobApplicationDetailView.swift:85 uses `RelativeTime.short(fromUnixMs: app.appliedAt)` \u2014 the same abbreviated form the inbox row already shows at JobApplicationsView.swift:181, so opening the row adds no precision. `RelativeTime.fullDateTime(fromUnixMs:)` already exists at ios/LokipsiOS/Utilities/DateFormatting.swift:47-53 (\"3:49 PM \u00b7 May 14, 2026\").",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobApplicationDetailView.swift",
+    "ios/LokipsiOS/Utilities/DateFormatting.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobApplicationsScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "JobApplicationDetailView.swift:85 \u2192 `Text(\"Applied \\(RelativeTime.fullDateTime(fromUnixMs: app.appliedAt))\")`. Leave JobApplicationsView.swift:181 on `RelativeTime.short` \u2014 Android keeps the relative form on the inbox rows deliberately. The header HStack may need `.lineLimit(1).minimumScaleFactor(0.8)` since the full string is longer than \"3d\".",
+   "domain": "Work / jobs"
+  },
+  {
+   "title": "Application-detail answer card is titled \"Why they're interested\"",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android labels the block with the question exactly as the candidate saw it: `AnswerBlock(\"Why are you interested?\", app.whyInterested)`, rendered `label.uppercase()` in 12sp muted. Web's card heading is likewise \"Why are you interested?\" (Work.tsx:1500-1513).",
+   "iosCurrent": "Verified: JobApplicationDetailView.swift:142 \u2192 `card(\"Why they're interested\", icon: \"sparkles\")`. The sibling cards \"Cover letter\" (line 147) and \"Current role\" (line 152) both match the references.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobApplicationDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobApplicationsScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "JobApplicationDetailView.swift:142 \u2192 `card(\"Why are you interested?\", icon: \"sparkles\")`. Note this is the weakest of the confirmed items: the iOS third-person phrasing reads correctly for the publisher audience, so it is defensible as-is if the team prefers it \u2014 the only argument for changing is that web and Android agree on the verbatim question.",
+   "domain": "Work / jobs"
+  }
+ ]
+}

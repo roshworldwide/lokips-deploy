@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { updateTool, recordToolView } from '@/lib/api/tools';
-import { logImpression } from '@/lib/api/posts';
+import { feedImpressions } from '@/lib/impressions';
 import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
 import { UniversalShareModal } from './UniversalShareModal';
 import { ReportPostModal } from './ReportPostModal';
@@ -128,10 +128,6 @@ const renderContentWithHashtags = (content: string, navigate: any) => {
 // Module-level Set: persists across component remounts within the same browser tab session.
 // Prevents the same tool impression from being counted more than once per session.
 const _sessionViewedTools = new Set<string>();
-
-// Module-level Set for post impressions: survives tab-switches and remounts.
-// One impression per post per browser session — same behaviour as X.com.
-const _sessionViewedPosts = new Set<string>();
 
 import { CommentThread } from '@/components/CommentThread';
 import { PostReplyThread } from '@/components/PostReplyThread';
@@ -729,8 +725,9 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   }, [post.id, post.impressions]); // ONLY post.id and post.impressions - no likes/comments/shares
   
   // ✅ REAL IMPRESSION TRACKING: Track when post is viewed
-  // Uses module-level Set so impression is counted only ONCE per browser session,
-  // even if the component unmounts and remounts (e.g. switching search tabs).
+  // `feedImpressions` is module-level, so a post is reported once (until a new
+  // social feed brings it back) even if the card unmounts and remounts (e.g.
+  // switching search tabs), and only counts once the server has taken it.
   const postRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -742,44 +739,61 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
       post.id.startsWith('refresh')
     );
 
-    // Skip demo posts or posts already counted this session
-    if (isDemoPost || _sessionViewedPosts.has(post.id) || !postRef.current) return;
+    const el = postRef.current;
+    if (isDemoPost || !el) return;
+
+    // 50%+ on screen right now, per the observer below.
+    let visible = false;
+    // Who this card was laid out for. Once someone else is viewing (signed
+    // in, out, or as another account) it never reports, even while it's
+    // still on screen (e.g. animating out of the previous viewer's feed).
+    const viewer = feedImpressions.viewer();
+    const tryReport = () => {
+      // Not while a post is open over the feed (the card is laid out under
+      // it but not actually on screen) or a new viewer's feed is loading.
+      if (!visible || feedImpressions.isPaused() || feedImpressions.viewer() !== viewer) return;
+      // Server-side count is what the owner's Revenue/Analytics read, and
+      // what the feed uses to leave out posts already seen.
+      if (!feedImpressions.report(post.id)) return;
+
+      // Increment impression count in localStorage
+      try {
+        const posts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
+        const postIndex = posts.findIndex((p: any) => p.id === post.id);
+
+        if (postIndex !== -1) {
+          posts[postIndex].impressions = (posts[postIndex].impressions || 0) + 1;
+          localStorage.setItem('lokips_all_posts', JSON.stringify(posts));
+
+          // Dispatch impression update event (not a full reload)
+          window.dispatchEvent(new CustomEvent('lokips-impression-updated', {
+            detail: { postId: post.id, impressions: posts[postIndex].impressions }
+          }));
+        }
+      } catch (error) {
+        console.error('Failed to track impression:', error);
+      }
+    };
 
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          // Post is 50%+ visible and not yet counted this session
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.5 && !_sessionViewedPosts.has(post.id)) {
-            _sessionViewedPosts.add(post.id); // Mark in module-level Set — survives remounts
-            // Server-side count is what the owner's Revenue/Analytics read.
-            void logImpression(post.id);
-
-            // Increment impression count in localStorage
-            try {
-              const posts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-              const postIndex = posts.findIndex((p: any) => p.id === post.id);
-
-              if (postIndex !== -1) {
-                posts[postIndex].impressions = (posts[postIndex].impressions || 0) + 1;
-                localStorage.setItem('lokips_all_posts', JSON.stringify(posts));
-
-                // Dispatch impression update event (not a full reload)
-                window.dispatchEvent(new CustomEvent('lokips-impression-updated', {
-                  detail: { postId: post.id, impressions: posts[postIndex].impressions }
-                }));
-              }
-            } catch (error) {
-              console.error('Failed to track impression:', error);
-            }
-          }
+          visible = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+          tryReport();
         });
       },
       { threshold: 0.5 }
     );
 
-    observer.observe(postRef.current);
+    observer.observe(el);
+    // The overlay closed, or a new viewer's feed is in: report if this card
+    // is on screen now.
+    const unsubscribe = feedImpressions.subscribe(tryReport);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      unsubscribe();
+    };
   }, [post.id]);
   
   const author = {

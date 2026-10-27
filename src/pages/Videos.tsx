@@ -3,8 +3,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, MessageSquare, Share2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
-import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
+import { fetchPost, fetchFeed } from '@/lib/api/posts';
+import { reelImpressions } from '@/lib/impressions';
+import { spaceReelAuthors } from '@/lib/reelOrder';
 import type { Post } from '@/lib/index';
+import { VideoScrubber } from '@/components/feed/VideoScrubber';
 
 interface Reel {
   id: string;
@@ -23,6 +26,28 @@ interface Reel {
   createdAt?: string | number;
   timestamp?: string;
 }
+
+/**
+ * A reel's place in the list. The id alone can't be the key (React's, or the
+ * impression's): once every unseen video has been served, the video feed
+ * carries on with already-seen ones, so the same video can come round again
+ * in one session, and each time round is a showing of its own.
+ */
+type ReelSlot = Reel & { slotKey: string };
+
+/** Video-feed page size (the feed keeps paging with its cursor). */
+const VIDEO_PAGE_SIZE = 20;
+/** Fetch the next page once fewer than this many reels are left below the current one. */
+const PREFETCH_AHEAD = 3;
+/** Reels further than this from the current one render as empty placeholders (no <video>). */
+const RENDER_WINDOW = 2;
+/** How long a reel must stay the current one before it counts as seen. */
+const IMPRESSION_DWELL_MS = 500;
+/** First wait before retrying a failed (or empty) video-feed page; doubles each time, up to the cap. */
+const VIDEO_RETRY_BASE_MS = 1_000;
+const VIDEO_RETRY_MAX_MS = 30_000;
+/** How long a deep link waits for its post before the list is shown without it. */
+const DEEP_LINK_WAIT_MS = 8_000;
 
 // Ids of the demo reels this page used to seed into localStorage. Kept only so
 // previously-seeded entries can be cleaned out of `lokips_all_posts` on load.
@@ -44,7 +69,7 @@ function purgeLegacyDemoReels(allPosts: any[]): any[] {
 }
 
 interface ReelItemProps {
-  reel: Reel;
+  reel: ReelSlot;
   isActive: boolean;
   currentUserId: string;
   isFollowing: boolean;
@@ -52,9 +77,6 @@ interface ReelItemProps {
   onViewPost: (scrollToComments?: boolean) => void;
   onBack: () => void;
 }
-
-// One impression per reel per browser session (matches PostCard).
-const _sessionViewedReels = new Set<string>();
 
 function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -69,6 +91,8 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
   const [isLoading, setIsLoading] = useState(true);
   // Playback progress 0..1 for the Instagram-style bar below "View Post".
   const [progress, setProgress] = useState(0);
+  // A drag on that bar pauses the video; the Play overlay stays hidden meanwhile.
+  const [isScrubbing, setIsScrubbing] = useState(false);
   const isSelf = reel.authorId === currentUserId;
 
   // ── Engagement state ─────────────────────────────────────────────────────────
@@ -192,11 +216,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     const v = videoRef.current;
     if (!v) return;
     if (isActive) {
-      // Same impression the feed card logs — video views reach Revenue.
-      if (!_sessionViewedReels.has(reel.id)) {
-        _sessionViewedReels.add(reel.id);
-        void logImpression(reel.id);
-      }
       v.muted = false;
       setIsMuted(false);
       v.play()
@@ -215,6 +234,22 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       setProgress(0);
     }
   }, [isActive]);
+
+  // Same impression the feed card logs — video views reach Revenue, and the
+  // server treats the video as seen (it puts unseen videos first). Once per
+  // slot, retried if the server doesn't take it, and only after the reel has
+  // been the current one for a moment, so a reel swiped straight past doesn't
+  // count. Per slot, not per video: a video that comes round again (a repeat
+  // slot) reports again, which moves it to the back of the least-recently-
+  // shown queue; reported once per video, every rewatch lap would come back
+  // in the same order.
+  useEffect(() => {
+    if (!isActive || reelImpressions.has(reel.slotKey)) return;
+    const t = window.setTimeout(() => {
+      reelImpressions.report(reel.id, reel.slotKey);
+    }, IMPRESSION_DWELL_MS);
+    return () => window.clearTimeout(t);
+  }, [isActive, reel.id, reel.slotKey]);
 
   // React doesn't reliably re-apply the `muted` prop after the first render,
   // so mirror the state onto the element imperatively.
@@ -280,6 +315,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     <div
       onClick={handleTap}
       className="reel-item"
+      data-reel-id={reel.id}
       style={{
         height: '100vh',
         width: '100%',
@@ -428,7 +464,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 
 
       {/* Play affordance — element is paused (tap-paused or autoplay blocked) */}
-      {isActive && isPaused && !isLoading && !videoError && (
+      {isActive && isPaused && !isScrubbing && !isLoading && !videoError && (
         <div style={{
           position: 'absolute',
           top: '50%',
@@ -552,24 +588,14 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           View Post →
         </button>
 
-        {/* Instagram-style playback progress bar — below the View Post area */}
-        <div
-          style={{
-            marginTop: 12,
-            height: 3,
-            borderRadius: 2,
-            background: 'rgba(255,255,255,0.35)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              width: `${Math.min(100, Math.max(0, progress * 100))}%`,
-              height: '100%',
-              background: '#FFFFFF',
-            }}
-          />
-        </div>
+        {/* Instagram-style progress bar below the View Post area — tap or
+            drag along it to move through the video. */}
+        <VideoScrubber
+          videoRef={videoRef}
+          progress={progress}
+          onSeek={setProgress}
+          onScrubbingChange={setIsScrubbing}
+        />
       </div>
 
       {/* ── Right-side action bar: Like, Repost, Comment, Share, Mute ────────── */}
@@ -711,19 +737,35 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 }
 
 
-/** Best-effort video URL for an API post (media[] / videos[] / media string). */
+/**
+ * Video files the server's video test (VIDEO_SQL in posts.routes.ts) looks
+ * for: a post is a video post when its media_type is 'video' OR any of its
+ * media names one of these.
+ */
+const SERVER_VIDEO_URL = /\.(mp4|mov|m4v|webm|avi)/i;
+
+/**
+ * The playable URL of an API post, or null when it isn't a video post.
+ * Scans ALL of its media like the server does, so a mixed photo + video post
+ * the server put in the video feed (and spaced the authors around) isn't
+ * dropped here, which would put two of one account's reels together.
+ * A named video file wins over the first item: a post tagged 'video' can
+ * list its cover photo first (['cover.jpg', 'clip.mp4']).
+ */
 function apiPostVideoUrl(post: Post): string | null {
   const anyPost = post as unknown as { videos?: string[]; media?: string | string[]; mediaType?: string };
-  if (Array.isArray(anyPost.videos) && anyPost.videos[0]) return anyPost.videos[0];
-  const media = anyPost.media;
-  const first = Array.isArray(media) ? media[0] : media;
-  if (!first) return null;
-  const looksVideo =
-    anyPost.mediaType === 'video' ||
-    /\.(mp4|webm|ogg|mov)(\?|$)/i.test(first) ||
-    first.startsWith('data:video/') ||
-    first.includes('video');
-  return looksVideo ? first : null;
+  const present = (list: unknown[]): string[] =>
+    list.filter((m): m is string => typeof m === 'string' && m.length > 0);
+  const videos = present(Array.isArray(anyPost.videos) ? anyPost.videos : []);
+  const media = present(Array.isArray(anyPost.media) ? anyPost.media : [anyPost.media]);
+  const named = [...videos, ...media].find(
+    (m) => SERVER_VIDEO_URL.test(m) || /\.ogg(\?|$)/i.test(m) || m.startsWith('data:video/'),
+  );
+  if (named) return named;
+  if (videos[0]) return videos[0];
+  if (media.length === 0) return null;
+  if (anyPost.mediaType === 'video') return media[0];
+  return media.find((m) => m.includes('video')) ?? null;
 }
 
 function apiPostToReel(post: Post, video: string): Reel {
@@ -743,57 +785,138 @@ function apiPostToReel(post: Post, video: string): Reel {
   };
 }
 
+/** The playable reels of a video-feed page, in the server's order, each with a unique slot key. */
+function toReelSlots(posts: Post[], seenCount: Map<string, number>): ReelSlot[] {
+  const out: ReelSlot[] = [];
+  for (const p of posts) {
+    const v = apiPostVideoUrl(p);
+    if (!v) continue;
+    const n = seenCount.get(p.id) ?? 0;
+    seenCount.set(p.id, n + 1);
+    out.push({ ...apiPostToReel(p, v), slotKey: n === 0 ? p.id : `${p.id}~${n}` });
+  }
+  return out;
+}
+
 export default function Videos() {
+  const [searchParams] = useSearchParams();
+  // Deep link from the social feed: /videos?post=<id> opens on it. A new
+  // deep link is a new session (fresh list, pinned on the new video).
+  const requestedPostId = searchParams.get('post');
+  return <VideosSession key={requestedPostId ?? ''} requestedPostId={requestedPostId} />;
+}
+
+function VideosSession({ requestedPostId }: { requestedPostId: string | null }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
-  // Deep link from the social feed: /videos?post=<id> opens positioned on it.
-  const requestedPostId = searchParams.get('post');
 
   const { posts: apiPosts, isLoading: feedLoading } = usePostDistribution();
-  const [reels, setReels] = useState<Reel[]>([]);
+  const [reels, setReels] = useState<ReelSlot[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   // `false` until the first load pass has actually run. Without this the empty
   // state renders on the very first paint (reels still []) and flashes
   // "No Videos Yet" before the list arrives.
   const [hasLoaded, setHasLoaded] = useState(false);
-  // A requested post that wasn't in the feed page we already have — fetched
-  // on demand so a deep link always resolves.
-  const [extraReel, setExtraReel] = useState<Reel | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // PRIMARY source: the personalized video feed. The backend ranks video posts
-  // followed-users → interest-matched → recent (same algorithm as the social
-  // feed), so reels open in the viewer's priority order instead of whatever
-  // videos happened to be on page 1 of the mixed feed.
-  const [videoFeedReels, setVideoFeedReels] = useState<Reel[]>([]);
-  const [videoFeedSettled, setVideoFeedSettled] = useState(false);
+  const mountedRef = useRef(true);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const page = await fetchFeed({ contentType: 'video', limit: 20 }); // 20-post interleaved page (refresh for more)
-        if (cancelled) return;
-        const out: Reel[] = [];
-        for (const p of page.posts) {
-          const v = apiPostVideoUrl(p);
-          if (v) out.push(apiPostToReel(p, v));
-        }
-        setVideoFeedReels(out);
-      } catch {
-        // Offline / error: the merge below still has the mixed-feed + local
-        // fallbacks, so the page degrades instead of going empty.
-      } finally {
-        if (!cancelled) setVideoFeedSettled(true);
-      }
-    })();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+  // A new session reports every video it shows again, including ones seen in
+  // an earlier session in this tab: once nothing unseen is left the server
+  // serves the least recently shown first, which only works if showing a
+  // video again moves it to the back of that queue. (Runs before any reel
+  // renders: the first render is the loading spinner.)
+  useEffect(() => {
+    reelImpressions.reset();
+  }, []);
 
-  // Supplemental: video posts already present in the mixed social feed —
-  // catches brand-new uploads that postdate the video-feed fetch above.
+  // PRIMARY source: the video feed, ordered server-side — unseen videos first
+  // in a random order, one account's videos kept apart — and paged with its
+  // cursor as the viewer scrolls (continuous scrolling). Shown in the order
+  // the server sends it.
+  const [videoFeedReels, setVideoFeedReels] = useState<ReelSlot[]>([]);
+  const [videoFeedSettled, setVideoFeedSettled] = useState(false);
+  // More to fetch: the first page hasn't arrived yet, or the server sent a cursor.
+  const [videoHasMore, setVideoHasMore] = useState(true);
+  // The first page failed: the fallback reels are shown meanwhile, and stay.
+  const [videoFirstFailed, setVideoFirstFailed] = useState(false);
+  // Bumped when a failed (or empty) page is due for another try.
+  const [videoRetryTick, setVideoRetryTick] = useState(0);
+  const videoStartedRef = useRef(false);
+  const videoCursorRef = useRef<string | null>(null);
+  const videoLoadingRef = useRef(false);
+  const videoFailuresRef = useRef(0);
+  const videoRetryTimerRef = useRef<number | null>(null);
+  const slotCountRef = useRef(new Map<string, number>());
+  useEffect(
+    () => () => {
+      if (videoRetryTimerRef.current !== null) window.clearTimeout(videoRetryTimerRef.current);
+    },
+    [],
+  );
+
+  // A failed or empty page is tried again after a backoff, so a network blip
+  // near the end of the list doesn't stop the scrolling for good.
+  const scheduleVideoRetry = useCallback(() => {
+    if (videoRetryTimerRef.current !== null) return;
+    const delay = Math.min(VIDEO_RETRY_MAX_MS, VIDEO_RETRY_BASE_MS * 2 ** videoFailuresRef.current);
+    videoFailuresRef.current += 1;
+    videoRetryTimerRef.current = window.setTimeout(() => {
+      videoRetryTimerRef.current = null;
+      setVideoRetryTick((t) => t + 1);
+    }, delay);
+  }, []);
+
+  // The first page, or the next one with the cursor, appended as sent.
+  const loadVideoPage = useCallback(async () => {
+    if (videoLoadingRef.current) return;
+    if (videoStartedRef.current && !videoCursorRef.current) return;
+    videoLoadingRef.current = true;
+    try {
+      let added: ReelSlot[] = [];
+      // A page with nothing playable on it shouldn't stall the scroll.
+      for (let attempt = 0; attempt < 3 && added.length === 0; attempt++) {
+        const cursor = videoCursorRef.current;
+        if (videoStartedRef.current && !cursor) break;
+        const page = await fetchFeed(
+          cursor
+            ? { contentType: 'video', cursor, limit: VIDEO_PAGE_SIZE }
+            : { contentType: 'video', limit: VIDEO_PAGE_SIZE },
+        );
+        if (!mountedRef.current) return;
+        videoStartedRef.current = true;
+        videoCursorRef.current = page.nextCursor;
+        added = toReelSlots(page.posts, slotCountRef.current);
+      }
+      setVideoHasMore(!!videoCursorRef.current);
+      if (added.length > 0) {
+        videoFailuresRef.current = 0;
+        setVideoFeedReels((prev) => [...prev, ...added]);
+      } else if (videoCursorRef.current) {
+        scheduleVideoRetry();
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      // Offline / error: keep the cursor (or the first request) for the retry.
+      // If it was the first page, the merge below shows the mixed-feed + local
+      // fallbacks meanwhile, so the page degrades instead of going empty.
+      if (!videoStartedRef.current) setVideoFirstFailed(true);
+      scheduleVideoRetry();
+    } finally {
+      videoLoadingRef.current = false;
+      if (mountedRef.current) setVideoFeedSettled(true);
+    }
+  }, [scheduleVideoRetry]);
+
+  useEffect(() => {
+    void loadVideoPage();
+  }, [loadVideoPage]);
+
+  // Fallback: video posts already present in the mixed social feed.
   const apiReels = useMemo<Reel[]>(() => {
     const out: Reel[] = [];
     for (const p of apiPosts) {
@@ -802,6 +925,64 @@ export default function Videos() {
     }
     return out;
   }, [apiPosts]);
+
+  // ── Deep link ──────────────────────────────────────────────────────────────
+  // The requested video is pinned first, ahead of the video feed, for the
+  // whole session: it never drops out of the list or gets replaced by another
+  // reel while it loads. The list isn't shown until it's known (or given up
+  // on), so no other reel autoplays or counts as seen in the meantime.
+  const [deepLinkReel, setDeepLinkReel] = useState<Reel | null>(null);
+  const [deepLinkSettled, setDeepLinkSettled] = useState(!requestedPostId);
+  // The post fetched by id: `null` while in flight, `{ reel: null }` if it
+  // couldn't be fetched or isn't a video.
+  const [deepLinkFetched, setDeepLinkFetched] = useState<{ reel: Reel | null } | null>(null);
+  const deepLinkSettledRef = useRef(!requestedPostId);
+  const deepLinkFetchRef = useRef(false);
+  const settleDeepLink = useCallback((reel: Reel | null) => {
+    if (deepLinkSettledRef.current) return;
+    deepLinkSettledRef.current = true;
+    if (reel) setDeepLinkReel(reel);
+    setDeepLinkSettled(true);
+  }, []);
+  useEffect(() => {
+    if (!requestedPostId || deepLinkSettled) return;
+    // Already on hand: the social feed it was tapped in, or a video page.
+    const known =
+      apiReels.find((r) => r.id === requestedPostId) ?? videoFeedReels.find((r) => r.id === requestedPostId);
+    if (known) {
+      settleDeepLink(known);
+      return;
+    }
+    if (deepLinkFetched) {
+      // Not fetchable (gone / not a video): the first video page may still
+      // have it, so give up only once that has arrived.
+      if (deepLinkFetched.reel) settleDeepLink(deepLinkFetched.reel);
+      else if (videoFeedSettled) settleDeepLink(null);
+      return;
+    }
+    if (deepLinkFetchRef.current) return;
+    deepLinkFetchRef.current = true;
+    void (async () => {
+      let reel: Reel | null = null;
+      try {
+        const post = await fetchPost(requestedPostId);
+        const v = apiPostVideoUrl(post);
+        if (v) reel = apiPostToReel(post, v);
+      } catch {
+        /* post gone / not a video — fall through to the normal list */
+      }
+      if (mountedRef.current) setDeepLinkFetched({ reel });
+    })();
+  }, [requestedPostId, deepLinkSettled, deepLinkFetched, apiReels, videoFeedReels, videoFeedSettled, settleDeepLink]);
+  // Don't hold the page on a slow request forever.
+  useEffect(() => {
+    if (!requestedPostId) return;
+    const t = window.setTimeout(() => settleDeepLink(null), DEEP_LINK_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [requestedPostId, settleDeepLink]);
+
+  // Slot keys already laid out on screen, in order (see spaceReelAuthors).
+  const placedKeysRef = useRef<string[] | null>(null);
 
   // Load video posts — extracted so it can be called on mount AND on post changes
   const loadReels = useCallback(() => {
@@ -833,26 +1014,42 @@ export default function Videos() {
       authorId: post.userId || post.authorId,
     }));
 
-    // Combine, de-duplicating by id. Real posts only — no demo filler.
-    const seen = new Set<string>();
-    const combined: Reel[] = [];
-    const push = (r: Reel) => {
-      if (!r?.id || seen.has(r.id)) return;
-      seen.add(r.id);
+    // Real posts only — no demo filler.
+    const combined: ReelSlot[] = [];
+    const slotKeys = new Set<string>();
+    const ids = new Set<string>();
+    const add = (r: ReelSlot) => {
+      if (slotKeys.has(r.slotKey)) return;
+      slotKeys.add(r.slotKey);
+      ids.add(r.id);
       combined.push(r);
     };
-    if (extraReel) push(extraReel);
-    // Personalized video feed first (followed → interests → recent), then any
-    // extra videos from the mixed feed, then locally-cached user videos.
-    videoFeedReels.forEach(push);
-    apiReels.forEach(push);
-    (mappedVideoPosts as Reel[]).forEach(push);
+    if (deepLinkReel) add({ ...deepLinkReel, slotKey: deepLinkReel.id });
+    // The video feed exactly as the server ordered it (never re-sorted, so one
+    // account's videos stay apart). The deep-linked reel is already on top,
+    // so its first copy here (same slot key) is dropped instead of playing twice.
+    for (const r of videoFeedReels) add(r);
+    // Then any other videos from the mixed feed and locally-cached user
+    // videos — only once the video feed has nothing more to page (or its
+    // first page failed), so they never land between its pages.
+    if (!videoHasMore || videoFirstFailed) {
+      for (const r of [...apiReels, ...(mappedVideoPosts as Reel[])]) {
+        if (!r?.id || ids.has(r.id)) continue;
+        add({ ...r, slotKey: r.id });
+      }
+    }
 
-    setReels(combined);
-    // Don't declare the list "loaded" until the personalized fetch settled —
-    // otherwise the first paint briefly shows demo-only content.
-    if (videoFeedSettled) setHasLoaded(true);
-  }, [apiReels, extraReel, videoFeedReels, videoFeedSettled]);
+    // The joins above (the pinned reel, the dropped copy, the fallbacks) can
+    // put one account twice in a row: swap in the next reel by another
+    // account. Once the list is on screen, what's laid out keeps its place.
+    const ready = videoFeedSettled && deepLinkSettled;
+    const arranged = spaceReelAuthors(combined, placedKeysRef.current ?? []);
+    if (ready) placedKeysRef.current = arranged.map((r) => r.slotKey);
+    setReels(arranged);
+    // Don't declare the list "loaded" until the video feed settled and the
+    // deep-linked reel is known — otherwise another reel would play first.
+    if (ready) setHasLoaded(true);
+  }, [apiReels, deepLinkReel, deepLinkSettled, videoFeedReels, videoFeedSettled, videoFirstFailed, videoHasMore]);
 
   // Load on mount; reload when social feed posts change
   useEffect(() => {
@@ -861,52 +1058,28 @@ export default function Videos() {
     return () => window.removeEventListener('lokips-posts-changed', loadReels);
   }, [loadReels]);
 
-  // Deep link: if the requested post isn't in anything we've loaded, fetch it
-  // directly so the link still resolves to the right video.
+  // The reel the viewer is on, tracked by slot key. The deep-linked reel is
+  // first and the list only grows at the end, so this normally has nothing to
+  // do. It jumps only if that reel's position in the list actually changed
+  // (e.g. a fallback reel above it went away), never because a page landed
+  // at the end, which would yank a swipe in progress back.
+  const targetKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!requestedPostId) return;
-    if (reels.some((r) => r.id === requestedPostId)) return;
-    if (extraReel?.id === requestedPostId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const post = await fetchPost(requestedPostId);
-        const v = apiPostVideoUrl(post);
-        if (!cancelled && v) setExtraReel(apiPostToReel(post, v));
-      } catch {
-        /* post gone / not a video — fall through to the normal list */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [requestedPostId, reels, extraReel]);
-
-  // The reel the viewer should be looking at: the deep-linked post until they
-  // scroll, then whatever they scrolled to. Tracked by ID, not index, because
-  // the list is rebuilt and RE-ORDERED after first paint (mixed feed first,
-  // then the personalized video feed lands on top) — a one-shot index-based
-  // jump left `currentIndex`/scrollTop pointing at whichever reel ended up in
-  // that slot, so every feed video "opened" the same first personalized reel.
-  const targetIdRef = useRef<string | null>(requestedPostId);
-  useEffect(() => {
-    if (requestedPostId) targetIdRef.current = requestedPostId;
-  }, [requestedPostId]);
-  useEffect(() => {
-    // Not until the reels are actually rendered: while the spinner shows, the
-    // container has nothing to scroll and the jump clamps to 0.
-    if (!hasLoaded || reels.length === 0 || !targetIdRef.current) return;
-    const index = reels.findIndex((r) => r.id === targetIdRef.current);
-    if (index < 0) return;
-    if (index !== currentIndex) setCurrentIndex(index);
+    if (!hasLoaded || reels.length === 0) return;
+    const key = targetKeyRef.current;
+    if (key === null) {
+      targetKeyRef.current = reels[currentIndex]?.slotKey ?? null;
+      return;
+    }
+    const index = reels.findIndex((r) => r.slotKey === key);
+    if (index < 0 || index === currentIndex) return;
+    setCurrentIndex(index);
     const el = containerRef.current;
     if (!el) return;
-    const top = index * el.clientHeight;
-    if (Math.abs(el.scrollTop - top) < 1) return;
-    // Jump (not smooth-scroll) so the user lands on the video immediately.
+    // Jump (not smooth-scroll) so the user stays on the video.
     const previous = el.style.scrollBehavior;
     el.style.scrollBehavior = 'auto';
-    el.scrollTop = top;
+    el.scrollTop = index * el.clientHeight;
     el.style.scrollBehavior = previous;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasLoaded, reels]);
@@ -919,9 +1092,17 @@ export default function Videos() {
     const newIndex = Math.round(scrollTop / reelHeight);
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < reels.length) {
       setCurrentIndex(newIndex);
-      targetIdRef.current = reels[newIndex]?.id ?? null;
+      targetKeyRef.current = reels[newIndex]?.slotKey ?? null;
     }
   }
+
+  // Continuous scrolling: keep a few reels queued below the current one.
+  // Also where a failed or empty page gets its retry (videoRetryTick), and
+  // where a page that added only the pinned reel's copy (dropped) moves on.
+  useEffect(() => {
+    if (!hasLoaded || !videoHasMore) return;
+    if (reels.length - 1 - currentIndex < PREFETCH_AHEAD) void loadVideoPage();
+  }, [hasLoaded, videoHasMore, currentIndex, reels.length, videoFeedReels.length, videoRetryTick, loadVideoPage]);
 
   // Navigate to post view — optionally scroll to comments section
   function viewPost(postId: string, scrollToComments = false) {
@@ -1025,18 +1206,30 @@ export default function Videos() {
             </p>
           </div>
         ) : (
-          reels.map((reel, index) => (
-            <ReelItem
-              key={reel.id}
-              reel={reel}
-              isActive={index === currentIndex}
-              currentUserId={user?.id || ''}
-              isFollowing={isFollowing(reel.authorId)}
-              onFollow={() => toggleFollow(reel.authorId)}
-              onViewPost={(scrollToComments) => viewPost(reel.id, scrollToComments)}
-              onBack={() => navigate(-1)}
-            />
-          ))
+          reels.map((reel, index) =>
+            Math.abs(index - currentIndex) <= RENDER_WINDOW ? (
+              <ReelItem
+                key={reel.slotKey}
+                reel={reel}
+                isActive={index === currentIndex}
+                currentUserId={user?.id || ''}
+                isFollowing={isFollowing(reel.authorId)}
+                onFollow={() => toggleFollow(reel.authorId)}
+                onViewPost={(scrollToComments) => viewPost(reel.id, scrollToComments)}
+                onBack={() => navigate(-1)}
+              />
+            ) : (
+              // Far-off reels keep their full-height slot (so scroll-snap
+              // positions hold) but no <video> — the list keeps growing as the
+              // viewer scrolls.
+              <div
+                key={reel.slotKey}
+                aria-hidden
+                data-reel-id={reel.id}
+                style={{ height: '100vh', width: '100%', scrollSnapAlign: 'start', background: '#000000' }}
+              />
+            ),
+          )
         )}
 
 

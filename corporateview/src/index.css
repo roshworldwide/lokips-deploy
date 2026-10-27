@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-surface: #141414;
+  --color-surface2: #1a1a1a;
+  --color-cv-border: #222;
+}

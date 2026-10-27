@@ -231,7 +231,7 @@ internal fun InterestsSection(
     ) {
         Text("Your Interests", style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
         Text(
-            "These are used to personalize your feed. Tap to add/remove.",
+            "Topics you're interested in. Tap to add/remove.",
             style = LokipsType.sans(13),
             color = colors.muted,
         )

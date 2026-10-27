@@ -1,0 +1,166 @@
+{
+ "batch": 10,
+ "files": [
+  "ios/LokipsiOS/Components/LoadingShimmer.swift",
+  "ios/LokipsiOS/Features/Clubs/ClubAdminView.swift",
+  "ios/LokipsiOS/Features/Clubs/ClubDetailView.swift",
+  "ios/LokipsiOS/Features/Clubs/ClubsListView.swift",
+  "ios/LokipsiOS/Features/Companies/EditCompanyView.swift",
+  "ios/LokipsiOS/Features/Feed/SocialDiscoverSection.swift",
+  "ios/LokipsiOS/Features/Tools/ToolDetailView.swift",
+  "ios/LokipsiOS/Stores/FeedStore.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Club posts are injected into the Home \"For You\" feed when you open a club",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android's ClubDetailContent seeds the SSOT cache only: `LaunchedEffect(posts) { if (posts.isNotEmpty()) feedStore.cache(posts) }` (ClubDetailScreen.kt:224-225). Android FeedStore.kt:200 is `fun cache(posts: List<Post>) = mergePosts(posts)` \u2014 it writes `_postsById` and never touches any tab's `postIds` (postIds is only mutated at lines 63, 84, 157, 163, 169). Club posts are excluded from the main feeds server-side: every feed query carries `p.club_id IS NULL` (backend/src/routes/posts.routes.ts:435, 584, 611, 678; trending.routes.ts:25; schema.pg.sql:419).",
+   "iosCurrent": "VERIFIED. ClubDetailView.load() ends at lines 478-481 with `// Push posts into FeedStore so engagement counts stay live.` / `for post in p where feedStore.post(for: post.id) == nil { feedStore.prepend(post) }`. FeedStore.prepend (Stores/FeedStore.swift:201-207) defaults to `into kind: .forYou` and does `s.postIds.insert(post.id, at: 0)` + `setState(s, for: kind)`. The store is a single app-wide instance (LokipsApp.swift:11/22 injects one `FeedStore()` into the environment; ClubDetailView.swift:11 reads it). FeedTabView.swift:19 pins `feedKind = .forYou` and its `visiblePosts` (line 182-186) is `store.posts(feedKind).filter { !MutedWords.isMuted(...) && !AccountBlockStore.isHidden(...) }` \u2014 no clubId filter \u2014 so every prepended club post renders at the top of Home. iOS's own ComposePostView.swift:455-457 proves the intended rule: `// Don't prepend club posts (filtered out of main feeds)` guarded by `if clubId == nil && scheduledAt == nil`.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Clubs/ClubDetailView.swift",
+    "ios/LokipsiOS/Stores/FeedStore.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubDetailScreen.kt",
+    "android/app/src/main/java/com/lokips/android/store/FeedStore.kt",
+    "backend/src/routes/posts.routes.ts"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubDetailView.swift, replace the loop at lines 479-481 with a single `feedStore.cache(p)`. `cache(_:)` already exists at Stores/FeedStore.swift:164-166 and is the exact analogue of Android's `cache` (it calls `mergePosts` and never touches `postIds`). Do NOT change ProfileView.swift:875/892/914 \u2014 profile posts are legitimately main-feed posts, so their `prepend` is correct; only ClubDetailView is wrong.",
+   "domain": "Clubs"
+  },
+  {
+   "title": "Admin stat/activity cards use a 12pt corner radius instead of 16, and Quick Action rows have a surface fill the references do not",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "StatCard is `Modifier.lokipsCard(20.dp)` (ClubAdminScreen.kt:397) and the Activity-This-Week card is `Modifier.fillMaxWidth().lokipsCard()` (line 379); `lokipsCard` clips and borders with `LokipsShapes.card = RoundedCornerShape(16.dp)` (CardModifier.kt:18-25, Shape.kt:13). Web agrees: both are `bg-card border border-border rounded-xl` (ClubAdminDashboard.tsx:287-299 and 312), and `rounded-xl` resolves to `--radius-xl: calc(var(--radius) + 4px)` = 16px (src/index.css:39, 166). Separately, Android's QuickAction (ClubAdminScreen.kt:423-438) is `clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, \u2026)` with NO `.background(...)` \u2014 border-only over the page background; web uses `<Button variant=\"outline\">` (ClubAdminDashboard.tsx:339-350), whose outline variant is `border border-input bg-transparent` (src/components/ui/button.tsx:15-16). Both references agree the row is unfilled.",
+   "iosCurrent": "VERIFIED. AdminCardModifier (ClubAdminView.swift:1109-1116) hardcodes `RoundedRectangle(cornerRadius: 12)` for both the stroke and the clip, and adds `.background(Color.lokipsSurface)`. statCard (`.padding(20)` + `.adminCard()`, lines 240-248) and the activity card (`.padding(16)` + `.adminCard()`, lines 224-231) therefore render at 12pt instead of 16. quickAction (lines 261-275) also applies `.adminCard()`, so the row gets a `Color.lokipsSurface` fill neither reference has \u2014 invisible in light mode (surface and background are both #FFFFFF) but visible in dark mode where lokipsSurface is #16181C over #000000 (Theme/DesignSystem.swift:51-52). iOS's own shared `LokipsCardModifier` already uses `cornerRadius: 16` (Theme/DesignSystem.swift:153-162), so 12 here is a local deviation.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Clubs/ClubAdminView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubAdminScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/components/CardModifier.kt",
+    "android/app/src/main/java/com/lokips/android/ui/theme/Shape.kt",
+    "src/pages/ClubAdminDashboard.tsx",
+    "src/components/ui/button.tsx"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubAdminView.swift: (1) give `AdminCardModifier` (line 1109) a `var radius: CGFloat = 12` and a `var filled: Bool = true`, and make `adminCard(radius:filled:)` (line 1119) forward them; (2) call `.adminCard(radius: 16)` on statCard (line 247) and the activity card (line 231); (3) call `.adminCard(radius: 12, filled: false)` on quickAction (line 274) so it becomes border-only. IMPORTANT \u2014 do NOT touch requestRow (line 405), announcementCard (line 477) or AdminMemberRow (line 1036): web renders those at `rounded-lg` = 12px (ClubAdminDashboard.tsx:595, 676; --radius: 0.75rem at src/index.css:39), so the existing 12pt is correct there and Android's 16dp is the outlier.",
+   "domain": "Clubs"
+  },
+  {
+   "title": "Verified club badge and \"Admins\" heading use a checkmark seal instead of the crown/premium glyph",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android uses `Icons.Filled.WorkspacePremium` (the crown/laurel premium glyph) in all three places: the list row badge (ClubsListScreen.kt:393, 13.dp, `tint = colors.blue`), the detail header badge (ClubDetailScreen.kt:308, 16.dp, `tint = colors.blue`) and the About tab's \"Admins\" SectionHeading (ClubDetailScreen.kt:641). Web independently agrees, importing lucide `Crown` and rendering it at Clubs.tsx:250 (`club.isVerified && <Crown className=\"w-4 h-4 text-primary\" />`), ClubDetail.tsx:602 and ClubDetail.tsx:776 (the \"Admins\" heading).",
+   "iosCurrent": "VERIFIED. `checkmark.seal.fill` at ClubsListView.swift:225 (13pt, Color.lokipsBlue), ClubDetailView.swift:120 (16pt, Color.lokipsBlue) and `sectionHeading(\"checkmark.seal.fill\", \"Admins\")` at ClubDetailView.swift:393. This is not an SF-Symbol-for-Material substitution of the same metaphor \u2014 web uses a literal Crown, and iOS keeps `checkmark.seal.fill` for genuinely checkmark-shaped things elsewhere (SettingsView.swift:173, ProfileView.swift:945, BankingDetailsView.swift:148). iOS already ships the matching glyph: `crown.fill` appears at Components/SubscriptionBadge.swift:21, PremiumView.swift:148/294/378 and MainTabView.swift:214.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Clubs/ClubsListView.swift",
+    "ios/LokipsiOS/Features/Clubs/ClubDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubsListScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubDetailScreen.kt",
+    "src/pages/Clubs.tsx",
+    "src/pages/ClubDetail.tsx"
+   ],
+   "fixHint": "Swap the symbol name to `crown.fill` in exactly three places, keeping every surrounding modifier (size, tint, accessibilityLabel) unchanged: /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubsListView.swift:225, and /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubDetailView.swift:120 and :393. Leave the per-member `ClubRoleBadge` at ClubDetailView.swift:429 alone \u2014 it already matches Android's RoleBadge.",
+   "domain": "Clubs"
+  },
+  {
+   "title": "Club detail and club admin tab labels render in the system font instead of Inter",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Both Android tab bars use the app typeface. ClubDetailScreen.kt:504-510: `Text(title, style = LokipsType.sans(13, if (isSelected) FontWeight.Bold else FontWeight.Normal), color = if (isSelected) colors.ink else colors.muted, \u2026)`. ClubAdminScreen.kt:339-343 (AdminTabButton): `Text(title, style = LokipsType.sans(14, if (selected) FontWeight.Bold else FontWeight.Normal), color = if (selected) colors.ink else colors.muted)`.",
+   "iosCurrent": "VERIFIED. ClubDetailView.swift:260-263 renders `Text(title).font(.system(size: 13, weight: tab == value ? .bold : .regular)).foregroundStyle(tab == value ? Color.lokipsInk : .secondary)`, and ClubAdminView.swift:192-194 renders `Text(tab.rawValue).font(.system(size: 14, weight: selectedTab == tab ? .bold : .regular))`. Both fall back to San Francisco while `LokipsFont.sans` resolves to the bundled `Font.custom(\"Inter\", size:)` (Theme/DesignSystem.swift:86-90). Cross-checked by grepping `system(size` across Features/Clubs/*.swift: every other hit (ClubAdminView 175/253/265/595/632/732/1025, ClubsListView 99/226/232/239/279, ClubDetailView 121/127/146/203/453, CreateClubView 266/294/302/338/375/532/565) is attached to an `Image(systemName:)` for icon sizing, which is the correct idiom. These two are the only `Text` runs in the domain using the system face. ClubDetailView additionally uses SwiftUI's `.secondary` for the inactive label where the admin tab bar correctly uses `Color.lokipsMuted`.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Clubs/ClubDetailView.swift",
+    "ios/LokipsiOS/Features/Clubs/ClubAdminView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubDetailScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/clubs/ClubAdminScreen.kt"
+   ],
+   "fixHint": "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubDetailView.swift:261-262 \u2192 `.font(LokipsFont.sans(13, tab == value ? .bold : .regular))` and `.foregroundStyle(tab == value ? Color.lokipsInk : Color.lokipsMuted)`. /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Clubs/ClubAdminView.swift:193 \u2192 `.font(LokipsFont.sans(14, selectedTab == tab ? .bold : .regular))` (its `.foregroundStyle` on line 194 is already correct). Leave the `.frame(height: 44)`, `.lineLimit(1)` and `.minimumScaleFactor(0.8)` modifiers in place \u2014 Inter is metrically close enough that no layout change is needed.",
+   "domain": "Clubs"
+  },
+  {
+   "title": "Tool detail category label mangled by Swift's `.capitalized` (\"SEO Optimization\" \u2192 \"Seo Optimization\")",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android uppercases only the first character and leaves the rest of the stored string untouched: ToolDetailScreen.kt:629 `cat.replaceFirstChar { it.uppercase() }` in TagsRow and :732 `StatRow(\"Category\", it.replaceFirstChar { c -> c.uppercase() })` in StatisticsCard. Since the stored value is a TAAFT leaf that is already correctly cased, it renders verbatim.",
+   "iosCurrent": "ToolDetailView.swift:387 `pill(category.capitalized, color: .lokipsBlue)` and :470 `statRow(\"Category\", category.capitalized)`. Swift's `.capitalized` uppercases the first letter of EVERY word and lowercases the remainder, so acronyms and mid-word caps in the shared taxonomy are destroyed. I verified the affected leaves exist verbatim in iOS's own ToolCategories.swift: \"Design Assistant (UI/UX)\" (:26), \"Text-To-Speech (TTS)\" (:33), \"SQL & Database Queries\" (:41), \"DevOps\" (:44), \"SEO Optimization\" and \"E-commerce Optimization\" (:50). I also checked the backend does not normalize casing on write \u2014 tools.routes.ts only lower()s category inside search ranking SQL (:236, :319), never on storage \u2014 so the stored string really is the correctly-cased leaf. Renders become \"Seo Optimization\", \"Text-To-Speech (Tts)\", \"Sql & Database Queries\", \"Devops\", \"Design Assistant (Ui/Ux)\", \"E-Commerce Optimization\". The same tool's category is rendered raw on every other iOS surface \u2014 ToolsListView.swift:909 `Text(cat)`, ManageProjectsView.swift:227 and :418 `Text(cat)`, PublishToolView.swift:279, EditToolView.swift:126 \u2014 so one tool shows two different spellings across screens.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolDetailScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolCategories.kt",
+    "ios/LokipsiOS/Features/Tools/ToolCategories.swift"
+   ],
+   "fixHint": "Replace `.capitalized` at ToolDetailView.swift:387 and :470 with a first-character-only uppercase. iOS already has this exact idiom in the Clubs domain \u2014 ClubDetailView.swift:132 and :410, ClubsListView.swift:246 all use `category.prefix(1).capitalized + category.dropFirst()`. Copy it verbatim for consistency, or add a shared `String` helper (e.g. `var upperFirst: String { prefix(1).uppercased() + dropFirst() }`) and use it in both spots. Leave :263 `Text(status.capitalized)` alone \u2014 status values are single lowercase words, so `.capitalized` is already equivalent to Android's :523 `status.replaceFirstChar`.",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Comment composer send button uses system blue / systemGray3 instead of the Lokips brand tokens",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android ToolDetailScreen.kt:888-893: a 36dp circle `.background(if (canPost && !isPosting) colors.blue else colors.muted.copy(alpha = 0.4f))` with a white 16dp Send icon, or a white 16dp CircularProgressIndicator while posting.",
+   "iosCurrent": "ToolDetailView.swift:569 `.background(canPostComment ? Color.blue : Color(.systemGray3))` on a 36\u00d736 circle. `Color.blue` is the iOS system blue (#007AFF) while the brand token is `Color.lokipsBlue = Color(hex: 0x1D9BF0)` (Theme/DesignSystem.swift:42) \u2014 visibly different hues. A grep for `Color\\.blue|Color\\(\\.systemGray` across all of Features/Tools/ returns this single line, confirming it is the only place in the domain that bypasses the design system, so it reads as a different blue from every other CTA on the same screen (Try Now, Send Message, Request to Collaborate all use `.lokipsBlue`).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolDetailScreen.kt"
+   ],
+   "fixHint": "ToolDetailView.swift:569 \u2192 `.background(canPostComment ? Color.lokipsBlue : Color.lokipsMuted.opacity(0.4))`, matching Android's `colors.blue` / `colors.muted.copy(alpha = 0.4f)` exactly. (`Color.lokipsBlueDisabled` also exists at DesignSystem.swift:44 if a solid disabled token is preferred over the 40% muted fill, but the muted-alpha form is the literal Android parity.) The white paperplane glyph and the white ProgressView tint already match.",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Edit Company form has no per-field labels and uses stock Form styling instead of the Lokips labelled fields",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android EditCompanyScreen wraps each section (IDENTITY / LOCATION / DETAILS via `Section`, title uppercased at sans(12, SemiBold) muted) in a 12dp-radius surface card with a 1dp border and 14dp padding, and every input goes through `Labeled(label)` \u2014 a 6dp Column with a sans(13, SemiBold) ink label above the field \u2014 for \"Company name\", \"Tagline\", \"Industry\", \"Size\", \"Country\", \"City\", \"Address\", \"Description\", \"Website\", each with the placeholder repeating the label (EditCompanyScreen.kt:146-218, helpers :193-218).",
+   "iosCurrent": "Verified: EditCompanyView.swift:37-61 is a stock `Form` with `Section(\"Identity\"/\"Location\"/\"Details\")` and bare `TextField(\"Company name\", text: $name)` style inputs whose only labelling is the placeholder \u2014 once a field is populated (which is always, since init hydrates from the injected Company at :23-35) no label is visible at all. No LokipsTextFieldStyle, no fieldLabel. iOS is not uniformly Form-based either: EditProfileView.swift uses LokipsTextFieldStyle throughout.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/EditCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/EditCompanyScreen.kt"
+   ],
+   "fixHint": "In EditCompanyView.swift:37-61 keep the three sections but give every field a visible label using the pattern already in CreateCompanyView.swift:455-468 \u2014 a `VStack(alignment: .leading, spacing: 6)` with `Text(label).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsInk)` over a `TextField(...).textFieldStyle(LokipsTextFieldStyle())` \u2014 for Company name / Tagline / Industry / Size / Country / City / Address / Description / Website. The minimum fix is the labels; the surface-card + 1px-border chrome is optional (a plain `Form` with `LabeledContent` is idiomatic on iOS). Ignore the `hydrated` gate from Android \u2014 iOS injects the Company via init, so there is nothing to wait for.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Who to follow: follow state isn't shared between the interleaved cards",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's `WhoToFollowCard` resolves `DiscoverViewModel` via `hiltViewModel()` (SocialDiscoverSection.kt:40-42), which without an explicit key is scoped to the nav backstack entry \u2014 so every interleaved card (after post 10, 20, 30, \u2026) in the feed destination shares ONE instance and reads the same `suggested`/`followed` StateFlows (:45-46, and `onToggleFollow = { viewModel?.toggleFollow(user) }` at :60). Tapping Follow on the card after post 10 optimistically flips the button on the card after post 20 too, and survives scrolling away and back.",
+   "iosCurrent": "Verified: iOS shares only the suggestion LIST, via the static `WhoToFollowSuggestionsCache` (SocialDiscoverSection.swift:96-101, correctly documented as existing 'because Android shares one DiscoverViewModel per destination'). The `followed` set is per-instance `@State` (line 13), re-seeded from `authStore.user?.followingList` in each card's own `loadSuggested()` (lines 67-69). `toggleFollow` (lines 84-93) mutates only the local copy and \u2014 confirmed by reading Services/FollowService.swift \u2014 the follow/unfollow calls do not update `authStore.user.followingList` either. Two consequences: following a user on one interleaved card leaves every other card showing 'Follow' for the same person (the cached suggestions are identical across cards, so the same three users repeat), and because `.task` re-fires when a LazyVStack row is recycled and scrolled back into view, the button on the SAME card reverts to 'Follow'. Correctly matched in both: the list is deduped identically (Android `take(3)` after filtering self + already-followed, iOS `.prefix(3)` with the same filters).",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/SocialDiscoverSection.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/SocialDiscoverSection.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/DiscoverViewModel.kt"
+   ],
+   "fixHint": "Promote the existing cache in SocialDiscoverSection.swift (lines 96-101) from a static-var enum to the shared store Android's VM already is: `@MainActor @Observable final class WhoToFollowStore { static let shared = WhoToFollowStore(); var suggested: [User] = []; var followed: Set<String> = [] }`. In `WhoToFollowCard`, drop the `@State private var followed` (line 13) and `@State private var suggested` (line 12) and read `WhoToFollowStore.shared` instead; have `loadSuggested()` (66-82) seed `followed` from `authStore.user?.followingList` only once (guard on a `didSeed` flag) so re-entry doesn't clobber optimistic flips, and have `toggleFollow` (84-93) mutate the shared set. While there, also update `authStore.user?.followingList` on success so other surfaces (ProfileView, FollowersFollowingView) agree.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "PostCardSkeleton placeholders use systemGray fills instead of the muted token at 15%",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "LoadingShimmer.kt:59-73 derives one base colour from the theme \u2014 `val base = LokipsTheme.colors.muted.copy(alpha = 0.15f)` \u2014 and applies it to all five shapes: the 40dp avatar circle, the 120x12 and 64x10 header pills, and the fillMaxWidth x14 and 200x14 body pills, each `.clip(LokipsShapes.pill).background(base).shimmer()`.",
+   "iosCurrent": "LoadingShimmer.swift:46-57 uses two different UIKit greys \u2014 `Color(.systemGray5)` for four shapes and `Color(.systemGray6)` for the 64x10 header pill \u2014 so the skeleton tracks neither the Lokips muted token nor a single tone, and the two-tone header has no counterpart in the reference. The body pill also uses `.frame(maxWidth: .infinity, maxHeight: 14)` (a maximum) where Android fixes `.height(14.dp)`. Shimmer sweep parameters do match (1.4s linear repeatForever, white @0.35).",
+   "iosFiles": [
+    "ios/LokipsiOS/Components/LoadingShimmer.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/components/LoadingShimmer.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Components/LoadingShimmer.swift, add `private let base = Color.lokipsMuted.opacity(0.15)` inside PostCardSkeleton and use it for all five fills at :46-57 (drop the `Color(.systemGray6)` special case on the 64x10 pill). Change the wide body pill at :55 from `.frame(maxWidth: .infinity, maxHeight: 14)` to `.frame(maxWidth: .infinity).frame(height: 14)` so the height is fixed rather than an upper bound.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  }
+ ]
+}

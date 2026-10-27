@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ssh ubuntu@13.233.105.86:*)"
+    ]
+  }
+}

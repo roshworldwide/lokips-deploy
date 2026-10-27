@@ -1,0 +1,187 @@
+{
+ "batch": 4,
+ "files": [
+  "ios/LokipsiOS/Components/DrawerAvatar.swift",
+  "ios/LokipsiOS/Features/Auth/ForgotPasswordView.swift",
+  "ios/LokipsiOS/Features/Feed/FeedTabView.swift",
+  "ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+  "ios/LokipsiOS/Features/Messages/InboxView.swift",
+  "ios/LokipsiOS/Features/Profile/ProfessionalDetailsView.swift",
+  "ios/LokipsiOS/Features/Profile/ProfileView.swift",
+  "ios/LokipsiOS/Features/Search/SearchView.swift",
+  "ios/LokipsiOS/Features/Settings/SettingsView.swift",
+  "ios/LokipsiOS/Models/Job.swift",
+  "ios/LokipsiOS/Stores/FeedStore.swift",
+  "ios/LokipsiOS/Theme/DesignSystem.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Inbox drawer button is a hamburger glyph instead of the signed-in user's avatar",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android's `InboxTopBar` places `DrawerAvatar(size = 30.dp, modifier = ...clickable { onOpenDrawer() })` in the leading slot (InboxScreen.kt:189-192). Confirmed by grep that this is universal across Android sections: FeedScreen.kt:388, NotificationsScreen.kt:161, ClubsListScreen.kt:230, JobsListScreen.kt:210, ToolsListScreen.kt:612, CompaniesListScreen.kt:130, ProfileScreen.kt:218 \u2014 every drawer-hosting top bar uses the avatar, none uses a hamburger.",
+   "iosCurrent": "Verified: InboxView.swift:28-32 is `Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: { Image(systemName: \"line.3.horizontal\").foregroundStyle(.lokipsInk) }`. The sibling screen in this same domain, NotificationsView.swift:41, already uses `DrawerAvatar()`. DrawerAvatar.swift exists with exactly the needed behavior \u2014 it reads the user from `authStore` and its default tap posts `.lokipsOpenDrawer` \u2014 and its own doc comment states it \"replaces the old hamburger icon\", so Inbox is a missed migration rather than a deliberate iOS choice.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Messages/InboxView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Components/DrawerAvatar.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/messages/InboxScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/components/DrawerAvatar.kt"
+   ],
+   "fixHint": "In InboxView.swift, replace the whole `Button { ... } label: { Image(systemName: \"line.3.horizontal\")... }` in the `.topBarLeading` ToolbarItem (lines 29-31) with `DrawerAvatar()` \u2014 the default `size: CGFloat = 30` already matches Android's 30.dp and the default action already posts `.lokipsOpenDrawer`. Grep shows the same stale hamburger in FeedTabView.swift:65 and SearchView.swift:114 (outside this domain); fixing them in the same pass would finish the migration.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "Feed header: hamburger icon instead of the signed-in user's avatar as the drawer button (iOS already has the component)",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Both references replaced the hamburger with the user's profile picture as the left-top 'open navigation' button. Android FeedScreen.kt:386-391 (`FeedTopBar`) renders `DrawerAvatar(size = 30.dp, modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() })`; DrawerAvatar.kt is documented as replacing the old hamburger and is used app-wide. Web XLayout.tsx:320-326 does the same with `<UserAvatar \u2026 size=\"sm\" />` under the comment 'Left: user avatar \u2014 opens the full navigation drawer'.",
+   "iosCurrent": "Verified at FeedTabView.swift:63-69 \u2014 the `.topBarLeading` item is `Button(action: openDrawer) { Image(systemName: \"line.3.horizontal\").font(LokipsFont.sans(18, .semibold)).foregroundStyle(.lokipsInk) }`. Important nuance the auditor missed: iOS ALREADY HAS the ported component at /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Components/DrawerAvatar.swift (`var size: CGFloat = 30`, optional `action`, default broadcasts `.lokipsOpenDrawer`), and it is already wired on two surfaces \u2014 MainTabView.swift:177 (Profile tab toolbar) and NotificationsView.swift:41. So the feed is inconsistent with the app's own existing component, which makes this a one-line swap rather than new work. Same stale hamburger remains at SearchView.swift:113-114 and InboxView.swift:29-30.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/FeedTabView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Components/DrawerAvatar.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Search/SearchView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Messages/InboxView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/FeedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/components/DrawerAvatar.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/XLayout.tsx"
+   ],
+   "fixHint": "Do NOT build anything new \u2014 reuse the existing component. Replace FeedTabView.swift lines 64-68 with `DrawerAvatar(action: openDrawer)` (default size is already 30, matching Android's 30.dp). Then apply the same swap to SearchView.swift:113-114 and InboxView.swift:29-30 using the bare `DrawerAvatar()` initialiser, whose default tap already posts `.lokipsOpenDrawer` (MainTabView.swift:99 listens). Keep the centred `LokipsLogo` and trailing bell in FeedTabView untouched \u2014 those already match FeedScreen.kt's FeedTopBar.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "\"Web Network\" pill switches content inline instead of navigating to the Tools marketplace, and repurposes the compose FAB",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Web navigates away: Social.tsx:764-766 `onClick={() => { setActiveTab('marketplace'); navigate(ROUTE_PATHS.AI_NETWORK); }}`. Android mirrors it \u2014 FeedScreen.kt:68-72 header comment 'Tapping the \"Web Network\" pill navigates straight to the Tools marketplace (mirrors web's navigate(AI_NETWORK) on pill tap)', and HomeTabBar at :424-429 is `Pill(\"Social\", active = true) {}` (always the active tab) + `Pill(\"Web Network\", active = false) { onOpenWebNetwork() }`. Android's compose FAB is unconditional: FeedScreen.kt:286-298 `.clickable { onOpenCompose() }` with a fixed Add icon.",
+   "iosCurrent": "Verified: FeedTabView.swift keeps `@State private var homeTab: HomeTab = .social` (line 27) and swaps the body between `feedList` and `ToolsListView(path: $path, embedded: true)` (lines 51-56), so 'Web Network' becomes the highlighted pill and the marketplace renders under the feed's own header. The FAB then changes meaning at lines 163-166: `if homeTab == .webNetwork { path.append(MoreRoute.publishTool) } else { showCompose = true }`. The iOS file contradicts itself: its own header comment at lines 5-6 says '\"Web Network\" navigates to the Tools marketplace (the web navigate(AI_NETWORK))', while the comment at 26-27 claims 'web SPA behavior \u2014 same shell, no push/new page' \u2014 which Social.tsx:764-766 disproves.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/FeedTabView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/FeedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Social.tsx"
+   ],
+   "fixHint": "In FeedTabView.swift: delete the `homeTab` state (line 27), the `HomeTab` enum (line 38) and `selectHome` (139-144); render `feedList` directly in place of the switch at 51-56; make the pills `pill(\"Social\", active: true) {}` and `pill(\"Web Network\", active: false) { path.append(MoreRoute.tools) }` at lines 119-120 \u2014 `MoreRoute.tools` already exists (Features/More/MoreRoute.swift:25) and the stack already has `.navigationDestination(for: MoreRoute.self)` at line 105, so the push works with no new plumbing. Simplify `composeFAB` (163-166) to unconditionally `showCompose = true`. Also fix the now-stale comment at lines 26-27. Check whether `ToolsListView`'s `embedded: true` flag (ToolsListView.swift:12) still has any caller afterwards.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Profile posts/reposts are injected into the For You feed instead of just cached",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android's ProfileViewModel calls `feedStore.cache(filtered)` (ProfileViewModel.kt:187) and `feedStore.cache(fetched)` (:249). `FeedStore.kt:200 fun cache(posts) = mergePosts(posts)` only writes `_postsById` and never touches any tab's `postIds`. Viewing a profile therefore has zero effect on the viewer's own feed, and mergePosts re-merges an already-cached post (server counts win, local isLiked/isReposted/isSaved preserved).",
+   "iosCurrent": "CONFIRMED. All three profile loaders use `for p in ... where feedStore.post(for: p.id) == nil { feedStore.prepend(p) }` (ProfileView.swift:875 loadInitialPosts, :892 loadMorePosts, :914 loadReposts). FeedStore.swift:201-207 `prepend(_:into:)` defaults to `kind: .forYou` and does `s.postIds.insert(post.id, at: 0)`, so every profile opened dumps that user's posts and reposts at the TOP of the viewer's own For You feed \u2014 FeedTabView.swift:182-186 `visiblePosts` reads `store.posts(feedKind)` which maps `state(kind).postIds`. Worse, FeedTabView.swift:264 only auto-refreshes when `store.posts(feedKind).isEmpty`, so once profile posts are injected the tab is non-empty and the pollution survives until a manual pull-to-refresh (FeedStore.refresh at :56-82 is the only thing that rebuilds postIds). The `where feedStore.post(for: p.id) == nil` guard also skips re-merging, so cached feed cards keep stale like/repost/comment counts where Android refreshes them. iOS already has the correct API \u2014 FeedStore.swift:164 `func cache(_ posts: [Post])` \u2014 and every other read-only surface uses it (SearchView.swift:550/560, SearchResultsScreen.swift:81, VideosView.swift:363). ProfileView is the only misuse. `git log -L 875,875` shows this is original code from 4f67ba8, not a deliberate later fix.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Stores/FeedStore.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/FeedTabView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/store/FeedStore.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift replace all three loops with a single cache call: line 875 and line 892 become `feedStore.cache(filtered)`; line 914 becomes `feedStore.cache(fetched)`. Delete the `where feedStore.post(for: p.id) == nil` guard entirely \u2014 FeedStore.mergePosts already keeps local viewer-state (isLiked/isReposted/isSaved) while taking the server's counts, exactly like Android's cache. No change needed in FeedStore.swift; `prepend` stays for ComposePostView's genuine 'insert my new post at the top' case.",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Work tab job card never shows the \"already applied\" state",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android's JobListingCard footer (ProfileScreen.kt:512-520) is a three-way `when`: `isSelf` -> grey \"Your Listing\" pill on colors.hover; `job.hasApplied` -> \"\u2713 ${job.appliedLabel}\" in LokipsType.sans(12, SemiBold), color = colors.success, on a colors.success.copy(alpha = 0.12f) capsule with 10dp/5dp padding; otherwise the filled blue Pill(\"Apply Now \u2192\"). Comment: \"hasApplied rides along on every job payload \u2014 don't invite a second application the server would refuse (client 2026-08-11)\".",
+   "iosCurrent": "CONFIRMED. iOS's private JobListingCard in ProfileView.swift (footer at :1284-1298) is only two-way: isSelf -> \"Your Listing\", else always the blue \"Apply Now ->\" pill. The data IS present and live: Models/Job.swift:27 `hasApplied` / :74 `appliedLabel`, and Services/JobService.swift:26-32 is authed on purpose precisely so the server stamps hasApplied \u2014 and loadJobs (ProfileView.swift:925-934) uses exactly that call. NOTE: the auditor overstated the harm. The whole card is one Button whose action is `path.append(MoreRoute.job(job.id))` (ProfileView.swift:775) \u2014 \"Apply Now ->\" is a label, not an action \u2014 and JobDetailView.swift:142-155 correctly renders the terminal applied state. So this is a misleading-label / visual-parity defect, not a path to a duplicate submit or a server refusal; severity lowered from high to medium. iOS's own JobsListView.swift:193-203 already renders the exact green checkmark capsule to copy.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Jobs/JobsListView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Models/Job.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift, inside JobListingCard's footer HStack (~line 1284), insert a middle branch between the isSelf and \"Apply Now ->\" cases: `} else if let applied = job.appliedLabel { HStack(spacing: 3) { Image(systemName: \"checkmark.circle.fill\").font(.system(size: 10)); Text(applied).font(LokipsFont.sans(12, .semibold)) }.foregroundStyle(.lokipsSuccess).padding(.horizontal, 10).padding(.vertical, 5).background(Color.lokipsSuccess.opacity(0.12)).clipShape(Capsule()) } else { ...Apply Now... }`. No model, service or loader change needed \u2014 jobService.list(publisherId:) already returns populated hasApplied/applicationStatus. Keep the card's tap target as-is (it opens JobDetailView, matching Android).",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Header counts row shows an extra \"Profile views\" stat that web and Android don't have",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's ProfileHeader counts row (ProfileScreen.kt:682-685) is `Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 12.dp))` containing exactly two entries: CountStat(followersCount, \"Followers\") and CountStat(user.following, \"Following\"). The onOpenProfileViews parameter (declared :103/:181/:563, wired in MainScaffold.kt:607 to ProfileViewsRoute) is never invoked inside ProfileHeader \u2014 it is dead. Web's row (src/pages/Profile.tsx:610-625) likewise has only Followers and Following.",
+   "iosCurrent": "CONFIRMED, and the justifying comment is factually wrong. ProfileView.swift:342-346 adds a third `if isSelf { countStat(profileViewsCount ?? 0, \"Profile views\") { path.append(MoreRoute.profileViews(user.id)) } }` to the same HStack, and loadAll() at :837-840 fires an extra `userService.profileViews(forUserId:)` request on every own-profile load solely to populate it. The comment at :333-334 claims \"Android removed the separate 'See who viewed your profile' row; the count itself is the tap target\" \u2014 but `git show 27f15e4 -- .../ProfileScreen.kt` shows Android DELETED that row (`Row(... .clickable { onOpenProfileViews(user.id) }) { Icon(RemoveRedEye); Text(\"See who viewed your profile\") }`) and added nothing in its place, leaving ProfileViewsScreen unreachable from the profile on Android. So iOS renders three stats plus an extra network round-trip where both references render two and make zero extra requests.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Profile.tsx"
+   ],
+   "fixHint": "This is a product call \u2014 pick one and make the code honest either way. To match the references: in /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift delete the `if isSelf { countStat(profileViewsCount ?? 0, \"Profile views\") { ... } }` branch at lines 342-346, delete the `if isSelf { profileViewsCount = ... }` fetch in loadAll() at lines 837-840, and remove the now-unused profileViewsCount @State plus the stale comment at lines 333-334. MoreRoute.profileViews / ProfileViewsView.swift then become unreachable \u2014 the same dead-code state as Android's onOpenProfileViews \u2014 so either leave them for Analytics Pro or drop them too. If the stat is instead kept deliberately, at minimum rewrite the 333-334 comment (Android removed the affordance outright, it did not fold it into a count stat) and file the matching Android/web addition.",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Projects tab rows lack the separator and row chrome the reference uses",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android renders both Projects and Clubs entries through the shared RowItem composable (ProfileScreen.kt:822-835): `Column { Row(Modifier.fillMaxWidth().clickable{}.padding(16.dp), spacedBy(12.dp)) { UserAvatar(40.dp); Column { title 16sp SemiBold; subtitle 13sp muted }; Icon(KeyboardArrowRight, 18.dp) }; HorizontalDivider(color = colors.border) }`. ProjectRow (:472-474) delegates straight to it, so consecutive project rows carry the same full-width divider and 16dp padding as club rows.",
+   "iosCurrent": "CONFIRMED, and iOS is internally inconsistent with itself. clubsSection (ProfileView.swift:722-748) correctly emits `.padding(16).contentShape(Rectangle())` per row followed by `Divider().overlay(Color.lokipsBorder)`. projectRow(_:) (:676-692) ends at `.padding(.vertical, 10).contentShape(Rectangle())` with no divider at all, and neither `ForEach(live) { tool in projectRow(tool) }` (:642) nor `ForEach(offline) { tool in projectRow(tool) }` (:667) adds one. The surrounding `VStack(alignment: .leading, spacing: 12)` + `.padding(16)` at :620/:671 already mirrors Android's Column(padding 16, spacedBy 12), so the row-level chrome is the only thing missing and live/offline tool lists render as an undifferentiated stack.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfileView.swift change projectRow(_:)'s modifier at line 690 from `.padding(.vertical, 10)` to `.padding(16)` (Android's RowItem uses 16dp inside a Column already padded 16dp, so the resulting inset is faithful and matches iOS's own club row at line 746), then append `Divider().overlay(Color.lokipsBorder)` after `projectRow(tool)` inside both ForEach bodies at lines 642 and 667 \u2014 exactly as clubsSection does at line 747. Leave projectRow's `path.append(MoreRoute.tool(tool.id))` navigation alone; Android's ProjectRow passes a no-op {} onClick, so iOS is ahead there and must not be regressed.",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Forgot-password errors are not cleared when the user edits a field",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified. Web `src/components/ForgotPassword.tsx:108` (`onChange={(e) => { setIdentifier(e.target.value); setError(''); }}`), `:81` inside `handleCodeChange`, `:186` and `:196` (both password fields) \u2014 every keystroke clears the previous error line. Android `ForgotPasswordScreen.kt:144-147` wires `viewModel.clearError()` into all four of `onIdentifierChange`, `onCodeChange`, `onNewPasswordChange`, `onConfirmPasswordChange`.",
+   "iosCurrent": "Confirmed. `ForgotPasswordView.swift` binds each control straight to its `@State` with no `.onChange`: identifier TextField at :47-50, `OTPBoxesField(code: $code, hasError: error != nil)` at :67, and both SecureFields at :81-86. `error` is only reset inside the action handlers (`find()` :136, `reset()` :143) and the code-step button (:71), so \"Passwords do not match\" / \"Enter the 6-digit code.\" / \"Something went wrong. Try again.\" stay on screen \u2014 with the OTP boxes still red-bordered \u2014 the whole time the user is retyping. iOS already does exactly this clearing in the sibling screen (`LoginView.swift:116-120`) and Android does it in the sibling `PhoneVerifyScreen.kt:138-139`, so it is an omission, not a house style.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/ForgotPasswordView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/ForgotPasswordScreen.kt",
+    "src/components/ForgotPassword.tsx"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/Auth/ForgotPasswordView.swift` add `.onChange(of:) { _, _ in error = nil }` to the identifier TextField (:47), the `OTPBoxesField` binding (:67, watch `code`), and both SecureFields (:81, :84) \u2014 mirroring the pattern already at LoginView.swift:116-120. Only the four field-edit sites need it; the action handlers already reset `error` themselves.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Professional Details skills input has no suggestion autocomplete",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "Web's SkillsInput inside ProfessionalDetailsSection.tsx:49-105 computes `suggestions` (:52-56) as `SKILL_SUGGESTIONS.filter(s => s.toLowerCase().includes(draft.trim().toLowerCase()) && !skills.some(k => k.toLowerCase() === s.toLowerCase())).slice(0, 8)` once the draft is >= 1 character, and renders them in an absolutely-positioned dropdown below the field (:88-101); clicking one calls add(s).",
+   "iosCurrent": "CONFIRMED for the suggestion dropdown. ProfessionalSkillsInput (ProfessionalDetailsView.swift:573-617) supports only free typing plus comma/return to commit a tag, and the file itself admits the gap at :571-572: \"web SkillsInput without the suggestion catalog \u2014 SKILL_SUGGESTIONS has no iOS port yet\". A repo-wide grep confirms SKILL_SUGGESTIONS exists only in src/lib/skillSuggestions.ts and src/components/ProfessionalDetailsSection.tsx \u2014 no iOS or Android port. SCOPE NOTE: I reject the Backspace-to-remove half of this claim (web ProfessionalDetailsSection.tsx:84) \u2014 that is a hardware-keyboard idiom with no iOS equivalent, and iOS already covers removal with the per-chip X button at :580-587. Android is not a reference here at all: it never ported the structured Professional Details editor (no counterpart in ui/feature/profile/), so this is a web-only parity gap, which is why severity stays low.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfessionalDetailsView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/src/components/ProfessionalDetailsSection.tsx",
+    "/Users/rosh/Personal/Projects/Lokips/src/lib/skillSuggestions.ts"
+   ],
+   "fixHint": "Port the catalog: add `enum SkillSuggestions { static let all: [String] = [...] }` mirroring /Users/rosh/Personal/Projects/Lokips/src/lib/skillSuggestions.ts (a new ios/LokipsiOS/Core/SkillSuggestions.swift, or a fileprivate constant in ProfessionalDetailsView.swift). Then in ProfessionalSkillsInput (/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/ProfessionalDetailsView.swift line 573) add a computed `suggestions` replicating the web filter (case-insensitive contains, exclude already-added, .prefix(8), only when the trimmed draft is non-empty) and render them under the TextField at line 598 as a VStack of plain Buttons calling the existing add(_:) \u2014 an inline list rather than an overlay is the right iOS treatment inside a scrolling form. Delete the TODO comment at lines 571-572 once ported. Do NOT emulate web's Backspace-to-remove-last-tag; the chip X buttons already cover removal on iOS.",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Settings filled pill buttons stretch instead of hugging their label",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android uses a dedicated intrinsically-sized capsule for these two actions \u2014 SettingsEditors.kt:190-209 `SettingsFilledPill`, documented \"Filled brand capsule used for Verify/Add \u2014 port of `LokipsPillButtonStyle(.filled)`\": a `Text` at `LokipsType.sans(14, FontWeight.SemiBold)` with `clip(LokipsShapes.pill).background(colors.blue).padding(horizontal = 18.dp, vertical = 8.dp)` and no width modifier, so it wraps its label. Used at SettingsScreen.kt:343 (`SettingsFilledPill(\"Verify\", \u2026)` after `Spacer(Modifier.size(8.dp))`) and SettingsEditors.kt:323 (`SettingsFilledPill(\"Add\", \u2026)` next to a `Modifier.weight(1f)` text field).",
+   "iosCurrent": "Both call sites use the shared style whose `makeBody` applies `.frame(maxWidth: .infinity)` unconditionally \u2014 DesignSystem.swift:117-127. In the Account row, SettingsView.swift:181-185 is `HStack { \u2026; Spacer(); Button(\"Verify\").buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 32)) }`, and in the muted-words row SettingsView.swift:304-311 is `HStack { TextField(\"Add a word...\", \u2026); Button(\"Add\").buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 36)) }`. In both HStacks the pill and its flexible sibling (Spacer / TextField) are equally flexible, so SwiftUI splits the free width between them and the pill renders far wider than Android's compact capsule. That the style is full-bleed by design is confirmed by ServiceDetailView.swift:59-60, which has to bolt on an explicit `.frame(width: 180)` to bound it \u2014 a constraint absent at both Settings call sites.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Settings/SettingsView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Theme/DesignSystem.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/settings/SettingsEditors.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/settings/SettingsScreen.kt"
+   ],
+   "fixHint": "Do NOT drop `.frame(maxWidth: .infinity)` from LokipsPillButtonStyle \u2014 it is load-bearing for the full-width auth/premium CTAs. Instead add `var hugsContent: Bool = false` to the style and make the frame conditional (`.frame(maxWidth: hugsContent ? nil : .infinity)`), plus horizontal padding of 18 and vertical 8 in the hugging case to match SettingsFilledPill. Then pass `hugsContent: true` at SettingsView.swift:184 and :310. Simplest alternative if you'd rather not touch the shared style: append `.fixedSize(horizontal: true, vertical: false)` to both Buttons.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  }
+ ]
+}

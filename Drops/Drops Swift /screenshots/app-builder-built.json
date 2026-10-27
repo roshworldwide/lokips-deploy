@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Lokips",
+      "hasCanvas": false,
+      "bodyTextLen": 309,
+      "bodyTextHash": "c6cf11c66959c7509de1e9407aaea2eba5e302f0787d7e1967f37a1931dd2c82",
+      "bodyTextPrefix": "Lokips Drops Your drop + Drop New event! New event Drop in event",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Lokips",
+      "hasCanvas": false,
+      "bodyTextLen": 309,
+      "bodyTextHash": "c6cf11c66959c7509de1e9407aaea2eba5e302f0787d7e1967f37a1931dd2c82",
+      "bodyTextPrefix": "Lokips Drops Your drop + Drop New event! New event Drop in event",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}

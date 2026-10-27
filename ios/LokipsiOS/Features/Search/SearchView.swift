@@ -3,30 +3,34 @@ import SwiftUI
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
 
+    /// Before a search: Trending | News | Clips (Blank 65 — Clips replaced People).
     enum BrowseTab: String, CaseIterable {
         case trending = "Trending"
         case news = "News"
-        case people = "People"
+        case clips = "Clips"
 
         var icon: String {
             switch self {
             case .trending: return "chart.line.uptrend.xyaxis"
             case .news:     return "newspaper"
-            case .people:   return "person.2"
+            case .clips:    return "movieclapper"
             }
         }
     }
 
+    /// Search results: Posts | People | Tools | Clips (Blank 65).
     enum ResultTab: String, CaseIterable {
         case posts = "Posts"
-        case webNetwork = "Web Network"
         case people = "People"
+        case tools = "Tools"
+        case clips = "Clips"
 
         var analyticsName: String {
             switch self {
-            case .posts:      return "posts"
-            case .webNetwork: return "web_network"
-            case .people:     return "people"
+            case .posts:  return "posts"
+            case .people: return "people"
+            case .tools:  return "web_network"
+            case .clips:  return "clips"
             }
         }
     }
@@ -47,9 +51,9 @@ struct SearchView: View {
     @State private var newsLoading = false
     @State private var newsLoadingMore = false
 
-    @State private var people: [User] = []
+    @State private var clips: [Post] = []
+    @State private var clipsLoading = false
     @State private var isSearching = false
-    @State private var followState: [String: Bool] = [:]
 
     @State private var suggestions: SearchResults?
     @State private var suggestLoading = false
@@ -67,8 +71,6 @@ struct SearchView: View {
 
     private let searchService = SearchService()
     private let postService = PostService()
-    private let userService = UserService()
-    private let followService = FollowService()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -78,6 +80,10 @@ struct SearchView: View {
                     SearchResultsPane(query: submittedQuery, path: $path)
                 } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     suggestionsList
+                } else if searchFocused && !recentSearches.isEmpty {
+                    // Recent searches show while typing into an empty field
+                    // (they lived under the People tab, which Clips replaced).
+                    recentsList
                 } else {
                     browseTabBar
                     Divider().overlay(Color.lokipsBorder)
@@ -87,6 +93,9 @@ struct SearchView: View {
             .background(Color.lokipsBackground)
             .scrollDismissesKeyboard(.immediately)
             .onChange(of: path.count) { _, _ in searchFocused = false }
+            .onChange(of: browseTab) { _, tab in
+                if tab == .clips { Task { await loadClips() } }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
                 searchFocused = false
             }
@@ -128,6 +137,9 @@ struct SearchView: View {
                 )
             }
             .task {
+                // Every time Search comes into view — opened again, or back from
+                // a clip — the Clips grid is dealt anew, without what was played.
+                if browseTab == .clips { Task { await loadClips() } }
                 await Analytics.shared.track(.searchPageOpened)
                 if topics.isEmpty, let cached = SearchSessionCache.topics {
                     topics = cached
@@ -224,7 +236,7 @@ struct SearchView: View {
         switch browseTab {
         case .trending: trendingTab
         case .news:     newsTab
-        case .people:   peopleTab
+        case .clips:    clipsTab
         }
     }
 
@@ -305,35 +317,38 @@ struct SearchView: View {
         .refreshable { await refreshNews(force: true) }
     }
 
+    /// Clips (Blank 65): an Instagram-style grid of at least 20 clips, random
+    /// for now, the ones the viewer hasn't played first (the Clips stream's
+    /// first page does both). A new set every time the tab is opened and every
+    /// time Search comes back into view ("change when the user switches tabs or
+    /// revisits the section"); a tap plays that clip in the Clips player.
     @ViewBuilder
-    private var peopleTab: some View {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
-            if recentSearches.isEmpty {
-                Text("Search for people to connect with")
-                    .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
-                    .padding(.vertical, 48)
-                    .frame(maxWidth: .infinity)
-                Spacer()
-            } else {
-                recentsList
-            }
-        } else if isSearching && people.isEmpty {
+    private var clipsTab: some View {
+        if clipsLoading && clips.isEmpty {
             ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
             Spacer()
-        } else if people.isEmpty {
-            Text("No people found for '\(trimmed)'")
+        } else if clips.isEmpty {
+            Text("Clips appear here as people post videos")
                 .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity)
             Spacer()
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(people) { user in userRow(user) }
-                }
+                ClipsGrid(clips: clips) { post in path.openClip(post) }
             }
+            // Its own task, as the feed's: a pull's task is cancelled when the grid redraws.
+            .refreshable { await Task { await loadClips() }.value }
         }
+    }
+
+    private func loadClips() async {
+        clipsLoading = true
+        defer { clipsLoading = false }
+        // No cursor: a new random session of the Clips stream each time.
+        guard let page = try? await postService.feed(.forYou, limit: 21, contentType: "video") else { return }
+        feedStore.cache(page.posts)
+        clips = page.posts.filter { $0.mediaType == .video && $0.heroMediaURL != nil }
     }
 
     private var recentsList: some View {
@@ -472,43 +487,6 @@ struct SearchView: View {
         return Array(out.prefix(4))
     }
 
-    @ViewBuilder
-    private func userRow(_ user: User) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
-                    HStack(spacing: 10) {
-                        UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(user.name)
-                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                                if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
-                                SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                            }
-                            Text("@\(user.username)")
-                                .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                            if !user.bio.isEmpty {
-                                Text(user.bio)
-                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                            }
-                            Text("\(CompactNumber.format(user.followers)) followers")
-                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                FollowPillButton(isFollowing: followState[user.id] ?? false) {
-                    toggleFollow(user.id)
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
-        }
-    }
-
     private func refreshTrending(force: Bool = false) async {
         guard force || topics.isEmpty || SearchSessionCache.isStale(SearchSessionCache.topicsFetchedAt) else { return }
         if topics.isEmpty { topicsLoading = true }
@@ -550,11 +528,6 @@ struct SearchView: View {
             isSearching = false
             suggestions = nil
             suggestLoading = false
-            searchTask = Task {
-                let fallback = (try? await userService.suggested(limit: 10)) ?? []
-                ProfileCache.warm(fallback)
-                if query.trimmingCharacters(in: .whitespaces).isEmpty { people = fallback }
-            }
             return
         }
         searchTask = Task {
@@ -562,13 +535,9 @@ struct SearchView: View {
             if Task.isCancelled { return }
             isSearching = true
             suggestLoading = true
-            if let users = try? await userService.search(q, limit: 20), !Task.isCancelled {
-                ProfileCache.warm(users)
-                people = users
-            }
-            isSearching = false
             let sugg = try? await searchService.search(q, scope: .all, limit: 8)
             if Task.isCancelled { return }
+            isSearching = false
             ProfileCache.warm(sugg?.users ?? [])
             suggestions = sugg
             suggestLoading = false
@@ -603,23 +572,9 @@ struct SearchView: View {
         searchTask?.cancel()
         searchTask = nil
         query = ""
-        people = []
         isSearching = false
         suggestions = nil
         suggestLoading = false
-    }
-
-    private func toggleFollow(_ userId: String) {
-        let currentlyFollowing = followState[userId] ?? false
-        Task {
-            do {
-                let now = currentlyFollowing
-                    ? try await followService.unfollow(userId)
-                    : try await followService.follow(userId)
-                followState[userId] = now
-            } catch {
-            }
-        }
     }
 
 }

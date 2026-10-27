@@ -43,7 +43,7 @@ struct OnboardingView: View {
                 .font(LokipsFont.sans(24, .bold))
                 .foregroundStyle(.lokipsInk)
                 .padding(.bottom, 8)
-            Text("Select topics to personalize your feed")
+            Text("Pick topics you're interested in")
                 .font(LokipsFont.sans(16))
                 .foregroundStyle(.lokipsMuted)
                 .padding(.bottom, 24)

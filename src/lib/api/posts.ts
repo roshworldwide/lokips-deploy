@@ -1,5 +1,6 @@
 import type { Post } from '@/lib/index';
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
+import { mutedWordsParam } from '@/lib/mutedWords';
 
 export interface ApiPost {
   id: string;
@@ -107,15 +108,35 @@ function qs(params: Record<string, string | number | undefined>): string {
 }
 
 /**
- * The backend `/feed` is the personalized feed (followed users → interest-
- * matched → recent fallback, ranked server-side). `contentType: 'video'`
- * returns only video posts in that same priority order — this is what the
- * Videos page uses; omit it for the mixed social feed.
+ * The backend `/feed`, built and ordered server-side.
+ *
+ * Social feed (no `contentType`): ONE feed of at most 20 posts per request
+ * (unseen posts from followed accounts → trending topics → everyone else),
+ * always with `nextCursor: null`. The user refreshes for a new feed; there is
+ * no load-more (a cursor request returns an empty page).
+ *
+ * `contentType: 'video'`: the Videos page. Keeps cursor paging — unseen videos
+ * first, authors scattered — so pass `cursor` to continue scrolling.
+ *
+ * "Seen" is whatever the app reported through `logImpression`.
+ *
+ * Every request carries the viewer's muted words (Settings → Muted Words) as
+ * `muted`, so the server leaves out posts containing them.
  */
 export async function fetchFeed(
   opts: { cursor?: string; limit?: number; contentType?: 'social' | 'video' } = {},
 ): Promise<PostPage> {
-  const r = await apiGet<{ posts: ApiPost[]; nextCursor: string | null }>(`/feed${qs(opts)}`);
+  type FeedResponse = { posts: ApiPost[]; nextCursor: string | null };
+  const muted = mutedWordsParam();
+  let r: FeedResponse;
+  try {
+    r = await apiGet<FeedResponse>(`/feed${qs({ ...opts, muted })}`);
+  } catch (err) {
+    // A server from before `muted` existed rejects any query key it doesn't
+    // know (400). Ask again without it rather than show no feed at all.
+    if (!muted || !(err instanceof ApiError) || err.status !== 400) throw err;
+    r = await apiGet<FeedResponse>(`/feed${qs(opts)}`);
+  }
   return { posts: r.posts.map(adaptApiPost), nextCursor: r.nextCursor };
 }
 
@@ -209,11 +230,25 @@ export async function sharePost(id: string, channel?: string): Promise<void> {
   }
 }
 
-export async function logImpression(id: string): Promise<void> {
+/** What became of an impression: taken, worth sending again later, or turned down for good. */
+export type ImpressionResult = 'ok' | 'retry' | 'drop';
+
+/**
+ * Tell the server the viewer was shown this post. Resolves `'retry'` when it
+ * didn't take for a reason that passes (offline, rate-limited (429), a 5xx)
+ * so the caller can try again later: the feeds are built from posts the
+ * viewer hasn't been shown, so a lost impression brings the post back. Any
+ * other 4xx (a deleted post, a malformed id) resolves `'drop'`: sending it
+ * again can't succeed. Callers go through `@/lib/impressions`.
+ */
+export async function logImpression(id: string): Promise<ImpressionResult> {
   try {
     await apiPost(`/posts/${encodeURIComponent(id)}/impression`);
-  } catch {
-    /* fire-and-forget */
+    return 'ok';
+  } catch (err) {
+    // Network errors surface as status 0.
+    const status = err instanceof ApiError ? err.status : 0;
+    return status >= 400 && status < 500 && status !== 429 ? 'drop' : 'retry';
   }
 }
 

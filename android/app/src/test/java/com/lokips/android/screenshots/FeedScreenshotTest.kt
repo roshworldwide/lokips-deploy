@@ -110,7 +110,7 @@ class FeedScreenshotTest {
                 Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
                     FeedContent(
                         posts = posts,
-                        tab = FeedStore.TabState(hasMore = false),
+                        tab = FeedStore.TabState(),
                         onOpenDrawer = {},
                         unreadNotifications = 3,
                         onOpenNotifications = {},
@@ -121,7 +121,6 @@ class FeedScreenshotTest {
                         onOpenProfile = {},
                         onOpenHashtag = {},
                         onRefresh = {},
-                        onLoadMore = {},
                     )
                 }
             }

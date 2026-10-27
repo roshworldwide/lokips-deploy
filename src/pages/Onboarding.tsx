@@ -95,7 +95,7 @@ export default function Onboarding() {
         {step === 1 ? (
           <>
             <h1 className="text-2xl font-bold text-[#0F1419] mb-2">What are you interested in?</h1>
-            <p className="text-[#536471] mb-6">Select topics to personalize your feed</p>
+            <p className="text-[#536471] mb-6">Pick topics you like</p>
             
             <div className="flex flex-wrap gap-3 mb-8">
               {TOPICS.map(topic => (

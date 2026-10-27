@@ -1,0 +1,153 @@
+{
+ "batch": 7,
+ "files": [
+  "ios/LokipsiOS/Components/UserAvatar.swift",
+  "ios/LokipsiOS/Features/Ads/AdsOfficeView.swift",
+  "ios/LokipsiOS/Features/Auth/PhoneVerifyView.swift",
+  "ios/LokipsiOS/Features/Saved/SavedView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Saved exposes an \"Ideas\" tab that Android and web deliberately hide",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android SavedScreen.kt:123-127 renders exactly two tabs and leaves the third commented out with the reason inline: `SavedTab(\"Posts\", \u2026)`, `SavedTab(\"Tools\", \u2026)`, then `// Ideas hidden along with the Innovation section.` / `// SavedTab(\"Ideas\", \u2026)`. Web Saved.tsx:8 declares `type SavedTab = 'posts' | 'tools'` and :53-56 builds the tab array from posts + tools only.",
+   "iosCurrent": "SavedView.swift:26-30 renders three tabs (`savedTab(\"Posts\", .posts)`, `savedTab(\"Tools\", .tools)`, `savedTab(\"Ideas\", .ideas)`); :174-194 is the `ideasList` and :240-247 `loadIdeas()` calls `innovationService.list(limit: 200)` and filters on `isSaved`. This is a LIVE, user-visible divergence, and it contradicts iOS's own decision elsewhere: MainTabView.swift:191-194 and NavDrawer.swift:53 both have the Innovation nav entry commented out as \"temporarily hidden\", so Saved \u2192 Ideas is currently the only surface on iOS that exposes the hidden Innovation feature to users.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Saved/SavedView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Saved.tsx"
+   ],
+   "fixHint": "In SavedView.swift comment out line 29 (`savedTab(\"Ideas\", .ideas)`) with the same rationale comment Android uses (\"Ideas hidden along with the Innovation section.\"). Keep `Tab.ideas`, `ideasList`, `ideaRow` and `loadIdeas()` in place but unreachable \u2014 Android keeps its `SavedTab.IDEAS` branch and `IdeasList` composable too, so the tab can be restored in one line when Innovation is re-enabled.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Saved header is missing the item count and subtitle",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android SavedScreen.kt:102-121 gives the TopAppBar a two-line Column title: `Text(\"Saved (${ui.posts.size})\", LokipsType.sans(17, FontWeight.SemiBold), colors.ink)` over `Text(\"Posts you've saved for later\", LokipsType.sans(12), colors.muted)`. Web Saved.tsx:62-63 renders `<h1 className=\"text-2xl font-bold\">Saved ({posts.length + tools.length})</h1>` over `<p className=\"text-muted-foreground\">Posts and tools you've saved for later</p>`, and additionally puts a per-tab count in each tab label (`{t.label} ({t.count})`, Saved.tsx:50-53, :74).",
+   "iosCurrent": "SavedView.swift:38-39 sets only `.navigationTitle(\"Saved\")` + `.navigationBarTitleDisplayMode(.inline)` \u2014 no count, no subtitle. The tab labels at :27-29 also carry no counts.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Saved/SavedView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Saved.tsx"
+   ],
+   "fixHint": "Keep `.navigationBarTitleDisplayMode(.inline)` and add a two-line principal toolbar item \u2014 the codebase already uses this exact pattern at FollowersFollowingView.swift:97-106: `.toolbar { ToolbarItem(placement: .principal) { VStack(spacing: 0) { Text(\"Saved (\\(posts.count))\").font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk); Text(\"Posts you've saved for later\").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted) } } }` and drop the plain `.navigationTitle`. Follow Android on the count semantics (posts only, not posts+tools).",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Saved tools render as a plain list row instead of the 2-up AIToolCard grid",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android SavedScreen.kt:194-219, with the doc comment \"Saved tools render as the same 2-up [AIToolCard] grid as the Tools tab. A lazy grid is safe here \u2014 unlike the tool-detail page, no scrolling parent.\": `LazyVerticalGrid(columns = GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp))` with each cell `AIToolCard(tool = tool, onOpen = { onOpenTool(tool.id) })`. Web Saved.tsx:103-105 renders `<AIToolCard>` in a `grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4`.",
+   "iosCurrent": "SavedView.swift:113-136 renders a single-column `LazyVStack` of the bespoke `toolRow(_:)` at :138-170 \u2014 a 56x56 rounded thumbnail plus name at 15 semibold and a 2-line tagline, separated by a `Divider().padding(.leading, 76)`. The publisher header, aspect-video hero and comment/like/views/share footer of the real card are all absent. The reusable card already exists on iOS and takes the exact signature Android calls: /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Tools/ToolsListView.swift:893 `struct AIToolCard: View { let tool: Tool; var onOpen: () -> Void = {}; var onToggleLike: () -> Void = {} }`.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Saved/SavedView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Saved.tsx"
+   ],
+   "fixHint": "In SavedView.swift replace the `toolsList` LazyVStack (:124-134) with `ScrollView { LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) { ForEach(tools) { tool in AIToolCard(tool: tool, onOpen: { path.append(MoreRoute.tool(tool.id)) }) } }.padding(.horizontal, 12).padding(.vertical, 10) }` and delete the now-unused private `toolRow(_:)` at :138-170. AIToolCard is already in the same module (ToolsListView.swift:893) so no import or refactor is required.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Saved swallows load errors instead of showing an error state",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android SavedViewModel captures per-tab failures into `UiState.error`, and each list composable renders `ErrorState(ui.error)` when the list is empty and an error is present \u2014 SavedScreen.kt:170 (PostsList), :201 (ToolsList), :226 (IdeasList), with `ErrorState` at :267-277 rendering centered `Text(message ?: \"Failed to load saved posts\", LokipsType.sans(14), colors.error)`. Web Saved.tsx:86-87 and :100-101 render `<div className=\"\u2026text-destructive\">{error}</div>` for posts and tools respectively.",
+   "iosCurrent": "SavedView.swift:224-231 `loadPosts()` ends in a bare `} catch {}`; :237 `tools = (try? await toolService.savedByMe()) ?? []`; :245 `let all = (try? await innovationService.list(limit: 200)) ?? []`. Every failure mode \u2014 network down, expired session, 500 \u2014 collapses into an empty array, so the user sees the \"No saved posts\" empty state and is told they have nothing saved when in fact the fetch failed. There is no error @State, no error branch and no retry cue anywhere in the file.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Saved/SavedView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Saved.tsx"
+   ],
+   "fixHint": "Add `@State private var postsError: String?` / `toolsError` / `ideasError` to SavedView. Convert the three loaders to `do { \u2026 } catch let e as APIError { postsError = e.errorDescription } catch { postsError = error.localizedDescription }` (clearing the error on entry), and in each list add an error branch ahead of the empty branch: `else if let msg = postsError, posts.isEmpty { Text(msg).font(LokipsFont.sans(14)).foregroundStyle(.red).multilineTextAlignment(.center).padding(40).frame(maxWidth: .infinity) }`. Fall back to \"Failed to load saved posts\" when the message is nil, matching Android's ErrorState default. `.refreshable` already exists at :41 as the retry path.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Saved posts empty-state copy differs",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android SavedScreen.kt:171-175: `EmptyStateView(icon = Icons.Outlined.BookmarkBorder, title = \"No saved items yet\", message = \"When you save posts, they'll appear here. Save items by clicking the bookmark icon.\")`. Web Saved.tsx:93-96: title \"No saved posts yet\", body \"When you save posts, they'll appear here. Save items by clicking the bookmark icon.\" \u2014 the bodies match exactly; the titles differ, and per the audit convention Android wins.",
+   "iosCurrent": "SavedView.swift:77-81: `EmptyStateView(systemImage: \"bookmark\", title: \"No saved posts\", message: \"Tap the bookmark on any post to save it for later.\")`. Neither string matches either reference client. (I verified the Tools empty state at :118-122 \u2014 \"No saved tools\" / \"Tap save on any tool to keep it here.\" \u2014 matches Android SavedScreen.kt:203-207 exactly, and the Ideas one at :179-183 matches SavedScreen.kt:228-232 exactly, so only the Posts strings are out of sync.)",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Saved/SavedView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/saved/SavedScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Saved.tsx"
+   ],
+   "fixHint": "SavedView.swift:79-80 \u2014 change `title:` to \"No saved items yet\" and `message:` to \"When you save posts, they'll appear here. Save items by clicking the bookmark icon.\" Leave the Tools and Ideas empty states alone; they already match.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "UserAvatar fallback colour is unstable across launches (Swift hashValue) and uses system colours instead of the brand palette",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "UserAvatar.kt:45-54: `val palette = listOf(Color(0xFF1D9BF0), Color(0xFF00BA7C), Color(0xFFFF7A00), Color(0xFFF91880), Color(0xFF7856FF), Color(0xFFF4212E), Color(0xFF00B5C9))` then `val color = palette[abs(name.hashCode()) % palette.size]`. Kotlin/Java `String.hashCode()` is specified by the language (s[0]*31^(n-1)+\u2026), so a given user's initial-circle is the same colour on every launch and every device.",
+   "iosCurrent": "UserAvatar.swift:52-57 `let palette: [Color] = [.blue, .green, .orange, .pink, .purple, .red, .teal]` / `let color = palette[abs(name.hashValue) % palette.count]`. Swift's `String.hashValue` has been randomly seeded per process since Swift 4.2, so the index changes on every app launch \u2014 the doc comment directly above it ('Stable color per name so the same user always gets the same fallback color') is false. Separately the palette is SwiftUI's semantic system colours, which are different hues from the seven brand hexes and shift again under Increase Contrast.",
+   "iosFiles": [
+    "ios/LokipsiOS/Components/UserAvatar.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/components/UserAvatar.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Components/UserAvatar.swift, replace the palette with the seven brand hexes via the existing `Color(hex:)` helper (0x1D9BF0, 0x00BA7C, 0xFF7A00, 0xF91880, 0x7856FF, 0xF4212E, 0x00B5C9, in that order) and replace `name.hashValue` with a deterministic hash that reproduces Java's: `let h = name.unicodeScalars.reduce(Int32(0)) { $0 &* 31 &+ Int32($1.value) }` then `palette[abs(Int(h)) % palette.count]` (guard `h == Int32.min`). Keep the existing 0.18 tint fill + coloured initial \u2014 that part already matches Android.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "UserAvatar hairline ring uses UIKit's separator colour instead of the lokipsBorder token",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "UserAvatar.kt:56 `val separator = LokipsTheme.colors.border` and :63 `.border(0.5.dp, separator, CircleShape)` \u2014 the theme token, #CFD9DE light / #2F3336 dark.",
+   "iosCurrent": "UserAvatar.swift:38 `.overlay(Circle().stroke(Color(.separator), lineWidth: 0.5))`. UIColor.separator is a translucent grey (\u2248#3C3C43 at 29% alpha in light mode), visibly different from #CFD9DE and not tied to the design system. The token exists on iOS as `Color.lokipsBorder` (DesignSystem.swift:55 `.lokipsAdaptive(light: 0xCFD9DE, dark: 0x2F3336)` \u2014 an exact match for Android). Ring geometry (2.5pt stroke, 2.25pt inset, UserAvatar.swift:39-47) already matches.",
+   "iosFiles": [
+    "ios/LokipsiOS/Components/UserAvatar.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/components/UserAvatar.kt",
+    "ios/LokipsiOS/Theme/DesignSystem.swift"
+   ],
+   "fixHint": "In ios/LokipsiOS/Components/UserAvatar.swift:38 change `Color(.separator)` to `Color.lokipsBorder`. One-line change; the token is already defined at DesignSystem.swift:55.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Phone-verify \"\u2190 Change number\" keeps the previously typed OTP",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified. Android `PhoneVerifyScreen.kt:142`: `onChangeNumber = { otp = \"\"; viewModel.changeNumber() }` \u2014 returning to the phone step wipes the code so the boxes are empty when the next code arrives for the new number.",
+   "iosCurrent": "Confirmed. `PhoneVerifyView.swift:66-69` \u2014 `Button { step = .phone; error = nil } label: { Text(\"\u2190 Change number\") }` \u2014 `otp` is untouched, so after sending a code to a different number the six boxes are pre-filled with the stale code and, if it was 6 digits, `verifyOTP()`'s `guard otp.count == 6` passes immediately against the wrong code. The screen is live: it is presented from Settings via `SettingsView.swift:97` (`.sheet(isPresented: $showPhoneVerify) { PhoneVerifyView() }`), matching Android's Settings entry, even though neither client uses it as a startup gate any more (RootView.swift:78-82 documents the disabled gate).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/PhoneVerifyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/PhoneVerifyScreen.kt"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/Auth/PhoneVerifyView.swift:66` change the button action to `{ step = .phone; error = nil; otp = \"\" }`. One line.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Ads Office campaign rows render the placement title in the accent tint instead of ink",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified AdsOfficeScreen.kt:178: `Text(prettyType(campaign.type), style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)` \u2014 the placement name (\"Social Feed\", \"Web Network\", \"Video Ads\", \"Clubs\", \"Finance Office\", \"Profile Enrichment\") is normal primary text on a plain `.clickable` Column, with only the StatusBadge and the metadata line carrying colour.",
+   "iosCurrent": "AdsOfficeView.swift:36-42 wraps the row in `Button { analyticsCampaign = campaign } label: { row(for: campaign) }` inside a `List`, with no `.buttonStyle(.plain)` \u2014 grep confirms AdsOfficeView.swift contains zero buttonStyle calls, and there is no compensating global override (the only `.tint(` in ios/LokipsiOS/App/ is SplashView.swift:32, on a ProgressView). SwiftUI's default list-button style therefore tints the whole label with the accent colour. AdsOfficeView.swift:110-111 `Text(prettyType(campaign.type)).font(LokipsFont.sans(15, .semibold))` is the only child with no explicit foregroundStyle, so the campaign title renders blue instead of ink; the \u20b9amount/duration Labels (116-121), the goal chip (124-127), the status badge (137-143) and the \"Created \u2026\" line (131-133) all escape because they set their own foregroundStyle.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Ads/AdsOfficeView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/ads/AdsOfficeScreen.kt"
+   ],
+   "fixHint": "Add `.buttonStyle(.plain)` to the row Button at AdsOfficeView.swift:37-41 (immediately after the label closure, inside the ForEach). This is the established convention for list-row buttons in this codebase \u2014 JobsListView.swift:81/121/154 and PayoutsView.swift:91/132 all do it. Optionally also set `.foregroundStyle(.lokipsInk)` on the title Text at AdsOfficeView.swift:110-111 to match Android's explicit `color = colors.ink` and make the row robust to future style changes.",
+   "domain": "Premium, revenue, analytics, ads, payouts"
+  }
+ ]
+}

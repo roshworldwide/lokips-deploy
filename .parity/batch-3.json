@@ -1,0 +1,168 @@
+{
+ "batch": 3,
+ "files": [
+  "ios/LokipsiOS/Components/UserAvatar.swift",
+  "ios/LokipsiOS/Features/Feed/ComposePostView.swift",
+  "ios/LokipsiOS/Features/Profile/EditProfileView.swift",
+  "ios/LokipsiOS/Features/Support/RequestCallbackView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Composer: picked video has no preview and cannot be removed",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android ComposePostScreen.kt:283-313 renders a dedicated video block whenever `ui.attachedVideoUri != null`: full-width AsyncImage capped at `heightIn(max = 240.dp)` with 12dp corners, a centered `Icons.Filled.PlayCircle` at 48dp (white 0.9) marking it a video, a `Color.Black.copy(alpha = 0.4f)` scrim + CircularProgressIndicator while `ui.uploading`, and a top-trailing black-0.6 circular Close wired to `onRemoveVideo()`. ComposePostViewModel.kt:54 keeps `attachedVideoUri` explicitly so 'the composer can show a preview + spinner instead of the selection appearing to vanish', :78 `removeVideo() = _ui.update { it.copy(attachedVideoUri = null, uploadedVideoUrl = null) }`, and :120-129 `pickVideo` sets `attachedVideoUri` immediately, before upload. Web mirrors it in src/components/composer/ComposerMedia.tsx.",
+   "iosCurrent": "Verified: ComposePostView.swift declares no local video state at all \u2014 a full-tree grep for `attachedVideo|removeVideo|videoPreview|uploadedVideoURL` across ios/LokipsiOS/ returns ONLY ComposePostView.swift lines 36, 165, 330, 386, 418, 419. The only preview block in the body is the image one (lines 117-146, `if let image = attachedImage`). After picking a video the sole feedback is the toolbar glyph flipping `video` -> `video.fill` (line 165) and a transient ProgressView inside the PhotosPicker label (line 163). There is no remove control, and combined with gap #3 (loadPickedImage never clears `uploadedVideoURL`) the video becomes permanently stuck on the draft for the life of the sheet.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/composer/ComposerMedia.tsx"
+   ],
+   "fixHint": "In ComposePostView.swift add `@State private var attachedVideoPoster: UIImage?` (plus a `hasAttachedVideo` flag) and set it at the TOP of `loadPickedVideo` (line 372), before the upload, so the preview appears immediately like Android's `attachedVideoUri`. Render a new block right after the image block (after line 146) mirroring lines 117-146: `.frame(maxWidth: .infinity, maxHeight: 240)` + `RoundedRectangle(cornerRadius: 12)`, a centered `Image(systemName: \"play.circle.fill\").font(.system(size: 48)).foregroundStyle(.white.opacity(0.9))`, a `Color.black.opacity(0.4)` + `ProgressView().tint(.white)` overlay while `uploadingVideo`, and a top-trailing 6pt-padded xmark on `.black.opacity(0.6)` in a Circle whose action clears `attachedVideoPoster`, `uploadedVideoURL` and `videoPickerItem` (Android's `removeVideo()`). For the still frame reuse the existing `PosterFrameCache` / AVAssetImageGenerator path already used by `VideoPosterView` in /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostMediaGallery.swift (lines 117-140), generating from the picked local movie.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: Post stays enabled while media is uploading, publishing a post with mediaType=image and no media URL",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android gates submit on the upload finishing AND keys off the uploaded URL, never the local Uri: ComposePostViewModel.kt:68-72 `canSubmit() = text.length <= charLimit && (text.trim().isNotEmpty() || uploadedImageUrl != null || uploadedVideoUrl != null) && !uploading && !isSubmitting` (mirrored verbatim at ComposePostScreen.kt:168-170, and `submit()` re-checks `if (!canSubmit()) return` at :160). Android's `mediaType` is derived symmetrically from the uploaded URLs (ComposePostViewModel.kt:165-169: VIDEO if `uploadedVideoUrl != null`, IMAGE if `uploadedImageUrl != null`, else null), so media and mediaType can never disagree. Web matches: InlinePostCreator.tsx:241 `disabled={(!content.trim() && !media.hasAny) || isOverLimit || media.uploading > 0}` and :56-58 `if (media.uploading > 0) { toast({ title: 'Please wait', description: 'Media is still uploading.' }) }`.",
+   "iosCurrent": "Verified at ComposePostView.swift:327-331 \u2014 `canSubmit` is `text.count <= charLimit && (!trimmed.isEmpty || attachedImage != nil || uploadedVideoURL != nil)`. It inspects neither `uploadingImage` (line 32) nor `uploadingVideo` (line 37), and it accepts the local `attachedImage` UIImage rather than `uploadedImageURL`. The button is only `.disabled(!canSubmit || isSubmitting)` (line 272) and `submit()` has no re-check. Concrete failure: pick an image, tap Post while `uploadingImage == true`. Line 418 resolves `media = uploadedVideoURL.map { [$0] } ?? uploadedImageURL.map { [$0] }` = nil, while line 419 resolves `mediaType = uploadedVideoURL != nil ? .video : (attachedImage != nil ? .image : nil)` = `.image`. A post is created with mediaType image and no media array, the attachment is silently dropped, and the sheet dismisses with a 'Posted' toast (line 466) \u2014 no error shown.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/InlinePostCreator.tsx"
+   ],
+   "fixHint": "Two edits in ComposePostView.swift. (1) Rewrite `canSubmit` (lines 327-331) to `text.count <= charLimit && (!trimmed.isEmpty || uploadedImageURL != nil || uploadedVideoURL != nil) && !uploadingImage && !uploadingVideo` \u2014 key off the uploaded URLs like Android, not `attachedImage`. (2) Fix the mediaType/media asymmetry at line 419: `let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (uploadedImageURL != nil ? .image : nil)`, so it can never claim `.image` with a nil media array. Optionally add the web's belt-and-braces guard at the top of `submit()` (line 412): `guard !uploadingImage && !uploadingVideo else { ToastCenter.shared.show(\"Media is still uploading.\", systemImage: \"clock\"); return }`.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: picking an image after a video doesn't clear the uploaded video \u2014 the wrong media is posted",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "A post carries exactly one media kind, so Android clears the other side in BOTH directions. `pickImage` clears the video up front: ComposePostViewModel.kt:103 `_ui.update { it.copy(attachedImageUri = uri, uploadedVideoUrl = null, uploading = true, error = null) }`. `pickVideo` clears the image: :120-129 sets `attachedImageUri = null, uploadedImageUrl = null`.",
+   "iosCurrent": "Verified: iOS handles only one of the two directions. `loadPickedVideo` correctly clears the image at ComposePostView.swift:387-389 (`attachedImage = nil; uploadedImageURL = nil`, with the comment 'A post carries one media kind'). But `loadPickedImage` (lines 363-370) only sets `attachedImage` then calls `uploadImage`, and `uploadImage` (lines 397-410) only sets `uploadedImageURL` \u2014 neither ever touches `uploadedVideoURL`. Reproduce: pick a video, then pick an image. The composer shows the image preview, but `submit()` at line 418 resolves `media = uploadedVideoURL.map { [$0] } ?? \u2026` and line 419 resolves `mediaType = .video`, so the abandoned video is posted and the image the user is looking at is discarded. Because of gap #1 there is no on-screen indication a video is still attached and no way to detach it.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostViewModel.kt"
+   ],
+   "fixHint": "In `loadPickedImage` (ComposePostView.swift:363-370), inside the successful decode branch and before `await uploadImage(img)`, add `uploadedVideoURL = nil` (plus `videoPickerItem = nil` and the new `attachedVideoPoster = nil` from gap #1) \u2014 the exact mirror of Android ComposePostViewModel.kt:103. Add the same comment already present on the video path at line 387 so the invariant is stated on both sides.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: placeholder copy is \"What's happening?\" instead of \"What's going on?\"",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android ComposePostScreen.kt:218 `Text(\"What's going on?\", style = LokipsType.sans(18), color = colors.muted)`. Web InlinePostCreator.tsx:219 `placeholder=\"What's Going on?\"`. Both references use the 'going on' wording; Android's all-lowercase 'going on' is the mobile reference.",
+   "iosCurrent": "Verified at ComposePostView.swift:73 \u2014 `Text(\"What's happening?\")` as the placeholder overlay (font `LokipsFont.sans(17)`, `.lokipsMuted`). Note the reference also sets the composer text/placeholder at 18sp while iOS uses 17 \u2014 the same line, if the implementer wants both corrected at once.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/InlinePostCreator.tsx"
+   ],
+   "fixHint": "ComposePostView.swift line 73: change `Text(\"What's happening?\")` to `Text(\"What's going on?\")`. Leave the thread-row placeholder at line 95 (`\"Post \\(index + 2) of thread...\"`) alone \u2014 it already matches ComposePostScreen.kt:237 exactly.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: reply-audience trigger label is abbreviated and the per-option descriptions are missing",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android ComposePostScreen.kt:376-400 with helpers at :463-482. The trigger (line 384) shows a globe icon + `replyPermissionTriggerLabel`: \"Everyone can reply\" / \"People you follow\" / \"Only people you mention\" / \"Verified accounts only\", styled `LokipsType.sans(14, FontWeight.Medium)` in blue. Each DropdownMenuItem (:388-397) is a two-line Column \u2014 `replyPermissionOptionTitle` (sans 14 Medium, ink) over `replyPermissionOptionDesc` (sans 12, muted): \"Anyone can reply\" / \"Only people you follow\" / \"Only mentioned users\" / \"Only verified users\" \u2014 with an `Icons.Outlined.Public` leading icon on every row (not a per-option icon).",
+   "iosCurrent": "Verified at ComposePostView.swift:220-239 plus helpers at :333-349. The trigger uses a per-permission SF Symbol (`globe` / `person.2` / `at` / `checkmark.seal`, lines 333-340) and the shortened `replyPermissionLabel` (lines 342-349): \"Everyone\" / \"Following\" / \"Mentioned\" / \"Verified\" at `LokipsFont.sans(13, .semibold)`. The menu is a SwiftUI `Picker` whose rows are single-line `Label`s (lines 223-226): \"Everyone\", \"People you follow\", \"Mentioned only\", \"Verified only\" \u2014 no description subtitles, and two row titles differ from the reference (\"Mentioned only\" vs \"Only people you mention\", \"Verified only\" vs \"Verified accounts only\"). The `ReplyPermission` enum itself matches (Models/EnumTypes.swift:18-23 everyone/following/mentioned/verified vs Android's four entries), so this is purely presentation copy.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt"
+   ],
+   "fixHint": "In ComposePostView.swift: (1) change `replyPermissionLabel` (lines 342-349) to return the trigger copy \"Everyone can reply\" / \"People you follow\" / \"Only people you mention\" / \"Verified accounts only\" and pin the trigger icon to `globe` for all cases (Android uses one Public icon, not a per-option glyph) \u2014 i.e. replace the `replyPermissionIcon` switch at 333-340 with a constant. (2) Replace the `Picker` (lines 222-227) with explicit `Button`s so the menu can carry subtitles: SwiftUI menus render a second `Text` in a Button label as secondary text, e.g. `Button { replyPermission = .everyone } label: { Text(\"Everyone\"); Text(\"Anyone can reply\"); Image(systemName: \"globe\") }`, repeated for following/mentioned/verified with the four titles and four descriptions from ComposePostScreen.kt:470-482. Add a `replyPermissionDescription` helper alongside the existing ones.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: author avatar is 40pt instead of 48",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android draws the composer author avatar at 48dp on both the head post and every thread row: ComposePostScreen.kt:215 and :234 `UserAvatar(currentUser?.name ?: \"?\", currentUser?.avatar, size = 48.dp)`. Web matches at 48px: InlinePostCreator.tsx:206 and :331 `<Avatar className=\"w-12 h-12\">`. Note the reference row spacing is also 12dp (`Arrangement.spacedBy(12.dp)`, ComposePostScreen.kt:214/233).",
+   "iosCurrent": "Verified at ComposePostView.swift:66-69 (head) and :89-92 (thread rows) \u2014 both call `UserAvatar(name:imageURL:)` with no `size:` argument, falling through to the component default `var size: CGFloat = 40` (Components/UserAvatar.swift:16). The HStack spacing is also 10 (lines 65, 88) vs the reference's 12. Cross-checked that this is composer-specific: the feed card avatar at PostCardView.swift:130 correctly leaves the 40 default, matching Android PostCardView.kt:152 `size = 40.dp`.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Components/UserAvatar.swift"
+   ],
+   "fixHint": "In ComposePostView.swift pass `size: 48` explicitly at both call sites \u2014 line 66-69 (head post) and line 89-92 (thread rows) \u2014 and bump the enclosing `HStack(alignment: .top, spacing: 10)` to `spacing: 12` at lines 65 and 88 to match ComposePostScreen.kt:214/233. Do NOT change the `UserAvatar` default at Components/UserAvatar.swift:16 \u2014 40 is correct for the feed card and every other caller.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer: emoji picker is a 20-item vertical menu instead of a 5-per-row grid",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android renders the 20 shared emoji as a 4x5 grid inside the dropdown: ComposePostScreen.kt:329-341 `DropdownMenu(...) { COMMON_EMOJIS.chunked(5).forEach { row -> Row { row.forEach { e -> Text(e, fontSize = 22.sp, modifier = Modifier.clickable { onAppendText(e) }.padding(8.dp)) } } } }` \u2014 four rows of five, 22sp glyphs, 8dp tap padding.",
+   "iosCurrent": "Verified at ComposePostView.swift:171-175 \u2014 `Menu { ForEach(lokipsCommonEmojis, id: \\.self) { e in Button(e) { text += e } } }`, i.e. a single 20-row vertical UIKit menu of default-sized items that needs scrolling. The emoji array itself matches the reference exactly (ComposePostView.swift:7 vs ComposePostScreen.kt:79, same 20 glyphs in the same order), so only the layout differs.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt"
+   ],
+   "fixHint": "Replace the `Menu` at ComposePostView.swift:171-175 with a `toolbarIcon(\"face.smiling\") { showEmoji = true }` plus a `.popover(isPresented: $showEmoji)` (add `@State private var showEmoji = false`) containing `LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 8) { ForEach(lokipsCommonEmojis, id: \\.self) { e in Button { text += e } label: { Text(e).font(.system(size: 22)) }.buttonStyle(.plain).padding(8) } }` with `.presentationCompactAdaptation(.popover)`. The reply composers in PostDetailView.swift reuse `lokipsCommonEmojis` \u2014 check whether they carry the same vertical-menu pattern and factor the grid into a shared small view if so.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Composer top bar: extra Lokips logo, no \"Cancel\" text action, different Post button metrics",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's composer TopAppBar (ComposePostScreen.kt:173-208) has `title = {}` \u2014 an EMPTY title, no logo \u2014 a leading Close icon, and two trailing actions: a text 'Cancel' (`LokipsType.sans(14, FontWeight.SemiBold)`, ink, capsule clip, `padding(horizontal = 12, vertical = 6)`, `clickable(enabled = !ui.isSubmitting)`) followed by the Post/Post All capsule (`LokipsType.sans(14, FontWeight.SemiBold)`, `padding(horizontal = 16, vertical = 6)`). Web also pairs a ghost Cancel with Post \u2014 InlinePostCreator.tsx:229-247 renders Cancel when `onCancel` is supplied, and Social.tsx:825 does supply it.",
+   "iosCurrent": "Verified at ComposePostView.swift:245-274. The strongest divergence is the `.principal` toolbar item at lines 251-254 \u2014 a 30x30 circular `Image(\"LokipsLogo\")` \u2014 which NEITHER reference has in the composer (Android is explicitly `title = {}`; the logo appears only in the FEED top bar, FeedScreen.kt:394-399, which iOS also has at FeedTabView.swift:70-73). Secondary: the Post button is `LokipsFont.sans(15, .bold)` with `.padding(.horizontal, 18).padding(.vertical, 7)` vs the reference's 14 semibold / 16-6, and there is no textual Cancel. Caveat for the implementer: the missing 'Cancel' is the weakest part of this claim \u2014 the leading `xmark` at lines 247-249 already serves as cancel and is standard for an iOS modal sheet, so treat that sub-item as optional.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/ComposePostView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/ComposePostScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/InlinePostCreator.tsx"
+   ],
+   "fixHint": "In ComposePostView.swift: (1) delete the `ToolbarItem(placement: .principal)` logo block at lines 251-254 \u2014 neither reference shows a logo in the composer, and it duplicates the feed header's. (2) Change the Post label at line 264 to `LokipsFont.sans(14, .semibold)` and lines 267-268 to `.padding(.horizontal, 16).padding(.vertical, 6)`. (3) Optional, lowest priority: add a `Button(\"Cancel\") { dismiss() }` trailing item before the Post button, `LokipsFont.sans(14, .semibold)` in `.lokipsInk`, `.disabled(isSubmitting)` \u2014 skip this if you'd rather keep the single leading xmark, which is the iOS-idiomatic dismissal.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "Edit Profile re-seeds the whole form on every appearance, discarding unsaved edits",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "The form is seeded exactly ONCE per account. Android does it in EditProfileViewModel.kt:84-113 `init { sessionManager.user?.let { ... } }`, which runs once at ViewModel creation and never again. Web added an explicit guard after this exact regression \u2014 src/components/EditProfile.tsx:77-78: `const seededForUserId = useRef<string | null>(null); useEffect(() => { if (user && seededForUserId.current !== user.id) { seededForUserId.current = user.id; ... } }, [user])` with the comment \"This used to run on every `user` object change ... which re-ran this effect and reset every field back to the server's values, silently discarding whatever the user had typed ... so it looked like 'the profile can only be edited once'. Keyed on the user id so switching accounts still re-seeds.\"",
+   "iosCurrent": "CONFIRMED. EditProfileView.swift:159 `.onAppear { hydrate() }` is the only invocation and there is no once-guard anywhere in the file (grep for hydrate/seeded/hydrated returns only :159 and :497). hydrate() at :497-524 has only `guard let user = authStore.user else { return }` then unconditionally overwrites all 20+ @State fields plus avatarURL/bannerURL. The re-appear trigger is real and in-flow: the individual branch pushes ProfessionalDetailsView() via NavigationLink at :381-383, inside the same `NavigationStack { EditProfileView() }` (ProfileView.swift:202, AnalyticsProView.swift:194, EditProfileView.swift:734), so popping back re-fires .onAppear. A just-uploaded avatar/banner is especially exposed: `upload(_:avatar:)` at :525-547 only writes the local avatarURL/bannerURL state (nothing is persisted until Save), so hydrate reverts them to the server's URLs and the subsequent save() at :549+ sends the OLD values.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/EditProfileView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/profile/EditProfileViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/EditProfile.tsx"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Profile/EditProfileView.swift add `@State private var seededUserId: String? = nil` alongside the other @State fields, then make hydrate() (line 497) start with `guard let user = authStore.user else { return }` / `guard seededUserId != user.id else { return }` / `seededUserId = user.id` before the assignments. Keying on the user id rather than a plain Bool matches web's seededForUserId ref so an account switch still re-seeds. Leave `.onAppear { hydrate() }` at line 159 in place.",
+   "domain": "Profile, edit profile, professional details, followers"
+  },
+  {
+   "title": "Callback request is not gated behind phone-support eligibility",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android `RequestCallbackViewModel.isPhoneEligible` (SupportViewModels.kt:111-117) = `u.type == UserType.COMPANY || u.subscriptionTier != SubscriptionTier.FREE`. RequestCallbackScreen.kt:86 folds `eligible` into `canSubmit`; :94-96 emits NO Send action for ineligible users (`if (!eligible) { // No Send action for ineligible users. }`); :122-145 replaces the whole form with a locked card \u2014 \"Request a Call Back\" (16sp SemiBold) + a disabled full-width `LokipsPillButton(\"Request Call Back\")` + \"Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.\" (13sp muted). Web ContactSupport.tsx:13 `isPhoneEligible = isCompany || isPremium || plan === 'portfolio' || plan === 'bureaucrate'` and :244-262 render the identical locked card.",
+   "iosCurrent": "RequestCallbackView.swift has no eligibility concept. Every signed-in user gets the full Full name / Phone number / note form and an enabled Send button; `canSubmit` (:54-57) only checks name >= 2 and phone >= 4. Grepping the whole `ios/LokipsiOS/` tree for `Phone support`, `isPhoneEligible`, `phoneEligible`, `Portfolio and Bureaucrate` returns zero hits \u2014 the gate exists nowhere on iOS. I also checked the server: backend/src/routes/support.routes.ts:53 registers `POST /callback` behind `optionalUser` with no tier check, so nothing downstream catches it either \u2014 free individual accounts really do create support_callbacks rows.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Support/RequestCallbackView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/RequestCallbackScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/SupportViewModels.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/ContactSupport.tsx"
+   ],
+   "fixHint": "In RequestCallbackView.swift add `private var isPhoneEligible: Bool { guard let u = authStore.user else { return false }; return u.type == .company || u.subscriptionTier != .free }` \u2014 both fields already exist on the iOS model (User.swift:26 `var type: UserType`, :73 `var subscriptionTier: SubscriptionTier = .free`). When false: drop the `.topBarTrailing` Send ToolbarItem entirely and replace the Form's sections with a single locked card \u2014 Text(\"Request a Call Back\") at LokipsFont.sans(16,.semibold), a disabled full-width Button styled `LokipsPillButtonStyle(kind: .filled, isEnabled: false)` titled \"Request Call Back\", and Text(\"Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.\") at LokipsFont.sans(13) in .lokipsMuted. Also AND `isPhoneEligible` into `canSubmit`.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  }
+ ]
+}

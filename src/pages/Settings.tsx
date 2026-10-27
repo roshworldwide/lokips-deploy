@@ -28,6 +28,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { SEO } from '@/components/SEO';
+import { MUTED_WORDS_MAX, MUTED_WORD_MAX_LENGTH } from '@/lib/mutedWords';
 import { Switch } from '@/components/ui/switch';
 
 // All topics from onboarding
@@ -368,6 +369,11 @@ export default function Settings() {
 
   function addMutedWord() {
     if (!newMutedWord.trim()) return;
+    // The feed request carries at most this many (GET /feed `muted`).
+    if (mutedWords.length >= MUTED_WORDS_MAX) {
+      toast({ title: `You can mute up to ${MUTED_WORDS_MAX} words`, variant: 'destructive' });
+      return;
+    }
     
     const updated = [...mutedWords, newMutedWord.trim()];
     setMutedWords(updated);
@@ -734,7 +740,7 @@ export default function Settings() {
               <div style={{ marginBottom: 32 }}>
                 <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>Your Interests</div>
                 <div style={{ fontSize: 13, color: '#536471', marginBottom: 12 }}>
-                  These are used to personalize your feed. Tap to add/remove.
+                  Topics you're interested in. Tap to add/remove.
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {ALL_TOPICS.map(topic => {
@@ -812,6 +818,7 @@ export default function Settings() {
                     value={newMutedWord}
                     onChange={(e) => setNewMutedWord(e.target.value)}
                     placeholder="Add a word..."
+                    maxLength={MUTED_WORD_MAX_LENGTH}
                     style={{
                       flex: 1,
                       padding: '8px 12px',

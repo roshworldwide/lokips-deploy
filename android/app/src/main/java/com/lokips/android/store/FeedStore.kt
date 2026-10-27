@@ -1,6 +1,5 @@
 package com.lokips.android.store
 
-import com.lokips.android.core.common.FeedShuffle
 import com.lokips.android.core.common.Haptics
 import com.lokips.android.core.di.ApplicationScope
 import com.lokips.android.core.network.ApiError
@@ -8,11 +7,15 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.PostRepository.FeedKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,13 +33,16 @@ class FeedStore @Inject constructor(
     private val haptics: Haptics,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
+    /**
+     * One tab's feed. The social feed is ONE server-built page of at most 20
+     * posts (followed-unviewed → trending topics → everyone else); there is no
+     * load-more — the user refreshes to get a brand-new feed, so no cursor or
+     * paging state lives here.
+     */
     data class TabState(
         val postIds: List<String> = emptyList(),
-        val nextCursor: String? = null,
-        val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
         val error: ApiError? = null,
-        val hasMore: Boolean = true,
     )
 
     private val _postsById = MutableStateFlow<Map<String, Post>>(emptyMap())
@@ -45,7 +51,22 @@ class FeedStore @Inject constructor(
     private val tabs: Map<FeedKind, MutableStateFlow<TabState>> =
         FeedKind.entries.associateWith { MutableStateFlow(TabState()) }
 
-    private val loggedImpressions = mutableSetOf<String>()
+    /**
+     * Posts reported as seen since the current feed loaded (reels included,
+     * though a reel is reported on every showing: see [recordReelView]).
+     * Concurrent: a failed report takes its id back out from the app scope's
+     * worker thread while the UI thread keeps adding.
+     */
+    private val loggedImpressions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Impression reports still in flight — [refresh] waits briefly for them. */
+    private val pendingImpressions: MutableSet<Job> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Bumped by [reset]. Work started for the previous account (a feed load, a
+     * like rollback, a failed impression) checks it and drops its result.
+     */
+    @Volatile private var generation = 0
 
     fun tab(kind: FeedKind): StateFlow<TabState> = tabs.getValue(kind)
     fun post(id: String): Post? = _postsById.value[id]
@@ -54,57 +75,90 @@ class FeedStore @Inject constructor(
 
     // MARK: - Fetching
 
+    /**
+     * Load a brand-new feed, replacing the previous one. The server already
+     * dropped the posts this viewer has seen and ordered the rest in its three
+     * phases, so its order is kept exactly as sent.
+     */
     suspend fun refresh(kind: FeedKind) {
+        val gen = generation
         updateTab(kind) { it.copy(isRefreshing = true, error = null) }
+        // The last cards come on screen right above the Refresh button, so
+        // their reports can still be in flight when it's tapped. The server
+        // must have them before it builds the next feed or those posts come
+        // straight back. Bounded, so a slow link can't hold the refresh up.
+        withTimeoutOrNull(IMPRESSION_FLUSH_TIMEOUT_MS) { pendingImpressions.toList().joinAll() }
+        if (gen != generation) return
         try {
             val page = postRepository.feed(kind, cursor = null, limit = 20)
+            if (gen != generation) return
             // Cache every post — the continuations are needed to unroll a thread
             // on the post page — but list only the heads.
             mergePosts(page.items)
-            updateTab(kind) {
-                it.copy(
-                    // No backend personalization yet — every device would
-                    // otherwise see this page in the exact same order.
-                    postIds = FeedShuffle.apply(page.items.timelineIds()),
-                    nextCursor = page.nextCursor,
-                    hasMore = page.nextCursor != null,
-                    isRefreshing = false,
-                )
-            }
+            // A new feed starts a new count. The server only repeats a post once
+            // nothing unseen is left, and seeing it again is reported again so
+            // the server knows when it was last seen.
+            loggedImpressions.clear()
+            updateTab(kind) { it.copy(postIds = page.items.timelineIds(), isRefreshing = false) }
         } catch (e: ApiError) {
+            if (gen != generation) return
             updateTab(kind) { it.copy(error = e, isRefreshing = false) }
         }
     }
 
-    suspend fun loadMore(kind: FeedKind) {
-        val s = tabs.getValue(kind).value
-        if (!s.hasMore || s.isLoading || s.isRefreshing || s.nextCursor == null) return
-        updateTab(kind) { it.copy(isLoading = true) }
-        try {
-            val page = postRepository.feed(kind, cursor = s.nextCursor, limit = 20)
-            mergePosts(page.items)
-            updateTab(kind) { state ->
-                val existing = state.postIds.toSet()
-                val newIds = page.items.timelineIds().filter { it !in existing }
-                state.copy(
-                    // Shuffle only the newly-appended page — already-visible
-                    // posts keep their order so the list doesn't jump around
-                    // under the user while they're scrolling.
-                    postIds = state.postIds + FeedShuffle.apply(newIds),
-                    nextCursor = page.nextCursor,
-                    hasMore = page.nextCursor != null,
-                    isLoading = false,
-                )
-            }
-        } catch (e: ApiError) {
-            updateTab(kind) { it.copy(error = e, isLoading = false) }
-        }
+    /**
+     * Forget everything that belongs to the signed-in account: the posts (with
+     * their liked/saved state), every tab's feed, the impressions already
+     * reported and when Social was left. Called on sign-out and when a
+     * different account signs in, as iOS does. Without it the next account was
+     * shown the previous one's feed, and its own views of those posts were
+     * skipped as already reported.
+     */
+    fun reset() {
+        generation++
+        loggedImpressions.clear()
+        tabs.values.forEach { it.value = TabState() }
+        _postsById.value = emptyMap()
+        socialLeftAt = null
+    }
+
+    // MARK: - Coming back to Social
+
+    /**
+     * Social feed screens on screen now. Usually 0 or 1; two overlap for a
+     * moment when one is popped back to another (Social → Messages → Social).
+     * Main thread only, like the lifecycle callbacks that move it.
+     */
+    private var socialScreensShown = 0
+
+    /** When the last one went off screen (elapsed-realtime ms); null while one is shown. */
+    private var socialLeftAt: Long? = null
+
+    /**
+     * A social feed screen came on screen at [now] (elapsed-realtime ms).
+     * True when Social had been away, with the app in the background or
+     * another page on top, for more than [SOCIAL_AWAY_NEW_FEED_MS]: time for a
+     * new feed, as on iOS. A short trip, such as opening a post and coming
+     * back, keeps the feed the viewer was reading.
+     */
+    fun socialFeedShown(now: Long): Boolean {
+        if (socialScreensShown++ > 0) return false
+        val leftAt = socialLeftAt ?: return false
+        socialLeftAt = null
+        return now - leftAt > SOCIAL_AWAY_NEW_FEED_MS
+    }
+
+    /** A social feed screen went off screen at [now]; pairs with [socialFeedShown]. */
+    fun socialFeedHidden(now: Long) {
+        if (socialScreensShown == 0) return
+        if (--socialScreensShown == 0) socialLeftAt = now
     }
 
     // MARK: - Optimistic mutations
 
     fun toggleLike(id: String) {
         val current = _postsById.value[id] ?: return
+        val gen = generation
         val next = !current.isLiked
         putPost(current.adjustingLikes(if (next) 1 else -1))
         if (next) haptics.lightTap()
@@ -112,13 +166,14 @@ class FeedStore @Inject constructor(
             try {
                 if (next) postRepository.like(id) else postRepository.unlike(id)
             } catch (_: ApiError) {
-                putPost(current) // rollback
+                if (gen == generation) putPost(current) // rollback
             }
         }
     }
 
     fun toggleRepost(id: String) {
         val current = _postsById.value[id] ?: return
+        val gen = generation
         val next = !current.isReposted
         putPost(current.adjustingReposts(if (next) 1 else -1))
         if (next) haptics.lightTap()
@@ -126,50 +181,38 @@ class FeedStore @Inject constructor(
             try {
                 if (next) postRepository.repost(id) else postRepository.unrepost(id)
             } catch (_: ApiError) {
-                putPost(current)
+                if (gen == generation) putPost(current)
             }
         }
     }
 
     fun toggleSave(id: String) {
         val current = _postsById.value[id] ?: return
+        val gen = generation
         val next = !current.isSaved
         putPost(current.togglingSaved())
         scope.launch {
             try {
                 if (next) postRepository.save(id) else postRepository.unsave(id)
             } catch (_: ApiError) {
-                putPost(current)
+                if (gen == generation) putPost(current)
             }
         }
     }
 
     /**
-     * Poll page 1 WITHOUT touching tab order/scroll: fetches the newest page,
-     * merges it into the SSOT cache, and returns the posts not already in the
-     * tab. Used by the feed's background "new posts" poll — the caller buffers
-     * them behind a pill instead of yanking the list.
+     * Insert a freshly created post at the top of a tab (after ComposePost).
+     * A deliberate local echo, outside the server's feed: the feed never holds
+     * the viewer's own posts and stops at 20, but showing the post just
+     * published confirms it went out. It lasts until the next refresh.
+     * Coming back to Social to see it is not a return from away, however long
+     * the post took to write: a new feed then would drop it straight away. On
+     * iOS the composer is a sheet over the feed, which never leaves it.
      */
-    suspend fun peekNewPosts(kind: FeedKind): List<Post> {
-        val page = postRepository.feed(kind, cursor = null, limit = 20)
-        mergePosts(page.items)
-        val known = tabs.getValue(kind).value.postIds.toSet()
-        return page.items.filter { it.id !in known && !it.isThreadContinuation }
-    }
-
-    /** Prepend a batch of posts (buffered "new posts"), preserving their order. */
-    fun prependAll(posts: List<Post>, kind: FeedKind = FeedKind.FOR_YOU) {
-        if (posts.isEmpty()) return
-        mergePosts(posts)
-        val ids = FeedShuffle.apply(posts.map(Post::id))
-        val idSet = ids.toSet()
-        updateTab(kind) { it.copy(postIds = ids + it.postIds.filter { id -> id !in idSet }) }
-    }
-
-    /** Insert a freshly created post at the top of a tab (after ComposePost). */
     fun prepend(post: Post, kind: FeedKind = FeedKind.FOR_YOU) {
         putPost(post)
         updateTab(kind) { it.copy(postIds = listOf(post.id) + it.postIds.filter { id -> id != post.id }) }
+        if (kind == FeedKind.FOR_YOU) socialLeftAt = null
     }
 
     /** Remove a post from every tab (after a successful delete). */
@@ -208,10 +251,47 @@ class FeedStore @Inject constructor(
 
     fun cache(posts: List<Post>) = mergePosts(posts)
 
-    /** Idempotent per session — logs one impression as a post scrolls into view. */
+    /**
+     * Reports a post as seen once it is actually on screen, once per post per
+     * feed. The server treats any impression as "viewed" and keeps that post
+     * out of this viewer's next social feed. A report that doesn't get through
+     * is forgotten, so the post is reported again the next time it comes on
+     * screen; otherwise the server would keep serving it as unseen.
+     */
     fun recordImpression(id: String) {
         if (!loggedImpressions.add(id)) return
-        scope.launch { postRepository.logImpression(id) }
+        sendImpression(id) { loggedImpressions.remove(id) }
+    }
+
+    /**
+     * Reports a reel the Videos pager settled on, on EVERY showing: unlike
+     * [recordImpression] there is no once-per-feed check, so the caller keeps
+     * it to once per slot. Once nothing unviewed is left the server serves the
+     * least recently shown videos first, so each showing must move that
+     * video's last-seen time; skipped as already reported, every rewatch lap
+     * came back in the same order. It still counts for the social feed, which
+     * then doesn't report the post a second time. [onFailed] runs when the
+     * report doesn't get through, so the caller can report that showing again.
+     */
+    fun recordReelView(id: String, onFailed: () -> Unit = {}) {
+        val first = loggedImpressions.add(id)
+        sendImpression(id) {
+            if (first) loggedImpressions.remove(id)
+            onFailed()
+        }
+    }
+
+    /**
+     * Sends one impression. [onFailed] runs when it doesn't get through, unless
+     * the account changed meanwhile ([reset]).
+     */
+    private fun sendImpression(id: String, onFailed: () -> Unit) {
+        val gen = generation
+        val job = scope.launch {
+            if (!postRepository.logImpression(id) && gen == generation) onFailed()
+        }
+        pendingImpressions += job
+        job.invokeOnCompletion { pendingImpressions -= job }
     }
 
     // MARK: - Internals
@@ -248,5 +328,13 @@ class FeedStore @Inject constructor(
 
     private inline fun updateTab(kind: FeedKind, transform: (TabState) -> TabState) {
         tabs.getValue(kind).update(transform)
+    }
+
+    private companion object {
+        /** How long [refresh] waits for in-flight impression reports. */
+        const val IMPRESSION_FLUSH_TIMEOUT_MS = 1_500L
+
+        /** Away from Social longer than this, coming back loads a new feed (iOS: 120 s). */
+        const val SOCIAL_AWAY_NEW_FEED_MS = 120_000L
     }
 }

@@ -43,6 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,9 +105,19 @@ fun PostCardView(
     // a second double-tap replays rather than being swallowed mid-flight.
     var likeBurst by remember { mutableIntStateOf(0) }
 
-    androidx.compose.runtime.LaunchedEffect(post.id) { store.recordImpression(post.id) }
-
-    Box(modifier.fillMaxWidth()) {
+    // An impression tells the server this post was SEEN, which keeps it out of
+    // the viewer's next social feed — so it must mean on screen, not merely
+    // composed (a LazyColumn also composes the upcoming row ahead of scrolling).
+    // FeedStore logs each post once per feed. Reported as the card COMES on
+    // screen, not on every scroll frame: a failed report is forgotten so it
+    // can be retried, and that retry waits for the card's next appearance
+    // instead of firing a request per frame while the network is down.
+    val impression = remember(post.id) { ImpressionLatch() }
+    Box(modifier.fillMaxWidth().onGloballyPositioned { coords ->
+        val onScreen = isMostlyOnScreen(coords)
+        if (onScreen && !impression.onScreen) store.recordImpression(post.id)
+        impression.onScreen = onScreen
+    }) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -686,6 +700,27 @@ private fun CodeBlock(segment: ContentSegment) {
             Text(segment.text, style = LokipsType.mono(13), color = colors.ink)
         }
     }
+}
+
+/**
+ * Whether the card counts as seen: its window bounds (already clipped to the
+ * scrolling list's viewport) cover at least half of it — or, for a card taller
+ * than the screen, at least half the screen.
+ */
+private fun isMostlyOnScreen(coords: LayoutCoordinates): Boolean {
+    val visible = coords.boundsInWindow()
+    return isMostlyVisible(visible.width, visible.height, coords.size.height, coords.findRootCoordinates().size.height)
+}
+
+/** Whether the card was on screen at its last layout pass (not state: layout-only). */
+private class ImpressionLatch {
+    var onScreen = false
+}
+
+/** The pure half-visible rule behind [isMostlyOnScreen] (sizes in px). */
+internal fun isMostlyVisible(visibleWidth: Float, visibleHeight: Float, height: Int, screenHeight: Int): Boolean {
+    if (height <= 0 || screenHeight <= 0 || visibleWidth <= 0f || visibleHeight <= 0f) return false
+    return visibleHeight >= 0.5f * minOf(height, screenHeight)
 }
 
 private data class ContentSegment(val text: String, val isCode: Boolean, val language: String)

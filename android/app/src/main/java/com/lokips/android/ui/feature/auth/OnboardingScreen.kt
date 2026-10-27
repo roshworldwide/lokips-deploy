@@ -196,7 +196,7 @@ private fun InterestsBody(state: OnboardingUiState, onToggle: (String) -> Unit) 
     val colors = LokipsTheme.colors
     Column {
         Text("What are you interested in?", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 8.dp))
-        Text("Select topics to personalize your feed", style = LokipsType.sans(16), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
+        Text("Pick topics you're interested in", style = LokipsType.sans(16), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
 
         Column(
             modifier = Modifier

@@ -530,6 +530,9 @@ struct PostDetailView: View {
                 return
             }
         }
+        // The post is on screen: viewed, as in a feed. Opened from a
+        // notification, a link or search, it never passed through a feed card.
+        Task { await store.recordImpression(postId) }
         startHeroVideoIfNeeded()
         await loadThread()
         await loadReplies()

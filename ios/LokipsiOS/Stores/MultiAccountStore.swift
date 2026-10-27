@@ -65,6 +65,16 @@ enum MultiAccountStore {
         return accounts.contains { $0.id == userId && isSessionLive($0.token) }
     }
 
+    /// The login guard: `userId` already has a live session here, the one in
+    /// use or a saved one to switch to. Never while signed out: then there's
+    /// nothing to switch from or log out of, so a saved session could only
+    /// turn its owner away (one the server has since rejected did, until its
+    /// JWT expired).
+    static func isAlreadyLoggedIn(_ userId: String, activeUserId: String?, activeToken: String?) -> Bool {
+        guard let activeUserId else { return false }
+        return hasLiveSession(userId) || (userId == activeUserId && isSessionLive(activeToken))
+    }
+
     private static func isKnownExpired(_ token: String) -> Bool {
         guard let exp = expiry(of: token) else { return false }
         return exp.timeIntervalSinceNow <= clockSkew

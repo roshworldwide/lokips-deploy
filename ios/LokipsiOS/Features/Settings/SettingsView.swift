@@ -284,7 +284,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Interests").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
-                Text("These are used to personalize your feed. Tap to add/remove.")
+                Text("Topics you're interested in. Tap to add/remove.")
                     .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                 FlowLayout(spacing: 8) {
                     ForEach(topics, id: \.self) { topic in

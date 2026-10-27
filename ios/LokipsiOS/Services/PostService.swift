@@ -30,7 +30,31 @@ struct PostService {
     }
 
     func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20, contentType: String? = nil, seed: String? = nil) async throws -> (posts: [Post], nextCursor: String?) {
+        let env = try await feedEnvelope(kind, cursor: cursor, limit: limit, contentType: contentType, seed: seed)
+        return (env.posts, env.nextCursor)
+    }
+
+    /// The Social feed with the server's clock when it was served (`servedAt`);
+    /// `since` puts the posts that went live after it first — the "N new posts"
+    /// pill's refresh.
+    func socialFeed(seed: String?, since: Int64? = nil) async throws -> (posts: [Post], servedAt: Int64?) {
+        let env = try await feedEnvelope(.forYou, cursor: nil, limit: 20, contentType: nil, seed: seed, since: since)
+        return (env.posts, env.servedAt)
+    }
+
+    /// The "N new posts" pill: unseen posts that went live after `since`.
+    func newPosts(since: Int64) async throws -> NewPostsSummary {
+        try await client.request(
+            Endpoint(path: "/feed/new", method: .GET, query: [.init(name: "since", value: String(since))]),
+            as: NewPostsSummary.self
+        )
+    }
+
+    private func feedEnvelope(
+        _ kind: FeedKind, cursor: String?, limit: Int, contentType: String?, seed: String?, since: Int64? = nil
+    ) async throws -> PostListEnvelope {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let since, kind == .forYou { query.append(.init(name: "since", value: String(since))) }
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
         if let contentType, kind != .trending {
             query.append(.init(name: "contentType", value: contentType))
@@ -38,11 +62,34 @@ struct PostService {
         if let seed, kind == .forYou {
             query.append(.init(name: "seed", value: seed))
         }
-        let env = try await client.request(
-            Endpoint(path: kind.path, method: .GET, query: query),
+        // The social feed and the Videos tab alike: the server leaves muted
+        // words out; the feed's own MutedWords filter stays as a second pass.
+        guard kind == .forYou, let muted = MutedWords.feedQueryValue else {
+            return try await feedPage(kind.path, query)
+        }
+        do {
+            return try await feedPage(kind.path, query + [.init(name: "muted", value: muted)])
+        } catch {
+            // A server without the parameter answers 400 (its query schema is
+            // strict): the feed without it, filtered on the device as before.
+            guard Self.isBadRequest(error) else { throw error }
+            return try await feedPage(kind.path, query)
+        }
+    }
+
+    private static func isBadRequest(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .validation?: return true
+        case .server(let status, _, _)?: return status == 400
+        default: return false
+        }
+    }
+
+    private func feedPage(_ path: String, _ query: [URLQueryItem]) async throws -> PostListEnvelope {
+        try await client.request(
+            Endpoint(path: path, method: .GET, query: query),
             as: PostListEnvelope.self
         )
-        return (env.posts, env.nextCursor)
     }
 
     func newsPosts(cursor: String? = nil, limit: Int = 20) async throws -> (posts: [Post], nextCursor: String?) {
@@ -211,12 +258,20 @@ struct PostService {
         )
     }
 
-    func logImpression(_ id: String) async {
+    /// Sends the session token when there is one: the server marks the post
+    /// viewed for that user (feeds leave viewed posts out). The route never
+    /// rejects a token, so signed-out viewers still count as anonymous.
+    /// Decoded so an HTTP error (e.g. 429) reports false, not just a network failure.
+    @discardableResult
+    func logImpression(_ id: String) async -> Bool {
         do {
-            try await client.request(
-                Endpoint(path: "/posts/\(id)/impression", method: .POST, requiresAuth: false)
+            _ = try await client.request(
+                Endpoint(path: "/posts/\(id)/impression", method: .POST),
+                as: EmptyResponse.self
             )
+            return true
         } catch {
+            return false
         }
     }
 }

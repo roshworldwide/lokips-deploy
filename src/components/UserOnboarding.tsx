@@ -35,7 +35,7 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
     },
     {
       title: "What interests you?",
-      subtitle: "Select topics you'd like to see in your feed",
+      subtitle: "Pick topics you like",
       component: "interests"
     },
     {
@@ -45,7 +45,7 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
     },
     {
       title: "You're all set!",
-      subtitle: "Your personalized feed is ready",
+      subtitle: "Your feed is ready",
       component: "complete"
     }
   ];
@@ -123,7 +123,7 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
     <div className="space-y-6">
       <div className="text-center">
         <p className="text-muted-foreground">
-          Select at least 3 topics to personalize your feed
+          Pick at least 3 topics you like
         </p>
       </div>
       
@@ -223,7 +223,7 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
       </div>
       <div>
         <p className="text-muted-foreground">
-          Your personalized feed is ready with content tailored to your interests.
+          Your feed is ready.
         </p>
       </div>
       <div className="bg-muted/50 rounded-lg p-4 space-y-2">

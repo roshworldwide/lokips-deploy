@@ -1,0 +1,158 @@
+{
+ "batch": 6,
+ "files": [
+  "ios/LokipsiOS/Features/Analytics/RevenueAnalyticsView.swift",
+  "ios/LokipsiOS/Features/Analytics/SubscriberGate.swift",
+  "ios/LokipsiOS/Features/Auth/OnboardingView.swift",
+  "ios/LokipsiOS/Features/Feed/FeedVideoAutoplay.swift",
+  "ios/LokipsiOS/Features/Feed/PostActionsBar.swift",
+  "ios/LokipsiOS/Features/Feed/PostDetailView.swift",
+  "ios/LokipsiOS/Features/Jobs/JobApplicationsView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Hero video autoplays with sound in the reply-as-post view, where no video surface is rendered",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android constructs the detail hero player INSIDE `PostHeader` (`val detailPlayer = if (isVideo) rememberFeedVideoPlayer(post.media[0]) else null`, PostDetailScreen.kt:466), and `PostHeader` is emitted only under `if (focusReplyId == null)` (PostDetailScreen.kt:252-254). In the reply-as-post view no ExoPlayer is ever created, so nothing plays and no audio is heard.",
+   "iosCurrent": "VERIFIED. `loadAll()` calls `startHeroVideoIfNeeded()` unconditionally (PostDetailView.swift:436) and the function only guards on `p.mediaType == .video` (PostDetailView.swift:440-444) \u2014 there is no `focusReplyId == nil` check anywhere in the file (grep for `focusReplyId` returns hits at 25/73/77/93/451/473/492/505/529/674/696 \u2014 none inside the hero path). `FeedVideoPlayerController.setActive(url:)` ends with `player.isMuted = isMuted` (default `false`) + `player.play()`, with `player.volume = 1` set in `init` and a `.AVPlayerItemDidPlayToEndTime` observer that seeks to zero and replays (FeedVideoAutoplay.swift:58-92). Meanwhile `postHeader(p)` \u2014 the only site that mounts `PostMediaGallery(... inlinePlayer: heroVideoController)` (PostDetailView.swift:209-226) \u2014 is skipped when `focusReplyId != nil` (PostDetailView.swift:93). AVPlayer emits audio with no AVPlayerLayer attached, so opening any reply on a video post plays that post's audio at full volume, looping, with no visible player and no mute toggle (the toggle lives inside PostMediaGallery.swift:107). Only `.onDisappear { heroVideoController.release() }` stops it.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Feed/PostDetailView.swift",
+    "ios/LokipsiOS/Features/Feed/FeedVideoAutoplay.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostDetailScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostDetailView.swift, add a first line to `startHeroVideoIfNeeded()` (line 440): `guard focusReplyId == nil else { heroVideoController.release(); return }`. This mirrors the `if focusReplyId == nil` gate at line 93 that decides whether `postHeader(p)` (the only consumer of `heroVideoController`) is in the tree at all. The `.task(id: focusReplyId)` at line 77 already re-runs `loadAll()` when the focus changes, so the guard is enough \u2014 no other call site needs touching.",
+   "domain": "Post detail, replies, threading"
+  },
+  {
+   "title": "Post-header stat row and action bar use 8pt vertical padding instead of Android's 12dp, and the divider loses its bottom padding",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android `PostHeader` (same `Arrangement.spacedBy(10.dp)` column as iOS): `HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))` (PostDetailScreen.kt:501 \u2014 4dp top AND bottom); engagement stat row `Modifier.padding(horizontal = 16.dp, vertical = 12.dp)` (:504-505); `PostActionsBar(post, showImpressions = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))` (:516).",
+   "iosCurrent": "VERIFIED for the paddings. PostDetailView.swift:253 `Divider()\u2026\u200b.padding(.horizontal, 16).padding(.top, 4)` \u2014 no bottom 4; :264-265 stat row `.padding(.horizontal, 16).padding(.vertical, 8)`; :269-270 `PostActionsBar(...).padding(.horizontal, 16).padding(.vertical, 8)`. The parent VStack spacing is 10 on both platforms, so the header really is ~12pt shorter than the reference. iOS's own `ReplyHeroView` in the same file uses `.padding(.vertical, 12)` for the stat row (:780) and `.padding(.vertical, 10)` for the action bar (:816), matching Android exactly \u2014 so the post header is inconsistent with iOS's own reply hero. NOTE \u2014 I REJECT the icon-size half of this claim: the project maps Material dp to SF Symbol point size at roughly dp\u22122 (SchedulePostDialog: Android `Icons.Outlined.Public` at `size(18.dp)` \u2194 iOS `Image(systemName: \"globe\").font(.system(size: 16))`). The audience-pill globe at 13pt against Android's 15.dp is exactly on-convention, and the eye at 13pt against 16.dp is 1pt off \u2014 not worth changing, and changing it would break the codebase's own mapping.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Feed/PostDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostDetailScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostDetailView.swift `postHeader(_:)`: line 253 change `.padding(.top, 4)` to `.padding(.vertical, 4)`; line 265 change `.padding(.vertical, 8)` to `.padding(.vertical, 12)`; line 270 change `.padding(.vertical, 8)` to `.padding(.vertical, 12)`. Leave the `eye` (line 234) and `globe` (line 243) font sizes alone \u2014 they follow the project's dp\u22122 SF Symbol convention.",
+   "domain": "Post detail, replies, threading"
+  },
+  {
+   "title": "Reply-body images are aspect-FILL (cropped, always 280pt tall) on iOS vs fill-width on Android",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android `ReplyRichContent` (PostDetailScreen.kt:1262-1272) renders each parsed image with `contentScale = ContentScale.FillWidth` and `Modifier.fillMaxWidth().heightIn(max = 280.dp).clip(RoundedCornerShape(10.dp))` \u2014 scaled to the row width, natural height preserved, only capped (not blown up) at 280dp.",
+   "iosCurrent": "VERIFIED. PostDetailView.swift:1134-1143 \u2014 `ForEach(parsed.images, id: \\.self) { \u2026 case .success(let img): img.resizable().scaledToFill() \u2026 }.frame(maxWidth: .infinity, maxHeight: 280).clipShape(RoundedRectangle(cornerRadius: 10))`. `scaledToFill` is `aspectRatio(contentMode: .fill)`: given the proposal (rowWidth, 280) the image returns a covering size, so a 16:9 image at ~343pt row width is scaled to ~498\u00d7280 and the `clipShape` crops ~155pt off the left/right, while the cell always occupies the full 280pt instead of the image's natural ~193pt. Nothing elsewhere in the file or in Utilities/ReplyContent.swift compensates \u2014 the 96pt draft thumbnail at :1318 legitimately uses `scaledToFill` (Android crops there too), but the rendered reply body does not.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Feed/PostDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostDetailScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostDetailView.swift line 1137, change `img.resizable().scaledToFill()` to `img.resizable().scaledToFit()` inside `ReplyRichContentView`'s images `ForEach` (keep the `.frame(maxWidth: .infinity, maxHeight: 280)` and the `clipShape`). `.scaledToFit()` is the SwiftUI equivalent of `ContentScale.FillWidth` for the landscape case that dominates reply attachments. Do NOT touch the 96pt draft thumbnail at line 1318 \u2014 that one correctly matches Android's crop.",
+   "domain": "Post detail, replies, threading"
+  },
+  {
+   "title": "Reply action bar, reply-hero bar and attach toolbar have no VoiceOver labels",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "Android gives every interactive icon in this screen a `contentDescription`: `ReplyAction(... contentDescription = \"Reply\"/\"Repost\"/\"Like\"/\"Share\"/\"Save\"/\"Delete\")` (PostDetailScreen.kt:783-843), the reply hero's `Action(..., \"Reply\"/\"Repost\"/\"Like\"/\"Share\"/\"Save\")` (:605-633), `ReplyToolbarIcon(icon, \"Attach image\"/\"Attach video\"/\"Insert code snippet\"/\"Insert emoji\", \u2026)` (:1078-1098), the draft video preview (\"Attached video\", :1175) and the inline reply video placeholder (`Icon(Icons.Filled.PlayArrow, \"Play video\", \u2026)`, :1287).",
+   "iosCurrent": "VERIFIED. `ReplyRowView.replyAction` (PostDetailView.swift:1017-1029), its ShareLink icon (:983-989), `ReplyHeroView.heroLabel` (:841-851), `ReplyAttachToolbar.toolbarIcon` (:1250-1256), the inline video placeholder button (:1144-1158) and the draft video preview (:1327-1339) all emit a bare `Image(systemName:)` with no `.accessibilityLabel`. A whole-tree grep for `accessibilityLabel` in ios/LokipsiOS returns 35 hits across 17 files \u2014 including two in this very file (`\"Remove snippet\"` :1356, `\"Remove\"` :1381) and `PostMediaGallery.swift:107` (`\"Unmute\"`/`\"Mute\"`) \u2014 so the convention exists and this screen's action atoms simply skip it. TWO CORRECTIONS to the claim: (a) the top-bar back arrow needs nothing \u2014 iOS uses the stock `NavigationStack` back button (`.navigationTitle(\"Post\")`, :67-68), which UIKit already labels \"Back\"; (b) the same omission exists in the SHARED `Features/Feed/PostActionsBar.swift:94`, so this is an app-wide iOS pattern, not a defect unique to PostDetailView \u2014 fixing only this file leaves the post's own bar unlabeled.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Feed/PostDetailView.swift",
+    "ios/LokipsiOS/Features/Feed/PostActionsBar.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostDetailScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostActionsBar.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostDetailView.swift: add a `label: String` parameter to `replyAction` (line 1010) and `heroLabel`/`heroAction` (lines 829/841) and apply `.accessibilityLabel(label)` to the Button, passing \"Reply\"/\"Repost\"/\"Like\"/\"Save\"/\"Delete\" at the call sites (:956-1003 and :787-813); add `.accessibilityLabel(\"Share\")` to the two ShareLink icons (:983 and :803); add a `label:` parameter to `toolbarIcon` (line 1250) and pass \"Attach image\"/\"Attach video\"/\"Insert code snippet\"/\"Insert emoji\" at :1214/:1218/:1222/:1230; `.accessibilityLabel(\"Play video\")` on the placeholder button (:1145) and `.accessibilityLabel(\"Attached video\")` on the draft preview (:1328). Do NOT add a back-button label \u2014 the stock nav bar already provides one. For real parity also label the icons in Features/Feed/PostActionsBar.swift `actionLabel` (line 94).",
+   "domain": "Post detail, replies, threading"
+  },
+  {
+   "title": "Attach-toolbar code and emoji icons grey out during an upload even though they stay tappable",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android `ReplyToolbarIcon` tints by its OWN `enabled` flag (`tint = if (enabled) LokipsTheme.colors.blue else LokipsTheme.colors.muted`, PostDetailScreen.kt:1129-1146). Only `Icons.Outlined.Image` (:1078) and `Icons.Outlined.Videocam` (:1087) are called with `enabled = !draft.uploading`; `Icons.Outlined.Code` (:1096) and `Icons.Outlined.Mood` (:1098) take the default `enabled = true` and stay `colors.blue` throughout an upload.",
+   "iosCurrent": "VERIFIED for the tint. PostDetailView.swift:1250-1256 \u2014 `toolbarIcon(_ name: String)` hard-codes `.foregroundStyle(draft.uploading ? Color.lokipsMuted : Color.lokipsBlue)` for ALL FOUR icons, but at :1213-1231 only the two `PhotosPicker`s carry `.disabled(draft.uploading)`; the code `Button { showCode = true }` (:1221) and the emoji `Menu` (:1225) remain fully interactive. So during an image/video upload those two buttons look disabled but still work \u2014 a state/appearance mismatch Android does not have. NOTE \u2014 I REJECT the icon-size half of this claim: 16pt against Android's `size(18.dp)` is exactly the project's established SF-Symbol mapping (SchedulePostDialog.swift:119-120 renders `globe` at `.font(.system(size: 16))` where SchedulePostDialog.kt:149 uses `size(18.dp)`). Changing 16 \u2192 18 would make this toolbar inconsistent with every other iOS screen.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Feed/PostDetailView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/feed/PostDetailScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostDetailView.swift, change `toolbarIcon` (line 1250) to `private func toolbarIcon(_ name: String, enabled: Bool = true) -> some View` and tint by `enabled ? Color.lokipsBlue : Color.lokipsMuted` instead of `draft.uploading`. Pass `enabled: !draft.uploading` only at the two PhotosPicker call sites (lines 1214 and 1218, which already have `.disabled(draft.uploading)`); leave the code-snippet (:1222) and emoji (:1230) calls on the default. Keep `.font(.system(size: 16))` \u2014 that matches the project's dp\u22122 SF Symbol convention.",
+   "domain": "Post detail, replies, threading"
+  },
+  {
+   "title": "Revenue & Analytics is subscriber-gated on iOS; web and Android deliberately un-gated it",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Both reference clients un-gate Revenue Analytics with an explicit, dated comment; only the Dashboard (AnalyticsPro / EnhancedDashboard) is a subscriber feature. Verified: MainScaffold.kt:504-513 registers `composable<RevenueAnalyticsRoute>` bare, directly under the comment \"Revenue Analytics is open to EVERY signed-in user. Only the Dashboard (AnalyticsPro) is a subscriber feature \u2014 gating both made this screen answer 'Dashboard is a subscriber feature' (client 2026-08-10).\" MainScaffold.kt:514-515 wraps ONLY AnalyticsProRoute in SubscriberGate. Web matches exactly: src/App.tsx:163-165 carries the same comment on SubscriberRoute (\"Auth + subscription gate for the DASHBOARD only. Revenue Analytics is NOT gated \u2014 it is open to every signed-in user (client 2026-08-10).\"), App.tsx:333 wraps only ROUTE_PATHS.DASHBOARD, and App.tsx:348 routes /revenue-analytics through plain ProtectedRoute. A free-tier user therefore reaches the revenue eligibility screen.",
+   "iosCurrent": "RevenueAnalyticsView.swift:29-33 is exactly `var body: some View { SubscriberGate(path: $path) { RevenueAnalyticsContent(path: $path) } }`. SubscriberGate.swift:17 returns the gate for any user whose subscriptionTier == .free, so free users see \"Dashboard is a subscriber feature\" / \"Analytics and revenue dashboards are available on the Portfolio and Bureaucrat plans\u2026\" / \"View subscription plans\" / \"Go back\" instead of the eligibility screen, its Followers + Total Impressions progress bars, the tier chips, the tab bar and the toolbar Banking & Payouts action. The gate copy is also wrong for this screen \u2014 it says \"Dashboard\". SubscriberGate.swift:7 codifies the mistake in its doc comment: \"Implemented inside the gated views (RevenueAnalyticsView, AnalyticsProView)\". This is the exact regression both reference clients recorded a dated fix for, so it is not an intentional iOS choice.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Analytics/RevenueAnalyticsView.swift",
+    "ios/LokipsiOS/Features/Analytics/SubscriberGate.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "src/App.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Analytics/RevenueAnalyticsView.swift, drop the SubscriberGate wrapper from `body` so it is just `RevenueAnalyticsContent(path: $path)` (or rename RevenueAnalyticsContent to RevenueAnalyticsView and delete the wrapper struct). Keep SubscriberGate on AnalyticsProView \u2014 that one is correct and matches both references. Then update SubscriberGate.swift's doc comment (line 7) to name only AnalyticsProView, and port the Android/web dated comment so the gate is not re-added later.",
+   "domain": "Premium, revenue, analytics, ads, payouts"
+  },
+  {
+   "title": "Revenue & Analytics is subscriber-gated on iOS; Android and web deliberately leave it open to every signed-in user",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "MainScaffold.kt:503-506 carries the comment \"Revenue Analytics is open to EVERY signed-in user. Only the Dashboard (AnalyticsPro) is a subscriber feature \u2014 gating both made this screen answer 'Dashboard is a subscriber feature' (client 2026-08-10).\" `composable<RevenueAnalyticsRoute>` has no gate; only `composable<AnalyticsProRoute> { SubscriberGate(nav = nav) { ... } }` is wrapped. Web matches: src/App.tsx:333 `<Route path={ROUTE_PATHS.DASHBOARD} element={<SubscriberRoute><EnhancedDashboard /></SubscriberRoute>}>` vs :348 `<Route path=\"/revenue-analytics\" element={<ProtectedRoute><RevenueAnalytics /></ProtectedRoute>}>` \u2014 plain ProtectedRoute, no SubscriberRoute.",
+   "iosCurrent": "RevenueAnalyticsView.swift:29-33 `var body: some View { SubscriberGate(path: $path) { RevenueAnalyticsContent(path: $path) } }`. Grep for SubscriberGate across ios/LokipsiOS returns exactly two call sites \u2014 AnalyticsProView.swift:31 (correct) and RevenueAnalyticsView.swift:30 (wrong). A free-tier user tapping drawer \u2192 More \u2192 Revenue gets SubscriberGate.gate: 'Dashboard is a subscriber feature' + 'View subscription plans' / 'Go back' \u2014 the exact 2026-08-10 regression, reproduced on iOS.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Analytics/RevenueAnalyticsView.swift",
+    "ios/LokipsiOS/Features/Analytics/SubscriberGate.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "src/App.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Analytics/RevenueAnalyticsView.swift, delete the SubscriberGate wrapper: make `RevenueAnalyticsView.body` return `RevenueAnalyticsContent(path: $path)` directly (or rename RevenueAnalyticsContent to RevenueAnalyticsView and drop the wrapper struct). Leave AnalyticsProView.swift:31 gated. Add the same explanatory comment the other two clients carry so it does not regress again. RevenueAnalyticsContent already renders its own follower/impression eligibility gate for free users, which only works once free users can reach the screen.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Onboarding card padding and heading typography are smaller than the reference",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified. Web `Auth.tsx:543` uses `p-8` (32px) on the onboarding card; Android `OnboardingScreen.kt:182` uses `.lokipsCard(padding = 32.dp)`. Headings: web `:546` and `:592` use `mb-2` (8px) with the subtitle at the default 16px paragraph size; Android `OnboardingScreen.kt:198-199` and `:229-230` use `Modifier.padding(bottom = 8.dp)` on the heading and `LokipsType.sans(16)` on the subtitle.",
+   "iosCurrent": "Confirmed. `OnboardingView.swift:38` uses `.lokipsCard(padding: 24)`; the interests heading at :50-53 has `.padding(.bottom, 4)` and its subtitle at :54-57 is `LokipsFont.sans(15)`; the follow step repeats both at :88-90 and :91-94. Only one OnboardingView exists in the tree. The 500pt max width, 320/360pt scroll caps and 24pt subtitle bottom padding all already match. The auditor's exclusion of the suggestion-row metrics is correct \u2014 there iOS tracks web and it is Android that deviates.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/OnboardingView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/OnboardingScreen.kt",
+    "src/pages/Auth.tsx"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/Auth/OnboardingView.swift`: change `.lokipsCard(padding: 24)` to `.lokipsCard(padding: 32)` at :38; change `.padding(.bottom, 4)` to `.padding(.bottom, 8)` on both headings (:53 and :90); change `LokipsFont.sans(15)` to `LokipsFont.sans(16)` on both subtitles (:55 and :92). Six token edits, no structural change.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Applications inbox \"nothing left\" empty state uses different title and singular \"tab\"",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android JobApplicationsScreen.kt, branch `filtered.isEmpty() && filter == null`: `title = \"Nothing left to review\"`, `message = \"Shortlisted, accepted and rejected applications move to their own tabs.\"` (plural). Its `filterName(null)` returns \"All\". Web's equivalent line (Work.tsx:1237) is \"You've reviewed every application \u2014 check the other sections.\"",
+   "iosCurrent": "Verified: JobApplicationsView.swift:116-124 \u2192 `emptyTitle` = \"No new applications\", `emptyMessage` = \"\u2026move to their own tab.\" (singular). `filterName` for `nil` returns \"new\" (line 129) vs Android's \"All\" \u2014 unreachable today because the nil branch uses emptyTitle's other arm, so it is cosmetic dead-code divergence.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Jobs/JobApplicationsView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/jobs/JobApplicationsScreen.kt",
+    "src/pages/Work.tsx"
+   ],
+   "fixHint": "JobApplicationsView.swift:117 \u2192 `filter == nil ? \"Nothing left to review\" : \u2026`; line 122 \u2192 \"\u2026move to their own tabs.\" (plural). Optionally change `filterName`'s `nil` case to \"All\" to match Android, though that branch is currently unreachable.",
+   "domain": "Work / jobs"
+  }
+ ]
+}

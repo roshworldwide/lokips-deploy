@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Post } from '@/lib/index';
 import {
   createPost,
@@ -12,23 +12,26 @@ import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import { completeOnboarding } from '@/lib/api/auth';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiError, isOfflineError } from '@/lib/apiClient';
-import { shuffleFeedWindows } from '@/lib/feedShuffle';
+import { feedImpressions, reelImpressions } from '@/lib/impressions';
 
 /**
  * PostDistributionContext — backend-backed.
  *
  * The previous implementation kept the entire feed in memory + localStorage and
  * computed personalization client-side. The backend now owns:
- *   - personalized feed: GET /api/v1/feed (cursor-paginated)
+ *   - social feed:       GET /api/v1/feed (one server-built feed per load)
  *   - hashtag feed:      GET /api/v1/posts/by-hashtag/:tag
  *   - post creation:     POST /api/v1/posts
  *   - post deletion:     DELETE /api/v1/posts/:id
  *   - follow / unfollow: POST | DELETE /api/v1/follows/:userId
  *   - onboarding:        POST /api/v1/auth/onboarding
  *
- * The public surface of this context is unchanged so existing consumers keep
- * compiling without edits. Internally `posts` is sourced from the feed API
- * with cursor pagination exposed through `loadMore` and `hasMore`.
+ * `posts` is ONE feed of at most 20 posts, built and ordered server-side
+ * (followed-and-unseen first, then trending topics, then everyone else) with
+ * `nextCursor: null`. There is no load-more and no background polling: the
+ * user refreshes (`refreshPosts`) to get a brand-new feed, which replaces this
+ * one. Posts they've already seen drop out server-side, so it brings
+ * different posts.
  */
 
 export const INTEREST_CATEGORIES = [
@@ -76,22 +79,12 @@ interface PostDistributionContextType {
 
   // Feed lifecycle
   isLoading: boolean;
-  isLoadingMore: boolean;
   isRefreshing: boolean;
   error: ApiError | null;
   /** True when the last call failed because the API was unreachable. */
   isOffline: boolean;
-  hasMore: boolean;
+  /** Load a brand-new feed, replacing the current one. */
   refreshPosts: () => Promise<void>;
-  loadMore: () => Promise<void>;
-
-  // Background "someone else posted" updates
-  /** Posts fetched by the background poller that the user hasn't seen yet. */
-  newPostsCount: number;
-  /** Prepend the buffered posts to the top of the feed (called by the pill). */
-  applyNewPosts: () => void;
-  /** Poll once for new posts without disturbing the current scroll position. */
-  checkForNewPosts: () => Promise<void>;
 
   // CRUD
   addPost: (payload: Post | CreatePostPayload) => Promise<Post | null>;
@@ -120,16 +113,8 @@ interface PostDistributionContextType {
 
 const PostDistributionContext = createContext<PostDistributionContextType | undefined>(undefined);
 
-const PAGE_SIZE = 20;
-
-/**
- * How often we ask the API whether anyone else has posted. The backend has no
- * "posts since <t>" endpoint (see backend/src/routes/posts.routes.ts — the only
- * `since` there is the 48h window inside /feed/trending), so we poll page 1 of
- * /feed and diff it against what we already hold. That's a single cheap,
- * already-cursor-paginated request.
- */
-const POLL_INTERVAL_MS = 45_000;
+/** The server builds at most this many posts per feed. */
+const FEED_SIZE = 20;
 
 function extractHashtags(content: string): string[] {
   const out = new Set<string>();
@@ -153,175 +138,91 @@ function extractKeywords(content: string): string[] {
 }
 
 export function PostDistributionProvider({ children }: { children: React.ReactNode }) {
-  const { user, isAuthenticated } = useAuth();
+  const { user } = useAuth();
+  // Who the feed is built for (null: signed out).
+  const viewerId = user?.id ?? null;
   const [posts, setPosts] = useState<Post[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<ApiError | null>(null);
+
+  // Signed in, out, or as someone else: the feed held here was built for the
+  // previous viewer (e.g. the signed-out one fetched while on /login). Drop it
+  // in this same render, so no card mounts with it and reports it as seen by
+  // the new viewer, and their feed loads from empty instead of under it.
+  const [feedViewerId, setFeedViewerId] = useState<string | null>(viewerId);
+  if (feedViewerId !== viewerId) {
+    setFeedViewerId(viewerId);
+    setPosts([]);
+    setError(null);
+    setIsRefreshing(false);
+    setIsLoading(true);
+  }
 
   // Local engagement-history keyed by userId, used by `updateEngagement`.
   const [engagementByUser, setEngagementByUser] = useState<Record<string, Record<string, number>>>({});
 
-  const refreshInflight = useRef<boolean>(false);
+  // Bumped for each new viewer: a request made for the previous one is
+  // ignored when it lands.
+  const feedEpoch = useRef<number>(0);
+  // The epoch of the feed request in flight, if any.
+  const refreshInflight = useRef<number | null>(null);
 
   const refreshPosts = useCallback(async () => {
-    if (refreshInflight.current) return;
-    refreshInflight.current = true;
+    const epoch = feedEpoch.current;
+    if (refreshInflight.current === epoch) return;
+    refreshInflight.current = epoch;
     if (posts.length === 0) setIsLoading(true);
     else setIsRefreshing(true);
     setError(null);
     try {
-      const page: PostPage = await fetchFeed({ limit: PAGE_SIZE });
-      // No backend personalization yet — every device would otherwise see
-      // this page in the exact same order.
-      setPosts(shuffleFeedWindows(page.posts));
-      setCursor(page.nextCursor);
-      setHasMore(!!page.nextCursor);
+      // Kept in the server's order: its phases (followed → trending topics →
+      // everyone else) are the point of the feed. `nextCursor` is always null.
+      const page: PostPage = await fetchFeed({ limit: FEED_SIZE });
+      if (epoch !== feedEpoch.current) return; // the previous viewer's feed
+      // A new feed: its posts get reported again when they come on screen
+      // (only posts already seen come back, when nothing unseen is left, and
+      // reporting them again moves them to the back of that queue). Only its
+      // own posts: cards elsewhere (profiles, search) keep reporting once.
+      feedImpressions.forget(page.posts.map((p) => p.id));
+      setPosts(page.posts);
     } catch (err) {
+      if (epoch !== feedEpoch.current) return;
       const apiErr = err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load feed');
       setError(apiErr);
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-      refreshInflight.current = false;
+      if (epoch === feedEpoch.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+        refreshInflight.current = null;
+        // A new viewer's feed is in (or failed): cards report again.
+        feedImpressions.viewerReady();
+      }
     }
   }, [posts.length]);
 
-  const loadMore = useCallback(async () => {
-    if (!hasMore || !cursor || isLoadingMore) return;
-    setIsLoadingMore(true);
-    setError(null);
-    try {
-      const page = await fetchFeed({ cursor, limit: PAGE_SIZE });
-      setPosts((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        // Shuffle only the newly-appended page — already-visible posts keep
-        // their order so the list doesn't jump around while scrolling.
-        return [...prev, ...shuffleFeedWindows(page.posts.filter((p) => !seen.has(p.id)))];
-      });
-      setCursor(page.nextCursor);
-      setHasMore(!!page.nextCursor);
-    } catch (err) {
-      const apiErr = err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load more');
-      setError(apiErr);
-    } finally {
-      setIsLoadingMore(false);
-    }
-  }, [cursor, hasMore, isLoadingMore]);
+  // A new viewer: a feed request made for the previous one is dropped, and
+  // cards hold their reports until the new viewer's feed is in (nothing on
+  // screen before it is their view). Layout effect, so it's in place before
+  // any card's observer can fire.
+  const lastViewerId = useRef<string | null>(viewerId);
+  useLayoutEffect(() => {
+    if (lastViewerId.current === viewerId) return;
+    lastViewerId.current = viewerId;
+    feedEpoch.current += 1;
+    feedImpressions.switchViewer();
+    // Videos has no feed here to wait for, but a reel report still waiting
+    // to retry was the previous viewer's: drop it before it goes out as the
+    // new one's.
+    reelImpressions.switchViewer();
+    reelImpressions.viewerReady();
+  }, [viewerId]);
 
-  // Initial load + reload-on-auth-change.
+  // Initial load, and a new feed for each new viewer.
   useEffect(() => {
     void refreshPosts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
-
-  // ── Background "someone else posted" polling ──────────────────────────────
-  // New posts are buffered rather than spliced straight in, so the feed never
-  // jumps under the user's thumb. Social renders a "N new posts" pill that
-  // calls `applyNewPosts()`.
-  const [pendingPosts, setPendingPosts] = useState<Post[]>([]);
-  const postsRef = useRef<Post[]>(posts);
-  postsRef.current = posts;
-  const pendingRef = useRef<Post[]>(pendingPosts);
-  pendingRef.current = pendingPosts;
-  const pollInflight = useRef<boolean>(false);
-
-  const checkForNewPosts = useCallback(async () => {
-    if (!isAuthenticated) return;
-    if (pollInflight.current || refreshInflight.current) return;
-    pollInflight.current = true;
-    try {
-      const page = await fetchFeed({ limit: PAGE_SIZE });
-      const fresh = page.posts.map((p) => p);
-      const byId = new Map(fresh.map((p) => [p.id, p]));
-
-      // 1. Refresh the engagement counters of posts we already show, so reply /
-      //    like counts stay truthful without a disruptive full reload.
-      setPosts((prev) =>
-        prev.map((p) => {
-          const server = byId.get(p.id);
-          if (!server) return p;
-          if (
-            server.likes === p.likes &&
-            server.reposts === p.reposts &&
-            server.comments === p.comments &&
-            server.shares === p.shares
-          ) {
-            return p;
-          }
-          return {
-            ...p,
-            likes: server.likes,
-            reposts: server.reposts,
-            comments: server.comments,
-            shares: server.shares,
-            impressions: server.impressions ?? p.impressions,
-          };
-        }),
-      );
-
-      // 2. Buffer genuinely new posts. Our own posts are already prepended by
-      //    `addPost`, so they'd only produce a bogus "1 new post" pill.
-      const known = new Set([
-        ...postsRef.current.map((p) => p.id),
-        ...pendingRef.current.map((p) => p.id),
-      ]);
-      const incoming = fresh.filter((p) => !known.has(p.id) && p.userId !== user?.id);
-      if (incoming.length > 0) {
-        setPendingPosts((prev) => {
-          const seen = new Set(prev.map((p) => p.id));
-          return [...incoming.filter((p) => !seen.has(p.id)), ...prev];
-        });
-      }
-      setError(null);
-    } catch (err) {
-      // Background poll — surface offline state but never a blocking error.
-      if (err instanceof ApiError && err.status === 0) setError(err);
-    } finally {
-      pollInflight.current = false;
-    }
-  }, [isAuthenticated, user?.id]);
-
-  const applyNewPosts = useCallback(() => {
-    const buffered = pendingRef.current;
-    if (buffered.length === 0) return;
-    setPosts((prev) => {
-      const seen = new Set(prev.map((p) => p.id));
-      return [...shuffleFeedWindows(buffered.filter((p) => !seen.has(p.id))), ...prev];
-    });
-    setPendingPosts([]);
-  }, []);
-
-  // Poll on an interval, and immediately whenever the tab regains focus or
-  // becomes visible again (covers the "left the app for 10 minutes" case).
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void checkForNewPosts();
-    };
-    const id = window.setInterval(tick, POLL_INTERVAL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void checkForNewPosts();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onVisible);
-    window.addEventListener('online', onVisible);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
-      window.removeEventListener('online', onVisible);
-    };
-  }, [isAuthenticated, checkForNewPosts]);
-
-  // Clear the buffer on sign-in/out — it belongs to the previous session.
-  useEffect(() => {
-    setPendingPosts([]);
-  }, [isAuthenticated, user?.id]);
+  }, [viewerId]);
 
   // Trending — derived locally from the feed we already have.
   const trendingHashtags = useMemo(() => {
@@ -375,11 +276,17 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
       console.warn('[PostDistributionContext] addPost called with empty content');
       return null;
     }
+    const epoch = feedEpoch.current;
     try {
       const created = await createPost(body);
+      // Local echo, deliberately outside the server's 20: the viewer's own
+      // post goes on top of the feed they're looking at as confirmation that
+      // it was sent. The server never puts your own posts in the feed, so the
+      // next refresh drops it (it stays on your profile).
       // Scheduled posts aren't live yet — keep them out of the visible feed.
-      // They'll surface automatically once due (the backend filters by time).
-      if (!created.isScheduled) {
+      // They go live on their own once due (the backend filters by time).
+      // Not into the next viewer's feed if the account changed meanwhile.
+      if (!created.isScheduled && epoch === feedEpoch.current) {
         setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
       }
       return created;
@@ -395,12 +302,14 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
 
   const deletePost = useCallback(async (postId: string) => {
     const snapshot = posts;
+    const epoch = feedEpoch.current;
     setPosts((prev) => prev.filter((p) => p.id !== postId)); // optimistic
     try {
       await deletePostApi(postId);
     } catch (err) {
       console.error('[PostDistributionContext] deletePost failed; reverting:', err);
-      setPosts(snapshot);
+      // Never put the previous viewer's feed back.
+      if (epoch === feedEpoch.current) setPosts(snapshot);
     }
   }, [posts]);
 
@@ -535,16 +444,10 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
         trendingHashtags,
         trendingKeywords,
         isLoading,
-        isLoadingMore,
         isRefreshing,
         error,
         isOffline: isOfflineError(error),
-        hasMore,
         refreshPosts,
-        loadMore,
-        newPostsCount: pendingPosts.length,
-        applyNewPosts,
-        checkForNewPosts,
         addPost,
         updatePost,
         deletePost,

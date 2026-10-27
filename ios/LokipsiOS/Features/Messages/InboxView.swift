@@ -37,6 +37,21 @@ struct InboxView: View {
                         ProfileView(username: handle, path: $path)
                     }
                 }
+                // A profile opened from a chat links on like it does anywhere
+                // else — to more profiles (its Followers / Following lists),
+                // posts, hashtags, tools and settings — so this stack takes the
+                // feed's and the drawer's routes too. Without them SwiftUI pushed
+                // a blank "no destination" warning screen instead.
+                .navigationDestination(for: FeedTabView.Route.self) { route in
+                    switch route {
+                    case .post(let id):        PostDetailView(postId: id, path: $path)
+                    case .profile(let handle): ProfileView(username: handle, path: $path)
+                    case .hashtag(let tag):    SearchResultsScreen(query: "#\(tag)", path: $path)
+                    }
+                }
+                .navigationDestination(for: MoreRoute.self) { route in
+                    MoreRouteView(route: route, path: $path)
+                }
                 .sheet(isPresented: $showNewMessage) {
                     NavigationStack {
                         NewMessageView { conversationId, otherName in

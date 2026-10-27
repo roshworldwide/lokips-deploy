@@ -294,14 +294,16 @@ interface LokipsApi {
     // Posts + Feeds (PostService.swift)
     // ----------------------------------------------------------------------
 
-    // `contentType` ("social" | "video" | null = everything) filters the
-    // personalized feed server-side while keeping its priority ranking
-    // (followed → interest-matched → recent). The Videos screen passes "video".
+    // `contentType` ("social" | "video" | null = social): the social feed is
+    // one server-built page of ≤ 20 unviewed posts (nextCursor always null);
+    // "video" is the Videos screen's cursor-paged feed. `muted` = the viewer's
+    // muted words, newline-separated (see MutedWords.feedQuery); null omits it.
     @GET("feed")
     suspend fun feedForYou(
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
         @Query("contentType") contentType: String? = null,
+        @Query("muted") muted: String? = null,
     ): PostListEnvelope
 
     @GET("feed/following")

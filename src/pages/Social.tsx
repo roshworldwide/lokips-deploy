@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRefresh } from '@/contexts/RefreshContext';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
@@ -34,7 +34,9 @@ import { demoUsers, demoPosts } from '@/data/index';
 import { PostCard } from '@/components/Cards';
 import { RefreshableContent } from '@/components/RefreshableContent';
 import { InlinePostDetail } from '@/components/InlinePostDetail';
-import { FeedSkeleton, FeedErrorState, FeedLoadingMore, FeedEmpty, OfflineBanner } from '@/components/feed/FeedStates';
+import { FeedSkeleton, FeedErrorState, FeedEmpty, OfflineBanner, PostSkeleton } from '@/components/feed/FeedStates';
+import { fetchPost } from '@/lib/api/posts';
+import { feedImpressions } from '@/lib/impressions';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,16 +65,10 @@ export default function Social() {
     needsOnboarding,
     resetOnboarding,
     isLoading: feedIsLoading,
-    isLoadingMore: feedIsLoadingMore,
     isRefreshing: feedIsRefreshing,
     error: feedError,
     isOffline: feedIsOffline,
-    hasMore: feedHasMore,
-    loadMore: loadMoreFeed,
     refreshPosts: refreshFeedFromApi,
-    newPostsCount,
-    applyNewPosts,
-    checkForNewPosts,
   } = usePostDistribution();
   
   // Add global function for testing onboarding reset
@@ -96,8 +92,6 @@ export default function Social() {
   const [activeTab, setActiveTab] = useState<'social' | 'marketplace'>('social');
   const [isPostExpanded, setIsPostExpanded] = useState(true);
   const [forceRender, setForceRender] = useState(0);
-  // Sentinel for infinite-scroll: when this div enters the viewport, load more posts.
-  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   
   // Posts come straight from PostDistributionContext (which fetches from the API).
@@ -107,58 +101,113 @@ export default function Social() {
     [allPosts],
   );
 
-  // ✅ Infinite scroll: when the sentinel enters the viewport, fetch the next page.
+  const mountedRef = useRef(true);
   useEffect(() => {
-    const node = loadMoreSentinelRef.current;
-    if (!node) return;
-    const root = document.getElementById('main-scroll-container') ?? null;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting && feedHasMore && !feedIsLoadingMore && !feedIsLoading) {
-            void loadMoreFeed();
-          }
-        }
-      },
-      { root, rootMargin: '400px 0px', threshold: 0 },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [feedHasMore, feedIsLoadingMore, feedIsLoading, loadMoreFeed]);
-  
-  // ✅ Handle URL query parameter for direct post view (from Videos page)
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const allPostsRef = useRef(allPosts);
+  allPostsRef.current = allPosts;
+  // Id of a linked post (?post=) being fetched; the detail view shows a
+  // skeleton over the feed meanwhile.
+  const [linkedPostLoading, setLinkedPostLoading] = useState<string | null>(null);
+  const linkedFetchRef = useRef<string | null>(null);
+
+  // ✅ Handle URL query parameter for direct post view (from Videos, a
+  // profile, a notification). The feed is only 20 posts and never holds your
+  // own or ones you've seen, so the linked post usually isn't in it: it's
+  // fetched by id, as SinglePostPage does. Waits while the account is still
+  // being onboarded (the real flag, not "has topics": the feed doesn't use
+  // topics, and they can all be removed in Settings).
+  const isOnboarding = !!user && needsOnboarding(user.id);
   useEffect(() => {
     const postId = searchParams.get('post');
     const scrollTo = searchParams.get('scrollTo');
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    const isOnboarding = currentUser && (!currentUser.interests || currentUser.interests.length === 0);
 
-    if (postId && allPosts.length > 0 && !isOnboarding) {
-      const post = allPosts.find(p => p.id === postId);
-      if (post) {
-        console.log('🔗 Opening post from URL:', postId, scrollTo ? '(scroll to: ' + scrollTo + ')' : '');
-        // If no source was pre-set (e.g. from Videos), default to 'external'
-        if (!sessionStorage.getItem('lokips_post_source')) {
-          sessionStorage.setItem('lokips_post_source', 'external');
-        }
-        setSelectedPost(post);
-        // Clear the query parameter
-        setSearchParams({});
-        // If scrollTo=comments, scroll modal to comments section after a short delay
-        if (scrollTo === 'comments') {
-          setTimeout(() => {
-            const commentSection = document.getElementById('post-detail-comments');
-            if (commentSection) {
-              commentSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-          }, 400);
-        }
-      } else {
-        console.warn('⚠️ Post not found:', postId);
-        setSearchParams({});
+    if (!postId || isOnboarding) return;
+
+    const openPost = (post: Post) => {
+      console.log('🔗 Opening post from URL:', postId, scrollTo ? '(scroll to: ' + scrollTo + ')' : '');
+      // If no source was pre-set (e.g. from Videos), default to 'external'
+      if (!sessionStorage.getItem('lokips_post_source')) {
+        sessionStorage.setItem('lokips_post_source', 'external');
       }
+      setSelectedPost(post);
+      // If scrollTo=comments, scroll modal to comments section after a short delay
+      if (scrollTo === 'comments') {
+        setTimeout(() => {
+          const commentSection = document.getElementById('post-detail-comments');
+          if (commentSection) {
+            commentSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }, 400);
+      }
+    };
+    // Clear the query parameter. Replace, not push: Back from a post opened
+    // this way steps back in history, and a pushed entry would land on
+    // /social?post=… and open the post again.
+    const clearParams = () => setSearchParams({}, { replace: true });
+
+    // The feed's copy when it has one (its counters stay live).
+    const inFeed = allPostsRef.current.find((p) => p.id === postId);
+    if (inFeed) {
+      openPost(inFeed);
+      clearParams();
+      return;
     }
-  }, [searchParams, allPosts, setSearchParams]);
+    if (linkedFetchRef.current === postId) return; // already fetching it
+    linkedFetchRef.current = postId;
+    setLinkedPostLoading(postId);
+    fetchPost(postId)
+      .then((fetched) => {
+        if (!mountedRef.current) return;
+        openPost(allPostsRef.current.find((p) => p.id === postId) ?? fetched);
+      })
+      .catch((err) => {
+        console.warn('⚠️ Post not found:', postId, err);
+      })
+      .finally(() => {
+        linkedFetchRef.current = null;
+        if (!mountedRef.current) return;
+        setLinkedPostLoading(null);
+        clearParams();
+      });
+  }, [searchParams, setSearchParams, isOnboarding]);
+
+  // The feed is covered while a post is open over it (or a linked one is
+  // loading): its cards are still laid out underneath, so they must not
+  // report impressions. Layout effect, so the pause is in place before any
+  // card's observer can fire. Reporting resumes only once the effect below
+  // has put the feed back where the reader left it (a frame + 50 ms), so the
+  // cards that report are the ones actually on screen.
+  const feedCovered = !!selectedPost || !!linkedPostLoading;
+  useLayoutEffect(() => {
+    if (feedCovered) {
+      feedImpressions.setPaused(true);
+      return;
+    }
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => feedImpressions.setPaused(false), 120);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [feedCovered]);
+  useLayoutEffect(
+    // Leaving the page: stop pausing, without waking the cards on the way out.
+    () => () => feedImpressions.setPaused(false, { notify: false }),
+    [],
+  );
+
+  // The opened post itself is on screen: report it.
+  const selectedPostId = selectedPost?.id;
+  useEffect(() => {
+    if (selectedPostId) feedImpressions.report(selectedPostId);
+  }, [selectedPostId]);
   
   // Handle scroll restoration using the XLayout scroll container
   useEffect(() => {
@@ -285,24 +334,12 @@ export default function Social() {
   
   
   
-  // Sort posts by priority: user's new posts first, then by recency and engagement
-  const sortedPosts = useMemo(() => {
-    console.log('🔄 Sorting posts, total count:', posts.length);
-    
-    // Log thread posts for debugging
-    const threadPosts = posts.filter(p => p.threadId);
-    if (threadPosts.length > 0) {
-      console.log('🧵 Thread posts found:', threadPosts.map(p => ({
-        id: p.id,
-        threadId: p.threadId,
-        isThreadHead: p.isThreadHead,
-        content: p.content.substring(0, 20)
-      })));
-    }
-    
-    // Deduplicate posts by ID first
+  // The server builds the feed in a deliberate order (unseen posts from
+  // accounts you follow first, then trending topics, then everyone else), so
+  // it is shown as-is — no client re-sort. Only duplicate ids are dropped.
+  const feedPosts = useMemo(() => {
     const seenIds = new Set<string>();
-    const uniquePosts = posts.filter(post => {
+    return posts.filter((post) => {
       if (seenIds.has(post.id)) {
         console.warn('⚠️ Duplicate post detected and removed:', post.id);
         return false;
@@ -310,40 +347,7 @@ export default function Social() {
       seenIds.add(post.id);
       return true;
     });
-    
-    console.log('✅ Deduplicated:', posts.length, '→', uniquePosts.length, 'posts');
-    
-    const sorted = [...uniquePosts].sort((a, b) => {
-      const currentUserId = user?.id || '';
-      
-      // Prioritize user's own new posts at the very top
-      const aIsUserNew = a.userId === currentUserId && (a as any).isNew;
-      const bIsUserNew = b.userId === currentUserId && (b as any).isNew;
-      
-      if (aIsUserNew && !bIsUserNew) return -1;
-      if (!aIsUserNew && bIsUserNew) return 1;
-      
-      // Then prioritize refresh posts
-      const aIsRefresh = a.id.startsWith('refresh-');
-      const bIsRefresh = b.id.startsWith('refresh-');
-      
-      if (aIsRefresh && !bIsRefresh) return -1;
-      if (!aIsRefresh && bIsRefresh) return 1;
-      
-      // Then sort by timestamp (most recent first)
-      const timeA = new Date(a.timestamp).getTime();
-      const timeB = new Date(b.timestamp).getTime();
-      
-      if (timeA !== timeB) return timeB - timeA;
-      
-      // Finally by engagement
-      const engagementA = a.likes + (a.reposts || 0) + a.shares;
-      const engagementB = b.likes + (b.reposts || 0) + b.shares;
-      return engagementB - engagementA;
-    });
-    console.log('✅ Sorted posts, first 3 IDs:', sorted.slice(0, 3).map(p => p.id));
-    return sorted;
-  }, [posts, user?.id]);
+  }, [posts]);
 
   // ── Return from the Videos page ────────────────────────────────────────────
   // Clicking a video in the feed navigates to /videos?post=<id> after stashing
@@ -354,12 +358,12 @@ export default function Social() {
   useEffect(() => {
     const pending = feedReturnRef.current;
     if (!pending || selectedPost) return;
-    if (sortedPosts.length === 0) return;
+    if (feedPosts.length === 0) return;
     feedReturnRef.current = null;
     requestAnimationFrame(() => {
       setTimeout(() => restoreFeedPosition(pending), 60);
     });
-  }, [sortedPosts.length, selectedPost]);
+  }, [feedPosts.length, selectedPost]);
 
   // `selectedPost` is a snapshot taken at click time. Re-read it from the live
   // feed so counters that moved while the detail view is open (replies, likes)
@@ -369,12 +373,6 @@ export default function Social() {
     [selectedPost, allPosts],
   );
 
-  // Handle refresh for mobile pull-to-refresh (preserve scroll position)
-  const handleRefresh = async () => {
-    await refreshSocialFeed();
-    // Don't reset scroll position for pull-to-refresh
-  };
-  
   // Handle manual refresh (double-tap social button) - should go to top
   const handleManualRefresh = async () => {
     resetScrollPosition();
@@ -395,35 +393,20 @@ export default function Social() {
     }
   }, [refreshFeedFromApi]);
 
-  // Auto-refresh on mount (app open)
+  // Pull-to-refresh loads a brand-new feed from the server, replacing this one.
+  const handleRefresh = async () => {
+    await triggerFeedRefresh(true);
+  };
+
+  // Load a feed on app open only — not every time this page remounts. Each
+  // /feed call builds a NEW feed (posts already seen drop out), so reloading
+  // on remount would swap out the feed the reader is part-way through (e.g.
+  // on the way back from Videos). A new feed comes from an explicit refresh:
+  // pull-to-refresh, the "Refresh Feed" button, or tapping Social in the nav.
   useEffect(() => {
-    triggerFeedRefresh(false);
+    if (allPosts.length === 0) triggerFeedRefresh(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // When the tab becomes visible again, check for new posts instead of doing a
-  // full refresh. A full refresh replaces the whole list and yanks the reader's
-  // scroll position; the poller buffers new posts behind the "N new posts" pill
-  // (see PostDistributionContext.checkForNewPosts).
-  useEffect(() => {
-    function handleVisibility() {
-      if (document.visibilityState === 'visible') {
-        void checkForNewPosts();
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [checkForNewPosts]);
-
-  // Show the buffered posts and scroll back to the top of the feed.
-  const handleShowNewPosts = useCallback(() => {
-    applyNewPosts();
-    requestAnimationFrame(() => {
-      const container = document.getElementById('main-scroll-container');
-      if (container) container.scrollTo({ top: 0, behavior: 'smooth' });
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-  }, [applyNewPosts]);
 
   // Listen for refresh-feed event (dispatched on double-click of sidebar social button)
   useEffect(() => {
@@ -614,6 +597,24 @@ export default function Social() {
         canonical={`${window.location.origin}/`}
       />
       
+      {/* A linked post (?post=) that wasn't in the feed, while it loads */}
+      {!selectedPost && linkedPostLoading && (
+        <div className="absolute inset-0 z-50 bg-background flex flex-col" style={{ height: '100dvh' }}>
+          <div className="flex items-center px-4 py-3 border-b border-border">
+            <button
+              onClick={() => navigate(-1)}
+              aria-label="Back"
+              className="p-2 -ml-2 rounded-full hover:bg-muted/50 transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="px-4 py-4">
+            <PostSkeleton />
+          </div>
+        </div>
+      )}
+
       {/* Post Detail View - Center Column Only (Instant Like X.com) */}
       {selectedPost && (
         // ✅ FIX: outer div has NO overflow-y-auto; InlinePostDetail manages its own scroll so sticky works
@@ -764,33 +765,15 @@ export default function Social() {
         </div>
       </div>
 
-      {/* "N new posts" pill — floats over the feed so nothing reflows, and
-          prepends the buffered posts only when the user opts in. */}
-      <AnimatePresence>
-        {newPostsCount > 0 && !selectedPost && (
-          <motion.button
-            key="new-posts-pill"
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            onClick={handleShowNewPosts}
-            className="absolute left-1/2 -translate-x-1/2 z-50 rounded-full px-4 py-2 text-sm font-semibold shadow-lg"
-            style={{ top: 64, background: '#1D9BF0', color: '#FFFFFF' }}
-          >
-            {newPostsCount === 1 ? '1 new post' : `${newPostsCount} new posts`}
-          </motion.button>
-        )}
-      </AnimatePresence>
-
       {/* X.com Style Pull-to-Refresh - Wraps Feed Content Only */}
       <RefreshableContent onRefresh={handleRefresh}>
         <div className={`min-h-screen bg-background pt-0 ${
-          selectedPost ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
+          feedCovered ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
         }`}>
 
       {/* Offline banner — only when we still have cached posts to show. The
           full offline card below takes over when there's nothing at all. */}
-      {feedIsOffline && sortedPosts.length > 0 && (
+      {feedIsOffline && feedPosts.length > 0 && (
         <OfflineBanner
           onRetry={() => { void refreshFeedFromApi(); }}
           isRetrying={feedIsRefreshing}
@@ -809,13 +792,13 @@ export default function Social() {
 
       {/* Posts Feed - Add top margin on mobile to prevent underlap */}
       {/* Initial-load skeleton — shown only while the very first feed page is in flight. */}
-      {feedIsLoading && sortedPosts.length === 0 && !feedError && (
+      {feedIsLoading && feedPosts.length === 0 && !feedError && (
         <div className="px-4 py-4">
           <FeedSkeleton count={4} />
         </div>
       )}
       {/* Error state — shown when the feed call failed and we have nothing cached. */}
-      {feedError && sortedPosts.length === 0 && !feedIsLoading && (
+      {feedError && feedPosts.length === 0 && !feedIsLoading && (
         <div className="px-4 py-4">
           <FeedErrorState
             message={friendlyErrorMessage(feedError, 'Failed to load feed.')}
@@ -826,7 +809,7 @@ export default function Social() {
         </div>
       )}
       {/* Empty state — shown when the API returned an empty list. */}
-      {!feedIsLoading && !feedError && sortedPosts.length === 0 && (
+      {!feedIsLoading && !feedError && feedPosts.length === 0 && (
         <div className="px-4 py-4">
           <FeedEmpty />
         </div>
@@ -834,15 +817,15 @@ export default function Social() {
       <motion.div
           className="lg:mt-0"
           // Keyed on the refresh counter only. Including posts.length remounted
-          // every card on each infinite-scroll page, restarting every feed
-          // video (black tile + play icon) each time more posts loaded.
+          // every card whenever the list changed, restarting every feed video
+          // (black tile + play icon).
           key={`posts-container-${postsVersion}`}
           variants={staggerContainer}
           initial="hidden"
           animate="visible"
         >
 <AnimatePresence mode="popLayout">
-            {sortedPosts.map((post) => (
+            {feedPosts.map((post) => (
                 <motion.div
                   key={post.id}
                   variants={staggerItem}
@@ -869,27 +852,17 @@ export default function Social() {
           </AnimatePresence>
         </motion.div>
 
-        {/* ═══ Pagination: sentinel + bottom states ════════════════════════ */}
-        {sortedPosts.length > 0 && (
-          <>
-            {feedIsLoadingMore && <FeedLoadingMore />}
-            {!feedIsLoadingMore && feedError && (
-              <div className="px-4 py-4">
-                <FeedErrorState
-                  message={friendlyErrorMessage(feedError, 'Could not load more posts.')}
-                  isOffline={feedIsOffline}
-                  onRetry={() => { void loadMoreFeed(); }}
-                  isRetrying={feedIsLoadingMore}
-                />
-              </div>
-            )}
-            {feedHasMore && !feedError && (
-              <div ref={loadMoreSentinelRef} aria-hidden style={{ height: 1 }} />
-            )}
-            {!feedHasMore && !feedIsLoadingMore && (
-              <div className="text-center text-sm text-muted-foreground py-6">You're all caught up.</div>
-            )}
-          </>
+        {/* One feed per load — no load-more. A failed refresh keeps the
+            current feed on screen and offers a retry here (offline has the
+            banner at the top instead). */}
+        {feedPosts.length > 0 && feedError && !feedIsOffline && (
+          <div className="px-4 py-4">
+            <FeedErrorState
+              message={friendlyErrorMessage(feedError, 'Could not load a new feed.')}
+              onRetry={() => { void triggerFeedRefresh(true); }}
+              isRetrying={isFeedRefreshing}
+            />
+          </div>
         )}
 
         {/* ═══ Feed refresh spinner ═══════════════════════════════════════ */}

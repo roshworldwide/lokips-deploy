@@ -1,0 +1,5 @@
+.env.migration
+secrets.prod.json
+backups/
+.last_pushed_image
+.image_history

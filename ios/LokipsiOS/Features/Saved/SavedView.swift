@@ -20,13 +20,14 @@ struct SavedView: View {
     private let toolService = ToolService()
     private let innovationService = InnovationService()
 
-    enum Tab: Hashable { case posts, tools, ideas }
+    enum Tab: Hashable { case posts, tools, ideas, opinions }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 savedTab("Posts", .posts)
                 savedTab("Tools", .tools)
+                savedTab("Opinions", .opinions)
             }
             .padding(.top, 8)
             Divider().overlay(Color.lokipsBorder)
@@ -70,9 +71,10 @@ struct SavedView: View {
     @ViewBuilder
     private var content: some View {
         switch tab {
-        case .posts:  postsList
-        case .tools:  toolsList
-        case .ideas:  ideasList
+        case .posts:    postsList
+        case .tools:    toolsList
+        case .ideas:    ideasList
+        case .opinions: SavedOpinionsList()
         }
     }
 
@@ -191,6 +193,7 @@ struct SavedView: View {
         case .posts: await loadPosts()
         case .tools: await loadTools()
         case .ideas: await loadIdeas()
+        case .opinions: break // kept by the Opinions store
         }
     }
 
@@ -200,9 +203,8 @@ struct SavedView: View {
         defer { isLoadingPosts = false }
         do {
             let (saved, _) = try await postService.savedPosts()
-            for post in saved where feedStore.post(for: post.id) == nil {
-                feedStore.prepend(post)
-            }
+            // Cache only: prepend would put saved (already seen) posts into the Social feed.
+            feedStore.cache(saved.filter { feedStore.post(for: $0.id) == nil })
             posts = saved
         }
         catch let e as APIError { postsError = e.errorDescription }

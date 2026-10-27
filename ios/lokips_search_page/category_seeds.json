@@ -1,0 +1,69 @@
+{
+  "Politics": [
+    "modi", "narendra modi", "rahul", "rahul gandhi", "amit shah", "yogi",
+    "election", "elections", "vote", "voting", "bjp", "congress", "aap",
+    "parliament", "lok sabha", "rajya sabha", "cm", "mla", "mp", "minister",
+    "protest", "paperleak", "paper leak", "scam", "corruption", "bandh",
+    "farmer protest", "cbi", "ed raid", "section 144", "manifesto",
+    "president", "governor", "pmo", "sonia", "priyanka", "kharge",
+    "mamata", "stalin", "kejriwal", "mahayuti", "nda", "india alliance"
+  ],
+  "Sports": [
+    "kohli", "virat", "rohit", "dhoni", "msd", "bumrah", "shami",
+    "cricket", "ipl", "india vs", "indvs", "ind vs", "test match", "t20",
+    "odi", "world cup", "worldcup", "fifa", "football", "football match",
+    "chess", "anand", "gukesh", "pragg", "praggnanandhaa",
+    "olympics", "asian games", "commonwealth",
+    "hockey", "kabaddi", "pkl", "wrestling", "badminton", "pv sindhu",
+    "neeraj", "neeraj chopra", "javelin"
+  ],
+  "Tech": [
+    "gpt", "chatgpt", "openai", "claude", "anthropic", "gemini", "deepmind",
+    "ai", "artificial intelligence", "llm", "ml model", "deep learning",
+    "iphone", "ios", "android", "pixel", "samsung", "oneplus",
+    "layoff", "layoffs", "hiring", "tech layoff",
+    "crypto", "bitcoin", "ethereum", "web3", "blockchain",
+    "spacex", "tesla", "nvidia", "intel", "amd", "chip ban"
+  ],
+  "Startups": [
+    "zepto", "swiggy", "zomato", "paytm", "flipkart", "ola", "uber india",
+    "nykaa", "unicorn", "funding", "seed round", "series a", "series b",
+    "shark tank", "sharktank", "ipo", "listing", "unlisted",
+    "startup", "founder", "d2c", "saas india",
+    "zoho", "freshworks", "razorpay", "cred", "phonepe", "oyo"
+  ],
+  "Entertainment": [
+    "bollywood", "tollywood", "kollywood", "shahrukh", "srk", "salman",
+    "aamir", "deepika", "ranveer", "ranbir", "alia", "kiara",
+    "koffee with karan", "koffee", "karan johar",
+    "trailer", "teaser", "ott", "netflix india", "amazon prime", "hotstar",
+    "disney+", "zee5", "sony liv",
+    "movie", "film", "box office", "collection", "fdfs", "first day",
+    "song release", "music video", "jukebox",
+    "ipl ceremony", "big boss", "bigg boss"
+  ],
+  "Culture": [
+    "diwali", "deepavali", "holi", "navratri", "dussehra", "durga puja",
+    "ganesh chaturthi", "ganpati", "janmashtami", "raksha bandhan",
+    "eid", "ramzan", "christmas", "baisakhi", "pongal", "onam",
+    "wedding", "shaadi", "sangeet", "haldi", "mehndi",
+    "festival", "tyohar", "temple", "mandir"
+  ],
+  "Finance": [
+    "nifty", "sensex", "bse", "nse", "stocks", "stock market", "share price",
+    "rbi", "repo rate", "inflation", "cpi", "wpi", "gdp",
+    "rupee", "dollar", "forex", "fii", "dii", "mutual fund", "sip",
+    "sebi", "regulator", "ipo listing", "fpi",
+    "nifty50", "banknifty", "midcap", "smallcap", "largecap",
+    "lic", "sbi", "hdfc", "icici", "axis bank"
+  ],
+  "World": [
+    "usa", "america", "biden", "trump", "white house", "congress us",
+    "china", "xi jinping", "beijing", "taiwan",
+    "russia", "putin", "ukraine", "kyiv", "moscow",
+    "israel", "palestine", "gaza", "hamas", "iran", "tehran",
+    "uk", "britain", "london", "parliament uk",
+    "pakistan", "imran khan", "bangladesh", "sri lanka",
+    "un", "united nations", "wto", "nato", "g20", "g7", "brics"
+  ]
+}

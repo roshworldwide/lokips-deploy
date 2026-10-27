@@ -1,0 +1,19 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored.
+
+alert_email = "ops@lokips.com"
+
+# Printed by scripts/06_push_image.sh after it copies the live Fly image to ECR.
+container_image = "123456789012.dkr.ecr.ap-south-1.amazonaws.com/lokips-prod-api:fly-deployment-01M2X3T9DC82BC4CR8THWD4JDV"
+
+# Only if lokips.com DNS is hosted on Route 53; otherwise leave "" and add the
+# ACM validation CNAMEs from `terraform output` at your DNS provider.
+route53_zone_id = ""
+
+# Optional. "" = serve media from the *.cloudfront.net hostname (no cert needed).
+media_domain = ""
+
+# Cost knobs
+db_multi_az       = true
+db_instance_class = "db.t4g.medium"
+enable_redis      = false
+desired_count     = 1

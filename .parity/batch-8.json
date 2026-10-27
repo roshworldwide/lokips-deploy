@@ -1,0 +1,162 @@
+{
+ "batch": 8,
+ "files": [
+  "ios/LokipsiOS/Features/Analytics/AnalyticsProView.swift",
+  "ios/LokipsiOS/Features/Clubs/CreateClubView.swift",
+  "ios/LokipsiOS/Features/Feed/PostCardView.swift",
+  "ios/LokipsiOS/Features/Feed/PostMediaGallery.swift",
+  "ios/LokipsiOS/Features/Innovation/InnovationView.swift",
+  "ios/LokipsiOS/Features/Support/FileTicketView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Innovation idea rows have no \"Send Message\" action",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android InnovationScreen.kt:269-290, annotated `// Send Message \u2014 shown only when signed in and viewing someone else's idea (Innovation.tsx:198-203)`, gates on `currentUserId != null && currentUserId != idea.userId && idea.userId.isNotEmpty()` and renders a right-aligned blue pill (`clip(RoundedCornerShape(50)).background(colors.blue)`, 16dp/8dp padding, Send icon at 16dp + `Text(\"Send Message\", LokipsType.sans(13, FontWeight.SemiBold), colors.onBrand)`). Tapping calls `InnovationViewModel.openConversation(idea.userId)` (find-or-create DM) and navigates there, toasting \"Could not open the conversation. Please try again.\" on failure. Web Innovation.tsx:198-203 does the same via `handleSendMessage` \u2192 navigate('/messages').",
+   "iosCurrent": "InnovationView.swift:86-128 \u2014 `row(for:)` is avatar \u2192 name/@handle/time \u2192 title \u2192 body \u2192 tag chips \u2192 bookmark toggle, ending at the bookmark Button at :118-125. There is no Send Message affordance, and no messaging service is referenced anywhere in the file. Caveat that lowers the severity from the auditor's \"high\": the Innovation section is nav-hidden on iOS exactly as it is on Android \u2014 MainTabView.swift:191-194 and NavDrawer.swift:53 both keep the entry commented out as \"temporarily hidden\" \u2014 so no user can reach this screen today. This is a latent gap that surfaces the moment Innovation is re-enabled.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Innovation/InnovationView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/InnovationScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/InnovationViewModel.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Innovation.tsx"
+   ],
+   "fixHint": "Everything needed already exists on iOS: `InnovationIdea.userId` is decoded at Models/Innovation.swift:6/:40, and `MessageService.findOrCreate(targetUserId:) async throws -> String` is at Services/MessageService.swift:22. In InnovationView.swift add `@Environment(\\.authStore) private var authStore` plus `private let messageService = MessageService()`, then append to the inner VStack of `row(for:)` (after the tag chips, before the closing brace at :113): `if let me = authStore.user?.id, me != idea.userId, !idea.userId.isEmpty { HStack { Spacer(); Button { Task { \u2026 } } label: { HStack(spacing: 6) { Image(systemName: \"paperplane.fill\"); Text(\"Send Message\").font(LokipsFont.sans(13, .semibold)) }.padding(.horizontal, 16).padding(.vertical, 8).background(Color.lokipsBlue).foregroundStyle(.white).clipShape(Capsule()) }.buttonStyle(.plain) } }`. In the action, `let id = try await messageService.findOrCreate(targetUserId: idea.userId)` then push the conversation route; on throw show `ToastCenter.shared.show(\"Could not open the conversation. Please try again.\")`. Low priority while the section stays nav-hidden.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Create-idea sheet has a different form model, header and submit copy",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android CreateInnovationIdeaSheet.kt is documented as a \"port of web `Innovation` create modal (Innovation.tsx:213-276)\" \u2014 a SINGLE free-form field mapped to the idea title. :44 `MAX_LEN = 1000`; :86-101 header row \"Share Your Innovation\" (18sp Bold) with an inline \"Post Idea\" action (blue when enabled, muted when not) that calls `vm.create(content.trim(), \"\", \"\", onCreated)` \u2014 empty body, no tags; :103-122 a `heightIn(min = 160.dp)` BasicTextField with placeholder \"Share your business idea, AI innovation, or problem-solving concept...\" capped at MAX_LEN; :124-160 a Mood-icon emoji toggle opening a 20-emoji DropdownMenu (5 per row) on the left and a right-aligned `\"${content.length}/1000\"` counter. Web Innovation.tsx:226-273 matches exactly.",
+   "iosCurrent": "InnovationView.swift:179-210 \u2014 `CreateInnovationIdeaView` is a `Form` with `Section(\"Idea\") { TextField(\"Title\"); TextField(\"Describe it\", axis: .vertical) }` and `Section(\"Tags\") { TextField(\"comma,separated\") }`; navigation title \"New idea\", submit labelled \"Share\", gated on `title.trimmed.count >= 3`; no emoji picker, no 1000-char cap, no counter. Same nav-hidden caveat as the other Innovation items (MainTabView.swift:191-194, NavDrawer.swift:53), hence low. Worth flagging before anyone converges: iOS's three fields do map to the real API \u2014 `CreateInnovationIdeaPayload` (Models/Innovation.swift:55-59) carries title/body/tags and `row(for:)` at :100-113 renders body and tags \u2014 so collapsing to the Android/web single field means iOS-created ideas stop populating fields its own list row still draws. Decide deliberately which client is the source of truth here.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Innovation/InnovationView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/CreateInnovationIdeaSheet.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Innovation.tsx"
+   ],
+   "fixHint": "If converging on the reference: replace the Form in InnovationView.swift:179-210 with a VStack \u2014 header `Text(\"Share Your Innovation\").font(LokipsFont.sans(18, .bold))` with an inline trailing \"Post Idea\" button (blue when `!content.trimmed.isEmpty`, `.lokipsMuted` otherwise); a `TextField(\"Share your business idea, AI innovation, or problem-solving concept...\", text: $content, axis: .vertical).frame(minHeight: 160)` with `.onChange` truncating past 1000; an HStack with an emoji Menu (the same 20 emoji Android lists at CreateInnovationIdeaSheet.kt:46-50, 5 per row) and a right-aligned `Text(\"\\(content.count)/1000\").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)`; submit as `service.create(CreateInnovationIdeaPayload(title: content.trimmed, body: \"\", tags: []))`. Confirm with the product owner first \u2014 this deletes the body/tags capture that only iOS currently has.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Innovation is missing the \"Can We?\" branded header",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android InnovationScreen.kt:139-146, annotated `// Branded \"Can We?\" tagline \u2014 mirrors web page header (Innovation.tsx:148-151)`: `Text(\"Can We?\", style = LokipsType.sans(22, FontWeight.SemiBold), color = colors.muted, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), textAlign = TextAlign.Center)` \u2014 placed directly under the TopAppBar and above the search capsule. Web Innovation.tsx:148-151 renders `<h2 className=\"text-2xl font-semibold text-muted-foreground\">Can We?</h2>` centered in the sticky header.",
+   "iosCurrent": "InnovationView.swift:17-22 \u2014 `body` is `VStack(spacing: 0) { searchField; Divider(); content }`, so the search capsule is the first element under the nav bar. Grepping the iOS tree for \"Can We\" returns nothing. Nav-hidden on both clients (MainTabView.swift:191-194, NavDrawer.swift:53), so cosmetic and latent \u2014 hence low rather than the auditor's medium.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Innovation/InnovationView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/InnovationScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Innovation.tsx"
+   ],
+   "fixHint": "InnovationView.swift:18 \u2014 insert as the first child of the VStack, above `searchField`: `Text(\"Can We?\").font(LokipsFont.sans(22, .semibold)).foregroundStyle(.lokipsMuted).frame(maxWidth: .infinity, alignment: .center).padding(.horizontal, 16).padding(.vertical, 8)`.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Innovation empty-state message copy differs",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android InnovationScreen.kt:157-163: `EmptyStateView(icon = Icons.Outlined.Lightbulb, title = \"No ideas yet\", message = \"Be the first to share your IDEA !\", actionLabel = \"Share an idea\", onAction = onShareIdea)`. Web Innovation.tsx:157-160 renders \ud83d\udca1 + `<h3>No ideas yet</h3>` + `<p>Be the first to share your IDEA !</p>` \u2014 note the space before the exclamation mark in both clients.",
+   "iosCurrent": "InnovationView.swift:68-73: `EmptyStateView(systemImage: \"lightbulb\", title: \"No ideas yet\", message: \"Drop the first one.\", action: (\"Share an idea\", { showCreate = true }))`. Title and action label match; only the message differs. Nav-hidden on both clients, so latent.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Innovation/InnovationView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/InnovationScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Innovation.tsx"
+   ],
+   "fixHint": "InnovationView.swift:71 \u2014 change `message:` from \"Drop the first one.\" to \"Be the first to share your IDEA !\" (keep the space before the \"!\"; both reference clients have it).",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Innovation author name is not tappable to open the profile (only the avatar is)",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android InnovationScreen.kt attaches the no-ripple profile tap to BOTH targets: :233-238 `UserAvatar(\u2026 modifier = Modifier.clickable(noRipple, null) { onOpenProfile() })` and :241 the author-name `Text(idea.authorName, \u2026 modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenProfile() })`. Web Innovation.tsx:172-181 wraps the `<Avatar>` and the name in two separate buttons that both `navigate('/profile/${idea.userHandle}')`.",
+   "iosCurrent": "InnovationView.swift:88-89 \u2014 only the avatar carries `.onTapGesture { path.append(FeedTabView.Route.profile(idea.authorHandle)) }`. The author-name `Text` at :93 has no gesture, so a tap on the name does nothing. Nav-hidden on both clients, so latent.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Innovation/InnovationView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/innovation/InnovationScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Innovation.tsx"
+   ],
+   "fixHint": "InnovationView.swift:93 \u2014 append `.onTapGesture { path.append(FeedTabView.Route.profile(idea.authorHandle)) }` to the `Text(idea.authorName)` (add `.contentShape(Rectangle())` so the whole label is the hit target). Do not extend the gesture to the @handle or timestamp Texts \u2014 neither reference client makes those tappable.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "File-a-ticket form is missing the \"Your email address\" field",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android FileTicketScreen.kt:89 `var email by remember { mutableStateOf(prefillEmail) }`, :92 `val emailValid = email.trim().let { it.contains(\"@\") && it.contains(\".\") }`, :93 `val canSubmit = emailValid && subject.trim().length >= 3 && message.trim().length >= 10 && !isSubmitting`, :137-144 renders `FieldGroup(\"Your email address\") { LokipsTextField(email, \u2026, placeholder = \"you@example.com\", keyboardType = KeyboardType.Email) }`. Prefill comes from SupportViewModels.kt:63 `val prefillEmail: String get() = sessionManager.user?.email ?: \"\"`. Web ContactSupport.tsx:192-203 has the same required `<input type=\"email\" required \u2026 placeholder=\"you@example.com\">` seeded from `user?.email`.",
+   "iosCurrent": "FileTicketView.swift:27-46 renders only Category / Subject / Message. There is no email field, no `@Environment(\\.authStore)` at all in the file, and `canSubmit` (:62-65) checks only subject >= 3 and message >= 10 \u2014 so an iOS user can file a ticket with no reply address where Android and web both block submission.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Support/FileTicketView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/FileTicketScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/SupportViewModels.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/ContactSupport.tsx"
+   ],
+   "fixHint": "In FileTicketView.swift add `@Environment(\\.authStore) private var authStore` and `@State private var email: String = \"\"`; add a `Section(\"Your email address\") { TextField(\"you@example.com\", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled() }` between the Category and Subject sections; prefill in `.onAppear { if email.isEmpty { email = authStore.user?.email ?? \"\" } }` (mirroring how RequestCallbackView.swift:47-51 already prefills); and extend `canSubmit` with `email.trimmed.contains(\"@\") && email.trimmed.contains(\".\")`. Note the value is client-side validation only \u2014 Android's `CreateSupportTicketPayload` (type/subject/message) does not transmit it either, so no change to SupportService or the backend is needed.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "File-a-ticket form is missing the destination-email hint under the category picker",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android FileTicketScreen.kt:129-136 renders, inside the same `FieldGroup(\"Category\")` and directly under `TypePicker`, `Text(\"This will be sent to ${type.destinationEmail()}\", style = LokipsType.sans(12), color = colors.muted)`. The helper at :217-219 is `if (this == SupportTicketType.BUSINESS) \"business@lokips.com\" else \"support@lokips.com\"`. Web ContactSupport.tsx:27-33 carries the same per-option `email` column (business \u2192 business@lokips.com, all others \u2192 support@lokips.com) and :186-189 renders `This will be sent to <strong>{selectedOption.email}</strong>` at fontSize 12, color #536471.",
+   "iosCurrent": "FileTicketView.swift:28-35 \u2014 `Section(\"Category\")` contains only the Picker. The `ticketOptions` tuple array at :18-24 declares the same five labels (General Support / Report a Bug / Account Issue / Billing / Subscription / Business Enquiry) but drops the email column, and no hint is rendered. The user gets no signal that a Business Enquiry routes to a different inbox.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Support/FileTicketView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/FileTicketScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/ContactSupport.tsx"
+   ],
+   "fixHint": "In FileTicketView.swift add `private func destinationEmail(_ t: SupportTicketType) -> String { t == .business ? \"business@lokips.com\" : \"support@lokips.com\" }` and render `Text(\"This will be sent to \\(destinationEmail(type))\").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)` as the second row of `Section(\"Category\")`, right after the Picker.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Post card: 16pt horizontal padding and a bare system Divider instead of the 12pt / border-50% card spec",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android PostCardView.kt:98-131 implements the web-mobile card CSS literally, quoting it in comments: header `padding(start = 12, end = 12, top = 10)` (:99, comment 'Web CardHeader mobile override: padding 10px 12px 0 12px'); body text `padding(start = 12, end = 12, top = 2)` (:109, 'padding 2px 12px 8px 12px \u2014 text hugs author row'); media `Modifier.padding(top = 12.dp)` (:117) while PostMediaGallery.kt:70 adds its own `padding(horizontal = 16.dp)`, so media is inset 4dp FURTHER than the text; actions bar `padding(start = 12, end = 12, top = 16, bottom = 8)` (:127); then `HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.5f))` (:131, 'Web card is border-b border-border/50'). Web agrees: src/mobile-responsive-fix.css `.post-card .sm\\:p-4 { padding: 10px 12px 0 12px !important }` and `.post-card .px-3.py-0.pb-3 { padding: 2px 12px 8px 12px !important }`, and Cards.tsx:1077 `<Card ... className=\"border-0 border-b border-border/50 \u2026\">`.",
+   "iosCurrent": "Verified at PostCardView.swift:68-91 \u2014 header `.padding(.horizontal, 16).padding(.top, 12)`; bodyText `.padding(.horizontal, 16).padding(.top, 6)`; media `.padding(.top, 10)` while PostMediaGallery.swift adds `.padding(.horizontal, 16)` at lines 32/56/111, so media and text are flush instead of stepped; PostActionsBar `.padding(.horizontal, 16).padding(.vertical, 10)`; and line 91 is a bare `Divider()` using the system separator colour. That bare Divider is also inconsistent with the rest of the iOS feed code, which uses `Divider().overlay(Color.lokipsBorder)` in 16 other places (PostDetailView, HashtagFeedView, FeedTabView, ComposePostView).",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostCardView.swift",
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Feed/PostMediaGallery.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/feed/PostCardView.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/mobile-responsive-fix.css",
+    "/Users/rosh/Personal/Projects/Lokips/src/components/Cards.tsx"
+   ],
+   "fixHint": "In PostCardView.swift `content(_:)` (lines 68-91): header -> `.padding(.horizontal, 12).padding(.top, 10)`; bodyText -> `.padding(.horizontal, 12).padding(.top, 2)`; the PostMediaGallery -> `.padding(.top, 12)`; PostActionsBar -> `.padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 8)`; and line 91 -> `Divider().overlay(Color.lokipsBorder.opacity(0.5))`. Leave PostMediaGallery.swift's own `.padding(.horizontal, 16)` (lines 32, 56, 111) untouched \u2014 the 4pt step inside the text column is the intended spec, and that file is shared with PostDetailView. Sanity-check the same numbers in PostDetailView.swift, which renders its own copy of the head-post layout.",
+   "domain": "Feed, post card, composer, media"
+  },
+  {
+   "title": "\"Create Club\" from the Analytics Pro quick actions is a dead end",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "MainScaffold.kt:521 wires the Analytics Pro quick action to `onCreateClub = { nav.navigate(CreateClubRoute) }`, and the CreateClubRoute destination (MainScaffold.kt:427-435) supplies a real callback: `onCreated = { club -> nav.popBackStack(); nav.navigate(ClubDetailRoute(club.id)) }`. AnalyticsProScreen.kt:126 declares `onCreateClub` and line 691 binds it to the \"\ud83d\udc65\" grid cell.",
+   "iosCurrent": "VERIFIED. AnalyticsProView.swift:841 is `(\"\ud83d\udc65\", \"Create Club\", { showCreateClub = true })`; the sheet at lines 190-192 is `.sheet(isPresented: $showCreateClub) { NavigationStack { CreateClubView(onCreated: { _ in }) } }`. CreateClubView never self-dismisses on success \u2014 its only `dismiss()` calls are the Discard alert (CreateClubView.swift:187) and the no-form-data cancel path (line 709). Both success exits go through the callback: the \"View Club\" alert button (lines 192-194) and the 3-second auto-redirect `.task(id: created?.id)` (lines 199-203) each call `onCreated(club)`. With the no-op the club is created server-side but the sheet stays open on the filled form and the user never reaches the club. The sibling sheets are unaffected because ComposePostView and EditProfileView call `dismiss()` themselves.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Analytics/AnalyticsProView.swift",
+    "ios/LokipsiOS/Features/Clubs/CreateClubView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/analytics/AnalyticsProScreen.kt"
+   ],
+   "fixHint": "In /Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Analytics/AnalyticsProView.swift lines 190-192, change the callback to `CreateClubView(onCreated: { club in showCreateClub = false; path.append(MoreRoute.club(club.id)) })`. The binding is in scope \u2014 the sheet lives on `AnalyticsProContent`, which declares `@Binding var path: NavigationPath` at AnalyticsProView.swift:38 and already uses `path.append(MoreRoute.\u2026)` in the same quick-action grid (lines 831-843). This mirrors the working wiring in ClubsListView.swift:57-62.",
+   "domain": "Clubs"
+  }
+ ]
+}

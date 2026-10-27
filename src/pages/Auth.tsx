@@ -553,7 +553,7 @@ export default function Auth() {
           {/* STEP 1: Select Topics */}
           {onboardingStep === 1 && <>
               <h2 className="text-2xl font-bold mb-2 text-[#0F1419]">What are you interested in?</h2>
-              <p className="text-[#536471] mb-6">Select topics to personalize your feed</p>
+              <p className="text-[#536471] mb-6">Pick topics you like</p>
               
               <div className="flex flex-wrap gap-2 mb-6">
                 {TOPICS.map(topic => <button key={topic} onClick={() => {

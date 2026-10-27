@@ -588,6 +588,9 @@ struct ComposePostView: View {
             }
 
             if scheduledAt == nil {
+                // A confirmation echo, deliberately outside the server's 20-post
+                // feed (which never has the viewer's own posts): it sits on top
+                // until the next refresh replaces the feed.
                 feedStore.prepend(post)
                 NotificationCenter.default.post(name: .lokipsPostCreated, object: nil, userInfo: ["post": post])
             }

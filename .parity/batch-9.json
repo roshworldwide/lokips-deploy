@@ -1,0 +1,155 @@
+{
+ "batch": 9,
+ "files": [
+  "ios/LokipsiOS/Components/EmptyStateView.swift",
+  "ios/LokipsiOS/Features/Messages/NewMessageView.swift",
+  "ios/LokipsiOS/Features/Notifications/NotificationsView.swift",
+  "ios/LokipsiOS/Features/Support/SupportView.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Notifications load error is never displayed; a failed fetch renders the \"No notifications yet\" empty state",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android renders an error strip between the filter tabs' divider and the list whenever `ui.error != null` (NotificationsScreen.kt:182-196): full-width Box, `colors.like.copy(alpha = 0.08f)` background, 16dp horizontal / 12dp vertical padding, `err.message ?: \"Failed to load notifications\"` at 13sp Medium in `colors.like`, followed by a HorizontalDivider. The empty-state branch is guarded `ui.items.isEmpty() && !ui.showRequests && ui.error == null` (line 204), and a successful refresh clears the error (`copy(..., error = null)`, line 464). Web matches: error div at Notifications.tsx:364-368 and `showEmpty = !loading && items.length === 0 && !error` at line 317.",
+   "iosCurrent": "Verified: `@State private var error: APIError?` is declared (NotificationsView.swift:14) and assigned in `refresh()` (line 319) but read by nothing \u2014 no view in the file references `error`. The empty-state branch is `else if items.isEmpty && !showRequests` (line 166) with no error term, so a failed `/notifications` fetch shows \"No notifications yet\" as if the account had no activity. `refresh()` also never resets `error` to nil on success, so once set it would stick even after the fix. Grep over ios/LokipsiOS confirms no \"Failed to load notifications\" string anywhere.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Notifications/NotificationsView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/notifications/NotificationsScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Notifications.tsx"
+   ],
+   "fixHint": "In NotificationsView.swift, insert an error strip in the body VStack right after `Divider().overlay(Color.lokipsBorder)` (line 31): `if let error { Text(error.errorDescription ?? \"Failed to load notifications\").font(LokipsFont.sans(13, .medium)).foregroundStyle(.lokipsLike).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 12).background(Color.lokipsLike.opacity(0.08)); Divider().overlay(Color.lokipsBorder) }`. Then change the empty-state condition on line 166 to `else if items.isEmpty && !showRequests && error == nil`, and in `refresh()` set `error = nil` on the success path (after `nextCursor = cursor`, line 317) so a recovered fetch drops the strip \u2014 Android does this at NotificationsScreen.kt:464.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "\"You're all caught up\" end-of-list footer missing from notifications",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android appends a terminal footer mutually exclusive with the load-more spinner (NotificationsScreen.kt:258-274): `else if (ui.nextCursor == null && ui.items.isNotEmpty()) { Box(fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) { Text(\"You're all caught up\", LokipsType.sans(12), colors.muted) } }`. Web renders the identical footer at Notifications.tsx:449-453 (`{!hasMore && items.length > 0 && <div className=\"py-6 text-center text-xs text-muted-foreground\">You're all caught up</div>}`).",
+   "iosCurrent": "Verified: the LazyVStack ends with only `if isLoadingMore { ProgressView().padding(.vertical, 16) }` (NotificationsView.swift:183) \u2014 no terminal branch when `nextCursor == nil`. The only \"You're all caught up\" string in the iOS tree is `CaughtUpSection` in FeedTabView.swift:460-480, which is a `private struct` local to that file and a much heavier feed banner (48pt checkmark circle, 18pt bold title, subtitle, refresh button) \u2014 not reusable here and not the 12pt muted footer the references use.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Notifications/NotificationsView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/notifications/NotificationsScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Notifications.tsx"
+   ],
+   "fixHint": "In NotificationsView.swift, replace line 183 with an if/else so the two states stay mutually exclusive: `if isLoadingMore { ProgressView().padding(.vertical, 16) } else if nextCursor == nil && !items.isEmpty { Text(\"You're all caught up\").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).frame(maxWidth: .infinity).padding(.vertical, 24) }`. Do not reuse FeedTabView's CaughtUpSection \u2014 it is a different, much larger component.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "\"Mark all read\" is always visible on iOS; both references hide it when nothing is unread",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android wraps the action in `if (unreadCount > 0) { ... }` inside the TopAppBar `actions` slot (NotificationsScreen.kt:164-175), where `unreadCount = ui.items.count { !it.isRead }` (line 132) \u2014 the trailing slot is empty when every loaded notification is read. Web is identical: `{unreadCount > 0 && <Button variant=\"ghost\" size=\"sm\" onClick={markAllRead}>Mark all read</Button>}` (Notifications.tsx:331-340) off the same page-local `items.reduce(...)` count.",
+   "iosCurrent": "Verified: the trailing toolbar item is unconditional \u2014 `ToolbarItem(placement: .topBarTrailing) { Button(\"Mark all read\") { showMarkAllConfirm = true } }` (NotificationsView.swift:43-47). It renders and is tappable on a fully-read list and on a completely empty one, where tapping fires a pointless dialog + POST.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Notifications/NotificationsView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/notifications/NotificationsScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Notifications.tsx"
+   ],
+   "fixHint": "In NotificationsView.swift, gate the trailing ToolbarItem body on a page-local count derived from `items` (matching Android, not `notificationStore.unreadCount`): add `private var localUnreadCount: Int { items.filter { !$0.isRead }.count }` and wrap the button as `ToolbarItem(placement: .topBarTrailing) { if localUnreadCount > 0 { Button(\"Mark all read\") { ... } } }`.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "Notifications empty-state message copy differs from both references",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android: `EmptyStateView(icon = Icons.Outlined.NotificationsOff, title = \"No notifications yet\", message = \"When someone interacts with your posts or profile, you'll see it here.\")` (NotificationsScreen.kt:204-209). Web is word-for-word identical (Notifications.tsx:429-432: `<h3>No notifications yet</h3>` + `<p>When someone interacts with your posts or profile, you'll see it here.</p>`).",
+   "iosCurrent": "Verified: `EmptyStateView(systemImage: \"bell.slash\", title: \"No notifications yet\", message: \"Likes, replies, follows, and messages will show up here.\")` (NotificationsView.swift:167-171). Title matches; the message is third copy present on neither reference. Grep confirms \"When someone interacts\" appears nowhere under ios/. The icon metaphor (bell.slash vs NotificationsOff) is equivalent and is not part of this gap.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Notifications/NotificationsView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/notifications/NotificationsScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Notifications.tsx"
+   ],
+   "fixHint": "NotificationsView.swift line 170: change the message to \"When someone interacts with your posts or profile, you'll see it here.\" Leave `systemImage: \"bell.slash\"` and the title as-is.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "New Message search placeholder copy differs",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's New Message search field renders `Text(\"Search people...\", style = LokipsType.sans(16), color = colors.muted)` as the placeholder overlay (NewMessageScreen.kt:141-142). Web's NewMessageModal input uses the identical `placeholder=\"Search people...\"` (Messages.tsx:158).",
+   "iosCurrent": "Verified: `TextField(\"To: name or @handle\", text: $query)` (NewMessageView.swift:26). Grep confirms \"Search people\" appears nowhere under ios/. This is drift rather than a deliberate iOS idiom: the zero-query empty state directly below it (\"Search Lokips\" / \"Find someone by name or @handle to start a conversation.\", lines 60-64) is already a word-for-word match with Android's, so the screen was written for copy parity and only the placeholder diverged.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Messages/NewMessageView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/messages/NewMessageScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Messages.tsx"
+   ],
+   "fixHint": "NewMessageView.swift line 26: `TextField(\"Search people...\", text: $query)`. No other change \u2014 the magnifying-glass leading icon and clear button already match Android's Search icon + Cancel icon.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "New Message no-results state uses a different title and adds a message line",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android shows `EmptyStateView(icon = Icons.Outlined.PersonSearch, title = \"No users found\")` \u2014 title only, no `message` argument (NewMessageScreen.kt:175-179). Web shows the same string as a single centered line: `<div style={{ textAlign: 'center', padding: 24, color: '#536471' }}>No users found</div>` (Messages.tsx:168-170).",
+   "iosCurrent": "Verified: `EmptyStateView(systemImage: \"person.crop.circle.badge.questionmark\", title: \"No matches\", message: \"Try a different name or @handle.\")` (NewMessageView.swift:68-72) \u2014 different title plus a secondary line neither reference has. Grep confirms \"No users found\" appears nowhere under ios/. Icon metaphor is equivalent and not part of this gap.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Messages/NewMessageView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/messages/NewMessageScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/Messages.tsx"
+   ],
+   "fixHint": "NewMessageView.swift lines 68-72: `EmptyStateView(systemImage: \"person.crop.circle.badge.questionmark\", title: \"No users found\", message: nil)`. EmptyStateView's `message` is a non-defaulted `String?` (Components/EmptyStateView.swift:7), so pass `nil` explicitly to drop the second line.",
+   "domain": "Messages & notifications"
+  },
+  {
+   "title": "Support hub is missing the direct-contacts (mailto) block",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android SupportScreen.kt:112-136, under the response-time line and annotated `// Direct contacts \u2014 mirrors web ContactSupport.tsx:320-332`: an 8dp spacer, `Text(\"You can also reach us directly:\", LokipsType.sans(13), colors.muted)`, a 6dp spacer, then two blue 13sp lines \u2014 \"General support \u2014 support@lokips.com\" and \"Business enquiries \u2014 business@lokips.com\" \u2014 each `.clickable { uriHandler.openUri(\"mailto:\u2026\") }`. Web ContactSupport.tsx:319-332 renders the same three lines with `<a href=\"mailto:support@lokips.com\">` / `<a href=\"mailto:business@lokips.com\">`.",
+   "iosCurrent": "SupportView.swift:38-53 \u2014 `actionsSection` is a Section with the two Buttons and a single footer Text, then `ticketsSection`. There is no direct-contacts block and no mailto affordance anywhere in the file; grepping the iOS tree for `mailto` in the Support feature returns nothing.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Support/SupportView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/SupportScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/ContactSupport.tsx"
+   ],
+   "fixHint": "In SupportView.swift add a third Section after `ticketsSection` (or extend `actionsSection`'s footer) containing `Text(\"You can also reach us directly:\").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)` plus two `Link` rows: `Link(\"General support \u2014 support@lokips.com\", destination: URL(string: \"mailto:support@lokips.com\")!)` and `Link(\"Business enquiries \u2014 business@lokips.com\", destination: URL(string: \"mailto:business@lokips.com\")!)`, both at LokipsFont.sans(13) in `.lokipsBlue`. SwiftUI `Link` opens mailto natively \u2014 no UIApplication.shared.open plumbing needed.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "Support hub response-time copy differs",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android SupportScreen.kt:105-110: `Text(\"Our team typically responds within 24\u201348 hours. For urgent issues, please describe your problem in detail.\", style = LokipsType.sans(12), color = colors.muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))`. Web ContactSupport.tsx:136-138 uses the identical sentence as the Contact Support page subtitle. Both clients agree word-for-word.",
+   "iosCurrent": "SupportView.swift:50-52 \u2014 the `actionsSection` footer is `Text(\"Average first response time: under 24 hours on business days.\")`. This is not just a wording difference: it promises a materially stronger SLA (under 24 hours vs 24\u201348 hours) than the other two clients, and it drops the \"For urgent issues, please describe your problem in detail\" guidance that nudges users toward useful tickets.",
+   "iosFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/ios/LokipsiOS/Features/Support/SupportView.swift"
+   ],
+   "referenceFiles": [
+    "/Users/rosh/Personal/Projects/Lokips/android/app/src/main/java/com/lokips/android/ui/feature/support/SupportScreen.kt",
+    "/Users/rosh/Personal/Projects/Lokips/src/pages/ContactSupport.tsx"
+   ],
+   "fixHint": "SupportView.swift:51 \u2014 replace the footer string with \"Our team typically responds within 24\u201348 hours. For urgent issues, please describe your problem in detail.\" Use the en-dash (\u2013) in 24\u201348 exactly as both reference clients do.",
+   "domain": "Services, Videos, Saved, Innovation, Support, Settings"
+  },
+  {
+   "title": "EmptyStateView uses system fonts and a bordered-prominent button instead of Inter + the outline-brand pill",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "EmptyState.kt:41-69: icon 44dp tinted `colors.muted`; title `LokipsType.sans(17, FontWeight.SemiBold)` in `colors.ink`; message `LokipsType.sans(15)` in `colors.muted` with 32dp horizontal padding; action `LokipsPillButton(text = actionLabel, onClick = onAction, kind = PillKind.OUTLINE_BRAND, modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))`. Container padding vertical 60dp, item spacing 12dp.",
+   "iosCurrent": "EmptyStateView.swift:14-33 \u2014 icon/padding/spacing match (44pt, .lokipsMuted, 60pt vertical, 12pt spacing), but `Text(title).font(.headline)` (SF Pro, no explicit `.lokipsInk`), `Text(message).font(.subheadline)` (SF Pro), and `Button(action: action.perform) { Text(action.label).fontWeight(.semibold) }.buttonStyle(.borderedProminent)` \u2014 a small filled tinted rounded-rect, not the transparent brand-outlined capsule. Verified iOS already ships the matching style: DesignSystem.swift:105-146 `LokipsPillButtonStyle` with `case outlineBrand // transparent, #1D9BF0 border + text`.",
+   "iosFiles": [
+    "ios/LokipsiOS/Components/EmptyStateView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/components/EmptyState.kt",
+    "android/app/src/main/java/com/lokips/android/ui/components/PillButton.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Components/EmptyStateView.swift: title \u2192 `.font(LokipsFont.sans(17, .semibold)).foregroundStyle(.lokipsInk)`; message \u2192 `.font(LokipsFont.sans(15))` (keep `.lokipsMuted` + 32pt horizontal padding); action \u2192 `.buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))` with `.padding(.horizontal, 48).padding(.vertical, 4)` and the label as plain `Text(action.label)` (the style supplies weight/colour). This component backs Saved, Inbox, Search, Notifications and Profile, so it is visible on many screens.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  }
+ ]
+}

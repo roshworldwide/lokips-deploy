@@ -1,0 +1,601 @@
+{
+ "batch": 1,
+ "files": [
+  "ios/LokipsiOS/App/MainTabView.swift",
+  "ios/LokipsiOS/App/RootView.swift",
+  "ios/LokipsiOS/Components/SubscriptionBadge.swift",
+  "ios/LokipsiOS/Components/ToastView.swift",
+  "ios/LokipsiOS/Features/Auth/AuthLandingView.swift",
+  "ios/LokipsiOS/Features/Auth/LoginView.swift",
+  "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift",
+  "ios/LokipsiOS/Features/More/MoreRoute.swift",
+  "ios/LokipsiOS/Features/More/MoreRouteView.swift",
+  "ios/LokipsiOS/Features/More/NavDrawer.swift",
+  "ios/LokipsiOS/Features/Premium/PremiumView.swift",
+  "ios/LokipsiOS/Features/Profile/ProfileView.swift",
+  "ios/LokipsiOS/Features/Search/SearchResultsScreen.swift",
+  "ios/LokipsiOS/Features/Search/SearchView.swift",
+  "ios/LokipsiOS/Features/Search/VoiceSearchOverlay.swift",
+  "ios/LokipsiOS/Features/Services/ServicesView.swift",
+  "ios/LokipsiOS/Features/Settings/SettingsView.swift",
+  "ios/LokipsiOS/Features/Tools/ToolsListView.swift",
+  "ios/LokipsiOS/Models/Company.swift",
+  "ios/LokipsiOS/Models/CompanyWizardDraft.swift"
+ ],
+ "gaps": [
+  {
+   "title": "Step 1 \"Company Branding\" (logo + banner upload) is completely missing from the iOS wizard",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android CreateCompanyScreen.kt:321-365 renders, only when ui.step == 1 and between Header and the step switch, a 120dp full-width 12dp-rounded banner Box (tap \u2192 onPickBanner) with a 0xFF7856FF@20%\u21920xFF1D9BF0@20% gradient placeholder, a 0.18 black scrim + centred 22dp PhotoCamera icon, and a 64dp UserAvatar overlapping at BottomStart (offset x=16,y=32, 4dp background ring, 0.3 black scrim, 16dp PhotoCamera) followed by a 20dp spacer. pickAvatar/pickBanner (:1166-1167) upload and set ui.avatarUrl/bannerUrl, which feed CreateCompanyPayload.avatar/banner (:1384-1385), the profile mirror (:1419-1420) and the resumable draft (:1120-1121, :1150-1151); ui.uploading is folded into buttonEnabled (:390-396). Web has the same as a two-dropzone \"Company Branding\" section (CreateCompany.tsx:791-874) sent as avatar/banner at create time.",
+   "iosCurrent": "Verified: grep over ios/LokipsiOS/Features/Companies/ for avatar|banner|Photos|upload returns exactly three READ sites (CompaniesListView.swift:55, CompanyProfileView.swift:58 and :71) and no write path. CreateCompanyView.swift has no PhotosPicker, no UploadService, no avatar/banner/uploading state; step1 (:234-252) is only the four text/menu fields; createCompany builds CreateCompanyPayload without avatar/banner (:785-791) although Models/Company.swift:36-37 declares them; mirrorCompanyOntoProfile (:819-833) sets no avatar/banner; CompanyWizardDraft (Models/CompanyWizardDraft.swift:19-46) has no avatarUrl/bannerUrl. Every company created on iOS is avatar=null/banner=null.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift",
+    "ios/LokipsiOS/Models/CompanyWizardDraft.swift",
+    "ios/LokipsiOS/Models/Company.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "android/app/src/main/java/com/lokips/android/store/CompanyWizardDraftStore.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "Port the in-house pattern from ios/LokipsiOS/Features/Clubs/CreateClubView.swift verbatim \u2014 it already has PhotosPicker avatar+banner tiles (:329-392), `@State avatarPicker/bannerPicker: PhotosPickerItem?` + `avatarURL/bannerURL: String?` (:99-102), `private let uploadService = UploadService()` (:120), the .onChange upload triggers (:180-183), the \"Uploading...\" row (:394) and the `upload(_:)` helper (:684). In CreateCompanyView.swift: (1) add those states, (2) render the banner+overlapping-avatar block in `body` between `header` and the `switch step` (:162-169) gated on `step == 1`, (3) pass `avatar: avatarURL, banner: bannerURL` into CreateCompanyPayload at :785-791 (fields already exist), (4) set `profile.avatar/profile.banner` in mirrorCompanyOntoProfile (:819-833), (5) add `avatarUrl`/`bannerUrl` to CompanyWizardDraft and write/read them in saveDraft (:597-617) and hydrate (:622-639), (6) fold an `isUploading` flag into buttonEnabled (:448-451) and surface \"Image upload failed.\" via the existing `error` line.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Resumed-registration mode has no distinct title / explanatory subtitle",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Android passes `title = if (ui.isCompletingRegistration) \"Complete Company Registration\" else \"Create Company Account\"` plus `subtitle = \"Your account is verified \u2014 finish your company profile to get started.\".takeIf { ui.isCompletingRegistration }` into Header, which renders the subtitle at sans(14) muted between the title row and the \"Step X of Y\" line (CreateCompanyScreen.kt:312-318, Header :408-441). Web: title `resumeMode ? 'Finish Your Company Account' : 'Create Company Account'` (CreateCompany.tsx:671) plus a bordered primary-tinted card under the progress bar (:689-701).",
+   "iosCurrent": "Verified: `header` (CreateCompanyView.swift:213-230) is a constant `Text(\"Create Company Account\")` with no subtitle and no resume banner. Nothing anywhere in the view reads `isResumedRegistration` (:106) for presentation \u2014 it only gates the profile mirror (:777) and `accountVerified` (:109).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "In CreateCompanyView.swift `header` (:213-230) swap the title to `completing ? \"Complete Company Registration\" : \"Create Company Account\"` and insert `Text(\"Your account is verified \u2014 finish your company profile to get started.\").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)` between the title HStack and the \"Step X of Y\" line, shown only when completing. Do NOT key it on `isResumedRegistration` alone \u2014 that is `resumeDraft?.emailVerified == true`, and App/RootView.swift:100 passes `CompanyWizardDraftStore.resumable(for:)` which is nil when the draft is missing (e.g. verification finished on another device), exactly the case web covers by falling back to the account. Add an explicit `var isCompletingRegistration: Bool = false` parameter set to true by RootView.companyGate (App/RootView.swift:99-106) \u2014 mirroring Android's `mode: CompanyWizardMode` \u2014 and drive both the header and `isResumedRegistration` off it.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Final-step button copy in the profile-only flow says \"Create Company Account\" and never shows a progress label",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's first buttonText branch is `ui.isCompletingRegistration && ui.step == ui.totalSteps -> if (ui.isVerifying) \"Creating Company...\" else \"Create Company\"` (CreateCompanyScreen.kt:374-378). Web resumeMode: `isVerifying ? 'Creating company page\u2026' : 'Create Company Page'` (CreateCompany.tsx:1084).",
+   "iosCurrent": "Verified: `buttonText` returns the static `\"Create Company Account\"` for `step == 3 && !needsCredentials` (CreateCompanyView.swift:444) with no in-flight variant; footerButtons only prepends a ProgressView (:424-429). The other two branches DO flip copy while in flight (\"Creating Company...\" / \"Creating Account...\", :440-441), so this branch is the only one that doesn't.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "CreateCompanyView.swift:444 \u2014 replace `if step == 3 && !needsCredentials { return \"Create Company Account\" }` with `if !needsCredentials && step == totalSteps { return isSubmitting ? \"Creating Company...\" : \"Create Company\" }`. Severity downgraded from the auditor's medium: a ProgressView already signals the in-flight state, so this is purely wording. Sequence this after the 5-step fix (gap: signed-in wizard collapses to 3 steps), since that changes which entries reach this branch.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Next button stays enabled when the Company User ID or Company Email is taken/invalid",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android UiState.stepBlocked (CreateCompanyScreen.kt:958-966) returns false while isCompletingRegistration, else step 1 \u2192 usernameStatus TAKEN/INVALID, step 2 \u2192 emailStatus TAKEN/INVALID; the default buttonEnabled branch is `!ui.isSubmitting && !ui.uploading && !ui.stepBlocked` (:393). Web disables step-1 Next with `!resumeMode && (usernameStatus === 'taken' || usernameStatus === 'invalid')` (CreateCompany.tsx:881) and step-2 Next with `!resumeMode && companyEmailStatus === 'taken'` (:1020).",
+   "iosCurrent": "Verified: `buttonEnabled` is `!isSubmitting` for every step except 5 (CreateCompanyView.swift:448-451). Taken/invalid is enforced only reactively inside advance() after the tap, which sets `error` (:537-546 for the ID, :552-561 for the email). The control looks actionable on a known-bad identifier and the feedback lands as an error line above the button rather than as a disabled state.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "Add to CreateCompanyView.swift a computed `private var stepBlocked: Bool` mirroring Android: `if isResumedRegistration (or the new isCompletingRegistration flag) { return false }; switch step { case 1: return userIdStatus == .taken || userIdStatus == .invalid; case 2: return companyEmailStatus == .taken || companyEmailStatus == .invalid; default: return false }`, then make :450 `return !isSubmitting && !stepBlocked`. Keep the existing advance() guards (:537-561) as the backstop \u2014 Android's stepBlocked deliberately excludes CHECKING, and iOS's \"Checking whether\u2026\" messages (:543, :558) are a small improvement worth keeping.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Step-4 agreement box lost its CheckCircle icon, \"Review your information\" heading and border",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android renders a full-width Row, 10dp corners, colors.hover background AND `border(1.dp, colors.border, RoundedCornerShape(10.dp))`, 16dp padding, 12dp horizontal spacing: a 20dp blue Icons.Filled.CheckCircle then a Column (4dp spacing) with \"Review your information\" at sans(14, SemiBold) ink over the sans(13) agreement with the two clickable spans (CreateCompanyScreen.kt:618-659). Web is structurally identical (CreateCompany.tsx:1184-1211).",
+   "iosCurrent": "Verified: step4 renders only the agreement AttributedString \u2014 `.padding(12)`, `.background(Color.lokipsHover)`, `.clipShape(RoundedRectangle(cornerRadius: 10))`, no stroke overlay, no icon, no heading (CreateCompanyView.swift:339-345; string built at :350-372). The step-4 \"Account Credentials\" heading at :320-324 is a different element that Android also has (CreateCompanyScreen.kt:573-576), so it does not cover this.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "CreateCompanyView.swift:339-345 \u2014 wrap the agreement in `HStack(alignment: .top, spacing: 12)` starting with `Image(systemName: \"checkmark.circle.fill\").font(.system(size: 20)).foregroundStyle(.lokipsBlue)`, then a `VStack(alignment: .leading, spacing: 4)` whose first child is `Text(\"Review your information\").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)` above the existing `Text(companyAgreement)`. Change `.padding(12)` to `.padding(16)` and add `.overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))`. Leave the AttributedString link handling alone \u2014 it is already at parity.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "A signed-in user gets a 3-step wizard; both references keep all 5 (credentials + emailed code)",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android: every in-app entry point uses the default `mode = CompanyWizardMode.SIGNUP` \u2014 MainScaffold.kt:477-485 (CreateCompanyRoute) and :490 (PremiumRoute \u2192 CreateCompanyRoute) pass no mode, and `totalSteps = if (isCompletingRegistration) PROFILE_STEPS else SIGNUP_STEPS` with SIGNUP_STEPS = 5 (CreateCompanyScreen.kt:942, :1442-1443). Only LokipsApp.kt's CompanyRegistrationGate passes COMPLETE_REGISTRATION. sendVerification branches on `sessionManager.isSignedIn` and calls `authRepository.requestEmailVerification(target)` instead of signUp (:1269-1272). Web: `totalSteps = resumeMode ? 3 : 5` (CreateCompany.tsx:106) and resumeMode is set ONLY for a company-type user whose /companies/mine is empty (:194-221); an authenticated user otherwise goes through `requestEmailVerification(adminEmail)` at step 4 (:407-409).",
+   "iosCurrent": "Verified: `needsCredentials = !authStore.isSignedIn` is frozen at onAppear (CreateCompanyView.swift:94, :184-193) and `totalSteps = needsCredentials ? 5 : 3` (:97). All signed-in entries hit it: Features/More/MoreRouteView.swift:30 and Features/Premium/PremiumView.swift:114 both call `CreateCompanyView { \u2026 }` with no resumeDraft, yet get 3 steps and create the company straight off step 3 via createCompanyForSignedIn() (:566-571, :773-778). Account Credentials and Email Verification are never shown for an owner adding a second company.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift",
+    "ios/LokipsiOS/Features/More/MoreRouteView.swift",
+    "ios/LokipsiOS/Features/Premium/PremiumView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "Key the collapse on the completing-registration flag, not on the session: in CreateCompanyView.swift:187 set `needsCredentials = !isCompletingRegistration` (using the explicit parameter proposed in the resumed-header gap, defaulted false and set true only by App/RootView.swift's companyGate). Then branch sendVerification() (:700-715) on `authStore.isSignedIn`: signed-in \u2192 request a plain address re-verification for `target` instead of `authStore.signUp(...)`, and submitStep5() (:732-767) must confirm that plain email-verification OTP for the signed-in branch rather than the signup OTP (mirrorProfileOnCreate stays false there, so the existing profile is untouched). CHECK WITH PRODUCT FIRST: both references collect a password on step 4 for an already-signed-in user and then never use it (Android :1269-1272, web :407-409) \u2014 that half looks like reference drift, so port the re-verification without necessarily porting the dead password fields.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Company-email \"already registered\" copy drops the \"Sign in instead\" guidance in the availability hint",
+   "kind": "copy-diff",
+   "severity": "low",
+   "referenceBehavior": "Android EmailStatusView TAKEN: \"\u2717 $email already has a Lokips account. Sign in instead, or use another address.\" (CreateCompanyScreen.kt:764-769). Web AvailabilityHint for label==='email': \"\u2717 {value} is already registered. Sign in instead, or use another address.\" (CreateCompany.tsx:68) and the step-2 toast \"{email} already belongs to a Lokips account. Sign in instead, or use another address.\" (:344). Android's step-2 block error is \"That company email already has a Lokips account. Please use another address.\" (:1212) \u2014 note it does NOT carry \"Sign in instead\".",
+   "iosCurrent": "Verified: the hint reads \"\u2717 {email} is already registered. Use another email.\" (takenCopy, CreateCompanyView.swift:284) and the step-2 error reads \"\u2717 That email is already registered on Lokips. Use another email.\" (:554). The user-ID line at :246 is at parity with Android :742-743.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "CreateCompanyView.swift:284 \u2014 takenCopy becomes \"already has a Lokips account. Sign in instead, or use another address.\" (the hint renders as \"\u2717 {email} \" + takenCopy, so drop the leading \"is\"). CreateCompanyView.swift:554 \u2014 use Android's exact step error \"That company email already has a Lokips account. Please use another address.\" Scoped down from the original claim: only the HINT gains \"Sign in instead\"; Android's step-level error deliberately omits it, so do not add it there.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Availability / helper lines sit 16pt below their field instead of being grouped 6pt under it",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "Android puts every hint INSIDE the field's LabeledField, a Column with 6dp spacing (CreateCompanyScreen.kt:793-800): the user-ID status + rule hint (:453-468), the company-email status (:492-500), \"Use your business email\u2026\" (:578-589), \"Minimum 8 characters\" (:591-600) and the password-match line (:602-616) are all children of their field, not siblings of it. Web uses `text-xs` with `mt-1`/`mt-1.5` for the same lines.",
+   "iosCurrent": "Verified: on iOS the hints are siblings of the field inside the step's `VStack(spacing: 16)`, so each sits 16pt below its input \u2014 step 1 availabilityView + rule hint (CreateCompanyView.swift:244-249), step 2 availabilityView (:282-285), and all three step-4 hints (:326-335). The `field(...)` helper (:458-468) closes its 6pt VStack around the TextField only.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/companies/CreateCompanyScreen.kt",
+    "src/pages/CreateCompany.tsx"
+   ],
+   "fixHint": "Add a `field(_:text:placeholder:keyboard:@ViewBuilder hint:)` overload in CreateCompanyView.swift alongside :458-468 that appends the hint inside the existing `VStack(alignment: .leading, spacing: 6)`, and use it at :236-249 (ID status + rule hint), :277-285 (email status) and :325-335 (business-email note, \"Minimum 8 characters\", password-match line). REJECT the 13pt\u219212pt half of the original claim: Android's own SignupScreen.kt:423-431 renders the identical availability line at sans(13) and CreateCompanyScreen.kt:734-770 at sans(12), so the reference is self-inconsistent, while iOS is consistent at 13 in both SignupView.swift:146-153 and CreateCompanyView.swift:262-268. Leave the font sizes alone.",
+   "domain": "Companies & company signup wizard"
+  },
+  {
+   "title": "Login's \"Sign up\" footer link does not open the Signup screen",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Verified. Web `src/pages/Auth.tsx:899-903` (step 1) and `:927-931` (step 2) both run `setShowLoginModal(false); setShowSignupModal(true)`. Android `AuthFlow.kt` LoginRoute wires `onSignUp = { navController.popBackStack(); navController.navigate(SignupRoute) }`, and `LoginScreen.kt` renders `SignupFooter(onSignUp = onSignUp)` on BOTH branches of the two-step form. Android `MainScaffold.kt:580-584` wires the same `onSignUp = { addAccountMode = \"signup\" }` in the add-account overlay.",
+   "iosCurrent": "Confirmed. `LoginView.signupFooter` (LoginView.swift:158-166) attaches only `.onTapGesture { dismiss() }` to the \"Sign up\" text. A repo-wide grep for `showSignup`/`SignupView` finds SignupView presented in exactly one place \u2014 `AuthLandingView.swift:122-124` \u2014 and `showSignup` exists only as `AuthLandingView`'s private `@State`. LoginView has no state, no sheet, and no callback parameter that could reach it. Since LoginView is only ever presented as a sheet from AuthLandingView (RootView.swift:34 \u2192 AuthLandingView.swift:119) or from AuthLandingView inside `NavDrawer.AddAccountCover`, dismissing lands the user back on the marketing landing with nothing opened.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/LoginView.swift",
+    "ios/LokipsiOS/Features/Auth/AuthLandingView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/LoginScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/AuthFlow.kt",
+    "src/pages/Auth.tsx"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/Auth/LoginView.swift` add `var onSignUp: (() -> Void)? = nil` and change `signupFooter`'s tap to `{ if let onSignUp { dismiss(); onSignUp() } else { showSignup = true } }` (with a local `@State private var showSignup` + `.sheet { NavigationStack { SignupView() } }` as the standalone fallback). Then in `AuthLandingView.swift:119-121` present it as `LoginView(onSignUp: { showSignup = true })` \u2014 the landing already owns `showSignup` and its SignupView sheet, so the dismiss-then-open sequencing works (defer the `showSignup = true` to the landing's own state, not inside the dismissing sheet). Note: the Android comment at AuthFlow.kt:65 (\"iOS dismisses Login then opens Signup from the landing\") describes behavior iOS never had \u2014 worth correcting once this is wired.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Login's Google/Apple \"coming soon\" alert has different copy and is missing the \"Create account\" action",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Verified. Web `Auth.tsx:1102-1147` renders ONE shared social-auth modal used by both the landing and the login modal: heading \"<Provider> Sign-In\", body \"<Provider> authentication will be available soon. For now, please create an account using email and password.\", a filled \"Create account\" that does `setShowSocialAuthMessage(false); setShowSignupModal(true)`, and an outlined \"Close\". Android reproduces it verbatim in `AuthLandingScreen.kt:63-86` (confirm \u2192 `onCreateAccount()`) and `LoginScreen.kt:219-241` (confirm \u2192 `onSignUp()`), both with a \"Close\" dismissButton.",
+   "iosCurrent": "Confirmed. `AuthLandingView.swift:133-138` matches the reference exactly (Create account + Close, \"...please create an account using email and password.\"). `LoginView.swift:58-62` diverges on both axes: the only action is `Button(\"OK\", role: .cancel) {}`, and the body reads \"...will be available soon. For now, sign in with your email and password.\" A grep for \"will be available soon\" across ios/ returns exactly these two sites \u2014 there is no shared helper, so the two copies drifted.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Auth/LoginView.swift",
+    "ios/LokipsiOS/Features/Auth/AuthLandingView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/LoginScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/auth/AuthLandingScreen.kt",
+    "src/pages/Auth.tsx"
+   ],
+   "fixHint": "Extract the alert into one shared modifier (e.g. `View.socialComingSoonAlert(provider:isPresented:onCreateAccount:)` in ios/LokipsiOS/Features/Auth/ or Theme/DesignSystem.swift) carrying the single reference string \"<Provider> authentication will be available soon. For now, please create an account using email and password.\" with `Button(\"Create account\") { onCreateAccount() }` + `Button(\"Close\", role: .cancel) {}`, and apply it at both LoginView.swift:58 and AuthLandingView.swift:133. LoginView's `onCreateAccount` should route through the same `onSignUp` hook added for the gap above; ship the two together.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "\"Add an existing account\" and \"Create a new account\" both open the landing instead of Login / Signup",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Verified. Web `LogoDropdownMenu.tsx:193` \u2192 `beginAddAccount(); navigate('/auth?action=login')` and `:202` \u2192 `beginAddAccount(); navigate('/auth?action=signup')`; `Auth.tsx:122-131` reads the `action` param and opens the login or signup modal directly. Android `NavDrawer.kt:192-201` invokes `onAddAccount`/`onCreateAccount`, wired in `MainScaffold.kt:205-206` to `addAccountMode = \"login\"` / `\"signup\"`; `MainScaffold.kt:574-587` renders `SignupScreen` or `LoginScreen(onSignUp = { addAccountMode = \"signup\" })` full-screen. Neither reference shows the marketing landing during add-account.",
+   "iosCurrent": "Confirmed. `NavDrawer.swift:152` and `:153` set the identical `showAddAccount = true` \u2014 the two labelled entry points are indistinguishable. `NavDrawer.swift:160-162` presents `AddAccountCover()`, whose body (`:239-247`) is the full `AuthLandingView()` (Company pill, logo, \"It Starts Here / Join Now.\", Google/Apple buttons, terms copy, legal footer, \u00a9 2026) with an `xmark.circle.fill` overlay. The user needs an extra tap to reach Login or Signup. Overlay collision is real: the \u2715 is `.overlay(alignment: .topTrailing)` with `.padding(16)`, while AuthLandingView's \"Company\" pill sits at top-right with `.padding(.horizontal, 16).padding(.top, 8)` (AuthLandingView.swift:18-30) \u2014 same corner, overlapping vertical bands.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/NavDrawer.swift",
+    "ios/LokipsiOS/Features/Auth/AuthLandingView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt",
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "src/components/LogoDropdownMenu.tsx",
+    "src/pages/Auth.tsx"
+   ],
+   "fixHint": "In `ios/LokipsiOS/Features/More/NavDrawer.swift` replace `@State private var showAddAccount = false` with `@State private var addAccountMode: AddAccountMode?` (`enum AddAccountMode: Identifiable { case login, signup }`), set `.login` at :152 and `.signup` at :153, and switch `fullScreenCover(isPresented:)` to `fullScreenCover(item: $addAccountMode)`. Have `AddAccountCover` take the mode and render `NavigationStack { LoginView(onSignUp: { mode = .signup }) }` or `NavigationStack { SignupView() }` \u2014 both screens already own a toolbar \u2715 (LoginView.swift:45-49, SignupView.swift:57-61), so drop the `.topTrailing` overlay entirely and the Company-pill collision goes with it. Keep the existing `.onChange(of: authStore.user?.id)` auto-dismiss. Minor: swap `person.badge.plus` at :153 for `person.2` / `person.3` to match web's `Users` and Android's `Icons.Outlined.Group`.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Company-registration gate's exit sends the user into the app instead of signing out",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Verified. Android `LokipsApp.kt:132-139`: for a COMPANY account in `CompanyGateState.NEEDS_COMPANY` the gate renders `CreateCompanyScreen(onBack = onSignOut, onCreated = { vm.onCompanyCreated() }, mode = CompanyWizardMode.COMPLETE_REGISTRATION, \u2026)`, with the in-code rationale \"Back out = sign out: the account IS registered, so there is nothing to discard and nowhere else to go until the company profile exists.\"",
+   "iosCurrent": "Confirmed as a real behavioral divergence, with one caveat. `RootView.swift:99-106` passes `onExit: { companySetup = .skipped(user.id) }`, and `companySetupBlocks` (:87-92) treats `.skipped` as non-blocking, so the account reaches `MainTabView` with no company profile for the rest of the launch (the gate only returns on the next cold start, since `resolveCompanySetup` at :127 short-circuits while the skip is live). `CreateCompanyView.back()` (:517-526) calls `onExit` from step 1, which is where the toolbar renders `xmark` \u2014 so the \u2715 is the escape. CAVEAT: iOS documents this at :101-103 as a deliberate escape hatch (\"rather than trapping the account behind an unfinishable form\"), so this is an intentional product divergence, not an oversight \u2014 confirm intent with the product owner before changing. The auditor's secondary point is FALSE and should be ignored (see rejected list).",
+   "iosFiles": [
+    "ios/LokipsiOS/App/RootView.swift",
+    "ios/LokipsiOS/Features/Companies/CreateCompanyView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/LokipsApp.kt",
+    "android/app/src/main/java/com/lokips/android/ui/app/CompanyGateViewModel.kt"
+   ],
+   "fixHint": "Only if product confirms Android's behavior is the intended one: in `ios/LokipsiOS/App/RootView.swift:104` change `onExit: { companySetup = .skipped(user.id) }` to `onExit: { Task { await authStore.signOut() } }` and delete the now-unreachable `case skipped(String)` from the `CompanySetup` enum (:19), its arm in `companySetupBlocks` (:90) and the short-circuit in `resolveCompanySetup` (:127). If product instead prefers the iOS escape hatch, the cheaper fix is on Android \u2014 the two clients just must not disagree.",
+   "domain": "Auth &amp; onboarding"
+  },
+  {
+   "title": "Web Network results use a drifted duplicate tool card (SearchToolCard) instead of the shared AIToolCard \u2014 saves+chart.bar instead of views+eye, no share, no overflow glyph, no favicon-logo fit",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android's submitted-search Web Network tab calls the SAME composable as the Web Network grid: SearchScreen.kt:534-541 `com.lokips.android.ui.feature.tools.AIToolCard(tool, onOpen = { onOpenTool(tool.id) }, onToggleLike = { onToggleToolLike(tool) }, onShare = {})`. That card (ToolsListScreen.kt:905-1003) has a trailing `Icon(Icons.Filled.MoreHoriz, \u2026, size 16.dp)` in the publisher header, a `HeroImage` (ToolsListScreen.kt:1005-1034) that switches to `ContentScale.Fit` + `padding(28.dp)` when `tool.image.contains(\"s2/favicons\")`, and a footer of comments \u00b7 likes \u00b7 `FooterStat(Icons.Outlined.Visibility, tool.views, \u2026)` \u00b7 `Icons.Outlined.Share`. The views-not-saves choice is explicitly commented as deliberate (\"The card used to show saves here, and views read zero everywhere because nothing recorded them\"). Web does the same: SearchResultsPage.tsx:7 imports `AIToolCard` from '@/components/Cards' and renders it at line 227.",
+   "iosCurrent": "`SearchResultsPane.resultToolsTab` (SearchResultsScreen.swift:145-165) renders a bespoke `SearchToolCard` (SearchResultsScreen.swift:365-464), used nowhere else in the app. Verified drift vs. the shared card: (a) header HStack ends at `Spacer(minLength: 0)` with no `Image(systemName: \"ellipsis\")` (lines 373-388); (b) footer is `footerStat(\"chart.bar\", tool.saves)` at line 415 \u2014 the exact icon+metric Android moved away from \u2014 and there is no ShareLink at all (lines 406-417); (c) `heroImage` (428-446) always uses `scaledToFill()` and has no `s2/favicons` branch, so curated tools' square favicon logos get cropped/blown up here while rendering correctly in the Web Network grid; (d) the comment tap target is a bare `footerStat` rather than a Button. The card's own doc comment at line 364 claims \"that card is private to its view\", which is factually stale: `struct AIToolCard` at ToolsListView.swift:893 has default (internal) access and is already shared \u2014 ToolsListView.swift:244, :359 and ToolDetailView.swift:296 (Related Tools) all call it. Signature `AIToolCard(tool:onOpen:onToggleLike:)` with defaulted closures, and `Tool.views` exists (Models/Tool.swift:32, decoded from `viewsCount`).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Search/SearchResultsScreen.swift",
+    "ios/LokipsiOS/Features/Tools/ToolsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/search/SearchScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolsListScreen.kt",
+    "src/pages/SearchResultsPage.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Search/SearchResultsScreen.swift, replace the `SearchToolCard(...)` call at lines 155-159 with `AIToolCard(tool: tool, onOpen: { path.append(MoreRoute.tool(tool.id)) }, onToggleLike: { Task { await toggleToolLike(tool) } })` \u2014 it is internal in the same module (ToolsListView.swift:893) and its argument labels already match. Then delete `struct SearchToolCard` (SearchResultsScreen.swift:361-464) entirely, including its stale \"private to its view\" comment. AIToolCard's built-in ShareLink is a superset of Android's `onShare = {}` no-op and is fine to keep. No other call site references SearchToolCard (grep confirms only SearchResultsScreen.swift:155 and :365).",
+   "domain": "Search &amp; hashtag results"
+  },
+  {
+   "title": "Pushed hashtag/search-results screen shows a read-only query pill \u2014 the query cannot be edited or re-run from there",
+   "kind": "missing-feature",
+   "severity": "medium",
+   "referenceBehavior": "Every Android hashtag tap routes to `SearchRoute(\"#${it.removePrefix(\"#\")}\")` (MainScaffold.kt:233, 249, 259, 330, 540, 604), which composes the FULL `SearchScreen` with `initialQuery` (MainScaffold.kt:323-333). SearchScreen.kt:131-138 seeds and submits that query, but `SearchContent` renders `SearchField(query, isSearching, onQueryChange, onSubmit, onClear, onVoice)` (SearchScreen.kt:218-225) BEFORE the `if (ui.searchSubmitted) { SearchResultsSection(...); return }` branch \u2014 so the live editable BasicTextField with its spinner, mic and clear icon stays on screen above the four result tabs. The user can retype and press search (ImeAction.Search \u2192 onSubmit) or clear/back to drop into the Trending|News|People browse tabs (BackHandler at SearchScreen.kt:208-212). Web matches: SearchResultsPage.tsx:370-383 puts an editable `<input value={searchQuery} onChange={\u2026}>` inside a `<form onSubmit={handleSearch}>` in the sticky header, which re-navigates to /search/results?q=\u2026 (lines 105-110).",
+   "iosCurrent": "`SearchResultsScreen` (SearchResultsScreen.swift:301-335) renders the query as a static `Text(query).font(LokipsFont.sans(16))` at line 311 inside a capsule (lines 307-322) \u2014 no TextField, no mic, no clear button, no way to reach the browse tabs; the only exit is the nav-bar back chevron. This screen is the destination for EVERY hashtag tap in the app: SearchView.swift:125, FeedTabView.swift:102, MainTabView.swift:169, NotificationsView.swift:55. Checked for an existing alternative: `HashtagFeedView` (Features/Feed/HashtagFeedView.swift) DOES have an editable field (`TextField(\"Search Lokips\", text: $query)` at line 119 with `.onSubmit` at 125), but it is dead code \u2014 `grep -rn \"HashtagFeedView(\" --include=\"*.swift\"` returns no call sites (it is only compiled in via project.pbxproj), exactly mirroring Android's now-unreachable `HashtagFeedScreen`/`HashtagRoute` (registered at MainScaffold.kt:253 but never navigated to). So no reachable iOS screen offers an editable query for hashtag results.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Search/SearchResultsScreen.swift",
+    "ios/LokipsiOS/Features/Search/SearchView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/search/SearchScreen.kt",
+    "src/pages/SearchResultsPage.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Search/SearchResultsScreen.swift, give `SearchResultsScreen` `@State private var draft: String` and `@State private var activeQuery: String` seeded from the `query` init parameter, and replace the static pill (lines 307-322) with the same pill layout used by `SearchView.searchField` (SearchView.swift:159-199): magnifyingglass icon, `TextField(\"Search for people, topics, or AI tools...\", text: $draft)` with `.submitLabel(.search)` and `.onSubmit { let q = draft.trimmingCharacters(in: .whitespaces); guard !q.isEmpty else { return }; activeQuery = q; if q.count >= 2 { RecentSearches.add(q) } }`, plus the trailing mic (`showVoiceSearch = true` + the `VoiceSearchOverlay` fullScreenCover) / `xmark.circle.fill` clear button. Pass `SearchResultsPane(query: activeQuery, path: $path)` \u2014 the pane already refetches via `.task(id: query)` at line 67, so re-running needs no other change. Consider extracting the pill from SearchView.swift:159-199 into a shared `LokipsSearchField` view so the two stay in sync. Deleting the unreachable HashtagFeedView.swift in the same pass would remove the confusing near-duplicate.",
+   "domain": "Search &amp; hashtag results"
+  },
+  {
+   "title": "\"Remove\" X on a recent search is nested inside the row's own Button label, so it is not independently tappable",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "In Android's People browse tab each recent row is a `Row` whose own `.clickable { onTapRecent(term) }` fills the query, and the trailing close icon carries its OWN clickable modifier so tapping the X deletes just that term and leaves the query untouched \u2014 SearchScreen.kt:887-903: `Row(Modifier.fillMaxWidth().clickable { onTapRecent(term) }.padding(...)) { Icon(Icons.Filled.History, \u2026); Text(term, \u2026, Modifier.weight(1f)); Icon(Icons.Filled.Close, \"Remove\", \u2026, modifier = Modifier.size(16.dp).clickable(remember { MutableInteractionSource() }, null) { onRemoveRecent(term) }) }`. The X is a sibling with its own hit target, not a descendant of a parent control.",
+   "iosCurrent": "SearchView.swift:371-386 wraps the ENTIRE row in `Button { query = term } label: { HStack { \u2026 Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: { Image(systemName: \"xmark\") } \u2026 }.padding(...).contentShape(Rectangle()) }`. The remove Button is a descendant of the outer Button's label, and `.contentShape(Rectangle())` on the enclosing HStack (line 383) extends the outer button's hit region across the X. SwiftUI does not give controls nested inside another Button's label their own reliable hit target \u2014 the outer row button consumes the tap \u2014 so tapping X re-types the term into the field instead of deleting it (at best both fire, which still diverges from Android where only the delete happens). Every other row in this domain uses the correct sibling layout \u2014 `userRow` in SearchView.swift:503-536 and SearchResultsScreen.swift:227-260 both put the row Button and the `FollowPillButton` as siblings inside one HStack \u2014 so this row is the sole outlier. `RecentSearches.remove` itself exists and is correct (SearchView.swift:662-664).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Search/SearchView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/search/SearchScreen.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Search/SearchView.swift, restructure the `recentsList` ForEach body (lines 371-386) to match `userRow`'s sibling pattern: an outer `HStack(spacing: 12)` containing (1) `Button { query = term } label: { HStack(spacing: 12) { Image(systemName: \"clock.arrow.circlepath\").foregroundStyle(.lokipsMuted); Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk); Spacer(minLength: 0) }.contentShape(Rectangle()) }.buttonStyle(.plain)` and (2) a SIBLING `Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: { Image(systemName: \"xmark\").font(.system(size: 12)).foregroundStyle(.lokipsMuted).padding(6).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(\"Remove\")`, with `.padding(.horizontal, 16).padding(.vertical, 11)` moved onto the outer HStack. Do not leave any Button inside another Button's label.",
+   "domain": "Search &amp; hashtag results"
+  },
+  {
+   "title": "Voice search auto-runs the full search; both reference clients only fill the field",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android's voice result callback writes the spoken text into the query and stops there \u2014 SearchScreen.kt:140-148: `if (result.resultCode == Activity.RESULT_OK) { val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }; if (spoken != null) viewModel.onQueryChange(spoken) }` \u2014 there is no `viewModel.submitSearch()` call. Web is identical: SearchPage.tsx:199-203 `useEffect(() => { if (transcript) { setSearchQuery(transcript); } }, [transcript])`, with submission left to the form's own onSubmit (SearchPage.tsx:205-210). With the field populated and unsubmitted, both references show the live autocomplete dropdown for the transcript, so the user can correct a misheard phrase before running the search.",
+   "iosCurrent": "SearchView.swift:133-144: the `VoiceSearchOverlay` `onSubmit` closure does `query = t` and then immediately calls `submitSearch()` (line 140), which writes the term to RecentSearches and flips `searchSubmitted = true` (SearchView.swift:603-612), rendering `SearchResultsPane` straight away and skipping the autocomplete step entirely. Compounding it, the overlay submits on its own when the recognizer finalizes without any user confirmation \u2014 VoiceSearchOverlay.swift:87-91 `.onChange(of: controller.state) { _, newState in if newState == .stopped { onSubmit(controller.transcript) } }`, and the capture controller sets `.stopped` on `result.isFinal` (VoiceSearchOverlay.swift:206-209). So a mis-transcription runs a full network search and pollutes recents unprompted. VoiceSearchOverlay has exactly one call site (SearchView.swift:134), so there is no other iOS path where the reference behaviour already exists.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Search/SearchView.swift",
+    "ios/LokipsiOS/Features/Search/VoiceSearchOverlay.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/search/SearchScreen.kt",
+    "src/pages/SearchPage.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/Search/SearchView.swift, delete the `submitSearch()` call at line 140 so the closure ends after `query = t`. Setting `query` already triggers `.onChange(of: query)` \u2192 `scheduleSearch()` (line 198), so the debounced autocomplete dropdown appears for the transcript and the user can edit it or tap \"Search for \u2026\" to run it \u2014 matching Android SearchScreen.kt:147 and web SearchPage.tsx:201. Leave VoiceSearchOverlay.swift alone: once submitSearch is gone, its auto-finalize simply fills the field, which is what Android's system RecognizerIntent dialog does when it returns.",
+   "domain": "Search &amp; hashtag results"
+  },
+  {
+   "title": "Voice search on Web Network is a \"coming soon\" toast; Android and web both run real speech recognition",
+   "kind": "missing-feature",
+   "severity": "high",
+   "referenceBehavior": "Android ToolsListScreen.kt:133/149/153-158 holds `var showVoice` and presents a real `VoiceSearchOverlay` (line 815) backed by `SpeechRecognizer` \u2014 RECORD_AUDIO permission launcher (:821/:829), partial results streamed into a live transcript (:844), final result at :848 routed to `viewModel.setQueryAndSubmit(transcript)` (:1177-1180) which sets query + clears suggestions + calls submitSearch(). Web does the same: Marketplace.tsx:146 destructures `useVoiceSearch()` (src/hooks/useVoiceSearch.ts \u2014 real webkitSpeechRecognition, continuous=false, interimResults=true), mic button at :639-645, and a full listening overlay at :1121-1164 with the \"Listening...\" title and a Cancel button.",
+   "iosCurrent": "ToolsListView.swift:111-113 is `Button { comingSoon(\"Voice search\") } label: { Image(systemName: \"mic\") }`, and comingSoon (:504-506) only fires `ToastCenter.shared.show(\"Voice search is coming soon\")`. Verified by grep: `VoiceSearchOverlay` appears in exactly two places in the whole ios/ tree \u2014 its own definition (Features/Search/VoiceSearchOverlay.swift:10) and SearchView.swift:134. It is never referenced from Features/Tools/. There is also no `showVoice`/`fullScreenCover`/`setQueryAndSubmit` anywhere in Features/Tools/. iOS already owns the entire hard part: VoiceSearchOverlay.swift is a complete Speech + AVFoundation implementation (SpeechCaptureController with SFSpeechRecognizer + AVAudioEngine, permission handling \u2192 .denied state + alert, live partial transcript, pulsing mic, `.stopped` \u2192 onSubmit).",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolsListView.swift",
+    "ios/LokipsiOS/Features/Search/VoiceSearchOverlay.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolsListScreen.kt",
+    "src/pages/Marketplace.tsx",
+    "src/hooks/useVoiceSearch.ts"
+   ],
+   "fixHint": "In ToolsListView.swift add `@State private var showVoiceSearch = false`; change the mic button at :111 to `Button { showVoiceSearch = true }`; attach to `mainContent` (:65-76) the same modifier SearchView.swift:133-144 already uses:\n\n```swift\n.fullScreenCover(isPresented: $showVoiceSearch) {\n    VoiceSearchOverlay(\n        onSubmit: { spoken in\n            showVoiceSearch = false\n            let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)\n            guard !t.isEmpty else { return }\n            setQueryAndSubmit(t)\n        },\n        onCancel: { showVoiceSearch = false }\n    )\n}\n```\n\nAdd the `setQueryAndSubmit(_:)` twin of Android ToolsListScreen.kt:1177-1180 next to selectSuggestion (:403). IMPORTANT: it must not be a bare `query = t; submitSearch()` \u2014 ToolsListView's TextField carries `.onChange(of: query)` (:96), so it hits exactly the re-entrancy bug in the next finding. Fix that finding first and reuse its suppression flag here. NSSpeechRecognitionUsageDescription / NSMicrophoneUsageDescription are already required by SearchView, so no Info.plist change is needed. Note the existing iOS overlay is styled to iOS conventions (top-right X, 84pt blue mic, hint \"Listening\u2026 tap the mic when you're done\") rather than Android's red 96dp mic + full-width Cancel pill \u2014 reuse it as-is; matching Android's overlay chrome pixel-for-pixel is a separate, lower-value item.",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Tapping an autocomplete suggestion cancels the search it just submitted and re-opens the dropdown",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "Android ToolsListScreen.kt:1158-1161 `fun selectSuggestion(s: String) { _ui.update { it.copy(query = s, suggestions = emptyList()) }; submitSearch() }`. submitSearch sets `searchSubmitted = true, suggestions = emptyList(), insight* = null` then load(). Because `onQueryChange` is only wired to BasicTextField's onValueChange, a programmatic `query` assignment never re-enters it \u2014 the submitted state survives. Web Marketplace.tsx:342-347 behaves the same. Result on both: dropdown closed, submitted-search surface (result count, AI insight, grouped results).",
+   "iosCurrent": "ToolsListView.swift:403-407 `selectSuggestion` does `query = s; suggestions = []; submitSearch()`. submitSearch (:392-401) sets `searchSubmitted = true` and load()s. But SwiftUI's `.onChange(of:)` observes the value regardless of source, so the programmatic `query = s` fires :96 `.onChange(of: query) { old, new in onQueryChange(old: old, new: new) }` on the next view update, after selectSuggestion returns. Inside onQueryChange (:370-390) two things then undo the submit: (a) `suggestions = Self.autocomplete(capped, in: allSuggestions)` \u2014 autocomplete (:592-598) filters `all` by `hasPrefix(lower)`, and the tapped string came from allSuggestions, so it matches itself and the array is non-empty, re-showing the dropdown (guard at :150 is `!suggestions.isEmpty && !query.isEmpty`); (b) the tail `} else if old != capped { searchSubmitted = false }` fires, because old is the partial typed text and capped is the full suggestion. `content` (:203-224) computes `let searching = !query.trimmed.isEmpty && searchSubmitted`, which is now false, so the results render as the plain browse grid under \"All Tools (N tools)\" with no `N results for \"\u2026\"` line and no AI Insight / Guidance / Recommended block. Grep confirms no suppression flag exists anywhere in Features/Tools/ (`suppress|programmatic|isProgrammatic` returns only an unrelated doc comment at :10). Note SearchView.swift's field has NO `.onChange(of: query)`, which is why the same `query = t; submitSearch()` pattern is safe there and unsafe here.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolsListView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolsListScreen.kt",
+    "src/pages/Marketplace.tsx"
+   ],
+   "fixHint": "In ToolsListView.swift add `@State private var suppressQueryChange = false`, and make onQueryChange (:370) bail out first:\n\n```swift\nprivate func onQueryChange(old: String, new: String) {\n    if suppressQueryChange { suppressQueryChange = false; return }\n    ...\n}\n```\n\nThen set the flag on every programmatic assignment:\n\n```swift\nprivate func selectSuggestion(_ s: String) {\n    suppressQueryChange = true\n    query = s\n    suggestions = []\n    submitSearch()\n}\n```\n\nand reuse the same helper for the voice-search `setQueryAndSubmit(_:)` from the previous finding. Also dismiss the keyboard there (`searchFocused = false`) so the dropdown cannot be re-triggered by refocus. Verify by tapping a suggestion: the dropdown must stay closed and searchContent (not browseGrid) must render.",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Standalone Web Network screen is titled \"Services\" instead of \"Web Network\"",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android ToolsListScreen.kt:609-627 ToolsTopBar renders the centered title `Text(\"Web Network\", style = LokipsType.sans(17, FontWeight.SemiBold))` with a drawer avatar leading and a blue publish \"+\" trailing. Web Marketplace.tsx:390 `document.title = 'Web Network | Lokips'`, :405 `<SEO title=\"Web Network\" \u2026>`, :444 the active pill tab reads \"Web Network\", :482 \"Back to Web Network\". The word \"Services\" does not appear as a screen title anywhere in the reference tools domain.",
+   "iosCurrent": "ToolsListView.swift:53 `.navigationTitle(\"Services\")` on the non-embedded branch. Confirmed the same file already uses the correct name in its own placeholder (:87 \"Search Web Network...\") and doc comment (:10 \"the home's \\\"Web Network\\\" tab\"), so the title is the odd one out. Users reach this exact screen from three places: ToolDetailView.swift:299 (\"Explore More Tools\"), ManageProjectsView.swift:199 (\"Explore Projects\" in the My Collabs empty state), and MainTabView.swift:189 \u2014 all `path.append(MoreRoute.tools)`. It also collides with a genuinely different feature: MoreRouteView.swift:52 maps `case .services: ServicesView()` (ios/LokipsiOS/Features/Services/ServicesView.swift), so two unrelated destinations present under the same name.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolsListView.swift",
+    "ios/LokipsiOS/Features/More/MoreRouteView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolsListScreen.kt",
+    "src/pages/Marketplace.tsx"
+   ],
+   "fixHint": "One-line change: ToolsListView.swift:53 \u2192 `.navigationTitle(\"Web Network\")`. Leave `.navigationBarTitleDisplayMode(.inline)` and the trailing publish \"+\" toolbar item (:56-60) alone \u2014 they already match Android's ToolsTopBar. Nothing else needs touching; MoreRouteView.swift:23 (`case .tools`) and :52 (`case .services`) stay as they are, the collision disappears once the marketplace stops calling itself Services. Optionally update the stale \"Tools / Services marketplace\" phrasing in the file header comment (:3).",
+   "domain": "Web Network / tools marketplace"
+  },
+  {
+   "title": "Creating a company from the Premium company-plan preview doesn't open the new company profile",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "Verified MainScaffold.kt:477-485: `composable<CreateCompanyRoute> { CreateCompanyScreen(onBack = \u2026, onCreated = { company -> nav.popBackStack(); nav.navigate(CompanyProfileRoute(company.id)) }) }`. MainScaffold.kt:491 reaches it from Premium via `PremiumScreen(onBack = \u2026, onCreateCompany = { nav.navigate(CreateCompanyRoute) })`, so the user lands on the company they just created.",
+   "iosCurrent": "PremiumView.swift:112-116 presents the wizard as `.sheet(isPresented: $showCreateCompany) { NavigationStack { CreateCompanyView { _ in showCreateCompany = false } } }` \u2014 the created Company is discarded with `_` and the sheet just closes, dropping the user back on Premium with no confirmation of where the company went. Confirmed PremiumView is constructed without a path: the only call site in the whole iOS tree is MoreRouteView.swift:41 `case .premium: PremiumView()`, so it structurally cannot push. iOS already implements the correct destination for the same wizard at MoreRouteView.swift:29-33: `case .createCompany: CreateCompanyView { created in path.removeLast(); path.append(MoreRoute.company(created.id)) }` \u2014 so the Premium entry point is the one path that drops the result.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Premium/PremiumView.swift",
+    "ios/LokipsiOS/Features/More/MoreRouteView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/premium/PremiumScreen.kt"
+   ],
+   "fixHint": "Add `@Binding var path: NavigationPath` to PremiumView and change MoreRouteView.swift:41 to `case .premium: PremiumView(path: $path)`. Then change the sheet closure at PremiumView.swift:114 to capture the result: `CreateCompanyView { created in showCreateCompany = false; path.append(MoreRoute.company(created.id)) }`. Note SubscriberGate.swift:37 already appends MoreRoute.premium onto the same path, so MoreRoute.company is reachable from every stack that hosts Premium. If the append races the sheet dismissal, defer it one runloop turn (Task { @MainActor in \u2026 }) rather than reordering.",
+   "domain": "Premium, revenue, analytics, ads, payouts"
+  },
+  {
+   "title": "Subscription-activated dialog is missing the tier crown badge and tinted Continue button",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Verified PremiumScreen.kt:525-550 `SubscriptionSuccessDialog`: a Material AlertDialog with `icon = { SubscriptionBadge(tier = tier, size = 48.dp) }`, title \"${tier.label()} Activated!\" at 20sp Bold centred, body text at 14sp muted centred, and a confirmButton TextButton reading \"Continue\" at 15sp Bold coloured `if (isPortfolio) Gold else Red`. Web src/pages/Premium.tsx:24-64 `SubscriptionSuccessPopup` matches: `<SubscriptionBadge tier={tier} size={64} />`, 22px/800 title, and a full-width pill Continue button with background `isPortfolio ? '#F5A623' : '#E53935'`.",
+   "iosCurrent": "PremiumView.swift:117-130 uses a stock `.alert(\"\\(tierLabel(successTier ?? .free)) Activated!\", isPresented: \u2026) { Button(\"Continue\") { dismissSuccess() } } message: { \u2026 }` \u2014 title string and message string only. No crown badge, and the Continue button is the system default, so the celebratory end of the upgrade flow looks identical for Portfolio and Bureaucrat. Not a platform limitation, confirmed on both counts: `SubscriptionBadge(tier:size:)` already exists at ios/LokipsiOS/Components/SubscriptionBadge.swift:5-25 and already renders the gold (0xF5A623) and red (0xE53935) crowns; and this same codebase already builds the required shape \u2014 CampaignWizardView.swift:917-951 `successDialog` is a centred custom overlay with a ring + glyph, 20pt bold title, muted body and a pill action over a 0.4 black scrim.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Premium/PremiumView.swift",
+    "ios/LokipsiOS/Components/SubscriptionBadge.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/premium/PremiumScreen.kt",
+    "src/pages/Premium.tsx"
+   ],
+   "fixHint": "Replace the `.alert` at PremiumView.swift:117-130 with a custom overlay presented via `.overlay { if let t = successTier { successDialog(t) } }`, modelled on CampaignWizardView.swift:917-951: black 0.4 scrim, card on Color.lokipsBackground with 20pt corner radius, `SubscriptionBadge(tier: t, size: 48)` on top, \"\\(tierLabel(t)) Activated!\" in LokipsFont.sans(20, .bold) ink, the existing crown body copy in LokipsFont.sans(14) muted, and a full-width capsule \"Continue\" button in LokipsFont.sans(15, .bold) white on the file's existing `gold` (0xF5A623) for .portfolio and `red` (0xE53935) for .bureaucrat, calling dismissSuccess(). Keep dismissSuccess()'s authStore.refreshMe(silently:) call so the crown still lands in the session.",
+   "domain": "Premium, revenue, analytics, ads, payouts"
+  },
+  {
+   "title": "Company accounts see Individual pricing for one frame when opening Premium",
+   "kind": "behavior-diff",
+   "severity": "low",
+   "referenceBehavior": "Android seeds the state at first composition, verified twice over: PremiumScreen.kt:163 `var subscriptionType by remember { mutableStateOf(if (isCompany) \"group\" else \"individual\") }`, and the flag feeding it is already correct before any load \u2014 PremiumScreen.kt:903 `private val _ui = MutableStateFlow(UiState(isCompany = sessionManager.user?.type == UserType.COMPANY))` (re-confirmed on refresh at :908). A company account therefore sees Company tiers, \"per user/month\" pricing (PremiumScreen.kt:388), no yearly \"Save \u20b9500\" hint (:242, individual-only) and the Company comparison header from the very first frame.",
+   "iosCurrent": "PremiumView.swift:36 `@State private var subscriptionType = \"individual\"   // \"individual\" | \"group\"` is only flipped inside `.task { if isCompany { subscriptionType = \"group\" }; await load() }` at PremiumView.swift:107-110, which runs after the first body evaluation. Since `isCompany` derives from `authStore.user?.type` (PremiumView.swift:41) and is available synchronously at body time, the flash is avoidable and purely an initialisation-order artefact. A company account momentarily renders the Individual tier cards, the individual price/\"per month\" label, the \"Save \u20b9500\" yearly hint and the Individual comparison header before swapping. (The Individual/Company toggle itself is fine \u2014 PremiumView.swift:54 gates it on the derived `isCompany`, which is correct from frame one; only the value-derived content flashes.)",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Premium/PremiumView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/premium/PremiumScreen.kt"
+   ],
+   "fixHint": "In PremiumView.swift, make the state an optional override and derive the effective value, since @Environment(\\.authStore) cannot be read from init: rename line 36 to `@State private var subscriptionTypeOverride: String?` and add `private var subscriptionType: String { subscriptionTypeOverride ?? (isCompany ? \"group\" : \"individual\") }`. Point the toggle's write at PremiumView.swift:55 (iconSegmentedToggle's selection binding) to subscriptionTypeOverride, and delete the `if isCompany { subscriptionType = \"group\" }` line from the `.task` at :108. Downstream readers (`accountKind` :45, `previewingCompany` :46, `specs`, the price/\"per user/month\" label, the savings hint and the comparison table) then all get the right value on frame one with no other edits.",
+   "domain": "Premium, revenue, analytics, ads, payouts"
+  },
+  {
+   "title": "ToastHost is mounted inside MainTabView instead of at the root \u2014 toasts fired outside the signed-in tab shell never render",
+   "kind": "behavior-diff",
+   "severity": "high",
+   "referenceBehavior": "LokipsApp.kt:53-75 puts the host in the OUTERMOST Box, above the whole phase switch: `CompositionLocalProvider(LocalToastController provides rootViewModel.toastController) { Box(Modifier.fillMaxSize()...) { when { Bootstrapping -> SplashScreen(); holdAuthFlow -> AuthFlow(...); PendingEmailVerification -> EmailVerificationScreen(...); SignedIn -> SignedInRoot(...) }; ToastHost(rootViewModel.toastController, Modifier.align(Alignment.TopCenter)) } }`. Every phase \u2014 splash, auth, verify, onboarding, the CompanyRegistrationGate wizard \u2014 can show a toast.",
+   "iosCurrent": "`grep -rn ToastHost ios/LokipsiOS/` returns exactly three hits: the declaration (ToastView.swift:38), its own doc comment (ToastView.swift:8), and ONE mount at MainTabView.swift:52 `.overlay(alignment: .top) { ToastHost() }`. MainTabView is only reached after emailVerified + company-satisfied + isOnboarded (RootView.swift:66-84), so anything RootView renders directly is toast-less. Concrete casualty: RootView.swift:98-107 renders `CreateCompanyView` for the company gate, and CreateCompanyView.swift:714 / :719 / :800 fire `ToastCenter.shared.show(\"Verification code sent to \\(target)\")`, `\"Code resent to \\(adminEmail)\"`, `\"Company created\"` \u2014 all silently dropped. ToastView.swift:8's own doc comment prescribes the fix ('In RootView: .overlay(alignment: .top) { ToastHost() }') and the code does not follow it.",
+   "iosFiles": [
+    "ios/LokipsiOS/App/MainTabView.swift",
+    "ios/LokipsiOS/App/RootView.swift",
+    "ios/LokipsiOS/Components/ToastView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/LokipsApp.kt",
+    "android/app/src/main/java/com/lokips/android/ui/components/Toast.kt"
+   ],
+   "fixHint": "Delete `.overlay(alignment: .top) { ToastHost() }` from MainTabView.swift:52 and attach it to RootView's outer ZStack instead (RootView.swift:27-47, after the `.animation(...)` modifier). That covers splash / auth landing / email verification / onboarding / the company-registration wizard. Caveat on the auditor's secondary point: moving the overlay does NOT make toasts paint over `.sheet` / `.fullScreenCover` presentations (a SwiftUI overlay never covers a presentation layer) \u2014 NavDrawer.swift:160-162's AddAccountCover still needs its own `.overlay(alignment: .top) { ToastHost() }` inside the cover, or a UIWindow-level host. Do both if you want full coverage.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer 'Add an existing account' and 'Create a new account' open the same landing screen instead of login / signup",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "The two rows reach different destinations. Android MainScaffold.kt:205-206 `onAddAccount = { addAccountMode = \"login\" }`, `onCreateAccount = { addAccountMode = \"signup\" }`; MainScaffold.kt:574-585 branches `if (addAccountMode == \"signup\") SignupScreen(onClose = ...) else LoginScreen(onClose = ..., onForgotPassword = ..., onSignUp = { addAccountMode = \"signup\" })`. Web LogoDropdownMenu.tsx:193 `navigate('/auth?action=login')` and :202 `navigate('/auth?action=signup')`.",
+   "iosCurrent": "NavDrawer.swift:152-153 \u2014 `accountButton(icon: \"plus\", \"Add an existing account\") { showAddAccount = true }` and `accountButton(icon: \"person.badge.plus\", \"Create a new account\") { showAddAccount = true }` \u2014 identical closures. NavDrawer.swift:160-162 presents `AddAccountCover()`, whose body (NavDrawer.swift:234-252) is a bare `AuthLandingView()`. AuthLandingView.swift takes no mode parameter (verified: it owns private `@State showLogin` / `showSignup` at :8-9 with no init argument), so both rows land on the 'It Starts Here / Join Now.' marketing screen and need a second tap, and 'Create a new account' does not preselect signup.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/NavDrawer.swift",
+    "ios/LokipsiOS/Features/Auth/AuthLandingView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt",
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "src/components/LogoDropdownMenu.tsx"
+   ],
+   "fixHint": "Add `var initialMode: AuthMode? = nil` (enum { case login, signup }) to AuthLandingView and, in `.onAppear`, set `showLogin = (initialMode == .login)` / `showSignup = (initialMode == .signup)`. Thread it through: change NavDrawer's `@State showAddAccount: Bool` to `@State addAccountMode: AuthMode?`, use `.fullScreenCover(item: $addAccountMode) { AddAccountCover(mode: $0) }`, and set `.login` from the 'Add an existing account' row and `.signup` from 'Create a new account'. Keep AuthLandingView's existing Login\u2194Signup cross-links so the user can still switch.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Web Network screen is titled 'Services' on iOS, colliding with the actual Services screen",
+   "kind": "copy-diff",
+   "severity": "medium",
+   "referenceBehavior": "Android's tools screen top bar reads 'Web Network' \u2014 ToolsListScreen.kt:617 `\"Web Network\"` (and :675 placeholder 'Search Web Network...') \u2014 matching the drawer row NavDrawer.kt:124 `DrawerRow(Icons.Outlined.Public, \"Web Network\") { onNavigate(ToolsRoute) }` and web navigationConfig.ts:32 `{ icon: Globe, label: 'Web Network', path: ROUTE_PATHS.AI_NETWORK }`. The bookable-services screen is the only thing called 'Services': ServicesListScreen.kt:145 `title = { Text(\"Services\", ...) }`, navigationConfig.ts:39 `{ icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES }`.",
+   "iosCurrent": "ToolsListView.swift:53 `.navigationTitle(\"Services\")` AND ServicesView.swift:35 `.navigationTitle(\"Services\")` \u2014 two distinct destinations, same title. NavDrawer.swift:37 labels the tools row 'Web Network' and :44 labels the services row 'Services', so tapping 'Web Network' lands on a screen titled 'Services'.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/Tools/ToolsListView.swift",
+    "ios/LokipsiOS/Features/Services/ServicesView.swift",
+    "ios/LokipsiOS/Features/More/NavDrawer.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/tools/ToolsListScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/services/ServicesListScreen.kt",
+    "src/lib/navigationConfig.ts"
+   ],
+   "fixHint": "Change ios/LokipsiOS/Features/Tools/ToolsListView.swift:53 to `.navigationTitle(\"Web Network\")`. Leave ServicesView.swift:35 as 'Services'. While there, check ToolsListView's search-field placeholder against Android's 'Search Web Network...' (ToolsListScreen.kt:675).",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Toast chrome uses SF Pro on ultraThinMaterial with a drop shadow instead of Inter on the surface token",
+   "kind": "ui-design-diff",
+   "severity": "medium",
+   "referenceBehavior": "Toast.kt:96-110: `Row(Modifier.clip(LokipsShapes.pill).background(colors.surface).border(0.5.dp, colors.border, LokipsShapes.pill).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp))` with an optional 18dp leading `Icon(tint = shown.icon.tint ?: colors.ink)` and `Text(shown.message, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)`. Flat \u2014 no blur, no shadow.",
+   "iosCurrent": "ToastView.swift:50-57 \u2014 `.font(.subheadline.weight(.semibold)).foregroundStyle(.primary)`, `.background(.ultraThinMaterial, in: Capsule())`, `.overlay(Capsule().stroke(Color(.separator).opacity(0.4), lineWidth: 0.5))`, `.shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)`. None of the Lokips tokens are used: SF Pro instead of Inter, frosted material instead of `colors.surface`, UIColor.separator at 40% instead of `colors.border`, plus a shadow the reference does not have. Padding (16/12), spacing (10) and duration (2s, ToastView.swift:24 vs Toast.kt:85 `delay(2000)`) already match.",
+   "iosFiles": [
+    "ios/LokipsiOS/Components/ToastView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/components/Toast.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Components/ToastView.swift:50-57: `.font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)`; `.background(Color.lokipsSurface, in: Capsule())`; `.overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 0.5))`; delete the `.shadow(...)`. Also size the leading icon to 18pt and default its tint to `.lokipsInk` (Toast.kt uses `shown.tint ?: colors.ink`; ToastCenter.Toast currently defaults `tint` to `.primary` at ToastView.swift:21 \u2014 change that default to `.lokipsInk` too).",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Company-registration gate lets the user skip into the app; Android treats backing out as sign-out",
+   "kind": "behavior-diff",
+   "severity": "medium",
+   "referenceBehavior": "LokipsApp.kt:131-140, with the comment 'Back out = sign out: the account IS registered, so there is nothing to discard and nowhere else to go until the company profile exists.': `CompanyGateState.NEEDS_COMPANY -> CreateCompanyScreen(onBack = onSignOut, onCreated = { vm.onCompanyCreated() }, mode = CompanyWizardMode.COMPLETE_REGISTRATION, vm = hiltViewModel(key = \"company-wizard-${user.id}\"))`. A company account with no company can never reach the main app.",
+   "iosCurrent": "RootView.swift:12-20 declares `case skipped(String)`; :87-92 `case .satisfied, .skipped: return false`; :104 `onExit: { companySetup = .skipped(user.id) }`; :127 `if case .skipped(let skippedFor) = companySetup, skippedFor == user.id { return }`. Tapping the wizard's \u2715 drops the user into the full app with no company for the rest of the launch (the gate only returns on the next cold start), leaving a half-registered company account that cannot post jobs and is not findable \u2014 the exact state the gate exists to prevent. The iOS code documents the divergence as a deliberate 'Escape hatch' at :101-103, so this is a conscious product decision to confirm with the client rather than an oversight, but it is a genuine behaviour difference. Also noted: iOS passes `resumeDraft:` where Android passes an explicit `mode = CompanyWizardMode.COMPLETE_REGISTRATION`.",
+   "iosFiles": [
+    "ios/LokipsiOS/App/RootView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/LokipsApp.kt"
+   ],
+   "fixHint": "For strict parity in ios/LokipsiOS/App/RootView.swift: delete the `case skipped(String)` from the CompanySetup enum (and its handling at :87-92 and :127) and change the gate's `onExit:` at :104 to `{ Task { await authStore.signOut() } }`. Confirm with the client first \u2014 the iOS comment at :101-103 argues the opposite (a network-flaky or unfinishable wizard would otherwise trap the account), and RootView already has a separate safety net at :132-134 where a failed `/companies/mine` lookup falls through to `.satisfied`, so the trap risk the escape hatch guards against is already covered.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Profile tab carries an extra overflow nav menu neither Android nor web has, duplicating the drawer with mismatched labels",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "ProfileScreen.kt:213-222 \u2014 the TopAppBar has only `title` + `navigationIcon` (back arrow when pushed, DrawerAvatar when drawer-reached); no app-navigation overflow. The only profile overflow is the in-content action-row menu at ProfileScreen.kt:612-639 with exactly two items: 'Share Profile' and 'Block @handle' / 'Unblock @handle'. All app navigation lives in the single left drawer (NavDrawer.kt:121-133). Web is the same \u2014 nav lives in LogoDropdownMenu only.",
+   "iosCurrent": "MainTabView.swift:179-236 `profileToolbar` adds a `.topBarTrailing` ellipsis Menu with four sections and a destructive sign-out: Explore (Clubs, Work, Services), You (Manage projects, My companies, Ads Office, Revenue & Analytics, Payouts, Premium), Library (Saved), App (Settings, Help & Support), Divider, 'Sign out'. Verified purely additive: ProfileView.swift:454-465 already carries the matching Share Profile / Block\u2194Unblock content menu. Labels diverge from the drawer for the same destinations \u2014 MainTabView.swift:190 'Services' \u2192 MoreRoute.tools vs NavDrawer.swift:37 'Web Network'; :214 'Premium' vs NavDrawer.swift:43 'Executive Room'; :224 'Settings' vs NavDrawer.swift:74 'Settings & Privacy'; :232 'Sign out' vs NavDrawer.swift:82 'Log out @handle'; :208 'Revenue & Analytics' vs NavDrawer.swift:55 'Revenue'.",
+   "iosFiles": [
+    "ios/LokipsiOS/App/MainTabView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt",
+    "src/components/LogoDropdownMenu.tsx"
+   ],
+   "fixHint": "Severity downgraded from the auditor's 'medium': a trailing overflow menu is iOS-idiomatic and this one works, so removing it wholesale is a product call, not a bug fix. The defensible minimum is to fix the label drift inside MainTabView.swift:179-236 so the same destination is never named two things in one app \u2014 :190 'Services' \u2192 'Web Network', :214 'Premium' \u2192 'Executive Room', :224 'Settings' \u2192 'Settings & Privacy', :232 'Sign out' \u2192 'Log out @\\(authStore.user?.username ?? \"\")', :208 'Revenue & Analytics' \u2192 'Revenue'. For strict Android parity, delete the whole `ToolbarItem(placement: .topBarTrailing)` block and leave only the leading DrawerAvatar at :176-178.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "No route can deep-link into Settings \u2192 Blocked accounts",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "Routes.kt:81 `@Serializable data class SettingsRoute(val section: String? = null)`; MainScaffold.kt:543-549 passes `initialSection = e.toRoute<SettingsRoute>().section`; SettingsScreen.kt:91 documents '/** Deep link: \"blocked\" opens straight on the Blocked accounts section. */' and :101-103 resolves it via `SettingsCategory.entries.firstOrNull { it.name.equals(initialSection, ignoreCase = true) } ?: SettingsCategory.ACCOUNT`. MainScaffold.kt:618 wires the profile banner: `onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = \"blocked\")) }`.",
+   "iosCurrent": "MoreRoute.swift:43 `case settings` carries no associated value and MoreRouteView.swift:48 maps it to `SettingsView(path: $path)` with no initial section, so the screen always opens on its default category. ProfileView.swift:233-235 admits it in a comment ('Android deep-links Settings & Privacy \u2192 Blocked accounts here; iOS has no route to that specific section, so unblock inline.') and calls `unblockUser(user)` inline instead.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/MoreRoute.swift",
+    "ios/LokipsiOS/Features/More/MoreRouteView.swift",
+    "ios/LokipsiOS/Features/Settings/SettingsView.swift",
+    "ios/LokipsiOS/Features/Profile/ProfileView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/core/navigation/Routes.kt",
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/settings/SettingsScreen.kt",
+    "android/app/src/main/java/com/lokips/android/ui/feature/profile/ProfileScreen.kt"
+   ],
+   "fixHint": "Severity downgraded from the auditor's 'medium': the user-facing goal is already served on iOS \u2014 ProfileView.swift:235 unblocks inline from the banner and ProfileView.swift:458-464 offers 'Unblock @handle' in the overflow menu, both fewer taps than Android's route. The missing piece is only the addressable route. If you want it: change MoreRoute.swift:43 to `case settings(section: String? = nil)`, update MoreRouteView.swift:48 to `case .settings(let section): SettingsView(path: $path, initialSection: section)`, and give SettingsView an `initialSection: String?` init parameter that seeds its `@State category` (the `.blocked` case already exists at SettingsView.swift:16, routed at :85). Fix all existing `MoreRoute.settings` call sites (NavDrawer.swift:75, MainTabView.swift:223) \u2014 the defaulted associated value keeps them source-compatible only if you write `.settings()`.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer 'More' submenu items have no icons",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "NavDrawer.kt:265-272 renders each entry through `MoreItem(icon, label)` \u2192 NavDrawer.kt:276-283 `DropdownMenuItem(leadingIcon = { Icon(icon, null, tint = LokipsTheme.colors.ink) }, text = { Text(label, color = LokipsTheme.colors.ink) }, onClick = onClick)`. Entries: `Icons.Outlined.Groups`/Clubs, `Icons.Outlined.WorkspacePremium`/Ads Office, `Icons.Outlined.WorkOutline`/Dashboard, `Icons.Outlined.BarChart`/Revenue, `Icons.AutoMirrored.Outlined.HelpOutline`/Help Centre, with Innovation commented out.",
+   "iosCurrent": "NavDrawer.swift:49-58 `private var moreItems: [(label: String, action: DrawerAction)]` has no icon field, and NavDrawer.swift:206-209 renders `ForEach(moreItems, id: \\.label) { sub in Button { onNavigate(sub.action) } label: { Text(sub.label) } }` \u2014 plain text rows, no SF Symbols. Item set and order are otherwise correct and Innovation is commented out on both.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/NavDrawer.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/More/NavDrawer.swift, widen the tuple at :49 to `[(icon: String, label: String, action: DrawerAction)]` with `person.3` / Clubs, `megaphone` / Ads Office, `briefcase` / Dashboard, `chart.bar` / Revenue, `questionmark.circle` / Help Centre, and change the Menu body at :207-209 to `label: { Label(sub.label, systemImage: sub.icon) }`. Note SwiftUI Menu shows Label icons trailing on iOS, unlike Android's leading icon \u2014 that placement is system-controlled and acceptable.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer 'Log out' row is missing its icon and uses a different label size",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "NavDrawer.kt:138-145: `Row(Modifier.fillMaxWidth().clickable { onSignOut() }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Icon(Icons.AutoMirrored.Filled.Logout, null, tint = colors.error, modifier = Modifier.size(22.dp)); Text(\"Log out @$userHandle\", style = LokipsType.sans(14, FontWeight.Medium), color = colors.error) }`.",
+   "iosCurrent": "NavDrawer.swift:78-91 \u2014 text only: `Text(\"Log out @\\(authStore.user?.username ?? \"\"))\").font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsError).padding(.horizontal, 16).padding(.vertical, 14)`. No leading icon, 15pt instead of 14pt, 14pt vertical padding instead of 12.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/NavDrawer.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/More/NavDrawer.swift:81-88, wrap the Text in an `HStack(spacing: 12)` with a leading `Image(systemName: \"rectangle.portrait.and.arrow.right\").font(.system(size: 22)).foregroundStyle(.lokipsError)`, change the font to `LokipsFont.sans(14, .medium)` and `.padding(.vertical, 12)`. Keep the existing `.padding(.bottom, bottomSafeInset)` at :91.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer profile-row avatar is 44pt (Android 48dp / web 48px) and the account-menu toggle is muted rather than ink",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "NavDrawer.kt:178 `UserAvatar(userName, userAvatar, size = 48.dp)`; name `LokipsType.sans(16, FontWeight.SemiBold)` ink, handle `LokipsType.sans(14)` muted; NavDrawer.kt:184-189 `Icon(Icons.Outlined.MoreHoriz, contentDescription = \"Account options\", tint = colors.ink, modifier = Modifier.size(16.dp).clickable { showAccountMenu = !showAccountMenu })`. Web LogoDropdownMenu.tsx:144-148 `<UserAvatar size=\"md\">` = `h-12 w-12` = 48px \u2014 both references agree on 48.",
+   "iosCurrent": "NavDrawer.swift:118 `UserAvatar(name: authStore.user?.name ?? \"User\", imageURL: authStore.user?.avatar, size: 44)` \u2014 4pt smaller than both references. NavDrawer.swift:128-130 `Image(systemName: \"ellipsis\").font(.system(size: 16)).foregroundStyle(.lokipsMuted)` \u2014 muted where Android tints ink. Name/handle typography (NavDrawer.swift:122-125) matches exactly.",
+   "iosFiles": [
+    "ios/LokipsiOS/Features/More/NavDrawer.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt",
+    "src/components/LogoDropdownMenu.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/Features/More/NavDrawer.swift:118 change `size: 44` to `size: 48`, and at :129 change `.foregroundStyle(.lokipsMuted)` to `.foregroundStyle(.lokipsInk)`. Leave the 32pt avatars in the switch-account list at :142 alone \u2014 those have no reference counterpart to conflict with.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer width is 85% of the screen and uncapped; both references cap it at 320",
+   "kind": "ui-design-diff",
+   "severity": "low",
+   "referenceBehavior": "NavDrawer.kt:93 `Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(320.dp))` \u2014 a fixed 320dp. Web LogoDropdownMenu.tsx:125 `className=\"absolute left-0 top-0 bottom-0 w-[80%] max-w-xs ...\"`, and Tailwind `max-w-xs` = 20rem = 320px. Both land on 320 on any normal phone.",
+   "iosCurrent": "MainTabView.swift:44-46 `NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer).frame(width: UIScreen.main.bounds.width * 0.85)` \u2014 85% with no maximum, so ~364pt on a 428pt-wide Pro Max and far wider on iPad.",
+   "iosFiles": [
+    "ios/LokipsiOS/App/MainTabView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/NavDrawer.kt",
+    "src/components/LogoDropdownMenu.tsx"
+   ],
+   "fixHint": "In ios/LokipsiOS/App/MainTabView.swift:45 change to `.frame(width: min(UIScreen.main.bounds.width * 0.85, 320))`. Better still, read the width from a `GeometryReader` around the ZStack rather than `UIScreen.main.bounds` \u2014 the latter is deprecated in iOS 16+ and is wrong in Split View / Stage Manager on iPad, which is exactly where the uncapped width hurts most.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  },
+  {
+   "title": "Drawer cannot be dismissed by dragging; only the scrim tap, \u2715 and row taps close it",
+   "kind": "missing-feature",
+   "severity": "low",
+   "referenceBehavior": "MainScaffold.kt:158 `rememberDrawerState(DrawerValue.Closed)` feeds MainScaffold.kt:192+ `ModalNavigationDrawer(drawerState = drawer, ...)`. Material 3's ModalNavigationDrawer ships bidirectional drag for free \u2014 swipe from the left edge to open, swipe left on the open drawer to close, with velocity-based settling.",
+   "iosCurrent": "MainTabView.swift:30-38 attaches a single `DragGesture(minimumDistance: 25)` whose only branch is `if !drawerOpen, v.startLocation.x < 60, v.translation.width > 70, abs(v.translation.height) < 60 { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } }` \u2014 open only. `closeDrawer()` (MainTabView.swift:104-106) is called from just three places: the scrim's `.onTapGesture` (:43), NavDrawer's `onClose` (:44), and `handleDrawer` (:109). No close gesture exists anywhere in NavDrawer.swift either.",
+   "iosFiles": [
+    "ios/LokipsiOS/App/MainTabView.swift"
+   ],
+   "referenceFiles": [
+    "android/app/src/main/java/com/lokips/android/ui/app/MainScaffold.kt"
+   ],
+   "fixHint": "In ios/LokipsiOS/App/MainTabView.swift, attach a `DragGesture(minimumDistance: 25)` to the NavDrawer at :44-49 whose `.onEnded` calls `closeDrawer()` when `v.translation.width < -70 && abs(v.translation.height) < 60`. For the full Material feel, promote both gestures to an `.onChanged`-driven `@State dragOffset: CGFloat` applied as `.offset(x:)` on the drawer and as the scrim's opacity, settling on release by distance or predicted velocity \u2014 but the simple onEnded close covers the reported gap.",
+   "domain": "App shell: navigation, drawer, splash, theme, shared components"
+  }
+ ]
+}

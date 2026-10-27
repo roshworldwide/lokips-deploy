@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Notifications
@@ -34,12 +33,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,10 +52,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import com.lokips.android.R
 import com.lokips.android.data.model.Post
 import com.lokips.android.store.FeedStore
@@ -88,18 +89,25 @@ fun FeedScreen(
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
-    val newPostsCount by viewModel.newPostsCount.collectAsStateWithLifecycle()
 
-    // Poll page 1 every ~45s, but ONLY while this screen is RESUMED (no
-    // background polling). Re-entering RESUMED (incl. app resume) polls
-    // immediately, which doubles as the on-resume refresh check.
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                viewModel.pollForNewPosts()
-                delay(45_000)
+    // Tell the view model when Social is on screen (started) and when it isn't
+    // (stopped: another page on top, or the app in the background), so a
+    // return after more than 2 minutes brings a new feed. The flag keeps the
+    // calls paired when the screen leaves composition without a stop first.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        var shown = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!shown) { shown = true; viewModel.onShown() }
+                Lifecycle.Event.ON_STOP -> if (shown) { shown = false; viewModel.onHidden() }
+                else -> Unit
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (shown) viewModel.onHidden()
         }
     }
 
@@ -117,13 +125,14 @@ fun FeedScreen(
         onOpenHashtag = onOpenHashtag,
         onOpenVideo = onOpenVideo,
         onRefresh = { viewModel.refresh() },
-        onLoadMore = { viewModel.loadMore() },
-        newPostsCount = newPostsCount,
-        onShowNewPosts = { viewModel.showNewPosts() },
     )
 }
 
-/** Stateless body of [FeedScreen] — header, tab pills, feed list + compose FAB. */
+/**
+ * Stateless body of [FeedScreen] — header, tab pills, feed list + compose FAB.
+ * The list is one whole feed (≤ 20 posts) ending in "You're all caught up" with
+ * a Refresh button; there is deliberately no load-more at the bottom.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FeedContent(
@@ -139,17 +148,30 @@ internal fun FeedContent(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onRefresh: () -> Unit,
-    onLoadMore: () -> Unit,
     onOpenVideo: (String) -> Unit = {},
-    // Buffered posts found by the background poll — rendered as a floating pill.
-    newPostsCount: Int = 0,
-    onShowNewPosts: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
-    // Hoisted so the "new posts" pill can scroll to top; rememberLazyListState is
+    // Hoisted so a new feed can start from the top; rememberLazyListState is
     // saveable, so the feed's scroll position also survives navigation + back.
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+
+    // A refresh replaces the whole feed. Tapped from the end-of-feed button, or
+    // loaded on a return after 2 minutes away, the list would otherwise stay
+    // where the old feed was scrolled, so jump to the NEW feed's first post
+    // once a refresh lands. Seeded from the current value
+    // so returning to the screen never counts as a finished refresh.
+    val latestPosts by rememberUpdatedState(posts)
+    var wasRefreshing by remember { mutableStateOf(tab.isRefreshing) }
+    LaunchedEffect(tab.isRefreshing) {
+        val finished = wasRefreshing && !tab.isRefreshing && tab.error == null
+        wasRefreshing = tab.isRefreshing
+        if (!finished) return@LaunchedEffect
+        // [posts] is derived from the same store update and can arrive a frame
+        // later — wait until the list shows the new feed before jumping.
+        val newIds = tab.postIds.toSet()
+        snapshotFlow { latestPosts }.first { shown -> shown.all { it.id in newIds } }
+        listState.scrollToItem(0)
+    }
 
     // Feed video autoplay: the predominant (>=60%) visible video post plays
     // inline — muted, looping — through ONE shared ExoPlayer; every other video
@@ -211,9 +233,6 @@ internal fun FeedContent(
                                         onOpenVideo = { onOpenVideo(it.id) },
                                         inlineVideoPlayer = if (post.id == activeVideoPostId) feedVideoPlayer else null,
                                     )
-                                    if (post.id == posts.lastOrNull()?.id) {
-                                        LaunchedEffect(post.id) { onLoadMore() }
-                                    }
                                 }
                                 // "Who to follow" is interleaved after every 10th post (10, 20, 30, …),
                                 // rather than shown once at the top of the feed.
@@ -224,60 +243,19 @@ internal fun FeedContent(
                                 }
                             }
                             when {
-                                tab.isLoading -> item {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(18.dp))
-                                        Text(
-                                            "Loading more posts…",
-                                            style = LokipsType.sans(13),
-                                            color = colors.muted,
-                                            modifier = Modifier.padding(start = 8.dp),
-                                        )
-                                    }
-                                }
-                                // Load-more failure row.
+                                // A refresh failed — the previous feed stays up.
                                 tab.error != null -> item {
                                     FeedErrorView(
-                                        message = "Could not load more: ${tab.error?.message ?: "Failed to load feed."}",
-                                        isRetrying = tab.isLoading,
-                                        onRetry = onLoadMore,
+                                        message = "Could not refresh: ${tab.error?.message ?: "Failed to load feed."}",
+                                        isRetrying = tab.isRefreshing,
+                                        onRetry = onRefresh,
                                         modifier = Modifier.padding(16.dp),
                                     )
                                 }
-                                // End of feed — "You're all caught up".
-                                !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = onRefresh) }
+                                // End of this feed — "You're all caught up" + Refresh.
+                                else -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = onRefresh) }
                             }
                         }
-                    }
-                }
-
-                // Floating "N new posts" pill — tapping prepends the buffered
-                // posts and returns to the top of the feed.
-                if (newPostsCount > 0) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(colors.blue)
-                            .clickable {
-                                onShowNewPosts()
-                                scope.launch { listState.animateScrollToItem(0) }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text(
-                            if (newPostsCount == 1) "1 new post" else "$newPostsCount new posts",
-                            style = LokipsType.sans(13, FontWeight.SemiBold),
-                            color = Color.White,
-                        )
                     }
                 }
             }
