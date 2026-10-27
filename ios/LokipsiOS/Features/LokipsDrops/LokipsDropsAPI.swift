@@ -17,6 +17,9 @@ protocol DropsServing: Sendable {
     func createEvent(name: String, coverJPEG: Data, location: String, hours: Int) async throws -> DropEvent
     func deleteEvent(id: String) async throws
     func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int, meta: DropPostMeta?) async throws -> [DropSegment]
+    /// The same, with the drop's text and stickers (DropStickers.swift).
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int, meta: DropPostMeta?,
+                  stickers: [DropSticker]) async throws -> [DropSegment]
     func deleteDrop(id: String, eventId: String?) async throws
     func sendReply(segmentId: String, text: String) async throws
     func setLiked(segmentId: String, liked: Bool) async throws
@@ -43,6 +46,12 @@ extension DropsServing {
     /// The call every existing caller already makes.
     func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int) async throws -> [DropSegment] {
         try await postDrop(fileURL: fileURL, kind: kind, eventId: eventId, seconds: seconds, meta: nil)
+    }
+
+    /// A service that doesn't take stickers posts the drop without them.
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int, meta: DropPostMeta?,
+                  stickers: [DropSticker]) async throws -> [DropSegment] {
+        try await postDrop(fileURL: fileURL, kind: kind, eventId: eventId, seconds: seconds, meta: meta)
     }
 
     func loadPerson(userId: String) async throws -> DropPerson? { nil }
@@ -97,6 +106,12 @@ struct LokipsDropsAPI: DropsServing {
     /// first length.
     func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int,
                   meta: DropPostMeta? = nil) async throws -> [DropSegment] {
+        try await postDrop(fileURL: fileURL, kind: kind, eventId: eventId, seconds: seconds,
+                           meta: meta, stickers: [])
+    }
+
+    func postDrop(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int,
+                  meta: DropPostMeta?, stickers: [DropSticker]) async throws -> [DropSegment] {
         var fields: [(String, String)] = []
         if let eventId, !eventId.isEmpty { fields.append(("eventId", eventId)) }
         // One more text field before the file, which is the order the server
@@ -105,6 +120,11 @@ struct LokipsDropsAPI: DropsServing {
            let json = try? JSONEncoder().encode(meta),
            let text = String(data: json, encoding: .utf8) {
             fields.append(("meta", text))
+        }
+        // Text and stickers, in the format Android sends and the server
+        // checks (drops.routes.ts `Stickers`). Left out when there are none.
+        if let text = DropSticker.field(stickers) {
+            fields.append(("stickers", text))
         }
         var file = fileURL
         var cleanup: URL?
@@ -399,6 +419,7 @@ struct LokipsDropsAPI: DropsServing {
         let mentions = (d.mentions ?? []).map { mention($0) }
         let reshared = d.reshare.map { reshare($0) }
         let poster = absoluteURL(d.posterUrl)
+        let stickers = (d.stickers ?? []).compactMap(\.sticker)
         return DropSegment(
             id: d.id, kind: kind, mediaURL: url, start: start, end: end,
             postedAt: Date(timeIntervalSince1970: d.postedAt / 1000),
@@ -406,7 +427,7 @@ struct LokipsDropsAPI: DropsServing {
             eventId: d.eventId, isMine: d.isMine,
             authorIsVerified: verified, authorPlan: plan,
             mentions: mentions, reshare: reshared,
-            color: d.color, posterURL: poster
+            color: d.color, posterURL: poster, stickers: stickers
         )
     }
 
@@ -464,6 +485,9 @@ struct LokipsDropsAPI: DropsServing {
         var reshare: ReshareWire?
         var color: String?
         var posterUrl: String?
+        /// Text and stickers, from either app. One this build doesn't know is
+        /// skipped, never the drop.
+        var stickers: [LossyDropSticker]?
     }
 
     struct MentionWire: Decodable {

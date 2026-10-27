@@ -34,6 +34,9 @@ struct DropSegment: Identifiable, Hashable, Codable {
     var color: String?
     /// A video segment's frame at `start`.
     var posterURL: URL?
+    /// Text and stickers on the drop, from either app (DropStickers.swift).
+    /// Drawn by the viewer over the media; empty from a drop without any.
+    var stickers: [DropSticker] = []
 
     enum CodingKeys: String, CodingKey {
         case id, kind, mediaURL, start, end, postedAt
@@ -41,6 +44,7 @@ struct DropSegment: Identifiable, Hashable, Codable {
         case authorIsVerified, authorPlan, authorAvatarURL
         case mentions, reshare, color
         case posterURL = "posterUrl"
+        case stickers
     }
 
     init(id: String, kind: DropKind, mediaURL: URL, start: Double, end: Double,
@@ -49,7 +53,8 @@ struct DropSegment: Identifiable, Hashable, Codable {
          authorIsVerified: Bool = false, authorPlan: SubscriptionTier = .free,
          authorAvatarURL: URL? = nil, authorFollowState: FollowState? = nil,
          mentions: [DropMention] = [], reshare: DropReshare? = nil,
-         color: String? = nil, posterURL: URL? = nil) {
+         color: String? = nil, posterURL: URL? = nil, stickers: [DropSticker] = []) {
+        self.stickers = stickers
         self.authorIsVerified = authorIsVerified
         self.authorPlan = authorPlan
         self.authorAvatarURL = authorAvatarURL
@@ -95,6 +100,8 @@ struct DropSegment: Identifiable, Hashable, Codable {
         reshare = try? c.decodeIfPresent(DropReshare.self, forKey: .reshare)
         color = try? c.decodeIfPresent(String.self, forKey: .color)
         posterURL = try? c.decodeIfPresent(URL.self, forKey: .posterURL)
+        stickers = ((try? c.decodeIfPresent([LossyDropSticker].self, forKey: .stickers)) ?? nil)?
+            .compactMap(\.sticker) ?? []
     }
 }
 

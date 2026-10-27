@@ -20,6 +20,20 @@ struct LokipsApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            // The Drops composer tour (DEBUG only): no sign-in, no network.
+            if DropsComposerTourLaunch.isRequested {
+                DropsComposerTour()
+            } else {
+                app
+            }
+            #else
+            app
+            #endif
+        }
+    }
+
+    private var app: some View {
             RootView()
                 .environment(\.authStore, authStore)
                 .environment(\.feedStore, feedStore)
@@ -55,7 +69,6 @@ struct LokipsApp: App {
                     Task { await handleScenePhase(newPhase) }
                 }
                 .preferredColorScheme(themeScheme)
-        }
     }
 
     @AppStorage("lokips_theme") private var theme = "light"

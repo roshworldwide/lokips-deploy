@@ -46,11 +46,11 @@ final class DropsStore {
     }
 
     func post(fileURL: URL, kind: DropKind, eventId: String?, seconds: Int,
-              meta: DropPostMeta? = nil) async throws {
+              meta: DropPostMeta? = nil, stickers: [DropSticker] = []) async throws {
         uploading = true
         defer { uploading = false }
         let posted = try await api.postDrop(fileURL: fileURL, kind: kind, eventId: eventId,
-                                            seconds: seconds, meta: meta)
+                                            seconds: seconds, meta: meta, stickers: stickers)
         if let eventId, let index = events.firstIndex(where: { $0.id == eventId }) {
             events[index].segments.append(contentsOf: posted)
             events[index].unseen = true

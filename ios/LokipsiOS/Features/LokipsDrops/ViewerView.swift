@@ -542,6 +542,12 @@ struct ViewerView: View {
                 DropTopShade()
                 Spacer(minLength: 0)
             }
+            // Text and stickers, from either app: drawn only, never touched,
+            // so every tap here behaves exactly as before.
+            if !segment.stickers.isEmpty {
+                DropStickerStage(stickers: .constant(segment.stickers))
+                    .offset(y: replying ? -UIScreen.main.bounds.height * 0.41 : 0)
+            }
             if !segment.mentions.isEmpty {
                 ViewerMentionLayer(mentions: segment.mentions, mediaRect: mediaRect(in: size))
                     .offset(y: replying ? -UIScreen.main.bounds.height * 0.41 : 0)
