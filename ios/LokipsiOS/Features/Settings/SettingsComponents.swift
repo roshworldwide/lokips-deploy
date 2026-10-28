@@ -76,8 +76,11 @@ struct SettingsRowView: View {
             } message: {
                 if let message = row.confirm?.message { Text(message) }
             }
+            // A presented view is hosted outside this one's subtree, so it
+            // is handed the store explicitly — the same reason the pushed
+            // destinations are (see `SettingsRootView`).
             .sheet(item: $sheet) { presented in
-                presentedScreen(presented)
+                presentedScreen(presented).environment(store)
             }
             .fullScreenCover(isPresented: $showCheckup) {
                 CheckupFlow(from: "row").environment(store)

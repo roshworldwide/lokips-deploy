@@ -65,15 +65,30 @@ struct CheckupFlow: View {
                         .accessibilityLabel("Close")
                 }
             }
+            // This flow has a `NavigationStack` of its own, so its
+            // destinations need the store for the same reason the root's
+            // do — being inside a view that has it is not enough.
             .navigationDestination(for: SettingsRoute.self) { route in
-                switch route {
-                case .choice(let rowId, let from):
-                    if let row = store.schema.row(id: rowId) { ChoicePageView(row: row, from: from) }
-                case .screen(let name):
-                    SettingsScreen(name: name)
-                case .page(let id, let highlight):
-                    if let page = store.schema.page(id) { SettingsPageView(page: page, highlight: highlight) }
-                }
+                checkupDestination(route).environment(store)
+            }
+        }
+    }
+
+    @ViewBuilder private func checkupDestination(_ route: SettingsRoute) -> some View {
+        switch route {
+        case .choice(let rowId, let from):
+            if let row = store.schema.row(id: rowId) {
+                ChoicePageView(row: row, from: from)
+            } else {
+                SettingsNotAvailableView()
+            }
+        case .screen(let name):
+            SettingsScreen(name: name)
+        case .page(let id, let highlight):
+            if let page = store.schema.page(id) {
+                SettingsPageView(page: page, highlight: highlight)
+            } else {
+                SettingsNotAvailableView()
             }
         }
     }

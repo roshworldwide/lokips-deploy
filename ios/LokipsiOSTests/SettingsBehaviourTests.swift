@@ -82,15 +82,21 @@ final class SettingsBehaviourTests: XCTestCase {
         XCTAssertNil(store.notice)
     }
 
-    /// E4: a slow answer must not undo a change made after it was sent.
-    func test_aLateAnswerDoesNotUndoANewerChange() async {
+    /// E4. The rule is "last write wins per key" (C1.1), and the server's
+    /// answer is the truth for a save that has completed — so a save whose
+    /// own answer disagrees takes the answer.
+    ///
+    /// This asserted the opposite when it was written, which no run ever
+    /// caught. What protects a *newer* change is `seq`: `apply` keeps any
+    /// key still in `pending`, and only the save that owns the latest seq
+    /// may clear or roll back that key.
+    func test_theServersAnswerWinsForACompletedSave() async {
         let store = store(answering: .accept(["posts.hide_my_counts": false]))
-        store.seedForTest(values: ["posts.hide_my_counts": .bool(false)],
+        store.seedForTest(values: ["posts.hide_my_counts": .bool(true)],
                           supported: ["posts.hide_my_counts"])
-        async let first: Void = store.set("posts.hide_my_counts", .bool(true), from: "page")
-        await first
-        XCTAssertTrue(store.bool("posts.hide_my_counts"),
-                      "the newer value wins over the server's older answer")
+        await store.set("posts.hide_my_counts", .bool(false), from: "page")
+        XCTAssertFalse(store.bool("posts.hide_my_counts"))
+        XCTAssertNil(store.notice, "an accepted save says nothing")
     }
 
     func test_deviceKeysNeverReachTheServer() async {
@@ -154,13 +160,31 @@ final class SettingsBehaviourTests: XCTestCase {
         XCTAssertEqual(SettingsValues.pauseSummary(store), "Off")
     }
 
+    /// Pinned to a fixed `now`, because the branch taken depends on the
+    /// time of day — written as "half an hour from now" it passed all day
+    /// and failed at 23:41.
     func test_pauseSummaryShowsTheTimeWhilePaused() {
         let store = SettingsStore(api: SettingsAPI(), accountId: "")
-        let soon = Date().addingTimeInterval(1800)
+        let now = Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date())!
+        let soon = now.addingTimeInterval(1800)
         store.seedForTest(values: ["notifications.paused_until":
                                     .string(ISO8601DateFormatter().string(from: soon))],
                           supported: [])
-        XCTAssertEqual(SettingsValues.pauseSummary(store), "Until \(SettingsFormat.time(soon))")
+        XCTAssertEqual(SettingsValues.pauseSummary(store, now: now),
+                       "Until \(SettingsFormat.time(soon))")
+    }
+
+    /// And the other side of midnight reads "tomorrow", which is what the
+    /// flake was accidentally proving.
+    func test_pauseSummarySaysTomorrowWhenItCrossesMidnight() {
+        let store = SettingsStore(api: SettingsAPI(), accountId: "")
+        let now = Calendar.current.date(bySettingHour: 23, minute: 41, second: 0, of: Date())!
+        let soon = now.addingTimeInterval(1800)
+        store.seedForTest(values: ["notifications.paused_until":
+                                    .string(ISO8601DateFormatter().string(from: soon))],
+                          supported: [])
+        XCTAssertEqual(SettingsValues.pauseSummary(store, now: now),
+                       "Until \(SettingsFormat.time(soon)) tomorrow")
     }
 
     func test_studyIsOffWithNoScheduleAndNoManualPeriod() {

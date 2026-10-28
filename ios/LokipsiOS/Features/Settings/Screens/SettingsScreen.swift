@@ -38,25 +38,26 @@ struct SettingsScreen: View {
             if let list = PeopleListKind(screen: name) {
                 PeopleListScreen(kind: list)
             } else {
-                SettingsMissingScreen(name: name)
+                SettingsNotAvailableView()
             }
         }
     }
 }
 
-/// A schema that names a screen this build doesn't have yet. It cannot
-/// happen with a matching schema, and saying so beats a blank page.
-struct SettingsMissingScreen: View {
-    let name: String
+/// A route with no page, row or screen behind it — a schema newer than
+/// this build, or an old deep link. Every lookup in the settings tree ends
+/// here rather than in an empty view or a crash.
+struct SettingsNotAvailableView: View {
     var body: some View {
-        Text("This setting isn't available in this version of Lokips.")
-            .font(.system(size: 15))
+        Text("This isn't available yet.")
+            .font(.system(size: 17))
             .foregroundStyle(SettingsTheme.textSecondary)
             .multilineTextAlignment(.center)
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SettingsTheme.pageBackground)
             .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("settings-not-available")
     }
 }
 

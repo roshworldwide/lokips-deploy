@@ -52,7 +52,19 @@ struct LokipsApp: App {
                     }
                     subscriptionStore.startTransactionListener()
                     await Analytics.shared.restore()
+                    #if DEBUG
+                    // Debug builds only, and only with the UI tour's launch
+                    // argument: open on a stub session instead of asking a
+                    // server who we are. Compiled out of Release entirely.
+                    UITestStubs.installIfAsked()
+                    if let stub = UITestStubs.stubUser {
+                        authStore.useStubSession(stub)
+                    } else {
+                        await authStore.bootstrap()
+                    }
+                    #else
                     await authStore.bootstrap()
+                    #endif
                 }
                 .onChange(of: authStore.phase) { oldPhase, newPhase in
                     // The same account with fresher data — a follow

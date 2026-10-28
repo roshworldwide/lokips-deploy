@@ -35,11 +35,23 @@ struct SettingsRootView: View {
                     SettingsTracking.searchUsed(queryLength: 0, results: 0, openedRow: nil)
                 }
             }
+            // **The store goes with every destination.** This is the crash
+            // in 1.0.20 (60): the stack that hosts these closures is the
+            // app's own, in `MoreRouteView`, *above* the
+            // `.environment(SettingsStore.shared)` that `SettingsEntryView`
+            // puts on this view — so a pushed page read
+            // `@Environment(SettingsStore.self)` from an environment that
+            // never had it, and SwiftUI's "No Observable object of type …
+            // found" killed the app mid-push
+            // (`NavigationStackCoordinator.update` →
+            // `configurePreferredTransition(pushingFrom:)`). Forwarding
+            // `store` rather than `.shared` keeps whatever instance this
+            // view was given, so previews and tests still work.
             .navigationDestination(for: SettingsRoute.self) { route in
-                destination(route)
+                destination(route).environment(store)
             }
             .navigationDestination(item: $deepLink) { route in
-                destination(route)
+                destination(route).environment(store)
             }
             .overlay(alignment: .bottom) { noticeBar }
             .task {
@@ -71,6 +83,10 @@ struct SettingsRootView: View {
                         .background(deepLinkJump)
                 }
             }
+        } else {
+            // No root page: a schema that didn't load. Something to read
+            // rather than a blank screen.
+            SettingsNotAvailableView()
         }
     }
 
@@ -131,15 +147,23 @@ struct SettingsRootView: View {
         }
     }
 
+    /// A route the schema no longer has — an old deep link, or a schema
+    /// newer than this build — lands on a plain page rather than an empty
+    /// one. Nothing here is allowed to be fatal: a lookup that misses is a
+    /// page to read, not a crash.
     @ViewBuilder private func destination(_ route: SettingsRoute) -> some View {
         switch route {
         case .page(let id, let highlight):
             if let page = store.schema.page(id) {
                 SettingsPageView(page: page, highlight: highlight)
+            } else {
+                SettingsNotAvailableView()
             }
         case .choice(let rowId, let from):
             if let row = store.schema.row(id: rowId) {
                 ChoicePageView(row: row, from: from)
+            } else {
+                SettingsNotAvailableView()
             }
         case .screen(let name):
             SettingsScreen(name: name)
