@@ -113,7 +113,7 @@ function Footer() {
               <LokipsMark className="h-7 w-7" />
               <span className="font-sans text-lg font-bold tracking-tight">Lokips</span>
             </Link>
-            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">Microblogging &amp; AI Platfrom</p>
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">Microblogging &amp; AI Platform</p>
             
           </div>
           <div>
