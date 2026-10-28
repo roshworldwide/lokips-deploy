@@ -23,16 +23,16 @@ export default function About() {
           </div>
           {/* @section: hero-title */}
           <h1 className="mt-8 max-w-5xl font-[Newsreader] text-4xl font-bold leading-[1.05] tracking-tight md:text-[88px] md:leading-[0.96]">
-            Microblogging &amp; AI Platfrom
+            Microblogging &amp; AI Platform
           </h1>
           <div className="mt-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
             <p className="font-semibold text-foreground">
-              Lokips – Microblogging &amp; AI Platfrom
+              Lokips – Microblogging &amp; AI Platform
             </p>
             <p className="mt-3">
               Lokips is a Microblogging &amp; AI platform owned by Stan Hartley , where
               Users Can Post , Connect with people , Browse &amp; Upload AI tools at Web
-              Network , An integrated AI Platfrom.
+              Network , An integrated AI Platform.
             </p>
           </div>
         </div>
@@ -48,12 +48,12 @@ export default function About() {
           </div>
           <div className="md:col-span-8">
             <h2 className="font-[Newsreader] text-3xl font-bold leading-tight md:text-5xl">
-              Lokips – Microblogging &amp; AI Platfrom
+              Lokips – Microblogging &amp; AI Platform
             </h2>
             <p className="mt-6 text-lg leading-relaxed text-foreground/85 md:text-xl">
               Lokips is a Microblogging &amp; AI platform owned by Stan Hartley , where
               Users Can Post , Connect with people , Browse &amp; Upload AI tools at Web
-              Network , An integrated AI Platfrom.
+              Network , An integrated AI Platform.
             </p>
 
             <div className="mt-10 space-y-7">
@@ -61,7 +61,7 @@ export default function About() {
                 <span className="mt-1 text-xl font-bold text-primary" aria-hidden="true">•</span>
                 <div>
                   <h3 className="text-lg font-bold text-foreground md:text-xl">
-                    Web Network (AI Platfrom)
+                    Web Network (AI Platform)
                   </h3>
                   <p className="mt-2 text-base leading-relaxed text-foreground/80 md:text-lg">
                     Search any query in natural language. Get AI insights, step-by-step

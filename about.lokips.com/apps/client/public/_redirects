@@ -1,0 +1,12 @@
+# SPA fallback for deploys that do NOT read netlify.toml.
+#
+# netlify.toml lives at about.lokips.com/ and only applies to a Git-connected
+# build. A "Netlify Drop" deploy uploads apps/client/dist alone, so its
+# redirect never applies and /privacy, /terms and /community would 404 — the
+# exact URLs the app stores and the Lokips apps link to.
+#
+# Vite copies public/ into dist/, so this travels with the folder either way.
+# On a Git build both exist and netlify.toml wins; the rule is identical.
+#
+# 200, not 301: a redirect would rewrite the address bar.
+/*  /index.html  200
