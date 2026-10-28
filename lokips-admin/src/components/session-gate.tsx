@@ -2,8 +2,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getApi } from "@/api/client";
-import { ApiError, errorText } from "@/api/errors";
-import { ErrorState, Skeleton } from "@/components/kit";
+import { ApiError, errorText, isUnreachable } from "@/api/errors";
+import { Button, ErrorState, Skeleton } from "@/components/kit";
 import { getSessionUser, setSessionUser, subscribeSession } from "@/lib/session";
 import { useSyncExternalStore } from "react";
 
@@ -41,9 +41,35 @@ export function SessionGate({ children }: { children: ReactNode }) {
 
   if (!user) {
     if (me.isError && !(me.error instanceof ApiError && me.error.status === 401)) {
+      /**
+       * A dead end, before this.
+       *
+       * The redirect above only fires on a 401. When the API is unreachable —
+       * not deployed yet, DNS wrong, an outage — `me()` rejects with a
+       * TypeError instead, so nothing redirected and this screen offered a
+       * Retry button and nothing else. No way to reach /login, which is the
+       * one page that does not need the API to render.
+       *
+       * Keep the diagnosis, add the exit.
+       */
       return (
         <div className="grid min-h-dvh place-items-center bg-bg p-4">
-          <ErrorState message={errorText(me.error)} onRetry={() => void me.refetch()} />
+          <div className="w-full max-w-sm">
+            <ErrorState message={errorText(me.error)} onRetry={() => void me.refetch()} />
+            {isUnreachable(me.error) ? (
+              <p className="mt-3 text-center text-xs text-muted">
+                The portal is running, but its API isn't answering. This usually
+                means the backend hasn't been deployed yet.
+              </p>
+            ) : null}
+            <Button
+              className="mt-3 w-full"
+              variant="outline"
+              onClick={() => void navigate({ to: "/login", search: {} })}
+            >
+              Go to sign in
+            </Button>
+          </div>
         </div>
       );
     }

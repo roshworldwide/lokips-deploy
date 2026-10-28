@@ -9,7 +9,12 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     ignores: [
-      "dist/**",
+      // `**/` matters: these patterns are anchored to the config's directory,
+      // so a bare "dist/**" misses a stray build folder written anywhere else.
+      // One landed in src/dist once and produced 2,342 lint errors from
+      // minified output, which buries the two real warnings completely.
+      "**/dist/**",
+      "**/dist-ssr/**",
       ".vercel/**",
       "node_modules/**",
       "src/routeTree.gen.ts",
