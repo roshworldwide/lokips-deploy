@@ -25,11 +25,56 @@ services:
       start_period: 15s
     networks: [web]
 
+  # The admin portal's API — admin spec section 1: "its own deployable ... Not
+  # mounted on the public app API. A bug in one must not expose the other."
+  #
+  # Same image as `backend`, different entrypoint and port. Sharing the image
+  # keeps one build and one set of migrations; what separates them is the
+  # process, the port, the CORS origin and — once
+  # `backend/scripts/admin-db-role.sql` has been run — the database role.
+  #
+  # It does NOT run migrations (src/admin/server.ts never calls initDb), so it
+  # can start alongside `backend` without the two racing each other.
+  admin-api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      ADMIN_API: "true"
+      ADMIN_API_PORT: "4100"
+      HOST: 0.0.0.0
+      # Point DATABASE_URL at the restricted role here, overriding the
+      # product API's value from .env.production:
+      #   ADMIN_DATABASE_URL=postgresql://lokips_admin_api:...@host:5432/db
+      DATABASE_URL: ${ADMIN_DATABASE_URL:-}
+      ADMIN_WEB_ORIGIN: https://adminras.lokips.com
+      WEBAUTHN_RP_ID: adminras.lokips.com
+      # A passkey is bound to the rpID it was registered against, so changing
+      # WEBAUTHN_RP_ID later invalidates every passkey already enrolled.
+      # env.ts refuses to boot if it does not match ADMIN_WEB_ORIGIN's host.
+    command: ["node", "dist/admin/server.js"]
+    ports:
+      - "127.0.0.1:4100:4100"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4100/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks: [web]
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       - backend
+      - admin-api
     ports:
       - "80:80"
       - "443:443"

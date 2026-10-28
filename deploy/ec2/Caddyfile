@@ -40,3 +40,37 @@ api.lokips.com {
 		format console
 	}
 }
+
+# The admin portal's API — admin spec sections 1 and 11.
+#
+# A separate site block, not a path on api.lokips.com. That separation is the
+# point: the portal reads aggregates over every Lokips user, and section 1 is
+# explicit that "a bug in one must not expose the other". Different hostname,
+# different process, different port, and its own database role.
+#
+# Needs a DNS A record for adminras-api.lokips.com pointing at this instance's
+# Elastic IP before Caddy can get a certificate.
+adminras-api.lokips.com {
+	encode zstd gzip
+
+	# No /uploads handler here on purpose. The admin API serves JSON only and
+	# must never hand out user media.
+	reverse_proxy admin-api:4100 {
+		header_up -Fly-Client-IP
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		# Nothing here should ever be indexed or framed.
+		X-Robots-Tag "noindex, nofollow"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
