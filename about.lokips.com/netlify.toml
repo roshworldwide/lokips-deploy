@@ -3,6 +3,22 @@
 # (BETTER_AUTH_SECRET, SKYBASE_*, SKYWORK_*) go in Site settings -> Environment
 # variables, not here.
 
+# `package.json` now pins `packageManager: pnpm@10.18.2`. Netlify picks the
+# installer from that field through corepack, and WITHOUT it would default to
+# npm — which cannot read `pnpm-lock.yaml` or `pnpm-workspace.yaml`, so the
+# build fails at install. `corporateview.lokips.com/` already pins pnpm@10 for
+# the same reason; this folder had a pnpm lockfile and no pin.
+#
+# ⚠️ `pnpm --filter client build` runs `vite build --mode DEVELOPMENT` with
+# `LOVABLE_DEV_SERVER=true` (see apps/client/package.json), and
+# `componentTagger()` is ungated in apps/client/vite.config.ts. So this ships a
+# development bundle with Lovable's editor attributes — unminified, with React
+# dev warnings, and with source file paths and line numbers embedded in the
+# DOM. That is what Vercel has been serving all along, so moving to Netlify
+# changes nothing; it is not a migration bug. Fixing it is a one-line change to
+# the client's build script, worth doing deliberately rather than as part of a
+# host move.
+
 [build]
   command = "pnpm --filter client build"
   publish = "apps/client/dist"
