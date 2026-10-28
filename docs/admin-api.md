@@ -115,10 +115,26 @@ and authorization headers redacted from logs, `{ message }` errors with no
 stack traces, HSTS and `Cache-Control: no-store`, `noindex` on the frontend.
 
 Outstanding:
-- **The `lokips_admin_api` database role does not exist yet.** The API
-  currently connects with `DATABASE_URL`, i.e. the same role as the product
-  API. Create the role and its grants before this is public.
-- `user_activity_summary`, named in the grant list, does not exist anywhere.
+- **Run `backend/scripts/admin-db-role.sql`.** The role is written but has not
+  been created on any database, so the API still connects with `DATABASE_URL`
+  — the same role as the product API — and section 11's separation is notional
+  until it does. One command, as a superuser or the database owner:
+
+  ```bash
+  psql "$DATABASE_URL" -v role_password="'$(openssl rand -base64 32)'" \
+       -f backend/scripts/admin-db-role.sql
+  ```
+
+  Then point the admin API's own `DATABASE_URL` at `lokips_admin_api`. The
+  script verifies itself — it raises if the role can reach `analytics_events`,
+  `users.email`, `users.password_hash`, `messages` or `banking_details`, and
+  also if it *cannot* reach what it needs.
+
+  `backend/test/admin-db-grants.test.ts` keeps the grant list in step with what
+  the code queries, so a new query against an ungranted table fails in CI
+  rather than with "permission denied" on a production dashboard.
+- `user_activity_summary` now exists (migration 063) and is filled by
+  `lib/adminSummaries.ts`.
 - No dependency audit in CI for either project.
 
 ### First admin
