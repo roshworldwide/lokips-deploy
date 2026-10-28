@@ -1,3 +1,5 @@
+import ImageIO
+import UIKit
 import XCTest
 @testable import LokipsiOS
 
@@ -19,6 +21,7 @@ final class DropStickersTests: XCTestCase {
         "poll": ["question", "options"],
         "link": ["href", "label"],
         "mention": ["handle", "name"],
+        "giphy": ["src", "title", "ratio"],
     ]
 
     private static let everyFace: [DropSticker.Face] = [
@@ -32,6 +35,7 @@ final class DropStickersTests: XCTestCase {
         .poll(question: "Chai or coffee?", options: ["Chai", "Coffee"]),
         .link(href: "https://lokips.com", label: "lokips.com"),
         .mention(handle: "ravi", name: "Ravi"),
+        .giphy(id: "zVs0a5PC2tioxlmqgJ", title: "Hello Sticker", ratio: 1.25),
     ]
 
     private func json(_ stickers: [DropSticker]) throws -> [[String: Any]] {
@@ -122,6 +126,86 @@ final class DropStickersTests: XCTestCase {
         XCTAssertEqual(style.motion, .pop)
         XCTAssertEqual(read[0].rotation, -15)
         XCTAssertEqual(read[1].face, .gif(src: "wow", title: "WOW"))
+    }
+
+    // MARK: GIPHY
+
+    func test_aGiphyStickerIsClampedAndOnlyEverAnId() throws {
+        let sent = try json([
+            DropSticker(face: .giphy(id: "abc123", title: String(repeating: "t", count: 120), ratio: 40)),
+            DropSticker(face: .giphy(id: "abc123", title: "", ratio: .nan)),
+        ])
+        XCTAssertEqual(sent[0]["src"] as? String, "abc123")
+        XCTAssertEqual((sent[0]["title"] as? String)?.count, 80)
+        XCTAssertEqual(sent[0]["ratio"] as? Double, 5)
+        XCTAssertEqual(sent[1]["ratio"] as? Double, 1)
+        XCTAssertNil(sent[0]["url"], "a drop never carries a URL")
+    }
+
+    func test_aGiphyStickerThatIsNotAnIdIsSkipped() throws {
+        let wire = """
+        [{"id":"g1","x":50,"y":50,"scale":1,"rotation":0,"type":"giphy","src":"zVs0a5PC2tioxlmqgJ","title":"Hi","ratio":0.5},
+         {"id":"g2","x":50,"y":50,"scale":1,"rotation":0,"type":"giphy","src":"https://evil.example/x.gif","title":"","ratio":1},
+         {"id":"g3","x":50,"y":50,"scale":1,"rotation":0,"type":"giphy","src":"a-b","title":"","ratio":1}]
+        """
+        let read = try JSONDecoder().decode([LossyDropSticker].self, from: Data(wire.utf8)).compactMap(\.sticker)
+        XCTAssertEqual(read.map(\.id), ["g1"])
+        XCTAssertEqual(read[0].face, .giphy(id: "zVs0a5PC2tioxlmqgJ", title: "Hi", ratio: 0.5))
+    }
+
+    func test_giphyIdsAndURLs() {
+        XCTAssertTrue(DropGiphy.isID("zVs0a5PC2tioxlmqgJ"))
+        for bad in ["", "a-b", "a b", "a/b", "é1", String(repeating: "a", count: 65), "../x"] {
+            XCTAssertFalse(DropGiphy.isID(bad), bad)
+            XCTAssertNil(DropGiphy.url(id: bad), bad)
+        }
+        XCTAssertEqual(DropGiphy.url(id: "abc")?.absoluteString, "https://media.giphy.com/media/abc/giphy.webp")
+        XCTAssertEqual(DropGiphy.size(ratio: 2, long: 160), CGSize(width: 160, height: 80))
+        XCTAssertEqual(DropGiphy.size(ratio: 0.5, long: 160), CGSize(width: 80, height: 160))
+        XCTAssertEqual(DropGiphy.size(ratio: 100, long: 160), CGSize(width: 160, height: 32))
+    }
+
+    /// GET /drops/gifs as the server sends it (backend test/drops-giphy.test.ts).
+    func test_aGifPageReadsAndABadResultIsLeftOut() throws {
+        let wire = """
+        {"enabled":true,"next":24,"gifs":[
+          {"id":"abc123XYZ","title":"abc123XYZ Sticker by Someone","url":"https://media2.giphy.com/media/abc123XYZ/200w.webp","width":200,"height":150},
+          {"id":"bad id","title":"","url":"https://media2.giphy.com/media/x/200w.webp","width":200,"height":200},
+          {"id":"nourl","title":"","width":200,"height":200}
+        ]}
+        """
+        let page = try JSONDecoder().decode(DropGifPage.self, from: Data(wire.utf8))
+        XCTAssertTrue(page.enabled)
+        XCTAssertEqual(page.next, 24)
+        XCTAssertEqual(page.gifs.map(\.id), ["abc123XYZ"])
+        XCTAssertEqual(page.gifs[0].ratio, 200.0 / 150.0, accuracy: 0.0001)
+
+        let off = try JSONDecoder().decode(DropGifPage.self, from: Data(#"{"enabled":false,"gifs":[],"next":null}"#.utf8))
+        XCTAssertEqual(off, .off)
+    }
+
+    /// GIF frames keep their delays; a long one is thinned to 60 frames
+    /// without losing its length.
+    func test_animationsKeepTheirTimingAndAreCapped() throws {
+        func gif(frames: Int, delay: Double) throws -> CGImageSource {
+            let data = NSMutableData()
+            let dest = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, frames, nil))
+            let pixel = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { ctx in
+                UIColor.red.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+            }.cgImage)
+            let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay]] as CFDictionary
+            for _ in 0..<frames { CGImageDestinationAddImage(dest, pixel, props) }
+            XCTAssertTrue(CGImageDestinationFinalize(dest))
+            return try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+        }
+        let short = try XCTUnwrap(DropAnimation.decode(try gif(frames: 10, delay: 0.05)).image)
+        XCTAssertEqual(short.images?.count, 10)
+        XCTAssertEqual(short.duration, 0.5, accuracy: 0.01)
+
+        let long = try XCTUnwrap(DropAnimation.decode(try gif(frames: 130, delay: 0.04), maxPixel: 2).image)
+        XCTAssertLessThanOrEqual(long.images?.count ?? 0, DropAnimation.maxFrames)
+        XCTAssertEqual(long.duration, 5.2, accuracy: 0.05)
+        XCTAssertLessThanOrEqual(long.size.width, 2)
     }
 
     /// For checking against the server's own schema: the test log carries the

@@ -25,9 +25,15 @@ final class DropsComposerTour: XCTestCase {
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id] }
     private func tool(_ id: String) -> XCUIElement { any("drops.tool.\(id)") }
 
+    /// Public GIPHY stickers. The third has no WebP on GIPHY's CDN, only GIFs.
+    private let giphyIds = ["zVs0a5PC2tioxlmqgJ", "1kh0QjVwEX3KMvtwwP", "XJtM2nNFCzT3etvzOB", "26DMUbmwicvtB8smc"]
+
     override func setUp() async throws {
         continueAfterFailure = false
         app.launchArguments = ["-dropsComposerTour"]
+        // The GIPHY test's tour answers GIF searches with these, as the server
+        // would; the others get "no GIPHY" and the bundled GIFs.
+        if name.contains("Giphy") { app.launchEnvironment["DROPS_TOUR_GIPHY_IDS"] = giphyIds.joined(separator: ",") }
         app.launch()
         XCTAssertTrue(tool("text").waitForExistence(timeout: 15), "the composer didn't open")
     }
@@ -77,6 +83,41 @@ final class DropsComposerTour: XCTestCase {
         XCTAssertTrue(any("tour.closed").waitForExistence(timeout: 5), "Close didn't close the composer")
         XCTAssertFalse(tool("text").exists)
         shot("09-closed")
+    }
+
+    /// With GIPHY on, the GIF tab shows GIPHY's stickers and its attribution,
+    /// and one placed lands on the canvas. Draws from GIPHY's public CDN, so
+    /// the screenshots need the network; the checks don't.
+    func testGiphyStickersFromTheTray() {
+        tool("stickers").tap()
+        XCTAssertTrue(any("drops.stickers.gif").waitForExistence(timeout: 5), "Stickers didn't open the tray")
+        any("drops.stickers.gif").tap()
+        for id in giphyIds {
+            XCTAssertTrue(any("drops.giphy.\(id)").waitForExistence(timeout: 5), "GIPHY's \(id) isn't in the tray")
+        }
+        XCTAssertTrue(any("drops.giphy.attribution").exists, "no Powered by GIPHY")
+        XCTAssertEqual(any("drops.giphy.attribution").label, "Powered by GIPHY")
+        XCTAssertFalse(any("drops.gif.lol").exists, "the bundled GIFs show with GIPHY on")
+        sleepFor(4) // let the previews arrive
+        shot("giphy-01-tray")
+
+        any("drops.giphy.\(giphyIds[2])").tap()
+        XCTAssertTrue(any("drops.sticker.giphy").waitForExistence(timeout: 5), "the GIPHY sticker didn't land on the canvas")
+        XCTAssertTrue(any("drops.stickers.gif").waitForNonExistence(timeout: 5), "placing didn't close the tray")
+        tool("stickers").tap()
+        any("drops.stickers.gif").tap()
+        XCTAssertTrue(any("drops.giphy.\(giphyIds[1])").waitForExistence(timeout: 5))
+        any("drops.giphy.\(giphyIds[1])").tap()
+        XCTAssertTrue(any("drops.sticker.giphy").waitForExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "drops.sticker.giphy").count, 2)
+        sleepFor(4) // the full-size animations
+        shot("giphy-02-canvas")
+    }
+
+    private func sleepFor(_ seconds: TimeInterval) {
+        let done = expectation(description: "wait")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { done.fulfill() }
+        wait(for: [done], timeout: seconds + 1)
     }
 
     /// Text, Stickers, More, Music and Mention each answer one tap.

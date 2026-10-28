@@ -99,7 +99,7 @@ struct ComposerView: View {
         .sheet(item: $sheet) { which in
             switch which {
             case .stickers:
-                DropStickerTray { face in add(face) }
+                DropStickerTray(gifs: { try await store.gifs(query: $0, offset: $1) }) { face in add(face) }
             case .mention:
                 MentionSheet(store: store, chosen: Set(mentions.map(\.userId))) { person in
                     toggle(person)

@@ -205,6 +205,11 @@ final class DropsStore {
         try await api.searchMentions(query: query)
     }
 
+    /// GIPHY stickers for the GIF tab (`.off` when the server has no key).
+    func gifs(query: String, offset: Int) async throws -> DropGifPage {
+        try await api.gifs(query: query, offset: offset)
+    }
+
     private func route(for lookup: DropLookup) -> DropRoute {
         if let event = lookup.event { return .event(event.id) }
         if lookup.segment.isMine { return .mine }

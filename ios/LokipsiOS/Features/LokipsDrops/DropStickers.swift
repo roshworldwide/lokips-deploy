@@ -4,7 +4,8 @@ import ImageIO
 
 // MARK: - Model
 
-/// A sticker on a drop: text, a GIF or a pack sticker the app bundles, a time,
+/// A sticker on a drop: text, a GIF or a pack sticker the app bundles, a GIPHY
+/// sticker (by GIPHY's id), a time,
 /// hashtag, location, poll or link — and Android's mention pill, which this
 /// app shows but never makes (mentions here are the Mention tool's, in `meta`).
 ///
@@ -27,6 +28,9 @@ struct DropSticker: Identifiable, Hashable {
         case gif(src: String, title: String)
         /// A sticker from the bundled pack (`type: "image"` on the wire).
         case art(src: String)
+        /// A GIPHY sticker by GIPHY's id, drawn from GIPHY's CDN; `ratio` is
+        /// its width over height, so it has its size before it loads.
+        case giphy(id: String, title: String, ratio: Double)
         case time(label: String)
         case hashtag(tag: String)
         case location(name: String)
@@ -159,7 +163,7 @@ extension DropSticker: Codable {
     private enum Key: String, CodingKey {
         case id, x, y, scale, rotation, type
         case text, font, color, align, ground, outline, shadow, glow, motion, size
-        case src, title, label, tag, name, question, options, href, handle
+        case src, title, label, tag, name, question, options, href, handle, ratio
     }
 
     init(from decoder: Decoder) throws {
@@ -190,6 +194,13 @@ extension DropSticker: Codable {
             ))
         case "gif": face = .gif(src: try string(.src), title: (try? string(.title)) ?? "GIF")
         case "image": face = .art(src: try string(.src))
+        case "giphy":
+            let id = try string(.src)
+            guard DropGiphy.isID(id) else {
+                throw DecodingError.dataCorruptedError(forKey: .src, in: c, debugDescription: "not a GIPHY id")
+            }
+            face = .giphy(id: id, title: (try? string(.title)) ?? "",
+                          ratio: (try? c.decode(Double.self, forKey: .ratio)) ?? 1)
         case "time": face = .time(label: try string(.label))
         case "hashtag": face = .hashtag(tag: try string(.tag))
         case "location": face = .location(name: try string(.name))
@@ -233,6 +244,11 @@ extension DropSticker: Codable {
         case .art(let src):
             try c.encode("image", forKey: .type)
             try c.encode(src, forKey: .src)
+        case .giphy(let id, let title, let ratio):
+            try c.encode("giphy", forKey: .type)
+            try c.encode(id, forKey: .src)
+            try c.encode(String(title.prefix(80)), forKey: .title)
+            try c.encode(DropGiphy.clamp(ratio), forKey: .ratio)
         case .time(let label):
             try c.encode("time", forKey: .type)
             try c.encode(clip(label, 40), forKey: .label)
@@ -378,23 +394,192 @@ enum DropArtImages {
     static func gif(_ id: String) -> UIImage? {
         if let hit = gifs[id] { return hit }
         guard let url = Bundle.main.url(forResource: "drop-gif-\(id)", withExtension: "gif"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        var frames: [UIImage] = []
-        var duration = 0.0
-        for index in 0..<CGImageSourceGetCount(source) {
-            guard let frame = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
-            frames.append(UIImage(cgImage: frame))
-            let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
-                ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-            duration += delay < 0.02 ? 0.1 : delay
-        }
-        guard let first = frames.first else { return nil }
-        let image = frames.count > 1 ? (UIImage.animatedImage(with: frames, duration: duration) ?? first) : first
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = DropAnimation.decode(source).image else { return nil }
         gifs[id] = image
         return image
     }
+}
+
+/// An animated GIF or WebP (GIPHY's) as one `UIImage`, every frame keeping its
+/// delay. `maxPixel` scales the frames down as they're decoded, and a long
+/// animation keeps every other frame (or every third), so a sticker never
+/// holds more than `maxFrames` frames.
+enum DropAnimation {
+    static let maxFrames = 60
+
+    /// The image and roughly what its frames weigh in memory.
+    static func decode(_ source: CGImageSource, maxPixel: Int? = nil) -> (image: UIImage?, bytes: Int) {
+        let count = CGImageSourceGetCount(source)
+        guard count > 0 else { return (nil, 0) }
+        let step = max(1, Int((Double(count) / Double(maxFrames)).rounded(.up)))
+        let options = maxPixel.map {
+            [kCGImageSourceCreateThumbnailFromImageAlways: true,
+             kCGImageSourceCreateThumbnailWithTransform: true,
+             kCGImageSourceShouldCacheImmediately: true,
+             kCGImageSourceThumbnailMaxPixelSize: $0] as CFDictionary
+        }
+        var frames: [UIImage] = []
+        var duration = 0.0
+        var bytes = 0
+        for index in stride(from: 0, to: count, by: step) {
+            let frame = options.map { CGImageSourceCreateThumbnailAtIndex(source, index, $0) }
+                ?? CGImageSourceCreateImageAtIndex(source, index, nil)
+            guard let frame else { continue }
+            frames.append(UIImage(cgImage: frame))
+            bytes += frame.bytesPerRow * frame.height
+            for skipped in index..<min(index + step, count) { duration += delay(source, skipped) }
+        }
+        guard let first = frames.first else { return (nil, 0) }
+        let image = frames.count > 1 ? (UIImage.animatedImage(with: frames, duration: duration) ?? first) : first
+        return (image, bytes)
+    }
+
+    private static func delay(_ source: CGImageSource, _ index: Int) -> Double {
+        let props = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let delay: Double?
+        if let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any] {
+            delay = (gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif[kCGImagePropertyGIFDelayTime] as? Double)
+        } else if let webp = props?[kCGImagePropertyWebPDictionary] as? [CFString: Any] {
+            delay = (webp[kCGImagePropertyWebPUnclampedDelayTime] as? Double) ?? (webp[kCGImagePropertyWebPDelayTime] as? Double)
+        } else {
+            delay = nil
+        }
+        guard let delay, delay >= 0.02 else { return 0.1 }
+        return delay
+    }
+}
+
+// MARK: - GIPHY
+
+/// GIPHY stickers in the GIF tab (GET /drops/gifs). The server keeps the key;
+/// the app sees GIPHY's ids and its CDN. A placed one is drawn from its id
+/// alone, as every app does, so a drop never carries a URL.
+enum DropGiphy {
+    /// What the server's sticker schema takes: 1–64 ASCII letters and digits.
+    static func isID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// The full-size animation, transparent.
+    static func url(id: String) -> URL? {
+        isID(id) ? URL(string: "https://media.giphy.com/media/\(id)/giphy.webp") : nil
+    }
+
+    /// Width over height, inside the server's 0.2–5.
+    static func clamp(_ ratio: Double) -> Double {
+        ratio.isFinite ? min(5, max(0.2, ratio)) : 1
+    }
+
+    /// Its size on the canvas: the long side `long` points.
+    static func size(ratio: Double, long: CGFloat) -> CGSize {
+        let r = CGFloat(clamp(ratio))
+        return r >= 1 ? CGSize(width: long, height: long / r) : CGSize(width: long * r, height: long)
+    }
+}
+
+/// One page of GET /drops/gifs. `enabled` false: the server has no GIPHY key
+/// (or no such route), and the tray shows the bundled GIFs.
+struct DropGifPage: Decodable, Equatable, Sendable {
+    var enabled: Bool
+    var gifs: [DropGiphyResult]
+    var next: Int?
+
+    static let off = DropGifPage(enabled: false, gifs: [], next: nil)
+
+    init(enabled: Bool, gifs: [DropGiphyResult], next: Int?) {
+        self.enabled = enabled
+        self.gifs = gifs
+        self.next = next
+    }
+
+    /// A result that doesn't read is left out, not the page.
+    init(from decoder: Decoder) throws {
+        struct Lossy: Decodable {
+            let result: DropGiphyResult?
+            init(from decoder: Decoder) throws { result = try? DropGiphyResult(from: decoder) }
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        gifs = (try c.decodeIfPresent([Lossy].self, forKey: .gifs) ?? []).compactMap(\.result)
+            .filter { DropGiphy.isID($0.id) }
+        next = try c.decodeIfPresent(Int.self, forKey: .next)
+    }
+
+    private enum CodingKeys: String, CodingKey { case enabled, gifs, next }
+}
+
+/// One GIPHY sticker in the tray: `url` is GIPHY's small preview.
+struct DropGiphyResult: Decodable, Hashable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let url: URL
+    let width: Double
+    let height: Double
+
+    var ratio: Double { height > 0 ? DropGiphy.clamp(width / height) : 1 }
+}
+
+/// GIPHY's animations, downloaded once (through their own disk cache) and
+/// decoded off the main thread. Two views asking for the same one share a
+/// download.
+@MainActor
+final class DropRemoteImages {
+    static let shared = DropRemoteImages()
+
+    private let cache = NSCache<NSString, UIImage>()
+    private var loading: [String: Task<UIImage?, Never>] = [:]
+
+    private nonisolated static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("drop-giphy", isDirectory: true)
+        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 64 << 20, directory: folder)
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: config)
+    }()
+
+    private init() {
+        cache.totalCostLimit = 96 << 20
+    }
+
+    func cached(_ url: URL, maxPixel: Int) -> UIImage? {
+        cache.object(forKey: Self.key(url, maxPixel) as NSString)
+    }
+
+    func image(_ url: URL, maxPixel: Int) async -> UIImage? {
+        let key = Self.key(url, maxPixel)
+        if let hit = cache.object(forKey: key as NSString) { return hit }
+        if let running = loading[key] { return await running.value }
+        let task = Task<UIImage?, Never> {
+            let decoded = await Self.fetch(url, maxPixel: maxPixel)
+            if let image = decoded.image {
+                cache.setObject(image, forKey: key as NSString, cost: decoded.bytes)
+            }
+            loading[key] = nil
+            return decoded.image
+        }
+        loading[key] = task
+        return await task.value
+    }
+
+    /// GIPHY doesn't make a WebP of everything (a missing one is a 404 that
+    /// still carries an image), but its GIF always exists: a WebP that isn't
+    /// there falls back to the GIF beside it.
+    private nonisolated static func fetch(_ url: URL, maxPixel: Int) async -> (image: UIImage?, bytes: Int) {
+        var candidates = [url]
+        if url.pathExtension == "webp" { candidates.append(url.deletingPathExtension().appendingPathExtension("gif")) }
+        for candidate in candidates {
+            guard let (data, response) = try? await session.data(from: candidate),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+            let decoded = DropAnimation.decode(source, maxPixel: maxPixel)
+            if decoded.image != nil { return decoded }
+        }
+        return (nil, 0)
+    }
+
+    private static func key(_ url: URL, _ maxPixel: Int) -> String { "\(maxPixel)|\(url.absoluteString)" }
 }
 
 // MARK: - Faces
@@ -416,6 +601,10 @@ struct DropStickerFace: View {
             if let image = DropArtImages.art(src) {
                 Image(uiImage: image).resizable().scaledToFit().frame(width: 144, height: 144)
             }
+        case .giphy(let id, _, let ratio):
+            let size = DropGiphy.size(ratio: ratio, long: 160)
+            DropRemoteGifView(url: DropGiphy.url(id: id), animate: animate)
+                .frame(width: size.width, height: size.height)
         case .time(let label):
             pill(label, background: DropTheme.paper, foreground: DropTheme.ink)
         case .hashtag(let tag):
@@ -484,13 +673,49 @@ struct DropStickerFace: View {
 }
 
 /// A bundled GIF, playing.
-struct DropGifView: UIViewRepresentable {
+struct DropGifView: View {
     let id: String
     var animate = true
 
+    var body: some View {
+        DropAnimatedImage(image: DropArtImages.gif(id), animate: animate, mode: .scaleAspectFill)
+    }
+}
+
+/// A GIPHY animation by URL, with a soft placeholder until it arrives.
+struct DropRemoteGifView: View {
+    let url: URL?
+    var maxPixel = 480
+    var animate = true
+    var placeholder = Color.white.opacity(0.14)
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                DropAnimatedImage(image: image, animate: animate, mode: .scaleAspectFit)
+            } else {
+                RoundedRectangle(cornerRadius: 8).fill(placeholder)
+            }
+        }
+        .task(id: url) {
+            guard let url else { return }
+            let images = DropRemoteImages.shared
+            image = images.cached(url, maxPixel: maxPixel)
+            if image == nil { image = await images.image(url, maxPixel: maxPixel) }
+        }
+    }
+}
+
+/// A `UIImageView` playing an animated `UIImage` (SwiftUI's `Image` shows
+/// only its first frame).
+struct DropAnimatedImage: UIViewRepresentable {
+    let image: UIImage?
+    var animate = true
+    var mode: UIView.ContentMode = .scaleAspectFit
+
     func makeUIView(context: Context) -> UIImageView {
         let view = UIImageView()
-        view.contentMode = .scaleAspectFill
         view.clipsToBounds = true
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -501,7 +726,7 @@ struct DropGifView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UIImageView, context: Context) {
-        let image = DropArtImages.gif(id)
+        view.contentMode = mode
         view.image = animate ? image : (image?.images?.first ?? image)
         if animate { view.startAnimating() }
     }

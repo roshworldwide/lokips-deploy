@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// GIPHY search for the GIF panel: (query, offset) → a page (DropsStore.gifs).
+typealias DropGifSearch = @MainActor (String, Int) async throws -> DropGifPage
+
 /// The Stickers tool's tray (the prototype's `StickerDesk`, as Android has
 /// it): tiles for GIF, Poll, Time, Hashtag, Location and Link, then the
 /// bundled pack in its sections. A tile opens its panel; a panel's back
@@ -8,6 +11,8 @@ import SwiftUI
 /// No Mention tile: on iOS a mention is the Mention tool's, which its
 /// `drops_mentions_v1` flag decides.
 struct DropStickerTray: View {
+    /// GIPHY for the GIF panel; the default answers "no GIPHY".
+    var gifs: DropGifSearch = { _, _ in .off }
     let place: (DropSticker.Face) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var panel: Panel = .menu
@@ -29,7 +34,7 @@ struct DropStickerTray: View {
                 Group {
                     switch panel {
                     case .menu: menu
-                    case .gif: GifPanel(place: choose)
+                    case .gif: GifPanel(gifs: gifs, place: choose)
                     case .poll: PollPanel(place: choose)
                     case .time: TimePanel(place: choose)
                     case .hashtag: SuggestPanel(placeholder: "Hashtag", suggestions: DropArtCatalog.hashtags,
@@ -144,15 +149,123 @@ struct DropStickerTray: View {
 
 // MARK: - Panels
 
+/// GIPHY's stickers when the server has a key: trending, a search as you type,
+/// another page as you reach the end, and GIPHY's attribution under them (its
+/// API terms ask for it). Otherwise, or while GIPHY isn't answering, the GIFs
+/// the app bundles.
 private struct GifPanel: View {
+    let gifs: DropGifSearch
     let place: (DropSticker.Face) -> Void
     @State private var query = ""
+    @State private var source: Source = .loading
+    @State private var results: [DropGiphyResult] = []
+    @State private var next: Int?
+    @State private var paging = false
+    /// The server has no GIPHY: stop asking.
+    @State private var off = false
+
+    private enum Source: Equatable {
+        case loading, giphy
+        case bundled(note: String?)
+    }
 
     var body: some View {
+        VStack(spacing: 12) {
+            TrayField(text: $query, placeholder: source == .giphy || source == .loading ? "Search GIPHY" : "Search GIFs")
+            switch source {
+            case .loading:
+                ProgressView().padding(.vertical, 32)
+            case .giphy:
+                giphy
+            case .bundled(let note):
+                if let note {
+                    Text(note)
+                        .font(.system(size: 13))
+                        .foregroundStyle(DropTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                bundled
+            }
+        }
+        .task(id: query) { await search() }
+    }
+
+    private var giphy: some View {
+        VStack(spacing: 12) {
+            if results.isEmpty {
+                Text("No GIFs for that.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(DropTheme.muted)
+                    .padding(.vertical, 24)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(results) { gif in
+                    Button { place(.giphy(id: gif.id, title: gif.title, ratio: gif.ratio)) } label: {
+                        DropRemoteGifView(url: gif.url, maxPixel: 240, placeholder: DropTheme.wash)
+                            .padding(6)
+                            .aspectRatio(1, contentMode: .fit)
+                            .background(DropTheme.wash.opacity(0.5))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(gif.title.isEmpty ? "GIF" : gif.title)
+                    .accessibilityIdentifier("drops.giphy.\(gif.id)")
+                    .onAppear {
+                        if gif.id == results.last?.id { Task { await more() } }
+                    }
+                }
+            }
+            if paging { ProgressView() }
+            Text("Powered by GIPHY")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(DropTheme.muted)
+                .padding(.top, 4)
+                .accessibilityIdentifier("drops.giphy.attribution")
+        }
+    }
+
+    /// Trending at once; a search after a pause in the typing.
+    private func search() async {
+        guard !off else { return }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if source != .loading {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+        }
+        do {
+            let page = try await gifs(q, 0)
+            guard !Task.isCancelled else { return }
+            guard page.enabled else {
+                off = true
+                source = .bundled(note: nil)
+                return
+            }
+            results = page.gifs
+            next = page.next
+            source = .giphy
+        } catch {
+            guard !Task.isCancelled else { return }
+            source = .bundled(note: "GIPHY isn't answering right now. Here are ours.")
+        }
+    }
+
+    private func more() async {
+        guard let offset = next, !paging else { return }
+        paging = true
+        defer { paging = false }
+        let asked = query
+        guard let page = try? await gifs(asked.trimmingCharacters(in: .whitespacesAndNewlines), offset),
+              page.enabled, asked == query else { return }
+        let have = Set(results.map(\.id))
+        results += page.gifs.filter { !have.contains($0.id) }
+        next = page.next
+    }
+
+    @ViewBuilder
+    private var bundled: some View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let hits = DropArtCatalog.gifs.filter { q.isEmpty || $0.contains(q) }
         VStack(spacing: 12) {
-            TrayField(text: $query, placeholder: "Search GIFs")
             if hits.isEmpty {
                 Text("No GIFs for that.")
                     .font(.system(size: 14))

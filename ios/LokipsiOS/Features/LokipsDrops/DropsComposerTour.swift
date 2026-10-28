@@ -56,5 +56,20 @@ private struct TourDropsService: DropsServing {
     func sendReply(segmentId: String, text: String) async throws {}
     func setLiked(segmentId: String, liked: Bool) async throws {}
     func markSeen(ringId: String) async throws {}
+
+    /// No GIPHY, unless the launch names some GIPHY ids
+    /// (`DROPS_TOUR_GIPHY_IDS=id1,id2`): then those, as the server would
+    /// send them, drawn from GIPHY's public CDN. No key is involved.
+    func gifs(query: String, offset: Int) async throws -> DropGifPage {
+        let ids = (ProcessInfo.processInfo.environment["DROPS_TOUR_GIPHY_IDS"] ?? "")
+            .split(separator: ",").map(String.init).filter(DropGiphy.isID)
+        guard !ids.isEmpty else { return .off }
+        let results = ids.compactMap { id in
+            URL(string: "https://media.giphy.com/media/\(id)/200w.webp").map {
+                DropGiphyResult(id: id, title: "Tour \(id)", url: $0, width: 200, height: 200)
+            }
+        }
+        return DropGifPage(enabled: true, gifs: offset == 0 ? results : [], next: nil)
+    }
 }
 #endif

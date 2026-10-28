@@ -144,6 +144,13 @@ const EnvSchema = z
     // loss on catalogue-grounded search blurbs — so it's the default.
     SEARCH_ANSWER_EFFORT: z.enum(['minimal', 'low', 'medium', 'high']).default('minimal'),
 
+    // ─── GIPHY: the Drops sticker tray's GIF search (lib/giphy.ts). Optional —
+    // unset, GET /drops/gifs answers `{ enabled: false }` and the apps show the
+    // GIFs they bundle. The key never leaves the server. ─────────────────────────
+    GIPHY_API_KEY: z.string().optional(),
+    // GIPHY's content rating ceiling for everything the search returns.
+    GIPHY_RATING: z.enum(['g', 'pg', 'pg-13', 'r']).default('pg-13'),
+
     // ─── Web Network media analysis: xAI Grok (video/image) + OpenAI insight.
     // Optional — when GROK_API_KEY is unset the /web-network/analyze-media route
     // returns 400 ("can't analyze") and no upstream call is made. The insight

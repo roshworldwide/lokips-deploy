@@ -7,6 +7,7 @@ import { currentUserId, requireUser } from '../auth/middleware.js';
 import { activeUserSql } from '../lib/accountStatus.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
+import { GIPHY_ID, GIPHY_MAX_OFFSET, GiphyUnavailable, searchGiphy } from '../lib/giphy.js';
 import { sanitizeFilename } from '../lib/filenames.js';
 import { makeId } from '../lib/paginate.js';
 import { pushTo } from '../lib/pushNotify.js';
@@ -43,6 +44,7 @@ import { apiOrigin } from './messages.routes.js';
  *   POST   /drops/seen              { ring: <userId> | "event:<id>" }
  *   POST   /drops/events            multipart: cover (+ name, location, hours)
  *   DELETE /drops/events/:id        the event's creator only; takes its drops
+ *   GET    /drops/gifs?q=&offset=   { enabled, gifs, next }  GIPHY stickers (lib/giphy.ts)
  *
  * Drops v2 (iOS builds 51+, lib/dropMeta.ts and lib/dropRules.ts):
  *   GET    /drops/:id               { drop, person | event, available, canReshare }
@@ -335,8 +337,11 @@ const EventFields = z
  * client can't park arbitrary JSON here, and nothing is a free URL that other
  * viewers' apps would fetch: a GIF or an `image` (the bundled sticker pack,
  * 2026-10-21) is the id of one the app bundles, and a link's `href` is only
- * ever shown as its label. `graphic` is the prototype's drawn set, which the
- * pack replaced; it stays accepted for builds already installed.
+ * ever shown as its label. `giphy` (2026-10-28) is a GIPHY sticker's id, which
+ * the apps turn into a media.giphy.com URL themselves; `ratio` (width over
+ * height) lets them size it before it loads. `graphic` is the prototype's
+ * drawn set, which the pack replaced; it stays accepted for builds already
+ * installed.
  */
 const Geom = {
   id: z.string().min(1).max(64),
@@ -363,6 +368,8 @@ const Sticker = z.discriminatedUnion('type', [
     label: z.string().trim().min(1).max(100) }).strict(),
   z.object({ ...Geom, type: z.literal('graphic'), graphic: z.enum(GRAPHICS) }).strict(),
   z.object({ ...Geom, type: z.literal('image'), src: z.string().regex(/^[a-z0-9_]{1,40}$/) }).strict(),
+  z.object({ ...Geom, type: z.literal('giphy'), src: z.string().regex(GIPHY_ID), title: z.string().max(80),
+    ratio: z.number().min(0.2).max(5) }).strict(),
 ]);
 const Stickers = z.array(Sticker).max(20);
 
@@ -467,6 +474,12 @@ const ReportBody = z
   .strip();
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 const SuggestQuery = z.object({ q: z.string().max(100).optional() }).strip();
+const GifQuery = z
+  .object({
+    q: z.string().max(100).optional(),
+    offset: z.coerce.number().int().min(0).max(GIPHY_MAX_OFFSET).optional(),
+  })
+  .strip();
 const MODERATION_INBOX = 'support@lokips.com';
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -650,6 +663,30 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     return { people };
   });
+
+  // GIPHY stickers for the composer's GIF tab: trending, or a search. The key
+  // stays on the server (lib/giphy.ts). Without one the answer is
+  // `enabled: false`; GIPHY failing is a 503. The apps show the GIFs they
+  // bundle in both cases. The 503 is sent, not thrown: the API's error handler
+  // turns every thrown 5xx into a generic 500.
+  app.get(
+    '/gifs',
+    { preHandler: requireUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const { q, offset } = parseQuery(req, GifQuery);
+      try {
+        return await searchGiphy(q ?? '', offset ?? 0);
+      } catch (e) {
+        if (!(e instanceof GiphyUnavailable)) throw e;
+        return reply.code(503).send({
+          statusCode: 503,
+          code: 'GifsUnavailable',
+          error: 'Service Unavailable',
+          message: "GIFs aren't available right now.",
+        });
+      }
+    },
+  );
 
   // One account's live drops, for the ring on their profile. The same rule as
   // their `dropsRing`: nothing to show is a 404 and the app removes the ring.

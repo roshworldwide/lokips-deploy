@@ -132,6 +132,7 @@ struct DropStickerStage: View {
         case .text: return "text"
         case .gif: return "gif"
         case .art: return "art"
+        case .giphy: return "giphy"
         case .time: return "time"
         case .hashtag: return "hashtag"
         case .location: return "location"
@@ -146,6 +147,7 @@ struct DropStickerStage: View {
         case .text(let style): return style.text
         case .gif(_, let title): return "\(title) GIF"
         case .art(let src): return DropArtCatalog.art.first { $0.id == src }?.label ?? "Sticker"
+        case .giphy(_, let title, _): return title.isEmpty ? "GIF" : title
         case .time(let label): return label
         case .hashtag(let tag): return "#\(tag)"
         case .location(let name): return name

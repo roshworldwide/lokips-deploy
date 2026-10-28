@@ -40,6 +40,10 @@ protocol DropsServing: Sendable {
     /// Who saw this drop and who liked it — **own drops only**, which the
     /// server enforces. Empty from a backend that doesn't have the route.
     func viewers(segmentId: String) async throws -> [DropViewer]
+    /// GIPHY stickers for the GIF tab, GET /drops/gifs: trending when `query`
+    /// is blank, `offset` from the last page's `next`. `.off` from a server
+    /// with no GIPHY key or no route; a throw is GIPHY not answering.
+    func gifs(query: String, offset: Int) async throws -> DropGifPage
 }
 
 extension DropsServing {
@@ -63,6 +67,7 @@ extension DropsServing {
     func suggestedMentions() async throws -> [MentionCandidate] { [] }
     func searchMentions(query: String) async throws -> [MentionCandidate] { [] }
     func viewers(segmentId: String) async throws -> [DropViewer] { [] }
+    func gifs(query: String, offset: Int) async throws -> DropGifPage { .off }
 }
 
 struct LokipsDropsAPI: DropsServing {
@@ -210,6 +215,22 @@ struct LokipsDropsAPI: DropsServing {
         let escaped = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         let wire: MentionsWire = try await send(path: "/drops/mention-suggestions?q=\(escaped)")
         return wire.people
+    }
+
+    /// Real query items: `appending(path:)` would escape a `?` into the path.
+    /// A 404 is a server from before the route, which has no GIPHY: `.off`.
+    func gifs(query: String, offset: Int) async throws -> DropGifPage {
+        var items = [URLQueryItem(name: "offset", value: String(max(0, offset)))]
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty { items.append(URLQueryItem(name: "q", value: String(q.prefix(100)))) }
+        var request = URLRequest(url: baseURL.appending(path: "/drops/gifs").appending(queryItems: items))
+        request.timeoutInterval = 15
+        if let token = await token() { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return .off }
+        guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(DropGifPage.self, from: data)
     }
 
     /// `POST /drops/{segmentId}/reports` (C2). The same `clientReportId` on
