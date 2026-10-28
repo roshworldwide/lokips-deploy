@@ -88,16 +88,12 @@ struct SettingsSchema: Decodable, Sendable {
         guard let url = bundledURL(),
               let data = try? Data(contentsOf: url),
               let schema = try? decode(data) else {
-            // B2 says to stop here. In a debug build that is right: the E1
-            // test and anyone running the app catch it at once. In a release
-            // it would be a launch crash for everybody over a missing
-            // resource, so there it degrades to an empty screen — which the
-            // flag keeps nobody from seeing anyway.
-            #if DEBUG
-            fatalError("lokips-settings-schema.json is missing or invalid")
-            #else
+            // B2 says to stop here. It doesn't, in any configuration:
+            // nothing in the settings tree is allowed to be fatal, and a
+            // missing resource should cost the screen, not the app.
+            // `SettingsSchemaTests` is what catches it instead, and an
+            // empty schema renders as "This isn't available yet."
             return empty
-            #endif
         }
         return schema
     }()

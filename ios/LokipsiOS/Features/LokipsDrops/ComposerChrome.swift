@@ -8,6 +8,22 @@ import SwiftUI
 /// the blur, forced dark so it is the same in light mode, plus a stage-blue
 /// wash heavy enough that white text keeps 4.5:1 even over pure white. Don't
 /// lighten these values.
+/// How much stage-blue sits over the blur in `FrostedDark`.
+///
+/// It was `0.45`, and the comment above it said that kept white text at
+/// 4.5:1 over a pure white photo. It didn't: `#0C1424` at 45% over white
+/// composites to `#92959C`, which gives white **2.99:1** — below AA, and
+/// well short of the `#75797F` ceiling the spec names. At 60% the panel
+/// reads `#6D727C` and white gets 4.83:1.
+///
+/// Its own constant, and not a static on `FrostedDark`, because Swift
+/// doesn't allow a static stored property on a generic type — and because
+/// the test reads it from here, so the number and its requirement can't
+/// drift apart again.
+enum FrostedDarkMetrics {
+    static let washOpacity: Double = 0.60
+}
+
 struct FrostedDark<S: InsettableShape>: View {
     let shape: S
 
@@ -15,7 +31,7 @@ struct FrostedDark<S: InsettableShape>: View {
         ZStack {
             shape.fill(.ultraThinMaterial)
                 .environment(\.colorScheme, .dark)
-            shape.fill(DropTheme.stage.opacity(0.45))
+            shape.fill(DropTheme.stage.opacity(FrostedDarkMetrics.washOpacity))
             shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
         }
         .shadow(color: .black.opacity(0.18), radius: 14, y: 4)

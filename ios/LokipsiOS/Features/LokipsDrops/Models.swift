@@ -285,6 +285,41 @@ struct DropPerson: Identifiable, Hashable, Codable {
     /// Additive (C1), as on the segment.
     var isVerified: Bool = false
     var plan: SubscriptionTier = .free
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, handle, avatarURL, segments, unseen, isVerified, plan
+    }
+
+    init(id: String, name: String, handle: String, avatarURL: URL? = nil,
+         segments: [DropSegment], unseen: Bool,
+         isVerified: Bool = false, plan: SubscriptionTier = .free) {
+        self.id = id
+        self.name = name
+        self.handle = handle
+        self.avatarURL = avatarURL
+        self.segments = segments
+        self.unseen = unseen
+        self.isVerified = isVerified
+        self.plan = plan
+    }
+
+    /// Lenient for the same reason `DropSegment` and `DropMention` are: a
+    /// property default is **not** used by the synthesised decoder, so
+    /// `isVerified` and `plan` would be required keys. Nothing decodes a
+    /// `DropPerson` off the wire today — `LokipsDropsAPI` builds them from
+    /// its own optional wire types — but the type is `Codable`, so the next
+    /// thing that caches or restores one would have hit it.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        handle = (try? c.decodeIfPresent(String.self, forKey: .handle)).flatMap { $0 } ?? ""
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)).flatMap { $0 } ?? handle
+        avatarURL = (try? c.decodeIfPresent(URL.self, forKey: .avatarURL)).flatMap { $0 }
+        segments = (try? c.decodeIfPresent([DropSegment].self, forKey: .segments)).flatMap { $0 } ?? []
+        unseen = (try? c.decodeIfPresent(Bool.self, forKey: .unseen)).flatMap { $0 } ?? false
+        isVerified = (try? c.decodeIfPresent(Bool.self, forKey: .isVerified)).flatMap { $0 } ?? false
+        plan = (try? c.decodeIfPresent(SubscriptionTier.self, forKey: .plan)).flatMap { $0 } ?? .free
+    }
 }
 
 struct DropEvent: Identifiable, Hashable, Codable {

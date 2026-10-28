@@ -58,6 +58,7 @@ struct PeopleListScreen: View {
             AddPeopleSheet(title: kind.title) { picked in
                 Task { await add(picked) }
             }
+            .environment(store)
         }
     }
 

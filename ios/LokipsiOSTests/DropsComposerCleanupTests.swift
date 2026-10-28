@@ -26,9 +26,12 @@ final class DropsComposerCleanupTests: XCTestCase {
     /// means the panel reads #75797F or darker. The material lightens what is
     /// behind it, so the stage wash is what has to carry it — this checks the
     /// wash alone, which is the worst case the spec names.
+    ///
+    /// The alpha is read from the app, not written down again: hard-coded
+    /// at `0.45` this test asserted a ceiling the arithmetic never met, and
+    /// said so for weeks without anyone able to run it.
     func test_thePanelStaysDarkEnoughOverAWhitePhoto() {
-        // #0C1424 at 45% over white, composited.
-        let alpha = 0.45
+        let alpha = FrostedDarkMetrics.washOpacity
         let stage = (r: 12.0, g: 20.0, b: 36.0)
         let over = (r: stage.r * alpha + 255 * (1 - alpha),
                     g: stage.g * alpha + 255 * (1 - alpha),
@@ -37,7 +40,8 @@ final class DropsComposerCleanupTests: XCTestCase {
         XCTAssertLessThanOrEqual(over.r, 0x75 + 1, "red channel")
         XCTAssertLessThanOrEqual(over.g, 0x79 + 1, "green channel")
         XCTAssertLessThanOrEqual(over.b, 0x7F + 1, "blue channel")
-        XCTAssertGreaterThan(contrastWithWhite(over), 4.5)
+        XCTAssertGreaterThanOrEqual(contrastWithWhite(over), 4.5,
+                                    "white labels on the panel must clear AA over a white photo")
     }
 
     /// 2. Nothing asks for photo-library access: every pick is `PhotosPicker`,

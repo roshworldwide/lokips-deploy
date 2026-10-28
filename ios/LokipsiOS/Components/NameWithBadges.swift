@@ -150,10 +150,21 @@ enum DisplayNameRules {
     static let refusedMessage = "Names can't include check marks or badge symbols."
 
     /// Check marks, ballot boxes, the square root sign people use as a tick,
-    /// and the two "badge" shapes.
+    /// the two "badge" shapes — **and the status symbols people reach for
+    /// when they can't have a real badge**: crowns, chess royalty, a
+    /// shield, medals and a gem. Those five were missing, so a name could
+    /// pass the app's own check and then be refused by the server, which is
+    /// the round trip this rule exists to save.
     private static let refused: Set<Character> = [
+        // Ticks and ballot boxes.
         "\u{2713}", "\u{2714}", "\u{2705}", "\u{2611}",
-        "\u{1F5F8}", "\u{1F5F9}", "\u{221A}", "\u{1F535}", "\u{1F4A0}",
+        "\u{1F5F8}", "\u{1F5F9}", "\u{221A}",
+        // The old badge shapes.
+        "\u{1F535}", "\u{1F4A0}",
+        // Crowns and chess royalty.
+        "\u{1F451}", "\u{2654}", "\u{2655}", "\u{265A}", "\u{265B}",
+        // Shield, medals, gem.
+        "\u{1F6E1}", "\u{1F3C5}", "\u{1F396}", "\u{1F48E}",
     ]
 
     /// Nil when the name is allowed. Compared after NFKC normalisation, so a

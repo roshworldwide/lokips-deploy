@@ -84,10 +84,16 @@ final class AnalyticsSpecTests: XCTestCase {
         }
     }
 
+    /// A tripwire, not a specification: it fails whenever an event is added
+    /// so that the lists above are kept in step. The numbers below were
+    /// stale for weeks because no simulator runtime existed to run this on.
     func test_eventCountMatchesTheSpec() {
         XCTAssertEqual(specP0.count, 47)
         XCTAssertEqual(specP1.count, 15)
-        XCTAssertEqual(specP2.count, 5)
-        XCTAssertEqual(AnalyticsEvent.allCases.count, 67)
+        XCTAssertEqual(specP2.count, 36)
+        XCTAssertEqual(AnalyticsEvent.allCases.count, 98)
+        XCTAssertEqual(specP0.count + specP1.count + specP2.count,
+                       AnalyticsEvent.allCases.count,
+                       "every event belongs to exactly one priority list")
     }
 }

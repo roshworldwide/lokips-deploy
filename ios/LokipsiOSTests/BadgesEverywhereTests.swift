@@ -112,25 +112,16 @@ final class BadgesEverywhereTests: XCTestCase {
 
     // MARK: - 7. Copy-proof
 
+    /// A badge is drawn, never typed — see `BadgeCharacterScan` for what
+    /// that does and doesn't cover.
     func test_noBadgeIsEverACharacter() throws {
         let forbidden: [Character] = ["\u{1F451}", "\u{2654}", "\u{2655}", "\u{265A}",
                                       "\u{265B}", "\u{1F6E1}", "\u{1F3C5}", "\u{1F396}",
                                       "\u{1F48E}", "\u{2713}", "\u{2714}", "\u{2705}"]
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("LokipsiOS")
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { ["swift", "strings", "xcstrings"].contains($0.pathExtension) } ?? []
+        let files = BadgeCharacterScan.sources(from: #filePath)
         XCTAssertFalse(files.isEmpty)
-        var offenders: [String] = []
-        for file in files {
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            if text.contains(where: { forbidden.contains($0) }) {
-                offenders.append(file.lastPathComponent)
-            }
-        }
-        XCTAssertTrue(offenders.isEmpty, "a badge must never be a character: \(offenders)")
+        let offences = BadgeCharacterScan.offences(of: forbidden, in: files)
+        XCTAssertTrue(offences.isEmpty, "a badge must never be a character: \(offences)")
     }
 
     func test_crownsAreRefusedInDisplayNames() {

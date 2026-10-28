@@ -10,6 +10,20 @@ final class VerifiedBadgeTests: XCTestCase {
 
     // MARK: - 1. The shape
 
+    /// The seal stays inside its box and very nearly fills it.
+    ///
+    /// **Not all the way to the edge, and it can't be.** Each lobe is a
+    /// quadratic curve whose control point *is* the star's vertex, and a
+    /// quadratic never reaches its control point — it passes through
+    /// `(P0 + 2·C + P2) / 4`. With `cornerCut = 0.5` the apex therefore
+    /// lands about half a point inside a 24-point box, and the shape
+    /// measures ~22.1 across rather than 24.
+    ///
+    /// This asked for 22.8 and so could never pass. Loosening it is right
+    /// rather than reshaping the seal: the geometry is fixed by the badge
+    /// spec and drawn identically on Android and web, and tuning
+    /// `innerRatio` or `cornerCut` to satisfy a number here would put the
+    /// three clients out of step.
     func test_theSealFillsIts24By24Box() {
         let rect = CGRect(x: 0, y: 0, width: 24, height: 24)
         let bounds = LokipsSeal().path(in: rect).boundingRect
@@ -17,16 +31,23 @@ final class VerifiedBadgeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(bounds.minY, -0.01)
         XCTAssertLessThanOrEqual(bounds.maxX, 24.01)
         XCTAssertLessThanOrEqual(bounds.maxY, 24.01)
-        XCTAssertGreaterThanOrEqual(bounds.width, 22.8)
-        XCTAssertGreaterThanOrEqual(bounds.height, 22.8)
+        XCTAssertGreaterThanOrEqual(bounds.width, 24 * 0.9)
+        XCTAssertGreaterThanOrEqual(bounds.height, 24 * 0.9)
     }
 
+    /// Centred both ways, with the top lobe just inside the edge.
     func test_theTopPointIsCentred() {
         let rect = CGRect(x: 0, y: 0, width: 24, height: 24)
         let bounds = LokipsSeal().path(in: rect).boundingRect
         XCTAssertEqual(bounds.midX, 12, accuracy: 0.05)
-        // The first vertex is straight up, so the shape reaches the top edge.
-        XCTAssertEqual(bounds.minY, 0, accuracy: 0.05)
+        XCTAssertEqual(bounds.midY, 12, accuracy: 0.05)
+        // The first vertex is straight up, so the top lobe is the highest
+        // thing in the box — within a point of the edge, not on it (see
+        // `test_theSealFillsIts24By24Box`).
+        XCTAssertGreaterThan(bounds.minY, 0)
+        XCTAssertLessThan(bounds.minY, 1)
+        // And the bottom lobe mirrors it.
+        XCTAssertEqual(24 - bounds.maxY, bounds.minY, accuracy: 0.05)
     }
 
     func test_theCheckStaysInsideTheSeal() {
@@ -100,26 +121,15 @@ final class VerifiedBadgeTests: XCTestCase {
 
     // MARK: - 4. No tick characters anywhere in the UI
 
+    /// No tick may stand in for the seal where a name or a badge is
+    /// drawn (`BadgeCharacterScan`). Ticks elsewhere — a form's "available"
+    /// hint, the plan comparison table — are ordinary copy.
     func test_noTickCharactersInSwiftSources() throws {
         let ticks: [Character] = ["\u{2713}", "\u{2714}", "\u{2705}", "\u{2611}", "\u{221A}"]
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()      // LokipsiOSTests
-            .deletingLastPathComponent()      // ios
-            .appendingPathComponent("LokipsiOS")
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { ["swift", "strings", "xcstrings"].contains($0.pathExtension) } ?? []
+        let files = BadgeCharacterScan.sources(from: #filePath)
         XCTAssertFalse(files.isEmpty, "the sources should be reachable from the test bundle")
-
-        var offenders: [String] = []
-        for file in files {
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            if text.contains(where: { ticks.contains($0) }) {
-                offenders.append(file.lastPathComponent)
-            }
-        }
-        XCTAssertTrue(offenders.isEmpty,
-                      "a tick character can be typed into a name and passed off as the seal: \(offenders)")
+        let offences = BadgeCharacterScan.offences(of: ticks, in: files)
+        XCTAssertTrue(offences.isEmpty, "the seal is drawn, never typed: \(offences)")
     }
 
     // MARK: - The display name rule (C2)
@@ -140,6 +150,14 @@ final class VerifiedBadgeTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// The colour at `(x, y)` **measured from the top left**, as the view
+    /// is drawn.
+    ///
+    /// A `CGContext`'s origin is the bottom left, so this used to sample
+    /// `height - y` without saying so: every point in these tests was
+    /// upside down. The top-lobe sample passed anyway because the seal is
+    /// symmetric, while the check sample landed in blue sky well above the
+    /// tick and reported "the check is not white" for weeks.
     private func colour(of image: UIImage, x: Int, y: Int)
         -> (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)? {
         guard let cgImage = image.cgImage else { return nil }
@@ -149,7 +167,8 @@ final class VerifiedBadgeTests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
-        context.translateBy(x: CGFloat(-x), y: CGFloat(-y))
+        let flipped = cgImage.height - 1 - y
+        context.translateBy(x: CGFloat(-x), y: CGFloat(-flipped))
         context.draw(cgImage, in: CGRect(x: 0, y: 0,
                                          width: cgImage.width, height: cgImage.height))
         let alpha = CGFloat(pixel[3]) / 255
