@@ -168,10 +168,15 @@ extension View {
 
 private struct ReauthSheetModifier: ViewModifier {
     @Bindable var gate: ReauthGate
+    /// Read here and handed to the sheet: `ReauthSheet` reads the store
+    /// itself, and a sheet is hosted outside the view that presented it.
+    /// Without this, "Confirm it's you" crashed on the way up.
+    @Environment(SettingsStore.self) private var store
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $gate.sheetBinding) {
             ReauthSheet { gate.confirmed() }
+                .environment(store)
         }
     }
 }

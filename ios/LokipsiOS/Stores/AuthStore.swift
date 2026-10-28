@@ -95,6 +95,15 @@ final class AuthStore {
 
     private var effectivePhase: Phase { heldPhase ?? phase }
 
+    #if DEBUG
+    /// Signs in a stub session for the UI tour, without a request, a token
+    /// or anything written to the keychain. Debug builds only, and only
+    /// when the launch argument is present (`UITestStubs`).
+    func useStubSession(_ user: User) {
+        phase = .signedIn(user)
+    }
+    #endif
+
     private func transition(to newPhase: Phase) {
         if isAuthFlowHeld {
             heldPhase = newPhase

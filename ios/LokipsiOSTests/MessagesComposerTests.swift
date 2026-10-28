@@ -330,10 +330,14 @@ final class MessagesComposerTests: XCTestCase {
 
     // MARK: - Flags (D3)
 
-    func test_everyFlagButGIFIsOnByDefault() {
+    /// GIF was the only flag off by default when this was written; message
+    /// actions and reactions were added off too, and nothing caught the
+    /// drift because there was no simulator to run on.
+    func test_onlyTheUnfinishedFlagsAreOffByDefault() {
+        let expectedOff: Set<MessagesFeatureFlags.Flag> = [.gifEnabled, .actionsV2, .reactions]
         for flag in MessagesFeatureFlags.Flag.allCases {
             UserDefaults.standard.removeObject(forKey: flag.rawValue)
-            XCTAssertEqual(MessagesFeatureFlags.isOn(flag), flag != .gifEnabled, "\(flag.rawValue)")
+            XCTAssertEqual(MessagesFeatureFlags.isOn(flag), !expectedOff.contains(flag), "\(flag.rawValue)")
         }
     }
 

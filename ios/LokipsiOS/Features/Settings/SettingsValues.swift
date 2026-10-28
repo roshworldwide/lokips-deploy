@@ -129,11 +129,18 @@ enum SettingsValues {
 
     /// A2.3: "Off" when the pause is empty or past, otherwise "Until 14:30"
     /// — or "Until 8:00 tomorrow" when it lands on another day.
-    static func pauseSummary(_ store: SettingsStore) -> String {
+    /// `now` is injectable because the three branches below are decided by
+    /// the time of day: a test written with "half an hour from now" passes
+    /// all day and fails after 23:30, which is exactly what happened.
+    static func pauseSummary(_ store: SettingsStore, now: Date = Date()) -> String {
         guard let raw = store.string("notifications.paused_until"),
-              let until = SettingsFormat.date(raw), until > Date() else { return "Off" }
-        if Calendar.current.isDateInToday(until) { return "Until \(SettingsFormat.time(until))" }
-        if Calendar.current.isDateInTomorrow(until) { return "Until \(SettingsFormat.time(until)) tomorrow" }
+              let until = SettingsFormat.date(raw), until > now else { return "Off" }
+        let calendar = Calendar.current
+        if calendar.isDate(until, inSameDayAs: now) { return "Until \(SettingsFormat.time(until))" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(until, inSameDayAs: tomorrow) {
+            return "Until \(SettingsFormat.time(until)) tomorrow"
+        }
         return "Until \(SettingsFormat.dayAndTime(until))"
     }
 }
