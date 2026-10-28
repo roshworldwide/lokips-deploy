@@ -58,6 +58,53 @@ struct AuthService {
         )
     }
 
+    /// B9 of `Lokips_Settings_iOS.md`. With two-step verification on, every
+    /// login path answers `{ challenge: "two_step", challengeId }` instead
+    /// of signing in (C4.2), so the answer is decoded leniently and the
+    /// caller is told which of the two it got.
+    func signInOrChallenge(_ payload: SignInPayload) async throws -> SignInOutcome {
+        let answer = try await client.request(
+            Endpoint(path: "/auth/login", method: .POST, body: payload, requiresAuth: false),
+            as: LoginAnswer.self
+        )
+        return try answer.outcome()
+    }
+
+    func completeTwoStep(challengeId: String, code: String?, backupCode: String?) async throws -> AuthResponse {
+        let answer = try await client.request(
+            Endpoint(path: "/auth/login/two-step", method: .POST,
+                     body: TwoStepLoginPayload(challengeId: challengeId, code: code, backupCode: backupCode),
+                     requiresAuth: false),
+            as: LoginAnswer.self
+        )
+        guard case .signedIn(let response) = try answer.outcome() else { throw APIError.invalidResponse }
+        return response
+    }
+
+    /// C4.4, public so the login screen knows whether to offer a passkey.
+    func authConfig() async throws -> AuthConfigResponse {
+        try await client.request(
+            Endpoint(path: "/auth/config", method: .GET, requiresAuth: false),
+            as: AuthConfigResponse.self
+        )
+    }
+
+    func passkeyLoginOptions() async throws -> PasskeyLoginOptions {
+        try await client.request(
+            Endpoint(path: "/auth/passkey/options", method: .POST, requiresAuth: false),
+            as: PasskeyLoginOptions.self
+        )
+    }
+
+    func passkeyLogin(_ credential: PasskeyCredentialBody) async throws -> AuthResponse {
+        let answer = try await client.request(
+            Endpoint(path: "/auth/passkey", method: .POST, body: credential, requiresAuth: false),
+            as: LoginAnswer.self
+        )
+        guard case .signedIn(let response) = try answer.outcome() else { throw APIError.invalidResponse }
+        return response
+    }
+
     func signOut() async throws {
         try await client.request(
             Endpoint(path: "/auth/logout", method: .POST)
@@ -259,6 +306,48 @@ struct ChangePasswordPayload: Encodable {
 struct AuthResponse: Decodable {
     let token: String
     let user: User
+}
+
+/// Signed in, or asked for a two-step code first (B9).
+enum SignInOutcome: Sendable {
+    case signedIn(AuthResponse)
+    case twoStep(challengeId: String)
+}
+
+/// A login answer that may be either shape. Nothing else decodes this:
+/// `AuthResponse` stays exactly as it was for the ~30 places that use it.
+struct LoginAnswer: Decodable {
+    let token: String?
+    let user: User?
+    let challenge: String?
+    let challengeId: String?
+
+    func outcome() throws -> SignInOutcome {
+        if challenge == "two_step", let challengeId { return .twoStep(challengeId: challengeId) }
+        guard let token, let user else { throw APIError.invalidResponse }
+        return .signedIn(AuthResponse(token: token, user: user))
+    }
+}
+
+struct TwoStepLoginPayload: Encodable {
+    let challengeId: String
+    let code: String?
+    let backupCode: String?
+}
+
+struct AuthConfigResponse: Decodable, Sendable {
+    let passkeys: Bool?
+}
+
+struct PasskeyLoginOptions: Decodable, Sendable {
+    let challenge: String
+}
+
+/// The standard WebAuthn `AuthenticationResponseJSON`, built by
+/// `PasskeyAuthority` (C4.4).
+struct PasskeyCredentialBody: Encodable, Sendable {
+    let json: JSONValue
+    func encode(to encoder: Encoder) throws { try json.encode(to: encoder) }
 }
 
 struct SignUpPendingResponse: Decodable {

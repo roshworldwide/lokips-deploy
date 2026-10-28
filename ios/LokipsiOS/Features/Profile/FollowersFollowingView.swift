@@ -216,14 +216,10 @@ struct FollowersFollowingView: View {
                     HStack(alignment: .top, spacing: 12) {
                         UserAvatar(name: user.name, imageURL: user.avatar, size: 44)
                         VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(user.name)
-                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                                if user.isVerified {
-                                    VerifiedBadge(userType: user.type, size: 14)
-                                }
-                                SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                            }
+                            NameWithBadges(text: user.name, isVerified: user.isVerified,
+                                           plan: user.subscriptionTier,
+                                           nameFont: .lokips(15, .semibold),
+                                           userType: user.type)
                             Text("@\(user.username)")
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
                             if !user.bio.isEmpty {

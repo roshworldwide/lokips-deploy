@@ -4,6 +4,7 @@ import { Unauthorized } from './errors.js';
 import { revokeAllSessions } from './sessions.js';
 import { GRACE_PERIOD_DAYS, GRACE_PERIOD_MS, logAccountStatus } from './accountLifecycle.js';
 import { daysRemaining } from './accountPurge.js';
+import { assertNotLocked, clearAttempts, LOGIN_RULE, spendAttempt, throttleKey } from './authThrottle.js';
 import {
   accountDeactivatedEmail,
   accountReactivatedEmail,
@@ -59,7 +60,13 @@ export async function confirmPassword(userId: string, password: string): Promise
     | undefined;
   if (!row) throw Unauthorized('user not found');
   if (!row.password_hash) return;
+  // Same budget as login and change-password, counted before checking, so an
+  // open session isn't an unmetered password oracle.
+  const key = throttleKey('pwconfirm', userId);
+  await assertNotLocked(key);
+  await spendAttempt(key, LOGIN_RULE);
   if (!(await verifyPassword(password, row.password_hash))) throw Unauthorized('incorrect password');
+  await clearAttempts(key);
 }
 
 /** Everything the clients need to render the reactivation modal. */

@@ -5,11 +5,23 @@ struct PostMediaGallery: View {
     let isVideo: Bool
     var onVideoTap: (() -> Void)? = nil
     var inlinePlayer: FeedVideoPlayerController? = nil
+    /// The post's `mediaMeta`: each item's size, stored when it was posted
+    /// (already rotated to how it displays).
+    var mediaMeta: [MediaDimensions?] = []
 
     @State private var index = 0
-    // The clip's own ratio, clamped for the feed. Nil until the poster frame
-    // resolves, which renders as the neutral 16:9 box below.
+    // The clip's own ratio, clamped for the feed, measured from the poster
+    // frame. Only for a post with no stored size (written before mediaMeta):
+    // nil until the frame resolves, which renders as the neutral 16:9 box.
     @State private var videoAspect: CGFloat?
+
+    /// The card's shape from the stored size, known before anything loads —
+    /// so a tall clip is a tall card from the first frame instead of a 16:9
+    /// box that snaps tall once the video's first frame has been decoded.
+    private var storedVideoAspect: CGFloat? {
+        guard let meta = mediaMeta.first ?? nil else { return nil }
+        return MediaAspect.feedCardAspect(size: CGSize(width: meta.width, height: meta.height))
+    }
 
     var body: some View {
         if isVideo, let first = media.first {
@@ -102,15 +114,15 @@ struct PostMediaGallery: View {
         // Card shape follows the clip: a 9:16 video gets a tall card, a 16:9
         // one a wide card. Locking this to 16/9 — which it used to be — turned
         // every vertical video into a thin letterboxed strip.
-        .aspectRatio(videoAspect ?? 16 / 9, contentMode: .fit)
-        // Measured from the poster frame rather than the player, because the
-        // player is only attached while this post is the active autoplay
-        // target. `PosterFrameCache` memoises, so this shares the fetch with
-        // `VideoPosterView` below instead of decoding twice, and
-        // `appliesPreferredTrackTransform` means the size is already rotated
-        // to display orientation.
+        .aspectRatio(storedVideoAspect ?? videoAspect ?? 16 / 9, contentMode: .fit)
+        // Without a stored size: measured from the poster frame rather than
+        // the player, because the player is only attached while this post is
+        // the active autoplay target. `PosterFrameCache` memoises, so this
+        // shares the fetch with `VideoPosterView` below instead of decoding
+        // twice, and `appliesPreferredTrackTransform` means the size is
+        // already rotated to display orientation.
         .task(id: urlString) {
-            guard let url = URL(string: urlString) else { return }
+            guard storedVideoAspect == nil, let url = URL(string: urlString) else { return }
             if let poster = await PosterFrameCache.image(for: url) {
                 videoAspect = MediaAspect.feedCardAspect(size: poster.size)
             }

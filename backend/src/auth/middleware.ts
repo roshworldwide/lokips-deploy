@@ -30,6 +30,24 @@ function bumpLastActive(userId: string): void {
     .catch(() => {});
 }
 
+/**
+ * "Last active" for Settings → Where you're logged in (sessions.last_seen_at).
+ * At most one write per session a minute, remembered in memory so the hot
+ * path doesn't even issue the no-op UPDATE; fire-and-forget.
+ */
+const SESSION_SEEN_THROTTLE_MS = 60 * 1000;
+const sessionSeen = new Map<string, number>();
+function bumpSessionSeen(sid: string): void {
+  const now = Date.now();
+  if (now - (sessionSeen.get(sid) ?? 0) < SESSION_SEEN_THROTTLE_MS) return;
+  if (sessionSeen.size > 50_000) sessionSeen.clear();
+  sessionSeen.set(sid, now);
+  void getDb()
+    .prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?')
+    .run(now, sid)
+    .catch(() => {});
+}
+
 declare module '@fastify/jwt' {
   interface FastifyJWT {
     payload: { sub: string; username: string; sid: string };
@@ -47,6 +65,7 @@ export async function requireUser(req: FastifyRequest, _reply: FastifyReply): Pr
   // Tokens issued before sessions existed have no sid → treated as invalid.
   const sid = (req.user as { sid?: string }).sid;
   if (!sid || !(await isSessionActive(sid))) throw Unauthorized('session expired or revoked');
+  bumpSessionSeen(sid);
   const uid = (req.user as { sub?: string }).sub;
   if (uid) bumpLastActive(uid);
 }
@@ -58,6 +77,8 @@ export async function optionalUser(req: FastifyRequest, _reply: FastifyReply): P
     const sid = (req.user as { sid?: string }).sid;
     if (!sid || !(await isSessionActive(sid))) {
       (req as unknown as { user?: unknown }).user = undefined; // treat as anon
+    } else {
+      bumpSessionSeen(sid);
     }
   } catch {
     /* anon */

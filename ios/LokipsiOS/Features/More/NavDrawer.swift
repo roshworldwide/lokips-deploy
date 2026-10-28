@@ -4,6 +4,9 @@ enum DrawerAction: Equatable {
     case section(MainTabView.Tab)
     case more(MoreRoute)
     case comingSoon(String)
+    /// Leaves the app for the sister site, in a Safari sheet. The only row
+    /// that doesn't push a screen.
+    case developerConsult
 }
 
 struct NavDrawer: View {
@@ -27,14 +30,21 @@ struct NavDrawer: View {
             ("person.2",                 "Social",            .section(.social)),
             ("asset:NavVideos",          "Clips",             .more(.videos)),
             ("globe",                    "Web Network",       .more(.tools)),
-            ("bubble.left",              "Messages",          .section(.messages)),
+            ("asset:NavMessages",        "Messages",          .section(.messages)),
             ("person",                   "Profile",           .section(.profile)),
             ("bookmark",                 "Saved",             .more(.saved)),
             ("bell",                     "Notifications",     .section(.activity)),
             (GemIcon.sentinel,           "Executive Room",    .more(.premium)),
-            ("wrench.and.screwdriver",   "Services",          .more(.services)),
+            // Developer Consult replaced Services here on 2026-10-25. It is
+            // the only row that leaves the app, which is what the arrow
+            // says — see `docs/developer-consult-menu.md`.
+            ("asset:DeveloperConsult",   "Developer Consult", .developerConsult),
         ]
     }
+
+    /// The menu's labels, in order — read by `DeveloperConsultMenuTests` so
+    /// a row can't be added, removed or reordered unnoticed.
+    var menuLabelsForTest: [String] { items.map(\.label) }
 
     private var moreItems: [(icon: String, label: String, action: DrawerAction)] {
         [
@@ -52,7 +62,10 @@ struct NavDrawer: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(items, id: \.label) { item in
-                        row(icon: item.icon, label: item.label) { onNavigate(item.action) }
+                        row(icon: item.icon, label: item.label,
+                            opensWeb: item.action == .developerConsult) {
+                            onNavigate(item.action)
+                        }
                     }
                     moreRow
                 }
@@ -106,8 +119,11 @@ struct NavDrawer: View {
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(authStore.user?.name ?? "User")
-                        .font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                    NameWithBadges(text: authStore.user?.name ?? "User",
+                                   isVerified: authStore.user?.isVerified ?? false,
+                                   plan: authStore.user?.subscriptionTier ?? .free,
+                                   nameFont: .lokips(16, .semibold),
+                                   userType: authStore.user?.type ?? .individual)
                     Text("@\(authStore.user?.username ?? "")")
                         .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted).lineLimit(1)
                 }
@@ -129,7 +145,10 @@ struct NavDrawer: View {
                             HStack(spacing: 12) {
                                 UserAvatar(name: acct.name, imageURL: acct.avatar, size: 32)
                                 VStack(alignment: .leading, spacing: 0) {
-                                    Text(acct.name).font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk).lineLimit(1)
+                                    NameWithBadges(text: acct.name,
+                                                   isVerified: acct.verified,
+                                                   plan: acct.tier,
+                                                   nameFont: .lokips(14, .medium))
                                     Text("@\(acct.username)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
                                 }
                                 Spacer()
@@ -168,15 +187,16 @@ struct NavDrawer: View {
         .buttonStyle(.plain)
     }
 
-    private func row(icon: String, label: String, labelSize: CGFloat = 20, action: @escaping () -> Void) -> some View {
+    private func row(icon: String, label: String, labelSize: CGFloat = 20,
+                     opensWeb: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 16) {
                 Group {
                     if icon == GemIcon.sentinel {
                         GemIcon(size: 22)
                     } else if icon.hasPrefix("asset:") {
-                        // An asset-catalog icon: Clips uses the lower nav bar's,
-                        // so both show the same play circle.
+                        // An asset-catalog icon: Clips and Messages use the lower
+                        // nav bar's, so both show the same play circle / envelope.
                         Image(String(icon.dropFirst("asset:".count)))
                             .renderingMode(.template)
                             .resizable()
@@ -193,12 +213,18 @@ struct NavDrawer: View {
                     .font(LokipsFont.sans(labelSize, .medium))
                     .foregroundStyle(.lokipsInk)
                 Spacer()
+                if opensWeb {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.lokipsMuted)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint(opensWeb ? "Opens developerhelp.lokips.com" : "")
     }
 
     private var moreRow: some View {

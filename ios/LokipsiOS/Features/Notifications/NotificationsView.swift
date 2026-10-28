@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct NotificationsView: View {
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.notificationStore) private var notificationStore
 
     @State private var filter: NotificationFilter = .all
@@ -15,6 +16,9 @@ struct NotificationsView: View {
     @State private var pendingBusy: Set<String> = []
     @State private var seenBuffer: Set<String> = []
     @State private var seenTask: Task<Void, Never>?
+    /// Shown read here but not yet stored by the server (`flushSeen`).
+    @State private var unsentReads: Set<String> = []
+    @State private var readRetries = 0
     private let followService = FollowService()
 
     private let service = NotificationService()
@@ -136,8 +140,10 @@ struct NotificationsView: View {
                     }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            Text(req.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                            SubscriptionBadge(tier: req.subscriptionTier, size: 13)
+                            NameWithBadges(text: req.name,
+                                           isVerified: req.isVerified,
+                                           plan: req.subscriptionTier,
+                                           nameFont: .lokips(15, .semibold))
                         }
                         Text("@\(req.username) · wants to follow you").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
                     }
@@ -224,10 +230,12 @@ struct NotificationsView: View {
                         if let avatar = note.payload?.userAvatar, let actorName = note.payload?.userName {
                             UserAvatar(name: actorName, imageURL: avatar, size: 22)
                         }
-                        Text(note.summary)
-                            .font(LokipsFont.sans(14, note.isRead ? .regular : .semibold))
+                        // A5: the badges sit inside the sentence, right
+                        // after the first person's name, and wrap with it.
+                        summaryLine(note)
                             .foregroundStyle(.lokipsInk)
                             .lineLimit(2)
+                            .accessibilityLabel(spokenSummary(note))
                     }
                     if let preview = note.preview, !preview.isEmpty {
                         Text(preview)
@@ -240,6 +248,20 @@ struct NotificationsView: View {
                         .foregroundStyle(.lokipsMuted)
                 }
                 Spacer()
+                // A2.2: a drop mention shows the drop it is about.
+                if note.type == .dropMention,
+                   let thumb = note.payload?.dropThumbnailUrl,
+                   let url = URL(string: thumb) {
+                    CachedImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image): image.resizable().scaledToFill()
+                        default: Color.lokipsHover
+                        }
+                    }
+                    .frame(width: 40, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .accessibilityHidden(true)
+                }
                 if !note.isRead {
                     Circle().fill(Color.lokipsBlue).frame(width: 8, height: 8)
                 }
@@ -278,17 +300,46 @@ struct NotificationsView: View {
     }
 
     private func flushSeen() async {
-        let ids = seenBuffer.filter { id in items.contains { $0.id == id && !$0.isRead } }
+        let fresh = seenBuffer.filter { id in items.contains { $0.id == id && !$0.isRead } }
         seenBuffer.removeAll()
-        guard !ids.isEmpty else { return }
-        for idx in items.indices where ids.contains(items[idx].id) {
+        for idx in items.indices where fresh.contains(items[idx].id) {
             items[idx].isRead = true
         }
-        for _ in ids { notificationStore.decrementUnread() }
+        for _ in fresh { notificationStore.decrementUnread() }
+        // Rows already drawn read whose earlier call the server refused go
+        // again with this one.
+        let ids = fresh.union(unsentReads)
+        guard !ids.isEmpty else { return }
+        let wasRetry = !unsentReads.isEmpty
         do {
             try await service.markSeen(Array(ids))
+            unsentReads.subtract(ids)
+            readRetries = 0
+            if wasRetry { await notificationStore.refresh() }
         } catch {
+            unsentReads.formUnion(ids)
             await notificationStore.refresh()
+            scheduleReadRetry(after: error)
+        }
+    }
+
+    /// A read the server refused stays queued and is sent again — after the
+    /// server's `Retry-After` on a 429, otherwise 2, 5, 15, then every 30 s
+    /// while the screen is alive. Without this the row looked read here and
+    /// came back unread on the next load from the server.
+    private func scheduleReadRetry(after error: Error) {
+        if case APIError.unauthorized = error { return }
+        let backoff: [TimeInterval] = [2, 5, 15, 30]
+        var delay = backoff[min(readRetries, backoff.count - 1)]
+        if case APIError.rateLimited(let retryAfter) = error, let retryAfter {
+            delay = max(delay, retryAfter)
+        }
+        readRetries += 1
+        seenTask?.cancel()
+        seenTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            if Task.isCancelled { return }
+            await flushSeen()
         }
     }
 
@@ -297,7 +348,10 @@ struct NotificationsView: View {
             if let idx = items.firstIndex(where: { $0.id == note.id }) {
                 items[idx].isRead = true
             }
-            await notificationStore.markRead(note.id)
+            if !(await notificationStore.markRead(note.id)) {
+                unsentReads.insert(note.id)
+                scheduleReadRetry(after: APIError.invalidResponse)
+            }
         }
         switch note.type {
         case .like, .repost, .reply, .toolLike:
@@ -340,8 +394,12 @@ struct NotificationsView: View {
         case .subscriptionCancelled:
             path.append(MoreRoute.premium)
         case .dropMention:
-            // Drops, where the author's ring is (drops are gone after a day).
-            NotificationCenter.default.post(name: .lokipsOpenDrops, object: nil)
+            // Drops, opening on the drop itself when the notification says
+            // which one; otherwise the author's ring, as before (A2.2).
+            NotificationCenter.default.post(
+                name: .lokipsOpenDrops, object: nil,
+                userInfo: note.payload?.dropId.map { ["dropId": $0] }
+            )
         // Never rendered (filtered by `persistsInApp`), so never tapped.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             break
@@ -404,6 +462,32 @@ struct NotificationsView: View {
             retireTransient(seen)
         } catch {
         }
+    }
+
+    /// The row's sentence. When it starts with the actor's name, the name
+    /// is drawn with its badges inline and the rest follows; otherwise the
+    /// summary is drawn as it always was.
+    @MainActor
+    private func summaryLine(_ note: LokipsNotification) -> Text {
+        let weight: Font.Weight = note.isRead ? .regular : .semibold
+        let font = NameFont.lokips(14, weight)
+        guard let rest = note.summaryAfterActor else {
+            return Text(note.summary).font(font.font)
+        }
+        return inlineName(note.actorName,
+                          isVerified: note.actorIsVerified,
+                          plan: note.actorPlan,
+                          nameFont: font,
+                          scale: displayScale)
+            + Text(rest).font(font.font)
+    }
+
+    /// Spoken in words: an image inside a `Text` has no label of its own.
+    private func spokenSummary(_ note: LokipsNotification) -> String {
+        guard let rest = note.summaryAfterActor else { return note.summary }
+        return spokenName(note.actorName,
+                          isVerified: note.actorIsVerified,
+                          plan: note.actorPlan) + rest
     }
 
     private func tint(for type: NotificationType) -> Color {

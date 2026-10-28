@@ -45,6 +45,8 @@ type NotifRow = {
   actor_is_bot: number | null;
   actor_name: string | null;
   actor_username: string | null;
+  actor_is_verified: number | null;
+  actor_plan: string | null;
   actor_avatar: string | null;
   post_media_json: string | null;
   post_media_type: string | null;
@@ -111,6 +113,7 @@ const routes: FastifyPluginAsync = async (app) => {
       `(SELECT pp.${col} FROM posts pp WHERE pp.id = notifications.post_id AND pp.deleted_at IS NULL)`;
     const sql = `SELECT notifications.*, ${actorCol('is_bot')} AS actor_is_bot, ${actorCol('name')} AS actor_name,
                ${actorCol('username')} AS actor_username, ${actorCol('avatar_url')} AS actor_avatar,
+               ${actorCol('is_verified')} AS actor_is_verified, ${actorCol('subscription_tier')} AS actor_plan,
                ${postCol('media_json')} AS post_media_json, ${postCol('media_type')} AS post_media_type
         FROM notifications
         WHERE ${where}
@@ -136,7 +139,14 @@ const routes: FastifyPluginAsync = async (app) => {
         payload: {
           ...JSON.parse(r.payload_json),
           ...(r.actor_username
-            ? { userName: r.actor_name || r.actor_username, userHandle: r.actor_username, userAvatar: r.actor_avatar }
+            ? {
+                userName: r.actor_name || r.actor_username,
+                userHandle: r.actor_username,
+                userAvatar: r.actor_avatar,
+                // The actor's badges next to their name (iOS builds 51+).
+                userIsVerified: Number(r.actor_is_verified) === 1,
+                userPlan: r.actor_plan ?? 'free',
+              }
             : {}),
           ...(postThumb(r.post_media_json, r.post_media_type) ? { postImage: postThumb(r.post_media_json, r.post_media_type) } : {}),
         },

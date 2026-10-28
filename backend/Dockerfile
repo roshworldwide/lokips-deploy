@@ -30,6 +30,10 @@ RUN apk add --no-cache tini wget ffmpeg && \
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src/schema.pg.sql ./dist/schema.pg.sql
+# The notification copy deck: read at runtime by lib/notifications/render.ts
+# and by migration 063, which seeds it into the database. Without it the
+# server fails to boot (2026-10-26).
+COPY config ./config
 COPY package.json ./
 
 # /app/uploads is only used when Supabase Storage is NOT configured (local-disk

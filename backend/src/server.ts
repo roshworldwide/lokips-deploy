@@ -13,6 +13,7 @@ import { env, corsOrigins, adminOrigins } from './env.js';
 import { initDb, closeDb, getDb } from './db.js';
 import { AppError } from './lib/errors.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
+import { sweepExpiredExports } from './lib/dataExport.js';
 import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
 import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
@@ -41,6 +42,9 @@ import postsRoutes from './routes/posts.routes.js';
 import repliesRoutes from './routes/replies.routes.js';
 import interactionsRoutes from './routes/interactions.routes.js';
 import messagesRoutes from './routes/messages.routes.js';
+import messageExtrasRoutes from './routes/messageExtras.routes.js';
+import meRoutes from './routes/me.routes.js';
+import settingsRootRoutes from './routes/settingsRoot.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import clubsRoutes from './routes/clubs.routes.js';
 import opinionsRoutes from './routes/opinions.routes.js';
@@ -93,6 +97,42 @@ function answerFromCache(req: FastifyRequest, reply: FastifyReply, sid: string |
   });
 }
 
+/**
+ * iOS builds 51+ build the Drops mention search as
+ * `baseURL.appending(path: "/drops/mention-suggestions?q=…")`, which encodes
+ * the `?` into the path: `/api/v1/drops/mention-suggestions%3Fq=riya%2520s`.
+ * Turned back into a query here (the term arrives encoded twice, so it is
+ * decoded once on top of the query parser's own pass).
+ */
+export function fixMentionSearchUrl(url: string): string {
+  const m = /^(\/api\/v1\/drops\/mention-suggestions)%3F(.*)$/i.exec(url);
+  if (!m) return url;
+  try {
+    return `${m[1]}?${decodeURIComponent(m[2])}`;
+  } catch {
+    return `${m[1]}?${m[2]}`;
+  }
+}
+
+/**
+ * The address a client's per-IP rate-limit bucket is keyed on.
+ *
+ * On Fly, `Fly-Client-IP` is stamped by Fly's edge, which overwrites any copy
+ * the caller sent, so it is the sounder key. Anywhere else — the EC2 stack
+ * behind Caddy — nothing overwrites it: it is just a header the client chose,
+ * and trusting it let one host rotate it to get a fresh bucket per request.
+ * There `req.ip` is used, which `trustProxy` reads from the X-Forwarded-For
+ * entry the proxy itself added. Fly sets FLY_APP_NAME in every machine.
+ */
+export function rateLimitKey(
+  req: { headers: Record<string, string | string[] | undefined>; ip: string },
+  onFly = !!process.env.FLY_APP_NAME,
+): string {
+  const flyIp = req.headers['fly-client-ip'];
+  if (onFly && typeof flyIp === 'string' && flyIp) return flyIp;
+  return req.ip;
+}
+
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -111,6 +151,9 @@ export async function buildServer(): Promise<FastifyInstance> {
           'req.body.currentPassword',
           'req.body.token',
           'req.body.code',
+          'req.body.totp',
+          'req.body.backupCode',
+          'req.body.idToken',
           'password',
           'newPassword',
           'currentPassword',
@@ -128,6 +171,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     trustProxy: env.NODE_ENV === 'production' ? 1 : true,
     bodyLimit: 12 * 1024 * 1024, // 12 MB
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
+    rewriteUrl: (req) => fixMentionSearchUrl(req.url ?? '/'),
   });
 
   // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
@@ -236,19 +280,13 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
-    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
-    // caller (any client-supplied copy is overwritten), so it is a sounder
-    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
-    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
-    // real brute-force defence; this layer just bounds a single noisy host.
-    keyGenerator: (req) => {
-      const flyIp = req.headers['fly-client-ip'];
-      if (typeof flyIp === 'string' && flyIp) return flyIp;
-      return req.ip;
-    },
+    // See rateLimitKey: Fly-Client-IP only where Fly's edge stamps it. The
+    // per-account throttles in lib/authThrottle.ts are the real brute-force
+    // defence; this layer just bounds a single noisy host.
+    keyGenerator: (req) => rateLimitKey(req),
     // Loopback is exempt so the local dev server and the in-process test
     // harness aren't throttled. In production nothing reaches the API from
-    // 127.0.0.1 (Fly's proxy forwards with the real client address).
+    // 127.0.0.1 (the proxy forwards with the real client address).
     allowList: ['127.0.0.1'],
   });
 
@@ -283,8 +321,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     sign: { expiresIn: '60d' },
   });
   await app.register(multipart, {
-    // Video posts need a much higher per-file cap than images. Kept in sync with
-    // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
+    // The default per-file cap. Routes that take bigger files raise it per
+    // request: POST /uploads (post videos, 200 MB) and POST /drops (200 MB).
     limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
   // Only these render INLINE. Everything else the upload allowlist accepts -
@@ -305,6 +343,10 @@ export async function buildServer(): Promise<FastifyInstance> {
     root: resolve(process.cwd(), env.UPLOAD_DIR),
     prefix: '/uploads/',
     decorateReply: false,
+    // Private files live under UPLOAD_DIR/.private and are only handed out by
+    // the API after a permission check. @fastify/static serves dot-paths by
+    // default ('allow'); 'ignore' answers 404, as if they weren't there.
+    dotfiles: 'ignore',
     setHeaders: (res, path) => {
       const dot = path.lastIndexOf('.');
       const ext = dot === -1 ? '' : path.slice(dot).toLowerCase();
@@ -388,6 +430,9 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(repliesRoutes);
       await api.register(interactionsRoutes);
       await api.register(messagesRoutes);
+      await api.register(messageExtrasRoutes); // messages v2 (iOS builds 51+)
+      await api.register(meRoutes, { prefix: '/me' }); // Settings v2 (iOS builds 51+)
+      await api.register(settingsRootRoutes); // /auth/reauth, /interests, /legal/*, /support/problems
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
       if (env.OPINIONS_ENABLED) await api.register(opinionsRoutes, { prefix: '/opinions' });
@@ -489,6 +534,8 @@ if (isMain) {
       // keeps the timer from holding the process open at shutdown.
       void runAccountLifecycleJobs(app.log);
       setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
+      // Data downloads (Settings v2) are deleted once their 7 days are up.
+      setInterval(() => void sweepExpiredExports(), 60 * 60 * 1000).unref();
 
       // Cache mode's health check (lib/staleCache.ts): every 10 minutes while
       // live, with exponential backoff while the database is unreachable.

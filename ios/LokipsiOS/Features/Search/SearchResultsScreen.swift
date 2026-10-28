@@ -11,7 +11,7 @@ struct SearchResultsPane: View {
     @State private var clipResults: [Post] = []
     @State private var resultsLoading = false
     @State private var resultTab: SearchView.ResultTab = .posts
-    @State private var postSort: SearchView.PostSortOption = .top
+    @State private var postSort: SearchView.PostSortOption = .latest
     /// Taps made here; anyone else reads from the session's list, so a person
     /// already followed shows "Following" from the start.
     @State private var followState: [String: Bool] = [:]
@@ -88,6 +88,8 @@ struct SearchResultsPane: View {
         var posts = res?.posts ?? []
         posts += res?.hashtagPosts ?? []
         if !posts.isEmpty { feedStore.cache(posts) }
+        // Every result's media starts loading now, not as each row scrolls in.
+        ImagePrefetch.warm(posts: posts + foundClips)
         ProfileCache.warm(res?.users ?? [])
         results = res
         resultsLoading = false
@@ -234,12 +236,10 @@ struct SearchResultsPane: View {
                     HStack(spacing: 10) {
                         UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
                         VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(user.name)
-                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                                if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
-                                SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                            }
+                            NameWithBadges(text: user.name, isVerified: user.isVerified,
+                                           plan: user.subscriptionTier,
+                                           nameFont: .lokips(15, .semibold),
+                                           userType: user.type)
                             Text("@\(user.username)")
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
                             if !user.bio.isEmpty {

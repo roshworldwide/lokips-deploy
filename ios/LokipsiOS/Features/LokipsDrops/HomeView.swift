@@ -23,7 +23,7 @@ struct HomeView: View {
                                     .font(.system(size: 22, weight: .semibold))
                                     .foregroundStyle(DropTheme.blue)
                                     .frame(width: DropTheme.ring, height: DropTheme.ring)
-                                    .overlay(Circle().stroke(DropTheme.blue, lineWidth: 3))
+                                    .overlay(Circle().strokeBorder(DropTheme.blue, lineWidth: 3))
                             }
                         }
                         ForEach(store.mineEvents) { event in
@@ -38,13 +38,20 @@ struct HomeView: View {
                                     .foregroundStyle(DropTheme.blue)
                                     .frame(width: DropTheme.ring, height: DropTheme.ring)
                                     .background(Circle().fill(DropTheme.paper))
-                                    .overlay(Circle().stroke(DropTheme.blue, lineWidth: 3))
+                                    .overlay(Circle().strokeBorder(DropTheme.blue, lineWidth: 3))
                             }
                         }
                         newEvent
                         dropIn
                     }
                     .padding(.horizontal, 16)
+                    // A ScrollView clips to its bounds and this row is the first
+                    // thing in the page, so anything a cell draws outside its own
+                    // frame — a DropRing's shadow — lands on the clip line and the
+                    // circles read as shaved off at the top. The circles' outlines
+                    // are strokeBorder for the same reason: a centred stroke sits
+                    // half outside the frame it is drawn in.
+                    .padding(.vertical, 6)
                 }
                 Text("drop your moments")
                     .font(.subheadline)
@@ -91,7 +98,7 @@ struct HomeView: View {
         return VStack(spacing: 16) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 18) {
                 ForEach(shown) { person in
-                    cell(person.name) { open(.person(person.id)) } content: {
+                    cell(person.name, isVerified: person.isVerified) { open(.person(person.id)) } content: {
                         DropRing(unseen: person.unseen) { DropThumb(url: person.avatarURL) }
                     }
                 }
@@ -118,7 +125,7 @@ struct HomeView: View {
         cell("New event", action: openCreate) {
             ZStack {
                 Circle().fill(DropTheme.paper)
-                Circle().stroke(DropTheme.ink, lineWidth: 3)
+                Circle().strokeBorder(DropTheme.ink, lineWidth: 3)
                 Text("New\nevent!")
                     .font(DropTheme.caveat(16.8))
                     .multilineTextAlignment(.center)
@@ -150,11 +157,13 @@ struct HomeView: View {
         }
     }
 
-    private func cell<Content: View>(_ title: String, action: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+    private func cell<Content: View>(_ title: String, isVerified: Bool = false,
+                                     action: @escaping () -> Void,
+                                     @ViewBuilder content: () -> Content) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 content()
-                RingLabel(text: title)
+                RingLabel(text: title, isVerified: isVerified)
             }
         }
         .buttonStyle(.plain)

@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
-import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
+import { AppError, NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
 import { botBadge } from '../bots/badge.js';
@@ -19,6 +19,8 @@ import {
 import { pushTo } from '../lib/pushNotify.js';
 import { followerCount, followState } from '../lib/follows.js';
 import { publishedSql, authorActiveSql } from './posts.routes.js';
+import { NAME_RULE_MESSAGE, nameHasBadgeSymbols } from '../lib/displayName.js';
+import { dropsRing, dropsRingAs } from '../lib/dropRules.js';
 
 /**
  * The interface languages the multilingual spec defines. English is the source
@@ -84,6 +86,7 @@ const AccountLifecycleBody = z
 
 const SearchQuery = z.object({ q: z.string().trim().min(1).max(80), limit: z.coerce.number().int().min(1).max(50).default(20) }).strict();
 const UsernameParam = z.object({ username: z.string().min(1).max(60) }).strict();
+const ViewAsQuery = z.object({ viewAs: z.enum(['public', 'follower']).default('public') }).strict();
 const IdParam = z.object({ id: z.string().min(1).max(128) }).strict();
 
 const COL_MAP: Record<string, string> = {
@@ -315,6 +318,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.patch('/me', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, UpdateMeBody);
+    if (body.name !== undefined && nameHasBadgeSymbols(body.name)) throw new AppError(422, 'NameNotAllowed', NAME_RULE_MESSAGE);
     const db = getDb();
 
     const sets: string[] = [];
@@ -422,6 +426,33 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
     return { user: selfUser(row, await loadExtras(userId)) };
+  });
+
+  /**
+   * Settings → "View profile as" (iOS builds 51+): the caller's own profile as
+   * someone who doesn't follow them (`public`) or a follower sees it, with the
+   * same rules as GET /users/:username — a private account is the locked stub
+   * to a non-follower. A bare user, with `isLocked` and `dropsRing` inside.
+   */
+  app.get('/me/profile', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { viewAs } = parseQuery(req, ViewAsQuery);
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(me)) as UserRow | undefined;
+    if (!row) throw Unauthorized('account no longer exists');
+    const ring = await dropsRingAs(me, viewAs);
+    if ((row as { is_private?: number }).is_private && viewAs === 'public') {
+      return {
+        id: row.id,
+        username: row.username,
+        name: row.name,
+        avatar: row.avatar_url,
+        isPrivate: true,
+        isLocked: true,
+        ...botBadge(row.is_bot),
+        dropsRing: ring,
+      };
+    }
+    return { ...publicUser(row, await loadExtras(me)), isLocked: false, dropsRing: ring };
   });
 
   app.get('/:id/profile-views', { preHandler: requireUser }, async (req) => {
@@ -542,7 +573,16 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     // The account holder viewing their own profile still gets their own record.
     const shape = viewer === row.id ? selfUser : publicUser;
-    return { user: { ...shape(row, await loadExtras(row.id)), blockedByMe, contactEmail, ...(relation ?? {}) } };
+    return {
+      user: {
+        ...shape(row, await loadExtras(row.id)),
+        blockedByMe,
+        contactEmail,
+        ...(relation ?? {}),
+        // The ring around the photo, as this viewer sees it (lib/dropRules.ts).
+        dropsRing: await dropsRing(row.id, viewer),
+      },
+    };
   });
 };
 

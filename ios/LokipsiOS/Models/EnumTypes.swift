@@ -8,10 +8,38 @@ enum UserType: String, Codable, CaseIterable, Sendable {
     case club
 }
 
+/// The subscription plan. This is the badge spec's `Plan` under the name
+/// this app has always used — `free` is its `basic`, and the wire accepts
+/// either spelling.
 enum SubscriptionTier: String, Codable, CaseIterable, Sendable {
     case free
     case portfolio
     case bureaucrat
+
+    /// An unknown plan is no plan: a value from a tier this build has never
+    /// heard of must show no badge, not fail the whole person's decode.
+    init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
+        switch raw {
+        case "basic": self = .free
+        default: self = SubscriptionTier(rawValue: raw) ?? .free
+        }
+    }
+
+    /// A plan from a wire field that isn't decoded as this type.
+    init(raw: String?) {
+        switch raw {
+        case "basic": self = .free
+        default: self = SubscriptionTier(rawValue: raw ?? "") ?? .free
+        }
+    }
+
+    /// What a screen reader says after the name, or nil for no badge (A7).
+    var planLabel: String? {
+        self == .free ? nil : "\(rawValue.capitalized) plan"
+    }
+
+    var showsBadge: Bool { self != .free }
 }
 
 enum ReplyPermission: String, Codable, CaseIterable, Sendable {

@@ -40,9 +40,10 @@ const EnvSchema = z
 
     // ─── Object storage: AWS S3 (preferred), else Supabase Storage, else local
     // disk (UPLOAD_DIR + /uploads static) — checked in that order, so dev needs
-    // no cloud account. S3 is used for PUBLIC objects only (putObject); private
-    // objects (putPrivateObject, below) stay on Supabase/local disk until an S3
-    // equivalent is needed. ─────────────────────────────────────────────────────
+    // no cloud account. Public objects (putObject) go to S3. Private objects from
+    // putPrivateObject stay on Supabase/local disk (UPLOAD_DIR/.private, which
+    // neither /uploads server serves); message attachments and data downloads
+    // (putFile) use S3 `private/` when S3 is set and Supabase isn't. ──────────────
     S3_BUCKET: z.string().optional(),
     S3_REGION: z.string().default('ap-south-1'),
     // Credentials are optional: the AWS SDK also reads the standard
@@ -119,6 +120,20 @@ const EnvSchema = z
     // Public web base URL — used to build links inside emails (password reset etc.)
     APP_BASE_URL: z.string().default('https://lokips.com'),
 
+    // ─── Settings v2 / account security (iOS builds 51+) ─────────────────────────
+    // Passkeys stay off (not offered in Settings, auth/config says false) until
+    // the iOS app carries the `webcredentials:lokips.com` entitlement AND
+    // https://lokips.com/.well-known/apple-app-site-association lists the app.
+    PASSKEYS_ENABLED: boolEnv(false),
+    APP_WEBAUTHN_RP_ID: z.string().default('lokips.com'),
+    APP_WEBAUTHN_ORIGIN: z.string().default('https://lokips.com'),
+    // The Grievance Officer page (IT Rules 2021) is offered only once these are
+    // set — the details must be the real, published ones.
+    GRIEVANCE_OFFICER_NAME: z.string().optional(),
+    GRIEVANCE_OFFICER_DESIGNATION: z.string().optional(),
+    GRIEVANCE_OFFICER_EMAIL: z.string().optional(),
+    GRIEVANCE_OFFICER_ADDRESS: z.string().optional(),
+
     // ─── AI search answers: OpenAI API. Optional — when OPENAI_API_KEY is
     // unset, Web Network search falls back to the deterministic client-side
     // message and no network call is made. ───────────────────────────────────────
@@ -128,6 +143,13 @@ const EnvSchema = z
     // 'minimal' answers in ~3-4s vs ~6-8s at 'low' with no visible quality
     // loss on catalogue-grounded search blurbs — so it's the default.
     SEARCH_ANSWER_EFFORT: z.enum(['minimal', 'low', 'medium', 'high']).default('minimal'),
+
+    // ─── GIPHY: the Drops sticker tray's GIF search (lib/giphy.ts). Optional —
+    // unset, GET /drops/gifs answers `{ enabled: false }` and the apps show the
+    // GIFs they bundle. The key never leaves the server. ─────────────────────────
+    GIPHY_API_KEY: z.string().optional(),
+    // GIPHY's content rating ceiling for everything the search returns.
+    GIPHY_RATING: z.enum(['g', 'pg', 'pg-13', 'r']).default('pg-13'),
 
     // ─── Web Network media analysis: xAI Grok (video/image) + OpenAI insight.
     // Optional — when GROK_API_KEY is unset the /web-network/analyze-media route

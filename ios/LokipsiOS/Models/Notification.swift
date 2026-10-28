@@ -20,10 +20,35 @@ struct LokipsNotification: Codable, Identifiable, Hashable, Sendable {
         var toolName: String?
         var message: String?
         var requestId: String?
+        /// `mention_in_drop` only (A2.2): the drop's still, shown at the end
+        /// of the row, and the drop to open. Both optional and additive.
+        var dropThumbnailUrl: String?
+        var dropId: String?
+        /// The actor's badges (C1). Additive — a server that doesn't send
+        /// them shows none, which is `docs/badges-backend-todo.md`.
+        var userIsVerified: Bool?
+        var userPlan: SubscriptionTier?
     }
 }
 
 extension LokipsNotification {
+    /// The first person's name, for the inline badges (A5). Only the first
+    /// one gets them, even when the line names several people.
+    var actorName: String { payload?.userName ?? "Someone" }
+    var actorIsVerified: Bool { payload?.userIsVerified ?? false }
+    var actorPlan: SubscriptionTier { payload?.userPlan ?? .free }
+
+    /// `summary` with the leading name taken off, so the row can draw the
+    /// name itself, add the badges, and then put this back. Empty when the
+    /// line doesn't start with the actor's name — the row then falls back to
+    /// the whole summary with no badges.
+    var summaryAfterActor: String? {
+        let whole = summary
+        let name = actorName
+        guard whole.hasPrefix(name) else { return nil }
+        return String(whole.dropFirst(name.count))
+    }
+
     var summary: String {
         let actor = payload?.userName ?? "Someone"
         switch type {
@@ -55,7 +80,13 @@ extension LokipsNotification {
             return "We couldn't read your resume — try uploading it again"
         case .subscriptionCancelled:
             return "Your subscription has been cancelled"
-        case .dropMention:      return "\(actor) mentioned you in their drop"
+        case .dropMention:
+            // A2.2: the handle, not the display name — "@riya mentioned you
+            // in their drop". The name is still the avatar beside it.
+            if let handle = payload?.userHandle, !handle.isEmpty {
+                return "@\(handle) mentioned you in their drop"
+            }
+            return "\(actor) mentioned you in their drop"
         // Push-only. Filtered out of the list by `persistsInApp`, so these
         // strings are a fallback that should never reach the screen.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:

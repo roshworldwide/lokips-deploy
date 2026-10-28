@@ -328,18 +328,8 @@ struct SendPostView: View {
                 UserAvatar(name: r.name, imageURL: r.avatar, size: 40)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(r.name)
-                            .font(LokipsFont.sans(15, .semibold))
-                            .foregroundStyle(.lokipsInk)
-                            .lineLimit(1)
-                        if r.isVerified {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.lokipsBlue)
-                                .accessibilityLabel("Verified")
-                        }
-                    }
+                    NameWithBadges(text: r.name, isVerified: r.isVerified, plan: r.plan,
+                                   nameFont: .lokips(15, .semibold))
                     Text("@\(r.username)")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)

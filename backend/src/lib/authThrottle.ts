@@ -127,6 +127,17 @@ export async function consumeOrThrow(key: string, rule: ThrottleRule): Promise<v
   if (attempts >= rule.max) throw tooMany(rule.lockMs);
 }
 
+/**
+ * Counts this try BEFORE the credential is checked — one atomic upsert — and
+ * refuses once the rule's ceiling is passed. Checking first and counting only
+ * failures let a burst of parallel guesses each read "nothing used yet"; this
+ * way they share the ceiling. Callers clear the key on success.
+ */
+export async function spendAttempt(key: string, rule: ThrottleRule): Promise<void> {
+  const attempts = await recordAttempt(key, rule);
+  if (attempts > rule.max) throw tooMany(rule.lockMs);
+}
+
 /** Drops rows whose window and lock both lapsed. Runs with the nightly jobs. */
 export async function sweepAuthThrottle(): Promise<number> {
   const cutoff = Date.now() - 24 * 60 * 60_000;

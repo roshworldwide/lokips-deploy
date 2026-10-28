@@ -9,6 +9,12 @@ struct User: Codable, Identifiable, Hashable, Sendable {
 
     var avatar: String?
     var banner: String?
+    /// C5: the largest version of the profile picture, null for the default
+    /// avatar, and what the person's drops look like to whoever is asking.
+    /// Both additive — nil from a server that doesn't send them, which draws
+    /// exactly today's avatar.
+    var avatarFullUrl: String?
+    var dropsRing: String?
 
     var type: UserType = .individual
     var isVerified: Bool = false
@@ -98,6 +104,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case subscriptionTier, subscriptionStartedAt
         case followers, following, interests, followingList, postsCount
         case suggestionReason
+        case avatarFullUrl, dropsRing
     }
 }
 
@@ -110,6 +117,8 @@ extension User {
         email = try c.decodeIfPresent(String.self, forKey: .email) ?? ""
         bio = try c.decodeIfPresent(String.self, forKey: .bio) ?? ""
         avatar = try c.decodeIfPresent(String.self, forKey: .avatar)
+        avatarFullUrl = try? c.decodeIfPresent(String.self, forKey: .avatarFullUrl)
+        dropsRing = try? c.decodeIfPresent(String.self, forKey: .dropsRing)
         banner = try c.decodeIfPresent(String.self, forKey: .banner)
         type = try c.decodeIfPresent(UserType.self, forKey: .type) ?? .individual
         isVerified = try c.decodeIfPresent(Bool.self, forKey: .isVerified) ?? false
@@ -177,7 +186,13 @@ struct UserStub: Codable, Identifiable, Hashable, Sendable {
     let username: String
     var avatar: String?
     var subscriptionTier: SubscriptionTier?
+    /// Additive (C1): nil from a server that doesn't send it, which shows no
+    /// seal — see `docs/badges-backend-todo.md`.
+    var isVerified: Bool?
     var lastDeliveredAt: Int64?
+
+    var verified: Bool { isVerified ?? false }
+    var plan: SubscriptionTier { subscriptionTier ?? .free }
 }
 
 struct UserProfileEnvelope: Decodable {

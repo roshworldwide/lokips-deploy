@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The bottom navigation on the Social landing page, the Messages inbox and
-/// Drops — the root screens its items lead to. Each mounts it on its stack's
+/// The bottom navigation on the Social landing page, Search, the Messages
+/// inbox and Drops — the root screens its items lead to. Each mounts it on its stack's
 /// root, so pushing anything (a chat, a post, a profile, Clips) replaces it.
 /// Home · Clips · Drops · Search · Messages (the user's order, 2026-10-23),
 /// Drops in the middle, the page you're on (`page`) current. On Social, Home
@@ -12,10 +12,11 @@ import SwiftUI
 /// taken out of the app (2026-10-22): system icons, the app's font, the
 /// current item in ink and the others muted. Clips is the app's NavVideos
 /// play circle, as on the sidebar's Clips row; Drops is the feature's own
-/// drop-in-a-ring icon (NavDrops).
+/// drop-in-a-ring icon (NavDrops); Messages is the X-style envelope
+/// (NavMessages, 2026-10-24), as on the sidebar's Messages row.
 struct LowerNavBar: View {
     /// The root screens that show the bar.
-    enum Page { case home, drops, messages }
+    enum Page { case home, drops, search, messages }
 
     var page: Page = .home
     var unreadMessages: Int = 0
@@ -33,8 +34,9 @@ struct LowerNavBar: View {
             // Still "lower-nav-videos" for the UI tests: it opens the Videos page.
             item("Clips", asset: "NavVideos", id: "lower-nav-videos", action: openClips)
             item("Drops", asset: "NavDrops", active: page == .drops, id: "lower-nav-drops", action: openDrops)
-            item("Search", systemImage: "magnifyingglass", id: "lower-nav-search", action: openSearch)
-            item("Messages", systemImage: "envelope", active: page == .messages, badge: unreadMessages,
+            item("Search", systemImage: "magnifyingglass", active: page == .search,
+                 id: "lower-nav-search", action: openSearch)
+            item("Messages", asset: "NavMessages", active: page == .messages, badge: unreadMessages,
                  id: "lower-nav-messages", action: openMessages)
         }
         .frame(maxWidth: 520)

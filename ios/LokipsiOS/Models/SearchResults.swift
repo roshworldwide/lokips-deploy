@@ -97,10 +97,31 @@ struct TrendingRow: Decodable, Hashable, Sendable {
     let hashtag: String
     let postCount: Int
     let category: String?
+    /// Posts per day over the last seven days, oldest first — the row's
+    /// sparkline. Empty from `/trending/topics` and from a server that
+    /// doesn't send it, and an empty series draws no graph.
+    var spark: [Int] = []
 
     enum CodingKeys: String, CodingKey {
-        case rank, hashtag, category
+        case rank, hashtag, category, spark
         case postCount = "post_count"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rank = try c.decode(Int.self, forKey: .rank)
+        hashtag = try c.decode(String.self, forKey: .hashtag)
+        postCount = try c.decode(Int.self, forKey: .postCount)
+        category = try c.decodeIfPresent(String.self, forKey: .category)
+        spark = (try? c.decodeIfPresent([Int].self, forKey: .spark)).flatMap { $0 } ?? []
+    }
+
+    init(rank: Int, hashtag: String, postCount: Int, category: String?, spark: [Int] = []) {
+        self.rank = rank
+        self.hashtag = hashtag
+        self.postCount = postCount
+        self.category = category
+        self.spark = spark
     }
 }
 

@@ -23,6 +23,28 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
     var sharedPostId: String?
     var sharedPost: SharedPost?
 
+    // MARK: Composer v2 (C2)
+    //
+    // Additive and all optional: the server does not send any of them yet
+    // (`docs/messages-api.md`), so a message from today's backend decodes
+    // exactly as it did before and `kind` is inferred from its shape.
+
+    /// The UUID the device made when the message was created, so a retry can
+    /// never send it twice. Echoed back by the server.
+    var clientId: String?
+    /// The server's own `type`. Nil from a backend that doesn't send one —
+    /// read `kind`, never this.
+    var type: MessageKind?
+    /// What a build released before this change shows instead of the bubble.
+    var fallbackText: String?
+    var voice: VoiceInfo?
+    var file: FileInfo?
+    var poll: PollInfo?
+    var dropMention: DropMentionInfo?
+    /// Who reacted with what, computed for the viewer (C2). Empty from a
+    /// server that doesn't send them.
+    var reactions: [MessageReaction] = []
+
     struct DocumentAttachment: Codable, Hashable, Sendable {
         let name: String
         let size: Int
@@ -103,6 +125,7 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
         case id, conversationId, senderId, body, mediaUrl, document, replyTo
         case createdAt, readAt, deletedForEveryone
         case sharedPostId, sharedPost
+        case clientId, type, fallbackText, voice, file, poll, dropMention, reactions
     }
 }
 
@@ -124,6 +147,16 @@ extension Message {
         // than failing the whole thread.
         sharedPost = try? c.decodeIfPresent(SharedPost.self, forKey: .sharedPost)
         sendFailed = false
+        // Every composer-v2 block is read with `try?`: a block this build
+        // can't make sense of degrades that one message, never the thread.
+        clientId = try? c.decodeIfPresent(String.self, forKey: .clientId)
+        type = try? c.decodeIfPresent(MessageKind.self, forKey: .type)
+        fallbackText = try? c.decodeIfPresent(String.self, forKey: .fallbackText)
+        voice = try? c.decodeIfPresent(VoiceInfo.self, forKey: .voice)
+        file = try? c.decodeIfPresent(FileInfo.self, forKey: .file)
+        poll = try? c.decodeIfPresent(PollInfo.self, forKey: .poll)
+        dropMention = try? c.decodeIfPresent(DropMentionInfo.self, forKey: .dropMention)
+        reactions = (try? c.decodeIfPresent([MessageReaction].self, forKey: .reactions)).flatMap { $0 } ?? []
     }
 }
 
@@ -140,7 +173,11 @@ extension Message {
             sharedPostId: sharedPostId,
             sharedPostIsVideo: sharedPost?.isVideo == true,
             documentName: document?.name,
-            deletedForEveryone: deletedForEveryone
+            deletedForEveryone: deletedForEveryone,
+            kind: type,
+            voiceDurationSec: voice?.durationSec,
+            fileName: file?.name,
+            pollQuestion: poll?.question
         )
     }
 
@@ -156,17 +193,44 @@ struct MessageListEnvelope: Decodable {
     let messages: [Message]
     let nextCursor: String?
     var participants: [UserStub] = []
+    /// The request flags as of this page (see `Conversation`); nil from an
+    /// older server.
+    var pendingRequest: Bool?
+    var incomingRequest: Bool?
+    /// Who else is typing or recording right now (A7). Empty from an older server.
+    var activity: [ChatActivity] = []
 
     enum CodingKeys: String, CodingKey {
-        case messages, nextCursor, participants
+        case messages, nextCursor, participants, pendingRequest, incomingRequest, activity
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        messages = try c.decode([Message].self, forKey: .messages)
+        // Each element on its own: one message this build can't read must
+        // never drop the rest of the conversation (B1). `LenientArray` logs
+        // what it skipped in debug builds.
+        messages = try LenientArray<Message>.decode(from: c, forKey: .messages, label: "message")
         nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
         participants = try c.decodeIfPresent([UserStub].self, forKey: .participants) ?? []
+        pendingRequest = try? c.decodeIfPresent(Bool.self, forKey: .pendingRequest)
+        incomingRequest = try? c.decodeIfPresent(Bool.self, forKey: .incomingRequest)
+        // A state this build doesn't know is skipped, never a failed thread.
+        activity = c.contains(.activity)
+            ? ((try? LenientArray<ChatActivity>.decode(from: c, forKey: .activity, label: "activity")) ?? [])
+            : []
     }
+}
+
+/// One entry of the thread's `activity`: someone else in the chat is typing
+/// or recording a voice message (`POST …/activity`, read back for a few
+/// seconds after their app last said so).
+struct ChatActivity: Decodable, Hashable, Sendable {
+    enum State: String, Decodable, Sendable {
+        case typing, recording
+    }
+
+    let userId: String
+    let state: State
 }
 
 struct MessageEnvelope: Decodable {
@@ -186,4 +250,82 @@ struct SendMessagePayload: Encodable {
     /// along as the sender's note, which the chat renders as a normal bubble
     /// ABOVE the card rather than as a caption inside it.
     var sharedPostId: String?
+}
+
+// MARK: - Composer v2
+
+extension Message {
+    /// What this message is.
+    ///
+    /// The server's `type` wins. Without one — every message from today's
+    /// backend — it is read off the shape of what arrived, which is exactly
+    /// how `ConversationView` has always decided what to draw:
+    /// a `document` is a file, a `mediaUrl` is a photo or a video by its
+    /// extension, anything else is text. A shared post keeps its own card and
+    /// is deliberately not one of these kinds.
+    var kind: MessageKind {
+        if let type { return type }
+        if dropMention != nil { return .dropMention }
+        if poll != nil { return .poll }
+        if voice != nil { return .voice }
+        if file != nil || document != nil { return .file }
+        if let mediaUrl {
+            return MediaTypeRule.isVideo(mediaType: nil, firstMediaURL: mediaUrl) ? .video : .image
+        }
+        return .text
+    }
+
+    /// A kind this build can't draw, or a GIF while the flag is off: the A12
+    /// line, with `fallbackText` under it when the server sent one.
+    var needsNewerApp: Bool {
+        switch kind {
+        case .unknown: return true
+        case .gif: return !MessagesFeatureFlags.gif
+        default: return false
+        }
+    }
+
+    /// The caption of a photo, video or file, and the words of a text
+    /// message. Null for voice and polls, per C2 — the chat reads `body`,
+    /// which is where this backend keeps it.
+    var caption: String { body }
+
+    /// Still on its way up, so the retry line and the Cancel item apply.
+    var isPending: Bool { id.hasPrefix("tmp-") }
+}
+
+extension Message {
+    /// A locally made message, shown the instant it is created and replaced by
+    /// the server's copy when the send lands. `clientId` is what makes the
+    /// retry safe: the same one twice is the same message (C6).
+    static func optimistic(
+        clientId: String,
+        conversationId: String,
+        senderId: String,
+        kind: MessageKind,
+        body: String = "",
+        mediaUrl: String? = nil,
+        replyTo: String? = nil,
+        voice: VoiceInfo? = nil,
+        file: FileInfo? = nil,
+        poll: PollInfo? = nil
+    ) -> Message {
+        var m = Message(
+            id: "tmp-\(clientId)",
+            conversationId: conversationId,
+            senderId: senderId,
+            body: body,
+            mediaUrl: mediaUrl,
+            document: nil,
+            replyTo: replyTo,
+            createdAt: Int64(Date().timeIntervalSince1970 * 1000),
+            readAt: nil
+        )
+        m.clientId = clientId
+        m.type = kind
+        m.voice = voice
+        m.file = file
+        m.poll = poll
+        return m
+    }
 }

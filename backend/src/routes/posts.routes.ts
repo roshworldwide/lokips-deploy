@@ -18,6 +18,7 @@ import {
   videoCap,
 } from '../lib/feedMix.js';
 import { extractMentionHandles, extractHashtags, hashtagQueryTags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
+import { mutedWordPatterns } from '../lib/mutedWords.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
 
@@ -128,6 +129,9 @@ const FeedQuery = Cursor.extend({
   contentType: z.enum(['social', 'video']).optional(),
   seed: z.string().min(1).max(64).optional(),
   since: z.coerce.number().int().min(0).optional(),
+  // The app's own muted words, one per line (iOS sends them; older servers
+  // answered 400 and the app retried without).
+  muted: z.string().max(4000).optional(),
 }).strict();
 
 /** `GET /feed/new`: `since` = when the viewer's feed was served (its `servedAt`). */
@@ -228,8 +232,8 @@ export async function trendingTags(): Promise<{ tag: string; count: number }[]> 
   return topics.length < TRENDING_LIMIT ? since(now - 7 * 24 * 60 * 60 * 1000) : topics;
 }
 
-/** Live, visible thread heads, minus anyone the viewer mutes or has a block with. */
-async function feedBase(viewer: string | null): Promise<{ where: string; params: unknown[] }> {
+/** Live, visible thread heads, minus anyone the viewer mutes or has a block with, and muted words. */
+async function feedBase(viewer: string | null, muted?: string): Promise<{ where: string; params: unknown[] }> {
   const where = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), authorActiveSql('p'), THREAD_HEAD_SQL, MEDIA_LIVE_SQL];
   const params: unknown[] = [];
   if (viewer) {
@@ -237,6 +241,11 @@ async function feedBase(viewer: string | null): Promise<{ where: string; params:
     where.push('NOT EXISTS (SELECT 1 FROM user_mutes mu WHERE mu.muter_id = ? AND mu.muted_id = p.user_id)');
     where.push('NOT (p.user_id = ANY (?::text[]))');
     params.push(viewer, [...(await hiddenUserIds(viewer))]);
+  }
+  const patterns = await mutedWordPatterns(viewer, 'posts', muted);
+  if (patterns.length > 0) {
+    where.push('NOT (p.content ILIKE ANY (?::text[]))');
+    params.push(patterns);
   }
   return { where: where.join(' AND '), params };
 }
@@ -260,9 +269,9 @@ const FOLLOWS_AUTHOR_SQL = 'EXISTS (SELECT 1 FROM follows f WHERE f.follower_id 
  * for a new batch, and whatever the viewer scrolled past is now seen.
  * Phases 1–2 ignore the video cap. `textOnly` is `contentType=social`.
  */
-async function socialBatch(viewer: string | null, textOnly: boolean, since?: number): Promise<PostRow[]> {
+async function socialBatch(viewer: string | null, textOnly: boolean, since?: number, muted?: string): Promise<PostRow[]> {
   const db = getDb();
-  const base = await feedBase(viewer);
+  const base = await feedBase(viewer, muted);
   const where = textOnly ? `${base.where} AND NOT ${VIDEO_SQL}` : base.where;
   const taken = new Set<string>();
   // ponytail: ORDER BY random() scans the candidate set per query (~8 per
@@ -466,11 +475,11 @@ async function freshVideos(
  * and where the mix allows not within 3, across pages too.
  */
 async function videoFeed(
-  q: { cursor?: string; limit: number; seed?: string },
+  q: { cursor?: string; limit: number; seed?: string; muted?: string },
   viewer: string | null,
 ): Promise<{ rows: PostRow[]; nextCursor: string | null }> {
   const now = Date.now();
-  const base = await feedBase(viewer);
+  const base = await feedBase(viewer, q.muted);
   const cur = decodeVideoCursor(q.cursor, now);
   const recent = cur?.x ?? [];
   // The page's videos, one list per pass (and one for fresh uploads), in order.
@@ -584,12 +593,12 @@ async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
 async function loadAuthors(userIds: string[]) {
   const map = new Map<
     string,
-    { name: string; username: string; avatar: string | null; subscriptionTier: string; isBot: number }
+    { name: string; username: string; avatar: string | null; subscriptionTier: string; isBot: number; isVerified: number }
   >();
   if (userIds.length === 0) return map;
   const ph = userIds.map(() => '?').join(',');
   const rows = (await getDb()
-    .prepare(`SELECT id, name, username, avatar_url, subscription_tier, is_bot FROM users WHERE id IN (${ph})`)
+    .prepare(`SELECT id, name, username, avatar_url, subscription_tier, is_bot, is_verified FROM users WHERE id IN (${ph})`)
     .all(...userIds)) as {
     id: string;
     name: string;
@@ -597,6 +606,7 @@ async function loadAuthors(userIds: string[]) {
     avatar_url: string | null;
     subscription_tier: string;
     is_bot: number;
+    is_verified: number;
   }[];
   for (const r of rows)
     map.set(r.id, {
@@ -605,6 +615,7 @@ async function loadAuthors(userIds: string[]) {
       avatar: r.avatar_url,
       subscriptionTier: r.subscription_tier,
       isBot: r.is_bot,
+      isVerified: r.is_verified,
     });
   return map;
 }
@@ -956,7 +967,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.cursor) return { posts: [], nextCursor: null };
     // `servedAt` is the server's clock, for the client's next `GET /feed/new`.
     const servedAt = Date.now();
-    const rows = await socialBatch(viewer, q.contentType === 'social', q.since);
+    const rows = await socialBatch(viewer, q.contentType === 'social', q.since, q.muted);
     return { posts: await decoratePosts(rows, viewer), nextCursor: null, servedAt };
   });
 
@@ -996,6 +1007,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const cur = decodeCursor(q.cursor);
     const params: unknown[] = [me];
     let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND f.follower_id = ? AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${MEDIA_LIVE_SQL}`;
+    const patterns = await mutedWordPatterns(me, 'posts', q.muted);
+    if (patterns.length > 0) {
+      where += ' AND NOT (p.content ILIKE ANY (?::text[]))';
+      params.push(patterns);
+    }
     if (q.contentType === 'video') where += ` AND ${VIDEO_SQL}`;
     else if (q.contentType === 'social') where += ` AND NOT ${VIDEO_SQL}`;
     if (cur) {

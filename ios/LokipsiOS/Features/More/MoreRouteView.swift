@@ -32,7 +32,8 @@ struct MoreRouteView: View {
 
         case .saved:      SavedView(path: $path)
         case .settings(let section):
-            SettingsView(path: $path, initialSection: section)
+            // B10: `settings_v2` picks the new screen or today's.
+            SettingsEntryView(path: $path, initialSection: section)
         case .support:    SupportView()
         case .helpCentre: HelpCentreView(path: $path)
 

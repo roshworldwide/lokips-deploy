@@ -35,6 +35,25 @@ final class AnalyticsSpecTests: XCTestCase {
     private let specP2: Set<String> = [
         "report_submitted", "user_blocked", "share_external",
         "app_opened_from_deep_link", "api_error",
+        // Messages composer v2 (D1).
+        // The side menu's Developer Consult row.
+        "developer_consult_opened",
+        // The message actions overlay (D1).
+        "message_actions_opened", "message_action_selected",
+        // The Drops viewer's options and report flow (D1).
+        "drop_options_opened", "drop_options_action", "drop_report_started",
+        "drop_report_reason_selected", "drop_report_abandoned", "drop_report_failed",
+        // Drops mentions, reshares and the profile ring (D2).
+        "drop_mention_card_opened", "drop_reshare_started", "drop_reshare_discarded",
+        "drop_tag_chip_shown", "drop_ring_opened", "profile_photo_viewed",
+        "composer_plus_opened", "composer_option_tapped", "camera_opened",
+        "camera_captured", "voice_record_finished", "media_permission_result",
+        "poll_composer_closed",
+        // The new Settings & Privacy screen (D1).
+        "settings_opened", "settings_page_viewed", "settings_search_used",
+        "setting_changed", "setting_save_failed", "settings_v2_fallback",
+        "privacy_checkup_started",
+        "privacy_checkup_completed", "privacy_checkup_card_dismissed",
     ]
 
     func test_everySpecEventExists() {

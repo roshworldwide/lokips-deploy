@@ -28,6 +28,7 @@ import { getDb, outsideTransaction } from '../db.js';
 import { fcmReady, sendFcmPush } from './fcmPush.js';
 import { makeId } from './paginate.js';
 import { istHour } from './istTime.js';
+import { pushAllowedBySettings } from './settings.js';
 
 /**
  * One JSON line per push lifecycle event, always on (grep `"evt":"push.` in
@@ -87,6 +88,11 @@ type PushPayload = {
   /** The in-app `notifications.id` this push announces, when the caller has
    *  it — purely for log correlation (notification row ↔ push attempt). */
   notificationId?: string | null;
+  /** Message pushes (iOS builds 51+): the signed receipt the notification
+   *  service extension posts back as the push lands (lib/deliveryReceipt.ts).
+   *  Its presence also sets `aps.mutable-content`, without which iOS never
+   *  runs the extension. */
+  deliveryReceipt?: { u: string; exp: number; sig: string } | null;
 };
 
 // Lazily-built provider. `any` because we don't want to ship apn's types as
@@ -192,7 +198,9 @@ async function sendApns(
         route: payload.route ?? null,
         campaignId: payload.campaignId ?? null,
         actions: payload.actions ?? null,
+        ...(payload.deliveryReceipt ? { deliveryReceipt: payload.deliveryReceipt } : {}),
       };
+      if (payload.deliveryReceipt) note.mutableContent = 1;
       // iOS action buttons come from a category the app registers at launch,
       // so the labels above cannot become system buttons — the category gives
       // a static Open / Not interested pair, and the full set renders in-app
@@ -550,6 +558,12 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
       const { category, blocked } = await gate(userId, payload, now);
       if (blocked) {
         pushEvent('push.gated', { ...ctx, category, reason: blocked });
+        return;
+      }
+      // Settings v2: a pause, or this kind of push switched off. Security and
+      // account pushes (transactional) always go.
+      if (category !== 'transactional' && !(await pushAllowedBySettings(userId, payload.type, now))) {
+        pushEvent('push.gated', { ...ctx, category, reason: 'user_settings' });
         return;
       }
 

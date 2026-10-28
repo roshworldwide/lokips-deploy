@@ -20,7 +20,6 @@ struct ToolsListView: View {
     @State private var allSuggestions: [String] = []
     @State private var nextCursor: String?
     @State private var loadTask: Task<Void, Never>?
-    @State private var animatedPlaceholder = ""
     @State private var showVoiceSearch = false
 
     @State private var mediaItem: PhotosPickerItem?
@@ -138,10 +137,8 @@ struct ToolsListView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
                 ZStack(alignment: .leading) {
-                    if query.isEmpty && !searchFocused {
-                        Text(animatedPlaceholder.isEmpty ? "Search Web Network..." : animatedPlaceholder)
-                            .foregroundStyle(.lokipsMuted).lineLimit(1).allowsHitTesting(false)
-                    }
+                    AnimatedSearchPlaceholder(phrases: placeholderPhrases,
+                                              active: query.isEmpty && !searchFocused)
                     TextField("", text: $query)
                         .focused($searchFocused)
                         .textInputAutocapitalization(.never)
@@ -202,7 +199,6 @@ struct ToolsListView: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .task { await runPlaceholderAnimation() }
     }
 
     @ViewBuilder
@@ -931,37 +927,6 @@ struct ToolsListView: View {
         "media:" + (mediaUrl.split(separator: "/").last.map(String.init) ?? mediaUrl)
     }
 
-    private func runPlaceholderAnimation() async {
-        var phraseIdx = 0, charIdx = 0, deleting = false
-        while !Task.isCancelled {
-            guard query.isEmpty && !searchFocused else {
-                animatedPlaceholder = ""
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                continue
-            }
-            let phrase = Array(placeholderPhrases[phraseIdx])
-            if !deleting {
-                if charIdx < phrase.count {
-                    charIdx += 1
-                    animatedPlaceholder = String(phrase.prefix(charIdx))
-                    try? await Task.sleep(nanoseconds: 60_000_000)
-                } else {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    deleting = true
-                }
-            } else {
-                if charIdx > 0 {
-                    charIdx -= 1
-                    animatedPlaceholder = String(phrase.prefix(charIdx))
-                    try? await Task.sleep(nanoseconds: 30_000_000)
-                } else {
-                    deleting = false
-                    phraseIdx = (phraseIdx + 1) % placeholderPhrases.count
-                }
-            }
-        }
-    }
-
     private func boldMatch(_ suggestion: String, _ query: String) -> AttributedString {
         var attr = AttributedString(suggestion)
         if let range = attr.range(of: query, options: [.caseInsensitive]) {
@@ -1218,6 +1183,65 @@ final class ToolSearchSessionCache {
     func removeAll() {
         entries.removeAll()
         order.removeAll()
+    }
+}
+
+/// The search field's typing placeholder. Its own view, with its own state,
+/// so each 30–60 ms tick redraws only this text: when the tick lived on
+/// `ToolsListView`, every frame rebuilt the whole screen — the category
+/// filter `Menu` included — and an open menu jumped back to the top
+/// whenever it was scrolled.
+private struct AnimatedSearchPlaceholder: View {
+    let phrases: [String]
+    /// The field is empty and not focused.
+    let active: Bool
+
+    @State private var text = ""
+    // Kept across `active` changes, so typing resumes where it stopped.
+    @State private var phraseIdx = 0
+    @State private var charIdx = 0
+    @State private var deleting = false
+
+    var body: some View {
+        ZStack {
+            if active {
+                Text(text.isEmpty ? "Search Web Network..." : text)
+                    .foregroundStyle(.lokipsMuted).lineLimit(1).allowsHitTesting(false)
+            }
+        }
+        .task(id: active) {
+            guard active else {
+                text = ""
+                return
+            }
+            await run()
+        }
+    }
+
+    private func run() async {
+        while !Task.isCancelled {
+            let phrase = Array(phrases[phraseIdx])
+            if !deleting {
+                if charIdx < phrase.count {
+                    charIdx += 1
+                    text = String(phrase.prefix(charIdx))
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                } else {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    if Task.isCancelled { return }
+                    deleting = true
+                }
+            } else {
+                if charIdx > 0 {
+                    charIdx -= 1
+                    text = String(phrase.prefix(charIdx))
+                    try? await Task.sleep(nanoseconds: 30_000_000)
+                } else {
+                    deleting = false
+                    phraseIdx = (phraseIdx + 1) % phrases.count
+                }
+            }
+        }
     }
 }
 

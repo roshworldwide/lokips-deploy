@@ -34,3 +34,12 @@ enum MoreRoute: Hashable {
 
     case profileViews(String)
 }
+
+extension MoreRoute {
+    /// The routes the menu and the tests care about. Not `CaseIterable`:
+    /// some cases carry values.
+    static let allCasesForTest: [MoreRoute] = [
+        .videos, .tools, .saved, .premium, .services, .ads, .analyticsPro,
+        .revenueAnalytics, .helpCentre,
+    ]
+}

@@ -38,16 +38,17 @@ final class Blank70Tests: XCTestCase {
         XCTAssertTrue(PostCardView.isLongText(text + "!"))
     }
 
-    // MARK: 3 — the Clips icon on Search
+    // MARK: 3 — the Search tabs
+    //
+    // Blank 70 gave these tabs icons. The design lock reverses that on
+    // 2026-10-25: the App Store build and Android draw labels only, so the
+    // icons are gone and `BrowseTab` has no `icon` to assert. What is left
+    // to hold is the set of tabs and their labels, which the restore was
+    // explicitly not allowed to change.
 
-    func testSearchClipsTabUsesTheAppsClipsIcon() throws {
-        let clips = SearchView.BrowseTab.clips
-        XCTAssertTrue(clips.iconIsAsset)
-        XCTAssertEqual(clips.icon, "NavVideos", "the lower nav bar's and sidebar's Clips icon")
-        let image = try XCTUnwrap(UIImage(named: clips.icon))
-        XCTAssertEqual(image.renderingMode, .alwaysTemplate, "it takes the tab's tint")
-        XCTAssertFalse(SearchView.BrowseTab.trending.iconIsAsset)
-        XCTAssertFalse(SearchView.BrowseTab.news.iconIsAsset)
+    func testSearchKeepsItsThreeBrowseTabs() {
+        XCTAssertEqual(SearchView.BrowseTab.allCases.map(\.rawValue),
+                       ["Trending", "News", "Clips"])
     }
 
     // MARK: 6 — live chat

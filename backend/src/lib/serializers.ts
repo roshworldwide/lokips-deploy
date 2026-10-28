@@ -226,7 +226,7 @@ export function effectiveMediaType(stored: string | null | undefined, media: unk
 
 export function publicPost(
   row: PostRow,
-  author: { name: string; username: string; avatar: string | null; subscriptionTier?: string; isBot?: number } | null,
+  author: { name: string; username: string; avatar: string | null; subscriptionTier?: string; isBot?: number; isVerified?: number } | null,
   counts: { likes: number; reposts: number; comments: number; shares: number; impressions: number },
   state: { isLiked: boolean; isReposted: boolean; isSaved: boolean } = {
     isLiked: false,
@@ -243,6 +243,8 @@ export function publicPost(
     authorHandle: author?.username ?? 'unknown',
     authorAvatar: author?.avatar ?? null,
     authorSubscriptionTier: author?.subscriptionTier ?? 'free',
+    // The author's verified badge (iOS builds 51+ draw it beside the name).
+    authorIsVerified: author?.isVerified === 1,
     ...authorBotBadge(author?.isBot),
     content: row.content,
     media,

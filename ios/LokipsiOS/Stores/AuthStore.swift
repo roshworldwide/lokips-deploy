@@ -154,12 +154,23 @@ final class AuthStore {
         }
     }
 
+    /// B9: set when the server asked for a two-step code instead of signing
+    /// in. The login screen shows the code step while it isn't nil.
+    private(set) var twoStepChallengeId: String?
+
+    func cancelTwoStep() { twoStepChallengeId = nil }
+
     func signIn(identifier: String, password: String) async {
         lastError = nil
+        twoStepChallengeId = nil
         do {
-            let response = try await service.signIn(
+            let outcome = try await service.signInOrChallenge(
                 .init(identifier: identifier, password: password)
             )
+            guard case .signedIn(let response) = outcome else {
+                if case .twoStep(let challengeId) = outcome { twoStepChallengeId = challengeId }
+                return
+            }
             sessionEpoch += 1
             await tokenStore.write(response.token)
             if response.user.id != user?.id {
@@ -181,6 +192,39 @@ final class AuthStore {
                 "method": .string("email"),
                 "reason": .string("network"),
             ])
+        }
+    }
+
+    /// Takes a finished login answer, whichever path produced it — the
+    /// password step, the two-step code, or a passkey (B9).
+    func adopt(_ response: AuthResponse, method: String = "passkey") async {
+        twoStepChallengeId = nil
+        sessionEpoch += 1
+        await tokenStore.write(response.token)
+        if response.user.id != user?.id { onAccountScopedReset?() }
+        transition(to: .signedIn(response.user))
+        saveCachedUser(response.user)
+        MultiAccountStore.upsert(token: response.token, user: response.user)
+        await Analytics.shared.track(.loginSucceeded, ["method": .string(method)])
+    }
+
+    /// B9: finishes a login the server held for a code (C4.2).
+    func completeTwoStep(code: String?, backupCode: String?) async {
+        guard let challengeId = twoStepChallengeId else { return }
+        lastError = nil
+        do {
+            let response = try await service.completeTwoStep(
+                challengeId: challengeId, code: code, backupCode: backupCode
+            )
+            await adopt(response, method: "two_step")
+        } catch let error as APIError {
+            lastError = error
+            await Analytics.shared.track(.loginFailed, [
+                "method": .string("two_step"),
+                "reason": .string(AnalyticsReason.of(error)),
+            ])
+        } catch {
+            lastError = .server(statusCode: 0, message: "Sign-in failed", requestId: nil)
         }
     }
 

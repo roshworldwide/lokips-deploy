@@ -23,8 +23,9 @@
  * genuinely fiddly to hand-roll correctly, so that one path uses the official
  * @aws-sdk/client-s3 instead.
  */
-import { existsSync, mkdirSync } from 'node:fs';
-import { readFile, writeFile, unlink } from 'node:fs/promises';
+import { existsSync, mkdirSync, createReadStream, statSync } from 'node:fs';
+import { readFile, writeFile, unlink, copyFile } from 'node:fs/promises';
+import type { Readable } from 'node:stream';
 import { resolve } from 'node:path';
 import {
   S3Client,
@@ -460,6 +461,11 @@ export async function putPrivateObject(id: string, body: Buffer, contentType: st
  */
 export async function signPrivateUrl(id: string, ttlSeconds = 300): Promise<string | null> {
   assertSafeObjectId(id);
+  // A copy on this server's disk is streamed by the caller instead. That is
+  // where putPrivateObject keeps files when Supabase isn't configured —
+  // including the EC2 stack, where S3 IS configured, so signing an S3 URL for
+  // it would hand out a link to nothing.
+  if (existsSync(resolve(privateDir(), id))) return null;
   const signS3 = () =>
     getSignedUrl(s3(), new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: `${PRIVATE_S3_PREFIX}/${id}` }), {
       expiresIn: ttlSeconds,
@@ -514,4 +520,80 @@ export async function readPrivateObject(id: string): Promise<Buffer | null> {
   const path = resolve(privateDir(), id);
   if (!existsSync(path)) return null;
   return readFile(path);
+}
+
+// ─── From a file on disk (message uploads) ───────────────────────────────────
+//
+// A message upload (POST /messages/uploads → signed PUT) can be a 200 MB video,
+// so it is spooled to a temp file and sent from there: to S3 as a stream, to
+// local disk as a copy. Only the Supabase fallback reads it into memory.
+
+/**
+ * Store the file at `path` under `id`. `visibility: 'public'` behaves like
+ * putObject (returns the URL to serve); `'private'` like putPrivateObject
+ * (returns `private:<id>`, readable only through openPrivateObject).
+ */
+export async function putFile(
+  id: string,
+  path: string,
+  contentType: string,
+  visibility: 'public' | 'private',
+): Promise<string> {
+  assertSafeObjectId(id);
+  const type = contentType || 'application/octet-stream';
+  if (s3Configured() && (visibility === 'public' || !storageConfigured())) {
+    const key = visibility === 'public' ? objectKey(id, PUBLIC_MEDIA_PREFIX) : `${PRIVATE_S3_PREFIX}/${id}`;
+    await s3().send(
+      new PutObjectCommand({
+        Bucket: env.S3_BUCKET,
+        Key: key,
+        Body: createReadStream(path),
+        ContentLength: statSync(path).size,
+        ContentType: type,
+      }),
+    );
+    return visibility === 'public' ? s3PublicUrl(key) : `${PRIVATE_PREFIX}${id}`;
+  }
+  if (storageConfigured()) {
+    const body = await readFile(path);
+    return visibility === 'public' ? putObject(id, body, type) : putPrivateObject(id, body, type);
+  }
+  const dir = visibility === 'public' ? resolve(process.cwd(), env.UPLOAD_DIR) : privateDir();
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  await copyFile(path, resolve(dir, id));
+  return visibility === 'public' ? `/uploads/${id}` : `${PRIVATE_PREFIX}${id}`;
+}
+
+/**
+ * A readable stream of a private object, for endpoints that check permission
+ * and then send the bytes themselves (message voice notes and files). Null
+ * when the object can't be found.
+ */
+export async function openPrivateObject(ref: string): Promise<{ stream: Readable; length: number | null } | null> {
+  if (!isPrivateRef(ref)) return null;
+  const id = privateRefId(ref);
+  assertSafeObjectId(id);
+  const local = resolve(privateDir(), id);
+  if (existsSync(local)) return { stream: createReadStream(local), length: statSync(local).size };
+  if (s3Configured()) {
+    try {
+      const out = await s3().send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: `${PRIVATE_S3_PREFIX}/${id}` }));
+      if (out.Body) return { stream: out.Body as Readable, length: out.ContentLength ?? null };
+    } catch {
+      /* fall through to Supabase */
+    }
+  }
+  if (storageConfigured()) {
+    const url = await signPrivateUrl(id, 60).catch(() => null);
+    if (!url) return null;
+    const res = await fetch(url);
+    if (!res.ok || !res.body) return null;
+    const { Readable: NodeReadable } = await import('node:stream');
+    const len = Number(res.headers.get('content-length'));
+    return {
+      stream: NodeReadable.fromWeb(res.body as never),
+      length: Number.isFinite(len) && len > 0 ? len : null,
+    };
+  }
+  return null;
 }

@@ -94,12 +94,14 @@ struct MessageService {
         )
     }
 
+    /// A page of the thread: `messages`, `nextCursor` and `participants`, plus
+    /// the request flags and who is typing (`MessageListEnvelope`).
     func thread(in conversationId: String, cursor: String? = nil, limit: Int = 50)
-        async throws -> (messages: [Message], nextCursor: String?, participants: [UserStub])
+        async throws -> MessageListEnvelope
     {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
-        let env = try await client.request(
+        return try await client.request(
             Endpoint(
                 path: "/conversations/\(conversationId)/messages",
                 method: .GET,
@@ -107,7 +109,6 @@ struct MessageService {
             ),
             as: MessageListEnvelope.self
         )
-        return (env.messages, env.nextCursor, env.participants)
     }
 
     func deleteMessage(conversationId: String, messageId: String, scope: String) async throws {
@@ -117,6 +118,31 @@ struct MessageService {
                 method: .POST,
                 body: DeleteMessageBody(scope: scope)
             )
+        )
+    }
+
+    /// A3 — answer a message request sent to the viewer. Accepting lets the
+    /// sender send more than text; declining takes the chat out of the inbox
+    /// until they write again, without telling them. 409 when there is no
+    /// request to answer.
+    func acceptRequest(_ conversationId: String) async throws {
+        try await client.request(
+            Endpoint(path: "/conversations/\(conversationId)/request/accept", method: .POST)
+        )
+    }
+
+    func declineRequest(_ conversationId: String) async throws {
+        try await client.request(
+            Endpoint(path: "/conversations/\(conversationId)/request/decline", method: .POST)
+        )
+    }
+
+    /// A7 — what the viewer is doing in the chat: `typing`, `recording` or
+    /// `idle`. Repeated while it lasts (`ChatActivityReporter`).
+    func setActivity(_ conversationId: String, state: String) async throws {
+        struct Body: Encodable { let state: String }
+        try await client.request(
+            Endpoint(path: "/conversations/\(conversationId)/activity", method: .POST, body: Body(state: state))
         )
     }
 

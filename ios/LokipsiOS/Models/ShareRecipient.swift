@@ -13,6 +13,9 @@ struct ShareRecipient: Identifiable, Decodable, Equatable {
     let username: String
     let avatar: String?
     let isVerified: Bool
+    /// Additive (C1): the row shows the plan badge after the seal. `.free`
+    /// from a server that doesn't send it.
+    var plan: SubscriptionTier = .free
     /// True when this person follows the sender. §4 puts those first; the flag
     /// rides along so the list can show a "Followers" grouping without a
     /// second request.

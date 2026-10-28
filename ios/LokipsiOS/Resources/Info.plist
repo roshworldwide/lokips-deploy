@@ -58,11 +58,11 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Take photos to attach to posts and update your avatar.</string>
+	<string>Lokips uses the camera so you can take photos and videos and send them in messages.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Find friends from your contacts who are already on Lokips. (Optional — never uploaded without your permission.)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record voice messages and video clips for posts and direct messages.</string>
+	<string>Lokips uses the microphone to record voice messages and the sound in videos you record.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save images you've shared on Lokips back to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
