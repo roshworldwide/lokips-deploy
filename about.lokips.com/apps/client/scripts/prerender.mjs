@@ -6,6 +6,7 @@
 // the normal CSR app.
 import { readFileSync, writeFileSync, rmSync } from "fs";
 import { relative, resolve, sep } from "path";
+import { pathToFileURL } from "url";
 import React from "react";
 import { parse } from "@babel/parser";
 import _traverse from "@babel/traverse";
@@ -315,7 +316,15 @@ async function run() {
     installBrowserGlobals(window);
 
     const { renderToString } = await import("react-dom/server");
-    const { default: App } = await import(`${resolve(cwd, "dist-ssr/App.js")}?prerender=${Date.now()}`);
+    // pathToFileURL, not the bare path. Node's ESM loader only accepts
+    // file:, data: and node: URLs, and on Windows an absolute path like
+    // C:\...\App.js is read as the scheme "c:" — so this threw
+    // ERR_UNSUPPORTED_ESM_URL_SCHEME and prerendering was skipped on every
+    // Windows build. postbuild.mjs only warns on failure, so the page shipped
+    // without prerendered markup and nothing said so.
+    const appUrl = pathToFileURL(resolve(cwd, "dist-ssr/App.js"));
+    appUrl.searchParams.set("prerender", String(Date.now()));
+    const { default: App } = await import(appUrl.href);
     const html = renderToString(React.createElement(App));
 
     if (!html.trim()) return warnAndSkip("empty SSR output");
