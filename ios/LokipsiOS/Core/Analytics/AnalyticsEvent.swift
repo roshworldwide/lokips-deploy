@@ -122,6 +122,11 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case privacyCheckupCompleted        = "privacy_checkup_completed"
     case privacyCheckupCardDismissed    = "privacy_checkup_card_dismissed"
 
+    /// Private accounts v2 (C6): the locked list sheet or screen showed, and
+    /// the Can't message alert showed.
+    case privateListLockedShown         = "private_list_locked_shown"
+    case messageBlockedPrivate          = "message_blocked_private"
+
     /// The side menu's Developer Consult row, which opens the sister site.
     case developerConsultOpened         = "developer_consult_opened"
 
@@ -164,6 +169,7 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
              .settingChanged, .settingSaveFailed, .settingsV2Fallback,
              .privacyCheckupStarted,
              .privacyCheckupCompleted, .privacyCheckupCardDismissed,
+             .privateListLockedShown, .messageBlockedPrivate,
              .developerConsultOpened,
              .messageActionsOpened, .messageActionSelected,
              .dropOptionsOpened, .dropOptionsAction, .dropReportStarted,

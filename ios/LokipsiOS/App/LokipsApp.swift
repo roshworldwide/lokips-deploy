@@ -57,6 +57,7 @@ struct LokipsApp: App {
                     // argument: open on a stub session instead of asking a
                     // server who we are. Compiled out of Release entirely.
                     UITestStubs.installIfAsked()
+                    UITestRoutes.installIfAsked()
                     if let stub = UITestStubs.stubUser {
                         authStore.useStubSession(stub)
                     } else {

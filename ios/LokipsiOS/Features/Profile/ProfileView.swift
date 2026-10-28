@@ -52,6 +52,10 @@ struct ProfileView: View {
     @State private var showCompose = false
     @State private var isVerifying = false
     @State private var isOpeningConversation = false
+    /// A count tapped on a profile whose lists this viewer can't see (A5).
+    @State private var lockedList: PrivateListKind?
+    /// The server refused the chat (C4).
+    @State private var messageBlock: MessageBlock?
     @State private var profileTab: ProfileTab = .posts
     @State private var projectsSub: ProjectsSub = .live
 
@@ -69,10 +73,12 @@ struct ProfileView: View {
     private var isCompany: Bool { profileUser?.type == .company }
     private var isFollowing: Bool { followState == .following }
 
-    private var locked: Bool {
-        guard let user = profileUser else { return false }
-        return (user.isLocked || user.isPrivate == true) && !isSelf && !isFollowing
+    /// What this profile lets the viewer do (private accounts v2).
+    private var access: ProfileAccess? {
+        profileUser.map { ProfileAccess(user: $0, isSelf: isSelf, isFollowing: isFollowing) }
     }
+
+    private var locked: Bool { access?.hidesTabs ?? false }
 
     private var visibleTabs: [ProfileTab] {
         ProfileTab.allCases.filter { $0 != .about || isCompany }
@@ -192,6 +198,10 @@ struct ProfileView: View {
         .sheet(isPresented: $showEdit) {
             NavigationStack { EditProfileView() }
         }
+        .sheet(item: $lockedList) { kind in
+            PrivateListSheet(kind: kind, handle: profileUser?.username ?? username)
+        }
+        .messageBlockAlert($messageBlock)
         .sheet(isPresented: $showCompose) {
             NavigationStack { ComposePostView() }
         }
@@ -314,9 +324,18 @@ struct ProfileView: View {
                 }
             }
             HStack(spacing: 6) {
-                Text("@\(user.username)")
-                    .font(LokipsFont.sans(15))
-                    .foregroundStyle(.lokipsMuted)
+                HStack(spacing: 4) {
+                    Text("@\(user.username)")
+                        .font(LokipsFont.sans(15))
+                        .foregroundStyle(.lokipsMuted)
+                    if user.isPrivate == true {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.lokipsMuted)
+                            .accessibilityLabel("Private account")
+                            .accessibilityIdentifier("profile-private-lock")
+                    }
+                }
                 if followsYou(user) {
                     Text("Follows you")
                         .font(LokipsFont.sans(11, .medium)).foregroundStyle(.lokipsMuted)
@@ -355,12 +374,8 @@ struct ProfileView: View {
             .padding(.top, 8)
 
             HStack(spacing: 16) {
-                countStat(followersCount, "Followers") {
-                    path.append(ProfileRoute.followersFollowing(username: user.username, tab: .followers))
-                }
-                countStat(max(0, user.following), "Following") {
-                    path.append(ProfileRoute.followersFollowing(username: user.username, tab: .following))
-                }
+                countStat(followersCount, "Followers") { openList(.followers, of: user) }
+                countStat(max(0, user.following), "Following") { openList(.following, of: user) }
             }
             .padding(.top, 12)
         }
@@ -501,6 +516,18 @@ struct ProfileView: View {
         }
     }
 
+    /// A count's tap: the list, or the locked sheet when the server says this
+    /// viewer can't see the people in it (A3).
+    private func openList(_ kind: PrivateListKind, of user: User) {
+        if access?.opensLockedListSheet == true {
+            lockedList = kind
+            kind.trackShown()
+        } else {
+            path.append(ProfileRoute.followersFollowing(username: user.username,
+                                                        tab: kind == .followers ? .followers : .following))
+        }
+    }
+
     private func countStat(_ count: Int, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -539,13 +566,19 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
         } else {
-            Button { Task { await openConversation(with: user) } } label: {
-                Image(systemName: "envelope")
-                    .font(.system(size: 15)).foregroundStyle(.lokipsInk)
-                    .frame(width: 36, height: 36)
-                    .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
+            // Only when this viewer may start a chat (A4). The row is
+            // right-aligned, so Follow and ··· stay where they are.
+            if access?.canMessage ?? true {
+                Button { Task { await openConversation(with: user) } } label: {
+                    Image(systemName: "envelope")
+                        .font(.system(size: 15)).foregroundStyle(.lokipsInk)
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain).disabled(isOpeningConversation)
+                .accessibilityLabel("Message")
+                .accessibilityIdentifier("profile-message")
             }
-            .buttonStyle(.plain).disabled(isOpeningConversation)
 
             followButton(for: user)
         }
@@ -1025,6 +1058,11 @@ struct ProfileView: View {
                 ]
             )
         } catch let err as APIError {
+            if let block = MessageBlock.refusal(err, handle: user.username) {
+                messageBlock = block
+                block.track(.server)
+                return
+            }
             ToastCenter.shared.show(
                 err.errorDescription ?? "Couldn't open conversation",
                 systemImage: "exclamationmark.triangle.fill",

@@ -14,6 +14,8 @@ struct NewMessageView: View {
     @State private var isSearching = false
     @State private var error: APIError?
     @State private var searchTask: Task<Void, Never>?
+    /// Someone who can't be messaged was tapped, or the server refused (A4).
+    @State private var messageBlock: MessageBlock?
 
     /// Who to offer before anything is typed: the people who can be messaged,
     /// their own followers first. Empty until the first load answers.
@@ -58,6 +60,7 @@ struct NewMessageView: View {
         }
         .onChange(of: query) { _, _ in scheduleSearch() }
         .task { await loadSuggestions() }
+        .messageBlockAlert($messageBlock)
     }
 
     @ViewBuilder
@@ -77,12 +80,20 @@ struct NewMessageView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(results) { user in
-                        Button { Task { await pick(user) } } label: {
+                        Button {
+                            if user.isMessageBlocked {
+                                showBlocked(handle: user.username, reason: user.blockReason)
+                            } else {
+                                Task { await pick(user) }
+                            }
+                        } label: {
                             personRow(name: user.name, username: user.username,
                                       avatar: user.avatar, isVerified: user.isVerified,
-                                      plan: user.subscriptionTier, userType: user.type)
+                                      plan: user.subscriptionTier, userType: user.type,
+                                      blocked: user.isMessageBlocked ? user.blockReason : nil)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("new-message-row-\(user.username)")
                         Divider().overlay(Color.lokipsBorder).padding(.leading, 70)
                     }
                 }
@@ -115,11 +126,19 @@ struct NewMessageView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(people) { person in
-                        Button { Task { await pick(person) } } label: {
+                        Button {
+                            if person.isMessageBlocked {
+                                showBlocked(handle: person.username, reason: person.blockReason)
+                            } else {
+                                Task { await pick(person) }
+                            }
+                        } label: {
                             personRow(name: person.name, username: person.username,
-                                      avatar: person.avatar, isVerified: person.isVerified)
+                                      avatar: person.avatar, isVerified: person.isVerified,
+                                      blocked: person.isMessageBlocked ? person.blockReason : nil)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("new-message-row-\(person.username)")
                         .onAppear {
                             // The last row coming into view asks for the next
                             // page; a nil cursor makes that a no-op.
@@ -196,22 +215,42 @@ struct NewMessageView: View {
     /// `userType` colours the seal. `ShareRecipient` carries no account
     /// type, so the opening list draws every organisation blue until the
     /// server sends one (`docs/verified-badge-backend-todo.md`).
+    ///
+    /// `blocked`: the server says this viewer can't message them. The row is
+    /// dimmed and says why in place of the @handle (A4).
     private func personRow(name: String, username: String,
                            avatar: String?, isVerified: Bool,
                            plan: SubscriptionTier = .free,
-                           userType: UserType = .individual) -> some View {
+                           userType: UserType = .individual,
+                           blocked: MessageBlockReason? = nil) -> some View {
         HStack(spacing: 10) {
             UserAvatar(name: name, imageURL: avatar, size: 44)
             VStack(alignment: .leading, spacing: 1) {
                 NameWithBadges(text: name, isVerified: isVerified, plan: plan,
                                nameFont: .lokips(15, .semibold), userType: userType)
-                Text("@\(username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                Text(blocked?.rowLine ?? "@\(username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .contentShape(Rectangle())
+        .opacity(blocked == nil ? 1 : 0.4)
+    }
+
+    /// A dimmed row's tap: never a chat, only why (A4).
+    private func showBlocked(handle: String, reason: MessageBlockReason) {
+        let block = MessageBlock.person(handle: handle, reason: reason)
+        messageBlock = block
+        block.track(.newMessage)
+    }
+
+    /// The server refused anyway (C4): its message, not a toast.
+    private func showRefusal(_ error: APIError, handle: String) -> Bool {
+        guard let block = MessageBlock.refusal(error, handle: handle) else { return false }
+        messageBlock = block
+        block.track(.server)
+        return true
     }
 
     private func scheduleSearch() {
@@ -247,6 +286,7 @@ struct NewMessageView: View {
             let id = try await messageService.findOrCreate(targetUserId: person.id)
             onCreated(id, person.name)
         } catch let e as APIError {
+            if showRefusal(e, handle: person.username) { return }
             error = e
             ToastCenter.shared.show(createErrorCopy(e, username: person.username),
                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
@@ -261,6 +301,7 @@ struct NewMessageView: View {
             let id = try await messageService.findOrCreate(targetUserId: user.id)
             onCreated(id, user.name)
         } catch let e as APIError {
+            if showRefusal(e, handle: user.username) { return }
             error = e
             ToastCenter.shared.show(createErrorCopy(e, username: user.username),
                                    systemImage: "exclamationmark.triangle.fill", tint: .red)

@@ -19,6 +19,9 @@ struct FollowersFollowingView: View {
     @State private var isLoading = false
     @State private var loaded = false
     @State private var selectedTab: Tab = .followers
+    /// The server answered `403 lists_private` (C3): this viewer can't see
+    /// the people in these lists, however the screen was opened.
+    @State private var listsLocked = false
 
     private let followService = FollowService()
     private let userService = UserService()
@@ -36,14 +39,23 @@ struct FollowersFollowingView: View {
 
     private var canSeeLists: Bool {
         guard let profileUser else { return false }
-        return Self.listsVisible(of: profileUser, isSelf: isSelf, followingList: authStore.user?.followingList ?? [])
+        return Self.access(to: profileUser, isSelf: isSelf, followingList: authStore.user?.followingList ?? [])
+            .canSeeFollowLists
     }
 
     /// A private account's lists are for itself and its approved followers —
-    /// by the server's word when it gave it, else the session's list.
-    private static func listsVisible(of owner: User, isSelf: Bool, followingList: [String]) -> Bool {
-        owner.isPrivate != true || isSelf
-            || (owner.isFollowing ?? followingList.contains(owner.id))
+    /// by the server's word when it gave it (`viewerCanSeeFollowLists`, else
+    /// `isFollowing`), else the session's list.
+    private static func access(to owner: User, isSelf: Bool, followingList: [String]) -> ProfileAccess {
+        ProfileAccess(user: owner, isSelf: isSelf,
+                      isFollowing: owner.isFollowing ?? followingList.contains(owner.id))
+    }
+
+    /// The locked state of A5: when the server sends the new fields and says
+    /// no, or refuses the list itself. An older server keeps today's card.
+    private func showsLockedLists(_ owner: User) -> Bool {
+        listsLocked || (!canSeeLists
+            && Self.access(to: owner, isSelf: isSelf, followingList: authStore.user?.followingList ?? []).usesOpenPrivacy)
     }
 
     private var activeTab: Tab {
@@ -103,6 +115,8 @@ struct FollowersFollowingView: View {
     @ViewBuilder
     private func content(owner: User) -> some View {
         switch activeTab {
+        case .followers where showsLockedLists(owner), .following where showsLockedLists(owner):
+            lockedLists(.init(activeTab), handle: owner.username)
         case .followers:
             if !canSeeLists {
                 privateGate(owner.username)
@@ -168,6 +182,19 @@ struct FollowersFollowingView: View {
             ProgressView()
             Spacer()
         }
+    }
+
+    /// A5's lock, title and body in the middle of the screen, with no OK (B4).
+    private func lockedLists(_ kind: PrivateListKind, handle: String) -> some View {
+        VStack {
+            Spacer()
+            PrivateListMessage(kind: kind, handle: handle)
+                .padding(.horizontal, 32)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+        .id(kind)
+        .onAppear { kind.trackShown() }
     }
 
     private func privateGate(_ username: String) -> some View {
@@ -291,15 +318,30 @@ struct FollowersFollowingView: View {
 
         let ownProfile = owner.id == authStore.user?.id
         let isPrivate = owner.isPrivate == true
-        let allowed = Self.listsVisible(of: owner, isSelf: ownProfile, followingList: authStore.user?.followingList ?? [])
+        let allowed = Self.access(to: owner, isSelf: ownProfile, followingList: authStore.user?.followingList ?? [])
+            .canSeeFollowLists
         if allowed {
-            async let f = (try? followService.followers(of: owner.id)) ?? []
-            async let g = (try? followService.following(of: owner.id)) ?? []
-            followers = await f
-            following = await g
+            async let f = Self.list { try await followService.followers(of: owner.id) }
+            async let g = Self.list { try await followService.following(of: owner.id) }
+            let (fetchedFollowers, fetchedFollowing) = await (f, g)
+            followers = fetchedFollowers.users
+            following = fetchedFollowing.users
+            listsLocked = fetchedFollowers.locked || fetchedFollowing.locked
         }
         if ownProfile && isPrivate {
             pendingRequests = (try? await followService.pendingRequests()) ?? []
+        }
+    }
+
+    /// One list; any error is an empty list, as before, except the server's
+    /// `lists_private`, which locks the screen (B4).
+    private static func list(_ fetch: () async throws -> [User]) async -> (users: [User], locked: Bool) {
+        do {
+            return (try await fetch(), false)
+        } catch APIError.forbidden(_, let code) where code == "lists_private" {
+            return ([], true)
+        } catch {
+            return ([], false)
         }
     }
 
@@ -368,5 +410,11 @@ struct FollowersFollowingView: View {
             }
             busy.remove(requester.id)
         }
+    }
+}
+
+private extension PrivateListKind {
+    init(_ tab: FollowersFollowingView.Tab) {
+        self = tab == .following ? .following : .followers
     }
 }

@@ -969,7 +969,7 @@
               "id": "privacy.private_account",
               "key": "privacy.private_account",
               "title": "Private account",
-              "subtitle": "Only approved followers can see your posts, drops and lists. New follows become requests.",
+              "subtitle": "Your profile, posts and reposts stay public. Only approved followers can message you, see your drops, and see who follows you and who you follow. New follows become requests.",
               "default": false,
               "scope": "account",
               "platforms": [
@@ -1360,11 +1360,13 @@
               "options": [
                 {
                   "value": "everyone",
-                  "label": "Everyone"
+                  "label": "Everyone",
+                  "detail": "Anyone, or only your approved followers while your account is private."
                 },
                 {
                   "value": "following",
-                  "label": "People you follow"
+                  "label": "People you follow",
+                  "detail": "While your account is private, they also need to follow you."
                 },
                 {
                   "value": "followers",
