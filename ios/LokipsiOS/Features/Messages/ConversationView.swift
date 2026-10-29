@@ -242,9 +242,8 @@ struct ConversationView: View {
         // A photo, video, voice note or file the server refused the same way:
         // the queue has already dropped it, so only the alert is left to show.
         // `initial`: it may have been refused while this chat wasn't open.
-        .onChange(of: uploadQueue.refusal?.id, initial: true) { _, _ in
-            guard let refusal = uploadQueue.refusal, refusal.conversationId == conversationId else { return }
-            uploadQueue.clearRefusal()
+        .onChange(of: uploadQueue.refusals.map(\.id), initial: true) { _, _ in
+            guard let refusal = uploadQueue.takeRefusals(for: conversationId).first else { return }
             showRefusal(refusal.error)
         }
         .toolbar {

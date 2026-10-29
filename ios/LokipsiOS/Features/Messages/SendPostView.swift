@@ -56,6 +56,9 @@ struct SendPostView: View {
     @State private var lastAttemptCount = 0
     /// Someone who can't be messaged was tapped, or the server refused (A4).
     @State private var messageBlock: MessageBlock?
+    /// People the server refused on a send here, and why: their rows dim like
+    /// any other blocked row, so nobody is picked again only to be refused.
+    @State private var refusedHere: [String: MessageBlockReason] = [:]
     @State private var copied = false
     @State private var copyReset: Task<Void, Never>?
     @FocusState private var focus: Field?
@@ -325,11 +328,13 @@ struct SendPostView: View {
         let capped = !isOn && atCap
         // The server says this viewer can't message them (A4): dimmed, says
         // why, and a tap explains instead of picking them.
-        let blocked = !isOn && r.isMessageBlocked
+        let refused = refusedHere[r.id]
+        let blocked = !isOn && (r.isMessageBlocked || refused != nil)
+        let reason = refused ?? r.blockReason
         let failure = isOn ? failures[r.id] : nil
         return Button {
             if blocked {
-                let block = MessageBlock.person(handle: r.username, reason: r.blockReason)
+                let block = MessageBlock.person(handle: r.username, reason: reason)
                 messageBlock = block
                 block.track(.sendTo)
             } else {
@@ -342,7 +347,7 @@ struct SendPostView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     NameWithBadges(text: r.name, isVerified: r.isVerified, plan: r.plan,
                                    nameFont: .lokips(15, .semibold))
-                    Text(blocked ? r.blockReason.rowLine : "@\(r.username)")
+                    Text(blocked ? reason.rowLine : "@\(r.username)")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
@@ -594,6 +599,7 @@ struct SendPostView: View {
             } catch {
                 if let block = MessageBlock.refusal(error, handle: person.username) {
                     refused.append(block)
+                    refusedHere[person.id] = block.reason
                 } else {
                     failed[person.id] = ShareSendFailure.message(for: error)
                 }
@@ -613,8 +619,11 @@ struct SendPostView: View {
             Task { await inbox.refresh() }
         }
         if let block = refused.first {
+            // Those it reached and those refused leave the selection; anyone
+            // who failed for another reason stays picked, as below.
             selected = people.filter { failed[$0.id] != nil }
             failures = failed
+            if delivered > 0 { ToastCenter.shared.show("Sent", systemImage: "paperplane.fill") }
             messageBlock = block
             block.track(.server)
             UINotificationFeedbackGenerator().notificationOccurred(.error)

@@ -163,8 +163,9 @@ final class PrivateAccountTests: XCTestCase {
     }
 
     func test_serverRefusal_fallsBackToTheAppsText() throws {
+        // `HTTPClient` fills a missing message with "Forbidden".
         let settings = try XCTUnwrap(MessageBlock.refusal(
-            APIError.forbidden(message: "", code: "recipient_settings"), handle: "quotes"))
+            APIError.forbidden(message: "Forbidden", code: "recipient_settings"), handle: "quotes"))
         XCTAssertEqual(settings.message, "@quotes isn't accepting messages from you.")
         XCTAssertEqual(settings.reason, .settings)
 

@@ -29,8 +29,10 @@ struct MessageBlock: Identifiable {
         guard case .forbidden(let message, let code)? = error as? APIError,
               let reason = refusalReason(code) else { return nil }
         let sent = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `HTTPClient` says "Forbidden" when the server sent no message.
+        let own = sent.isEmpty || sent == "Forbidden" ? nil : sent
         return MessageBlock(title: title(for: reason, handle: handle),
-                            message: sent.isEmpty ? copy(for: reason, handle: handle) : sent,
+                            message: own ?? copy(for: reason, handle: handle),
                             reason: reason)
     }
 

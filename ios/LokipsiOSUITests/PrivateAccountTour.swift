@@ -74,8 +74,15 @@ final class PrivateAccountTour: XCTestCase {
         "followsYou": false,
     ]
 
-    private var routes: String {
-        let list: [[String: Any]] = [
+    /// The viewer's own profile: private, with the new fields (E4).
+    private let me: [String: Any] = [
+        "id": "uitest-user", "username": "uitest", "name": "UI Test", "isPrivate": true,
+        "followers": 1, "following": 1, "createdAt": 1_767_225_600_000,
+        "viewerCanMessage": false, "viewerCanSeeFollowLists": true,
+    ]
+
+    private func routes(_ extra: [[String: Any]]) -> String {
+        let list: [[String: Any]] = extra + [
             ["method": "GET", "path": "/users/oldprivate", "status": 200,
              "body": ["user": oldStub, "isLocked": true]],
             ["method": "GET", "path": "/users/quotes", "status": 200, "body": ["user": quotes]],
@@ -99,7 +106,8 @@ final class PrivateAccountTour: XCTestCase {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func launchedApp(settings: String? = nil) -> XCUIApplication {
+    /// `extraRoutes` come first, so they win over the shared ones.
+    private func launchedApp(settings: String? = nil, extraRoutes: [[String: Any]] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-LokipsUITestSettings", "-LokipsUITestRoutes"]
         // The app's own theme setting, for the dark-mode pass (E22):
@@ -107,7 +115,12 @@ final class PrivateAccountTour: XCTestCase {
         if let theme = ProcessInfo.processInfo.environment["PRIVATE_TOUR_THEME"] {
             app.launchArguments += ["-lokips_theme", theme]
         }
-        var env = ["LOKIPS_UITEST_USER_JSON": stubUser, "LOKIPS_UITEST_ROUTES_JSON": routes]
+        // Text size for the accessibility pass (E21), e.g.
+        // export TEST_RUNNER_PRIVATE_TOUR_TEXT_SIZE=UICTContentSizeCategoryAccessibilityXXXL.
+        if let size = ProcessInfo.processInfo.environment["PRIVATE_TOUR_TEXT_SIZE"] {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
+        var env = ["LOKIPS_UITEST_USER_JSON": stubUser, "LOKIPS_UITEST_ROUTES_JSON": routes(extraRoutes)]
         if let settings { env["LOKIPS_UITEST_SETTINGS_JSON"] = settings }
         app.launchEnvironment = env
         app.launch()
@@ -170,6 +183,7 @@ final class PrivateAccountTour: XCTestCase {
         XCTAssertTrue(app.staticTexts["Only @quotes and their approved followers can see who follows them."].exists
                       || any(app, "private-list-message").label.contains("can see who follows them"))
         shot("02-followers-sheet")
+        XCTAssertTrue(app.buttons["private-list-ok"].isHittable, "OK is out of reach")
         app.buttons["private-list-ok"].tap()
         XCTAssertFalse(app.staticTexts["Followers are private"].waitForExistence(timeout: 2), "OK didn't close it")
         XCTAssertTrue(app.staticTexts["@quotes"].exists, "the sheet pushed a screen instead")
@@ -177,8 +191,69 @@ final class PrivateAccountTour: XCTestCase {
         count("Following", in: app).tap()
         XCTAssertTrue(app.staticTexts["Following is private"].waitForExistence(timeout: 5))
         shot("03-following-sheet")
+        XCTAssertTrue(app.buttons["private-list-ok"].isHittable, "OK is out of reach")
         app.buttons["private-list-ok"].tap()
         XCTAssertFalse(app.staticTexts["Following is private"].waitForExistence(timeout: 2))
+
+        for tab in ["Projects", "Reposts"] {
+            app.buttons[tab].firstMatch.tap()
+            XCTAssertFalse(app.staticTexts["This account is private"].waitForExistence(timeout: 2),
+                           "the private card is on \(tab)")
+        }
+        XCTAssertTrue(app.staticTexts["No reposts yet."].waitForExistence(timeout: 5), "Reposts didn't load")
+    }
+
+    // MARK: E4: P on their own profile
+
+    func test_theOwnerSeesTheLockAndTheirLists() {
+        let app = launchedApp(extraRoutes: [
+            ["method": "GET", "path": "/users/uitest", "status": 200, "body": ["user": me]],
+            ["method": "GET", "path": "/users/uitest-user/followers", "status": 200, "body": ["users": []]],
+            ["method": "GET", "path": "/users/uitest-user/following", "status": 200, "body": ["users": []]],
+        ])
+        openProfile("uitest", in: app)
+        XCTAssertTrue(any(app, "profile-private-lock").exists, "no lock on the owner's own profile")
+        shot("16-own-profile")
+        count("Followers", in: app).tap()
+        XCTAssertFalse(app.buttons["private-list-ok"].waitForExistence(timeout: 2), "the owner got the locked sheet")
+        XCTAssertTrue(app.staticTexts["No followers"].waitForExistence(timeout: 10), "the owner's list didn't open")
+    }
+
+    // MARK: E9: a refusal inside a chat leaves no failed bubble
+
+    func test_aRefusedMessageInAChatLeavesNoBubble() {
+        let conversation = "uitest-conv"
+        let app = launchedApp(extraRoutes: [
+            ["method": "POST", "path": "/conversations", "status": 200,
+             "body": ["conversationId": conversation, "created": true]],
+            ["method": "GET", "path": "/conversations/\(conversation)/messages", "status": 200, "body": [
+                "messages": [], "nextCursor": NSNull(),
+                "participants": [["id": "uitest-o", "name": "Open Person", "username": "openperson"],
+                                 ["id": "uitest-user", "name": "UI Test", "username": "uitest"]],
+            ]],
+            ["method": "POST", "path": "/conversations/\(conversation)/messages", "status": 403, "body": [
+                "statusCode": 403, "error": "Forbidden", "code": "request_pending",
+                "message": "@openperson hasn't accepted your message request yet.",
+            ]],
+        ])
+        app.buttons["lower-nav-messages"].tap()
+        let compose = app.navigationBars.buttons["Compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 10))
+        compose.tap()
+        let row = app.buttons["new-message-row-openperson"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        let field = any(app, "composer-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat didn't open")
+        field.tap()
+        field.typeText("Hello there")
+        any(app, "composer-send").tap()
+        expectAlert("Can't send yet", "@openperson hasn't accepted your message request yet.",
+                    in: app, shot: "17-chat-refused")
+        XCTAssertFalse(any(app, "message-retry").exists, "a failed bubble was left behind")
+        XCTAssertFalse(app.staticTexts["Hello there"].exists, "the refused message is still in the chat")
+        shot("18-chat-after-refusal")
     }
 
     // MARK: E8, E9: Send to
@@ -208,9 +283,13 @@ final class PrivateAccountTour: XCTestCase {
         app.buttons["send-submit"].tap()
         expectAlert("Can't message @openperson", "@openperson only accepts messages from approved followers.",
                     in: app, shot: "07-send-to-refused")
-        XCTAssertEqual(app.buttons["send-row-openperson"].value as? String, "Not selected",
-                       "the refused person is still picked")
+        let refused = app.buttons["send-row-openperson"]
+        XCTAssertEqual(refused.value as? String, "Not selected", "the refused person is still picked")
+        XCTAssertTrue(refused.label.contains("Private account"), "the refused row isn't dimmed: \(refused.label)")
         XCTAssertFalse(app.staticTexts["send-error"].exists, "a failure line was left behind")
+        refused.tap()
+        expectAlert("Can't message @openperson", "@openperson only accepts messages from approved followers.",
+                    in: app, shot: "07b-send-to-refused-again")
     }
 
     // MARK: E7, E9, E15: New message

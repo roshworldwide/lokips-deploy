@@ -112,18 +112,22 @@ final class MessageUploadQueue {
     /// without waiting for the next poll.
     private(set) var confirmed: [Message] = []
 
-    /// The last send the server refused for who the recipient is (C4). That
-    /// item is dropped rather than left as a failed bubble, and the chat
-    /// shows why (B5).
+    /// Sends the server refused for who the recipient is (C4). The item is
+    /// dropped rather than left as a failed bubble, and each stays here until
+    /// its own chat shows why (B5).
     struct Refusal: Identifiable {
         let id = UUID()
         let conversationId: String
         let error: Error
     }
 
-    private(set) var refusal: Refusal?
+    private(set) var refusals: [Refusal] = []
 
-    func clearRefusal() { refusal = nil }
+    func takeRefusals(for conversationId: String) -> [Refusal] {
+        let mine = refusals.filter { $0.conversationId == conversationId }
+        refusals.removeAll { $0.conversationId == conversationId }
+        return mine
+    }
 
     private let service = MessageComposerService()
     private let legacy = UploadService()
@@ -247,7 +251,7 @@ final class MessageUploadQueue {
                 OutgoingMessageFiles.remove(fileURL)
                 items.removeAll { $0.clientId == clientId }
                 persist()
-                refusal = Refusal(conversationId: item.conversationId, error: error)
+                refusals.append(Refusal(conversationId: item.conversationId, error: error))
                 return
             }
             update(clientId) { $0.state = .failed }

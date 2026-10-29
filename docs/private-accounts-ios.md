@@ -123,9 +123,11 @@ settings text are the only exceptions: B2 and A6 apply them unconditionally.
   answers, as it always did.
 - **No posts fallback:** the server has no private-account error on the posts
   endpoints (see 1), so there is nothing for B2's fallback to catch.
-- **Send to with several people:** someone refused for privacy leaves the
-  selection, because a retry can't help. Anyone else who failed stays picked
-  with today's inline line. The alert names the first refused person.
+- **Send to with several people:** everyone refused for privacy leaves the
+  selection, because a retry can't help, and their rows dim with the reason
+  like any blocked row. Anyone else who failed stays picked with today's inline
+  line. The alert names the first refused person. If others were reached, "Sent"
+  shows as well.
 - **Ideas and tool pages:** they have no row data to dim, so only the server's
   refusal changes there (alert instead of a toast).
 - **Drops reply** (`ViewerView`) was left alone: drops are out of scope.
@@ -167,12 +169,41 @@ Nothing here is live until the backend ships C2–C5 behind `private_account_v2`
 - `LokipsiOSUITests/PrivateAccountTour` (debug-only route stubs,
   `UITestRoutes`):
   - E1: an old server keeps the card, the envelope and the old list card.
-  - E2: profile with the lock, no envelope, posts, counts, both sheets.
+  - E2: profile with the lock, no envelope, posts, counts, both sheets (OK
+    reachable), and Projects and Reposts without the card.
+  - E4: the owner's own profile shows the lock and opens the lists.
   - E7, E8, E9, E15: dimmed rows and alerts in New message and Send to, and the
-    server's refusal.
+    server's refusal. A refused person stays dimmed in Send to.
+  - E9 in a chat: a refused text send leaves no bubble and no "Not sent" line.
   - E11: refused list screen.
   - E19: Settings text and Privacy Checkup step 1.
-  - E21, E22: run at the largest text size and in the app's dark theme
-    (`TEST_RUNNER_PRIVATE_TOUR_THEME=dark`).
-- Not testable without the server: E3–E6, E10, E12–E14, E16–E18, E24 (real
-  iPhone with the flag on).
+  - E21, E22: the tour takes `TEST_RUNNER_PRIVATE_TOUR_TEXT_SIZE` (e.g.
+    `UICTContentSizeCategoryAccessibilityXXXL`) and
+    `TEST_RUNNER_PRIVATE_TOUR_THEME=dark`. It was run both ways; the sheet's OK
+    is asserted reachable on every run. Dark mode was checked by eye from its
+    screenshots.
+- Not tested: Follow then Requested (E2; follow is unchanged), and polls,
+  media and voice refused in a chat (same code path as text, untested).
+- Not testable without the server: E3, E5, E6, E10, E12–E14, E16–E18, E24
+  (real iPhone with the flag on).
+
+## 5. Independent review (2026-10-29)
+
+A second reviewer read the spec and this change cold. Fixed after it:
+- A refusal with no message showed "Forbidden" (the network layer's stand-in)
+  instead of A7's text.
+- Send to: refused people after the first are now dimmed too, and a partial
+  send says "Sent".
+- The upload queue keeps every refusal until its own chat shows it.
+- The gaps in the tests above.
+
+Left as they are, on purpose:
+- An empty handle (a tool or idea with no handle, a chat not loaded yet)
+  makes the title "Can't message" without the @.
+- After an unfollow the envelope and the list push stay until the next
+  profile load. The server's refusal covers that moment.
+- A refused text send discards the typed text, as B5 asks ("remove the unsent
+  message").
+- `LokipsiOSUITests/ProfileAuthTour` expects the old private card from the
+  real backend for `meeraprivate`. **It will fail once the flag is on for that
+  account. Update it then.**
