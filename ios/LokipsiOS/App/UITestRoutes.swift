@@ -13,9 +13,12 @@ enum UITestRoutes {
     static let launchArgument = "-LokipsUITestRoutes"
     static let routesKey = "LOKIPS_UITEST_ROUTES_JSON"
 
-    /// Registered after `UITestStubs`, so it is asked first.
+    nonisolated(unsafe) private static var installed = false
+
+    /// At app start, so even the first request is seen. `UITestStubs`
+    /// declines whatever has a route here, so the order doesn't matter.
     static func installIfAsked() {
-        guard ProcessInfo.processInfo.arguments.contains(launchArgument),
+        guard !installed, ProcessInfo.processInfo.arguments.contains(launchArgument),
               let raw = ProcessInfo.processInfo.environment[routesKey],
               let list = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]]
         else { return }
@@ -27,6 +30,7 @@ enum UITestRoutes {
             return .init(method: method, path: path, status: status, body: body)
         }
         URLProtocol.registerClass(RouteURLProtocol.self)
+        installed = true
     }
 }
 

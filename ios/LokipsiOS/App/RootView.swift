@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(\.authStore) private var authStore
+    private let updateGate = AppUpdateGate.shared
 
     private enum CompanySetup: Equatable {
         case unknown
@@ -16,10 +17,15 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            // An out-of-date app outranks everything, maintenance included:
+            // every update is mandatory (`AppUpdateGate`).
+            if updateGate.isRequired {
+                UpdateRequiredView(storeURL: updateGate.storeURL)
+                    .transition(.opacity)
             // Maintenance outranks every phase — signed in, signed out, mid
             // bootstrap, mid auth flow. The backend said it is down, so there
             // is nothing behind this worth showing.
-            if authStore.isMaintenance {
+            } else if authStore.isMaintenance {
                 MaintenanceView()
                     .transition(.opacity)
             } else {
@@ -45,6 +51,7 @@ struct RootView: View {
         .overlay(alignment: .top) { ToastHost() }
         .animation(.easeInOut(duration: 0.18), value: authStore.phase)
         .animation(.easeInOut(duration: 0.18), value: authStore.isMaintenance)
+        .animation(.easeInOut(duration: 0.18), value: updateGate.isRequired)
         .task(id: companyGateKey) { await resolveCompanySetup() }
     }
 

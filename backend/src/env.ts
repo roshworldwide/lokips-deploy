@@ -15,6 +15,10 @@ const EnvSchema = z
     // `fly secrets set MAINTENANCE_MODE=true` (restarts the app, no redeploy)
     // — see `app.addHook('onRequest', ...)` in server.ts.
     MAINTENANCE_MODE: boolEnv(false),
+    // Every iOS update is mandatory: an app older than the App Store's live
+    // version gets 426 UpdateRequired (lib/appUpdate.ts). On unless set to
+    // off/false/0 — the kill switch if Apple's lookup ever misleads.
+    APP_UPDATE_ENFORCE: boolEnv(true),
     // true in the admin portal's deployable only (src/admin/server.ts sets it
     // before importing anything that reads env). It makes the ADMIN_* secrets
     // mandatory there and nowhere else.

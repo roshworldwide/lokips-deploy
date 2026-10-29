@@ -47,7 +47,9 @@ final class StubURLProtocol: URLProtocol {
     nonisolated(unsafe) static var settingsJSON: String?
 
     override class func canInit(with request: URLRequest) -> Bool {
-        UITestStubs.isRunning
+        // A request a tour has its own fixture for (`UITestRoutes`) is
+        // theirs, whichever protocol was registered last.
+        UITestStubs.isRunning && RouteURLProtocol.route(for: request) == nil
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
