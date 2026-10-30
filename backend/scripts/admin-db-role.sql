@@ -106,6 +106,38 @@ GRANT SELECT (id, opened_at) ON notifications TO lokips_admin_api;
 -- The five columns described at the top of this file.
 GRANT SELECT (id, is_bot, is_internal, status, deleted_at) ON users TO lokips_admin_api;
 
+-- ─── Row-level security ──────────────────────────────────────────────────────
+-- WITHOUT THIS, EVERY GRANT ABOVE SILENTLY RETURNS ZERO ROWS.
+--
+-- All 144 tables in this database have `relrowsecurity = true` and there are
+-- ZERO policies anywhere in it. In Postgres, RLS enabled with no policy means
+-- deny every row — not an error, just an empty result. The table owner
+-- (`postgres`) bypasses RLS, which is why the product API has never noticed,
+-- and why this only appears the moment a second role is introduced.
+--
+-- It is vestigial Supabase configuration: Supabase turns RLS on for every
+-- table by default, and the flag survived the dump into RDS. It is doing no
+-- security work at all today, because a policy-less RLS table is simply
+-- invisible rather than filtered.
+--
+-- Found the hard way: the role connected fine, `SELECT` on
+-- `notification_templates` returned 0 while `postgres` saw 56, and nothing
+-- errored. An admin would have signed in to a portal where every page was
+-- empty and no log said why.
+--
+-- BYPASSRLS rather than a policy per table: there are no policies to respect,
+-- and the actual access control here is the column-level GRANTs above, which
+-- demonstrably work (`users.email` is refused). **If real RLS policies are
+-- ever added to this database, revisit this** — this role would ignore them.
+DO $$
+BEGIN
+  EXECUTE 'ALTER ROLE lokips_admin_api BYPASSRLS';
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE WARNING 'Could not grant BYPASSRLS - run as a superuser (or rds_superuser):';
+  RAISE WARNING '  ALTER ROLE lokips_admin_api BYPASSRLS;';
+  RAISE WARNING 'Without it every query from the admin API returns zero rows.';
+END $$;
+
 -- ─── Sequences ───────────────────────────────────────────────────────────────
 -- Identity columns on admin_* tables need their sequences.
 DO $$
@@ -149,6 +181,12 @@ BEGIN
   END IF;
   IF NOT has_table_privilege('lokips_admin_api', 'admin_users', 'INSERT') THEN
     RAISE EXCEPTION 'lokips_admin_api cannot write admin_users';
+  END IF;
+  -- The grants above are worthless without this while RLS is on everywhere.
+  IF NOT (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'lokips_admin_api') THEN
+    RAISE EXCEPTION
+      'lokips_admin_api lacks BYPASSRLS, so every query returns zero rows. '
+      'Run as a superuser: ALTER ROLE lokips_admin_api BYPASSRLS;';
   END IF;
   RAISE NOTICE 'lokips_admin_api: grants applied and verified';
 END $$;
