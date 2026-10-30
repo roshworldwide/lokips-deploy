@@ -67,6 +67,7 @@ import { toast } from 'sonner';
 import type { AiInsightMeta } from '@/lib/api/tools';
 import { buildSearchInsight } from '@/lib/aiInsights';
 import { TOOL_CATEGORIES_FLAT } from '@/lib/toolCategories';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 // Filter chips for the marketplace use the shared TAAFT taxonomy so uploaders
 // and searchers see the exact same vocabulary. 'All' resets the filter,
@@ -92,6 +93,7 @@ function autoGrowSearch(el: HTMLTextAreaElement) {
 }
 
 export default function Marketplace() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { requireAuthAfterTrial } = useAuthGate();
   const { tools, refreshAITools, isAIRefreshing, loadMoreAITools, hasMoreAITools, isLoadingMoreAITools } = useRefresh();
@@ -603,7 +605,7 @@ export default function Marketplace() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                   </svg>
                 </div>
-                <span className="font-medium">Back to Web Network</span>
+                <span className="font-medium">{t('wn.back', 'Back to Web Network')}</span>
               </button>
             )}
             
@@ -679,7 +681,7 @@ export default function Marketplace() {
                 <button
                   type="button"
                   onClick={() => setShowUploadDropdown(!showUploadDropdown)}
-                  title="Upload media"
+                  title={t('wn.upload_media', 'Upload media')}
                   className="absolute right-[76px] sm:right-[90px] top-1/2 -translate-y-1/2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all z-20 hover:bg-muted"
                 >
                   <Plus className="w-5 h-5 text-foreground" />
@@ -697,7 +699,7 @@ export default function Marketplace() {
                     >
                       <Video className="w-4 h-4 text-foreground mt-0.5" />
                       <span>
-                        Upload Video
+                        {t('wn.upload_video', 'Upload Video')}
                         <span className="block text-xs text-muted-foreground">{MEDIA_LIMITS.video.hint}</span>
                       </span>
                     </button>
@@ -707,7 +709,7 @@ export default function Marketplace() {
                     >
                       <ImageIcon className="w-4 h-4 text-foreground mt-0.5" />
                       <span>
-                        Upload Photo
+                        {t('wn.upload_photo', 'Upload Photo')}
                         <span className="block text-xs text-muted-foreground">{MEDIA_LIMITS.image.hint}</span>
                       </span>
                     </button>
@@ -728,7 +730,13 @@ export default function Marketplace() {
                       startListening();
                     }
                   }}
-                  title={isSupported ? (isListening ? 'Stop listening' : 'Search by voice') : 'Voice search not supported in this browser'}
+                  title={
+                    isSupported
+                      ? isListening
+                        ? t('wn.stop_listening', 'Stop listening')
+                        : t('wn.search_by_voice', 'Search by voice')
+                      : t('wn.voice_unsupported', 'Voice search not supported in this browser')
+                  }
                   className="absolute right-[44px] sm:right-[52px] top-1/2 -translate-y-1/2 w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all z-20 hover:bg-muted"
                   style={{
                     opacity: isSupported ? 1 : 0.5,
@@ -798,7 +806,7 @@ export default function Marketplace() {
                     setShowCategoryDropdown(!showCategoryDropdown);
                   }}
                   className="p-1.5 sm:p-2 hover:bg-muted/50 rounded-full transition-colors"
-                  title="Filter by category"
+                  title={t('wn.filter_by_category', 'Filter by category')}
                 >
                   <Filter className="w-4 h-4 sm:w-5 sm:h-5 text-muted-foreground" />
                   {selectedCategory && (
@@ -826,7 +834,7 @@ export default function Marketplace() {
                         textTransform: 'uppercase',
                       }}
                     >
-                      Categories
+                      {t('wn.categories', 'Categories')}
                     </div>
                     <div className="overflow-y-auto" style={{ maxHeight: 'calc(500px - 45px)' }}>
                       {AI_CATEGORIES.map(category => (
@@ -868,11 +876,11 @@ export default function Marketplace() {
                 onClick={() => navigate(ROUTE_PATHS.MANAGE_PROJECTS)}
                 style={{ backgroundColor: '#296cd8' }}
                 className="text-white rounded-full p-2.5 sm:px-5 sm:py-3 flex items-center gap-2 transition-all shadow-sm hover:shadow-md flex-shrink-0"
-                title="Manage your projects"
-                aria-label="Manage your projects"
+                title={t('wn.manage_projects', 'Manage your projects')}
+                aria-label={t('wn.manage_projects', 'Manage your projects')}
               >
                 <Settings className="w-4 h-4" />
-                <span className="text-sm font-medium hidden sm:inline">Manage</span>
+                <span className="text-sm font-medium hidden sm:inline">{t('wn.manage', 'Manage')}</span>
               </button>
               {/* Mobile Manage Icon - Icon only */}
 
@@ -913,7 +921,7 @@ export default function Marketplace() {
                         onClick={() => navigate(ROUTE_PATHS.PREMIUM)}
                         className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
                       >
-                        Upgrade
+                        {t('common.upgrade', 'Upgrade')}
                       </button>
                     ) : (
                       <button
@@ -973,13 +981,13 @@ export default function Marketplace() {
                   <div className="bg-gradient-to-br from-primary/10 to-primary/5 rounded-full p-8 mb-6">
                     <Sparkles className="w-12 h-12 text-primary" />
                   </div>
-                  <h3 className="text-2xl font-bold mb-3">AI-Powered Search Coming Soon!</h3>
+                  <h3 className="text-2xl font-bold mb-3">{t('wn.ai_search_soon', 'AI-Powered Search Coming Soon!')}</h3>
                   <p className="text-muted-foreground max-w-md mb-2">
-                    We're working on natural language understanding for queries like:
+                    {t('wn.ai_search_working', "We're working on natural language understanding for queries like:")}
                   </p>
                   <p className="text-foreground font-medium mb-6">"{searchQuery}"</p>
                   <p className="text-sm text-muted-foreground">
-                    For now, try searching with specific tool names or keywords.
+                    {t('wn.ai_search_hint', 'For now, try searching with specific tool names or keywords.')}
                   </p>
                 </div>
               )}
@@ -1025,7 +1033,7 @@ export default function Marketplace() {
                   <div className="text-6xl mb-4">🔍</div>
                   <h3 className="text-xl font-semibold mb-2">No tools found</h3>
                   <p className="text-muted-foreground max-w-md mb-6">
-                    Try different keywords or browse all tools
+                    {t('wn.try_keywords', 'Try different keywords or browse all tools')}
                   </p>
                   <button
                     onClick={() => {
@@ -1038,7 +1046,7 @@ export default function Marketplace() {
                     }}
                     className="px-6 py-3 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
                   >
-                    Browse All Tools
+                    {t('wn.browse_all', 'Browse All Tools')}
                   </button>
                 </div>
               )}
@@ -1067,7 +1075,7 @@ export default function Marketplace() {
                     })}
                     {rest.length > 0 && (
                       <div>
-                        <h3 className="text-base font-bold text-foreground mb-3 px-4">More results</h3>
+                        <h3 className="text-base font-bold text-foreground mb-3 px-4">{t('wn.more_results', 'More results')}</h3>
                         <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
                           {rest.map((tool) => <AIToolCard anonOpen="trial" key={tool.id} tool={tool} />)}
                         </div>
@@ -1130,7 +1138,7 @@ export default function Marketplace() {
                         <div
                           className="w-6 h-6 rounded-full border-2 border-muted-foreground/30 border-t-primary animate-spin"
                           role="status"
-                          aria-label="Loading more tools"
+                          aria-label={t('wn.loading_more', 'Loading more tools')}
                         />
                       )}
                     </div>
@@ -1143,7 +1151,7 @@ export default function Marketplace() {
                   </div>
                   <h3 className="text-xl font-semibold mb-2">No tools found</h3>
                   <p className="text-muted-foreground max-w-md">
-                    Try adjusting your search terms or filters to find what you're looking for.
+                    {t('wn.try_adjusting', "Try adjusting your search terms or filters to find what you're looking for.")}
                   </p>
                 </div>
               )}
@@ -1308,7 +1316,7 @@ export default function Marketplace() {
               </p>
             ) : (
               <p className="text-center text-muted-foreground mb-6 min-h-[60px]">
-                Try saying "image generation" or "text to speech"
+                {t('wn.voice_hint', 'Try saying "image generation" or "text to speech"')}
               </p>
             )}
 

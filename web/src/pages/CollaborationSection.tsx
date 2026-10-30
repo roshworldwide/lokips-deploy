@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { SEO } from '@/components/SEO';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 // Mock data - will be replaced with real data from Supabase
 const MOCK_PROJECT = {
@@ -82,6 +83,7 @@ const MOCK_PROJECT = {
 };
 
 export default function CollaborationSection() {
+  const { t } = useLanguage();
   const { projectId } = useParams();
   const navigate = useNavigate();
   const [currentUserId] = useState('owner1'); // Mock - will come from auth
@@ -91,21 +93,21 @@ export default function CollaborationSection() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'in-progress':
-        return <Badge variant="secondary" className="gap-1"><Clock className="w-3 h-3" />In Progress</Badge>;
+        return <Badge variant="secondary" className="gap-1"><Clock className="w-3 h-3" />{t('wn.in_progress', 'In Progress')}</Badge>;
       case 'ready-for-review':
-        return <Badge variant="default" className="gap-1 bg-blue-500"><CheckCircle className="w-3 h-3" />Ready for Review</Badge>;
+        return <Badge variant="default" className="gap-1 bg-blue-500"><CheckCircle className="w-3 h-3" />{t('wn.ready_for_review', 'Ready for Review')}</Badge>;
       case 'published':
-        return <Badge variant="default" className="gap-1 bg-green-500"><Eye className="w-3 h-3" />Published</Badge>;
+        return <Badge variant="default" className="gap-1 bg-green-500"><Eye className="w-3 h-3" />{t('wn.published', 'Published')}</Badge>;
       default:
-        return <Badge variant="outline">Private</Badge>;
+        return <Badge variant="outline">{t('wn.private', 'Private')}</Badge>;
     }
   };
 
   const getVisibilityBadge = (visibility: string) => {
     return visibility === 'public' ? (
-      <Badge variant="outline" className="gap-1"><Eye className="w-3 h-3" />Public</Badge>
+      <Badge variant="outline" className="gap-1"><Eye className="w-3 h-3" />{t('wn.public', 'Public')}</Badge>
     ) : (
-      <Badge variant="secondary" className="gap-1"><EyeOff className="w-3 h-3" />Private</Badge>
+      <Badge variant="secondary" className="gap-1"><EyeOff className="w-3 h-3" />{t('wn.private', 'Private')}</Badge>
     );
   };
 
@@ -124,7 +126,7 @@ export default function CollaborationSection() {
             className="flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors mb-4 group"
           >
             <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-            Back to Project
+            {t('wn.back_to_project', 'Back to Project')}
           </button>
           
           <div className="flex items-start justify-between">
@@ -134,13 +136,13 @@ export default function CollaborationSection() {
                 Collaboration
               </h1>
               <p className="text-muted-foreground mt-2">
-                Project: <span className="font-semibold text-foreground">{MOCK_PROJECT.name}</span>
+                {t('wn.project_label', 'Project:')} <span className="font-semibold text-foreground">{MOCK_PROJECT.name}</span>
               </p>
             </div>
             {isOwner && (
               <Button className="gap-2">
                 <Users className="w-4 h-4" />
-                Invite Collaborator
+                {t('wn.invite_collaborator', 'Invite Collaborator')}
               </Button>
             )}
           </div>
@@ -156,8 +158,8 @@ export default function CollaborationSection() {
                 <Star className="w-6 h-6 text-primary" />
               </div>
               <div>
-                <h2 className="text-xl font-bold">Main Library</h2>
-                <p className="text-sm text-muted-foreground">Official project library</p>
+                <h2 className="text-xl font-bold">{t('wn.main_library', 'Main Library')}</h2>
+                <p className="text-sm text-muted-foreground">{t('wn.official_library', 'Official project library')}</p>
               </div>
             </div>
             {getVisibilityBadge(MOCK_PROJECT.mainLibrary.visibility)}
@@ -190,7 +192,7 @@ export default function CollaborationSection() {
             {isOwner && (
               <Button variant="outline" className="gap-2">
                 <Upload className="w-4 h-4" />
-                Update Main Library
+                {t('wn.update_main_library', 'Update Main Library')}
               </Button>
             )}
           </div>
@@ -261,11 +263,11 @@ export default function CollaborationSection() {
                     <div className="flex gap-2 pt-3 border-t border-border">
                       <Button className="flex-1 gap-2 bg-green-600 hover:bg-green-700">
                         <GitMerge className="w-4 h-4" />
-                        Merge Changes into Main
+                        {t('wn.merge_changes', 'Merge Changes into Main')}
                       </Button>
                       <Button variant="outline" className="flex-1 gap-2">
                         <Star className="w-4 h-4" />
-                        Make This Main Library
+                        {t('wn.make_main_library', 'Make This Main Library')}
                       </Button>
                       <Button variant="outline" className="gap-2">
                         <Eye className="w-4 h-4" />
@@ -279,11 +281,11 @@ export default function CollaborationSection() {
                     <div className="flex gap-2 pt-3 border-t border-border">
                       <Button className="flex-1 gap-2">
                         <Upload className="w-4 h-4" />
-                        Update Library
+                        {t('wn.update_library', 'Update Library')}
                       </Button>
                       <Button variant="outline" className="flex-1 gap-2">
                         <CheckCircle className="w-4 h-4" />
-                        Mark Ready for Review
+                        {t('wn.mark_ready', 'Mark Ready for Review')}
                       </Button>
                     </div>
                   )}
@@ -292,7 +294,7 @@ export default function CollaborationSection() {
                   {!isOwner && currentUserId !== collaborator.user.id && (
                     <div className="pt-3 border-t border-border">
                       <p className="text-sm text-muted-foreground italic">
-                        Only visible to owner and collaborator
+                        {t('wn.owner_only_visible', 'Only visible to owner and collaborator')}
                       </p>
                     </div>
                   )}

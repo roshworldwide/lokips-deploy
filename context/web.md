@@ -420,12 +420,17 @@ warns in dev.
   `lokips-account-language` on every profile load so signing in on a new device
   adopts the account's choice. A local pick outranks an incoming account value
   for 8 s, so a refetch carrying the pre-change value cannot yank the UI back.
-- **Web Network stays English** -- all of it, deliberately, per the spec: tool
-  search, filters, results, insight, guidance, tool cards, tool pages, project
-  upload, collaboration, library. Only the Developer Help booking flow inside
-  `Services.tsx` is translated (`devhelp.*`). Product names -- Lokips, Web
-  Network, Developer Help, Clips, Portfolio, Bureaucrat -- are never
-  translated anywhere.
+- **Web Network is translated too, as of 2026-10-30.** This reverses the
+  earlier spec rule ("Web Network stays English, all of it, deliberately"),
+  on Bapu's instruction: everything in the product is changeable. The `wn.*`
+  namespace covers it. Product names -- Lokips, Web Network, Developer Help,
+  Clips, Portfolio, Bureaucrat -- are still never translated, and
+  `translations.test.ts` enforces that for keys whose English IS the bare name.
+- **Where a string is both shown and stored, translate only what is shown.**
+  `EditTool`'s category `<option value>` stays English because it is written
+  to `tools.category` and read back by search and the category listings;
+  `ReportPostModal` submits an English reason because it reaches the
+  moderation team. Both render a translated label beside the English value.
 - **Layout rule: never shrink the font to fit a translation.** Let a row grow.
   Verified in-browser: nav font stays 20px across en/hi/kn/ta while the drawer
   row grows 44px -> 68px (Kannada) -> 92px (Tamil), with nothing clipped.

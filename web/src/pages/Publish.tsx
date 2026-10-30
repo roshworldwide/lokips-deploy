@@ -19,12 +19,14 @@ import { PublishToolForm } from '@/components/Forms';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 /**
  * Lokips - AI Tool/Model Publishing Page
  * A high-trust interface for researchers and companies to list their innovations.
  */
 export default function Publish() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading } = useAuth();
   const [isSuccess, setIsSuccess] = useState(false);
@@ -53,8 +55,8 @@ export default function Publish() {
           const isDuplicate  = violations.some((v: any) => v.type === 'duplicate');
 
           const headline = isPlagiarism
-            ? '⚠️ Publishing blocked — Copyrighted content detected'
-            : '⚠️ Publishing blocked — Duplicate project detected';
+            ? t('wn.blocked_copyright', '⚠️ Publishing blocked — Copyrighted content detected')
+            : t('wn.blocked_duplicate', '⚠️ Publishing blocked — Duplicate project detected');
 
           const details = violations.map((v: any) => {
             if (v.type === 'plagiarism') {
@@ -215,12 +217,15 @@ export default function Publish() {
         <div className="w-16 h-16 bg-muted rounded-full flex items-center justify-center mb-6">
           <ShieldCheck className="w-8 h-8 text-muted-foreground" />
         </div>
-        <h1 className="text-2xl font-bold mb-2">Authentication Required</h1>
+        <h1 className="text-2xl font-bold mb-2">{t('wn.auth_required', 'Authentication Required')}</h1>
         <p className="text-muted-foreground max-w-md mb-8">
-          Please sign in to your Lokips account to publish AI tools, models, or datasets to the Web Network.
+          {t(
+            'wn.auth_required_desc',
+            'Please sign in to your Lokips account to publish AI tools, models, or datasets to the Web Network.',
+          )}
         </p>
         <Button onClick={() => navigate(ROUTE_PATHS.HOME)} variant="default">
-          Return Home
+          {t('common.return_home', 'Return Home')}
         </Button>
       </div>
     );
@@ -284,12 +289,12 @@ export default function Publish() {
                 className="flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors mb-8 group"
               >
                 <ArrowLeft className="w-4 h-4 mr-2 group-hover:-translate-x-1 transition-transform" />
-                Back to Web Network
+                {t('wn.back', 'Back to Web Network')}
               </button>
               
               <div className="max-w-2xl mx-auto">
                 <h1 className="linkedin-heading-xl text-foreground flex items-center justify-center gap-3 mb-4">
-                  Publish Your AI Innovation
+                  {t('wn.publish_title', 'Publish Your AI Innovation')}
                   <Sparkles className="w-8 h-8 text-primary" />
                 </h1>
                 <p className="linkedin-body-lg text-muted-foreground mb-6">

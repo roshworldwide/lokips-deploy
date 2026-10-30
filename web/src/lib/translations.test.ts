@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { SUPPORTED_LANGUAGES, translations, type SupportedLanguage } from './translations';
 import { translate } from '@/contexts/LanguageContext';
 
@@ -92,5 +94,83 @@ describe('translate() fallback', () => {
 
   it('interpolates values into the chosen language', () => {
     expect(translate('en', '__x__', 'Hello {name}', { name: 'Asha' })).toBe('Hello Asha');
+  });
+});
+
+/**
+ * The gap the parity tests above cannot see.
+ *
+ * Those compare the seven dictionaries against each other, so a key missing
+ * from ALL seven is missing consistently and every one of them passes. The
+ * call site still renders — `t()` falls back to the inline English — so the
+ * label looks right in development and is English in all seven languages
+ * forever. 21 keys had drifted into exactly that state before this test
+ * existed.
+ */
+describe('every key a call site asks for', () => {
+  /**
+   * `__dirname` is undefined in this ESM test and `import.meta.url` is not a
+   * file: URL under vitest's transform, so the directory is found by looking
+   * for a file known to live in it. `process.cwd()` alone was wrong too — it
+   * resolved to another workspace's `src`, which has no `t()` calls, so the
+   * scan ran against the wrong tree and found nothing.
+   */
+  const SRC = [join(process.cwd(), 'src'), join(process.cwd(), 'web', 'src')].find((p) =>
+    existsSync(join(p, 'lib', 'translations.ts')),
+  );
+
+  /**
+   * A fresh regex per call, driven by `exec`.
+   *
+   * `String.prototype.matchAll` returned nothing here while `.includes()` on
+   * the same text was true and the pattern printed correctly — vitest's jsdom
+   * environment and this module do not share a realm, and the lookup failed
+   * silently. Silently is the problem: the assertion below passed for having
+   * found no keys at all.
+   */
+  function keysIn(text: string): string[] {
+    const rx = /\bt\(\s*'([a-z0-9_]+(?:\.[a-z0-9_]+)+)'/g;
+    const out: string[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(text)) !== null) out.push(m[1]!);
+    return out;
+  }
+
+  function sources(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      if (entry === 'node_modules' || entry === 'dist') continue;
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) out.push(...sources(full));
+      else if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) out.push(full);
+    }
+    return out;
+  }
+
+  it('exists in the catalogue', () => {
+    const missing = new Map<string, string[]>();
+    for (const file of sources(SRC!)) {
+      for (const key of keysIn(readFileSync(file, 'utf8'))) {
+        if (key in translations.en) continue;
+        const rel = file.slice(file.indexOf('src')).split('\\').join('/');
+        missing.set(key, [...(missing.get(key) ?? []), rel]);
+      }
+    }
+    expect(
+      [...missing.entries()].map(([k, files]) => `${k} (used in ${[...new Set(files)].join(', ')})`),
+      'these keys are asked for by t() but are in no dictionary - they render ' +
+        'their inline English in all seven languages, and nothing else notices',
+    ).toEqual([]);
+  });
+
+  it('finds the call sites at all', () => {
+    // Without this the assertion above passes for having scanned nothing,
+    // which is how a guard becomes decoration. It has already caught two
+    // ways of scanning the wrong thing.
+    expect(SRC, 'could not locate web/src from ' + process.cwd()).toBeTruthy();
+    const files = sources(SRC!);
+    expect(files.length, 'scanned no files under ' + SRC).toBeGreaterThan(100);
+    const used = new Set(files.flatMap((f) => keysIn(readFileSync(f, 'utf8'))));
+    expect(used.size, 'no t() call sites matched - the scanner or the idiom changed').toBeGreaterThan(300);
   });
 });
