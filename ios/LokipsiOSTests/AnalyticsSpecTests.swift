@@ -54,6 +54,8 @@ final class AnalyticsSpecTests: XCTestCase {
         "setting_changed", "setting_save_failed", "settings_v2_fallback",
         "privacy_checkup_started",
         "privacy_checkup_completed", "privacy_checkup_card_dismissed",
+        // Private accounts v2 (C6).
+        "private_list_locked_shown", "message_blocked_private",
     ]
 
     func test_everySpecEventExists() {
@@ -90,8 +92,8 @@ final class AnalyticsSpecTests: XCTestCase {
     func test_eventCountMatchesTheSpec() {
         XCTAssertEqual(specP0.count, 47)
         XCTAssertEqual(specP1.count, 15)
-        XCTAssertEqual(specP2.count, 36)
-        XCTAssertEqual(AnalyticsEvent.allCases.count, 98)
+        XCTAssertEqual(specP2.count, 38)
+        XCTAssertEqual(AnalyticsEvent.allCases.count, 100)
         XCTAssertEqual(specP0.count + specP1.count + specP2.count,
                        AnalyticsEvent.allCases.count,
                        "every event belongs to exactly one priority list")

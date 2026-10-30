@@ -73,6 +73,7 @@ import heroCardsRoutes from './routes/heroCards.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
+import { isUpdateRequired, iosClient, liveIosVersion, UPDATE_REQUIRED_MESSAGE } from './lib/appUpdate.js';
 
 /** The caller's session id once auth has verified the token; null for anonymous / no-auth routes. */
 const sessionOf = (req: FastifyRequest): string | null => (req.user as { sid?: string } | null | undefined)?.sid ?? null;
@@ -401,6 +402,20 @@ export async function buildServer(): Promise<FastifyInstance> {
         const sid = await req.jwtVerify().then(() => sessionOf(req), () => null);
         return answerFromCache(req, reply, sid);
       });
+      // Every iOS update is mandatory (lib/appUpdate.ts): an app older than
+      // the App Store's live version gets nothing but the update answer.
+      if (env.APP_UPDATE_ENFORCE) {
+        api.addHook('onRequest', async (req, reply) => {
+          if (!isUpdateRequired(iosClient(req.headers), liveIosVersion())) return;
+          return reply.code(426).send({
+            statusCode: 426,
+            error: 'UpdateRequired',
+            code: 'UpdateRequired',
+            message: UPDATE_REQUIRED_MESSAGE,
+            requestId: req.id,
+          });
+        });
+      }
       // Keeps the bot-badge settings the serializers read synchronously fresh
       // (a no-op until the 30s cache goes stale).
       api.addHook('onRequest', async () => {

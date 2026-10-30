@@ -95,6 +95,7 @@ actor HTTPClient {
         if let sentToken {
             req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization")
         }
+        AppUpdateGate.stampVersion(&req)
         let boundary = "Lokips-\(UUID().uuidString)"
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
@@ -114,6 +115,7 @@ actor HTTPClient {
         do {
             let (data, response) = try await session.upload(for: req, from: body)
             Self.noteMaintenanceIfNeeded(data: data, response: response)
+            AppUpdateGate.noteIfRefused(data: data, response: response)
             return try await decode(T.self, from: data, response: response, sentToken: sentToken)
         } catch {
             let apiError = (error as? URLError).map(APIError.network) ?? error
@@ -144,6 +146,7 @@ actor HTTPClient {
         var req = URLRequest(url: url)
         req.httpMethod = endpoint.method.rawValue
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        AppUpdateGate.stampVersion(&req)
         if let timeout = endpoint.timeout {
             req.timeoutInterval = timeout
         }
@@ -165,6 +168,7 @@ actor HTTPClient {
         do {
             let (data, response) = try await session.data(for: req)
             Self.noteMaintenanceIfNeeded(data: data, response: response)
+            AppUpdateGate.noteIfRefused(data: data, response: response)
             return (data, response, sentToken)
         } catch let urlError as URLError {
             throw APIError.network(urlError)

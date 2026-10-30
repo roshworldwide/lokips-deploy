@@ -54,6 +54,11 @@ struct SendPostView: View {
     /// After a send: why it failed, by person id, for those it failed for.
     @State private var failures: [String: String] = [:]
     @State private var lastAttemptCount = 0
+    /// Someone who can't be messaged was tapped, or the server refused (A4).
+    @State private var messageBlock: MessageBlock?
+    /// People the server refused on a send here, and why: their rows dim like
+    /// any other blocked row, so nobody is picked again only to be refused.
+    @State private var refusedHere: [String: MessageBlockReason] = [:]
     @State private var copied = false
     @State private var copyReset: Task<Void, Never>?
     @FocusState private var focus: Field?
@@ -114,6 +119,7 @@ struct SendPostView: View {
             await reload()
         }
         .onDisappear { releasePreview() }
+        .messageBlockAlert($messageBlock)
         .onChange(of: scenePhase) { _, phase in
             // Leaving the app (WhatsApp, Home) stops the preview — iOS pauses
             // it anyway — so it shows its play button again on the way back
@@ -320,9 +326,20 @@ struct SendPostView: View {
         // Rows beyond the cap are dimmed and inert rather than hidden, so it is
         // obvious *why* nothing happens when you tap a sixth person.
         let capped = !isOn && atCap
+        // The server says this viewer can't message them (A4): dimmed, says
+        // why, and a tap explains instead of picking them.
+        let refused = refusedHere[r.id]
+        let blocked = !isOn && (r.isMessageBlocked || refused != nil)
+        let reason = refused ?? r.blockReason
         let failure = isOn ? failures[r.id] : nil
         return Button {
-            toggle(r)
+            if blocked {
+                let block = MessageBlock.person(handle: r.username, reason: reason)
+                messageBlock = block
+                block.track(.sendTo)
+            } else {
+                toggle(r)
+            }
         } label: {
             HStack(spacing: 12) {
                 UserAvatar(name: r.name, imageURL: r.avatar, size: 40)
@@ -330,7 +347,7 @@ struct SendPostView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     NameWithBadges(text: r.name, isVerified: r.isVerified, plan: r.plan,
                                    nameFont: .lokips(15, .semibold))
-                    Text("@\(r.username)")
+                    Text(blocked ? reason.rowLine : "@\(r.username)")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
@@ -349,10 +366,10 @@ struct SendPostView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
-            .opacity(capped ? 0.4 : 1)
+            .opacity(capped || blocked ? 0.4 : 1)
         }
         .buttonStyle(.plain)
-        .disabled(capped)
+        .disabled(capped && !blocked)
         .accessibilityValue(isOn ? "Selected" : "Not selected")
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("send-row-\(r.username)")
@@ -570,6 +587,9 @@ struct SendPostView: View {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let service = MessageService()
         var failed: [String: String] = [:]
+        // Refused for who they are (C4): no retry would help, so they leave
+        // the selection and the alert says why.
+        var refused: [MessageBlock] = []
         var delivered = 0
         for person in people {
             do {
@@ -577,7 +597,12 @@ struct SendPostView: View {
                 try await service.share(postId: request.postId, note: text, in: conversationId)
                 delivered += 1
             } catch {
-                failed[person.id] = ShareSendFailure.message(for: error)
+                if let block = MessageBlock.refusal(error, handle: person.username) {
+                    refused.append(block)
+                    refusedHere[person.id] = block.reason
+                } else {
+                    failed[person.id] = ShareSendFailure.message(for: error)
+                }
             }
         }
         lastAttemptCount = people.count
@@ -593,7 +618,16 @@ struct SendPostView: View {
             }
             Task { await inbox.refresh() }
         }
-        if failed.isEmpty {
+        if let block = refused.first {
+            // Those it reached and those refused leave the selection; anyone
+            // who failed for another reason stays picked, as below.
+            selected = people.filter { failed[$0.id] != nil }
+            failures = failed
+            if delivered > 0 { ToastCenter.shared.show("Sent", systemImage: "paperplane.fill") }
+            messageBlock = block
+            block.track(.server)
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        } else if failed.isEmpty {
             Haptics.success()
             // Shown once the sheet is gone, on the screen underneath.
             SendPostPresenter.shared.confirmOnClose("Sent")

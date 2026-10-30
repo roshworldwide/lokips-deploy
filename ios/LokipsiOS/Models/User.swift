@@ -69,6 +69,15 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var isFollowRequested: Bool?
     var followsYou: Bool?
 
+    /// Private accounts v2 (`private_account_v2`), worked out by the server for
+    /// whoever is asking: may they start a chat, why not (`"private"` or
+    /// `"settings"`), and may they see the people in the account's lists. All
+    /// nil from a server without the flag, which keeps today's rules
+    /// (`ProfileAccess`). Also on person rows in New message search.
+    var viewerCanMessage: Bool?
+    var messageBlockReason: String?
+    var viewerCanSeeFollowLists: Bool?
+
     var subscriptionTier: SubscriptionTier = .free
     var subscriptionStartedAt: Int64?
 
@@ -100,6 +109,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case pinnedPostId, birthday, skills, isPrivate, whoCanMessage
         case hasBlockedYou, blockedByMe, isLocked
         case isFollowing, isFollowRequested, followsYou
+        case viewerCanMessage, messageBlockReason, viewerCanSeeFollowLists
         case status, deactivatedAt, deletionScheduledAt, isUnavailable
         case subscriptionTier, subscriptionStartedAt
         case followers, following, interests, followingList, postsCount
@@ -154,6 +164,9 @@ extension User {
         isFollowing = try c.decodeIfPresent(Bool.self, forKey: .isFollowing)
         isFollowRequested = try c.decodeIfPresent(Bool.self, forKey: .isFollowRequested)
         followsYou = try c.decodeIfPresent(Bool.self, forKey: .followsYou)
+        viewerCanMessage = try? c.decodeIfPresent(Bool.self, forKey: .viewerCanMessage)
+        messageBlockReason = try? c.decodeIfPresent(String.self, forKey: .messageBlockReason)
+        viewerCanSeeFollowLists = try? c.decodeIfPresent(Bool.self, forKey: .viewerCanSeeFollowLists)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? "active"
         deactivatedAt = try c.decodeIfPresent(Int64.self, forKey: .deactivatedAt)
         deletionScheduledAt = try c.decodeIfPresent(Int64.self, forKey: .deletionScheduledAt)

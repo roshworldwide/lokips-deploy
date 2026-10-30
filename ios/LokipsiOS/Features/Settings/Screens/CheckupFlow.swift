@@ -12,7 +12,7 @@ struct CheckupFlow: View {
 
     /// A6.2's rows, in this order, by their schema id.
     private static let steps: [(title: String, line: String, rows: [String])] = [
-        ("Who sees your posts and drops", "Choose who can see what you share.",
+        ("Who can reach you", "Choose who can message you and see your drops and lists.",
          ["privacy.private_account", "drops.audience"]),
         ("Who can contact you", "Choose who can message you and mention you.",
          ["messages.who", "mentions.who", "messages.media_from_non_followers"]),

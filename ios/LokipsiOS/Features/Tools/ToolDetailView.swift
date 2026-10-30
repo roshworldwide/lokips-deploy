@@ -17,6 +17,8 @@ struct ToolDetailView: View {
 
     @State private var publisherToolCount = 0
     @State private var isOpeningConversation = false
+    /// The server refused the chat (C4).
+    @State private var messageBlock: MessageBlock?
 
     @State private var selectedTab: ToolTab = .overview
     @State private var versions: [ToolVersion] = []
@@ -52,6 +54,7 @@ struct ToolDetailView: View {
         }
         .navigationTitle(tool?.name ?? "Tool")
         .navigationBarTitleDisplayMode(.inline)
+        .messageBlockAlert($messageBlock)
         .toolbar { toolbar }
         .task {
             await Analytics.shared.track(.wnToolOpened, ["tool_id": .string(toolId)])
@@ -423,7 +426,7 @@ struct ToolDetailView: View {
                 .padding(.vertical, 4)
 
                 if !isOwner {
-                    Button { Task { await sendMessage(to: tool.ownerId, name: tool.publisherName) } } label: {
+                    Button { Task { await sendMessage(to: tool.ownerId, name: tool.publisherName, handle: tool.publisherHandle) } } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "bubble.left.fill").font(.system(size: 14, weight: .semibold))
                             Text("Send Message").font(LokipsFont.sans(15, .semibold))
@@ -629,7 +632,7 @@ struct ToolDetailView: View {
         publisherToolCount = publisherTools.filter(\.isPublished).count
     }
 
-    private func sendMessage(to userId: String, name: String?) async {
+    private func sendMessage(to userId: String, name: String?, handle: String?) async {
         guard !isOpeningConversation else { return }
         isOpeningConversation = true
         defer { isOpeningConversation = false }
@@ -640,6 +643,11 @@ struct ToolDetailView: View {
                 userInfo: ["conversationId": conversationId, "otherUserName": name as Any]
             )
         } catch {
+            if let block = MessageBlock.refusal(error, handle: handle ?? "") {
+                messageBlock = block
+                block.track(.server)
+                return
+            }
             ToastCenter.shared.show("Couldn't start a conversation",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         }

@@ -11,6 +11,8 @@ struct InnovationView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var showCreate = false
     @State private var isOpeningConversation = false
+    /// The server refused the chat (C4).
+    @State private var messageBlock: MessageBlock?
 
     private let service = InnovationService()
     private let messageService = MessageService()
@@ -47,6 +49,7 @@ struct InnovationView: View {
         }
         .task { await load() }
         .refreshable { await load() }
+        .messageBlockAlert($messageBlock)
         .onChange(of: query) { _, _ in scheduleSearch() }
     }
 
@@ -191,6 +194,11 @@ struct InnovationView: View {
                 ]
             )
         } catch {
+            if let block = MessageBlock.refusal(error, handle: idea.authorHandle) {
+                messageBlock = block
+                block.track(.server)
+                return
+            }
             ToastCenter.shared.show(
                 "Could not open the conversation. Please try again.",
                 systemImage: "exclamationmark.triangle.fill",

@@ -18,6 +18,14 @@ struct LokipsApp: App {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    #if DEBUG
+    init() {
+        // Before the first request of any kind: the update check asks the
+        // App Store as soon as the app is active, ahead of the launch task.
+        UITestRoutes.installIfAsked()
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -79,7 +87,11 @@ struct LokipsApp: App {
                     // while the feed is under a pushed page or another tab.
                     feedStore.scenePhaseChanged(to: newPhase)
                     Task { await handleScenePhase(newPhase) }
+                    // Every update is mandatory: ask the App Store again on the
+                    // way back (at most every 10 minutes).
+                    if newPhase == .active { Task { await AppUpdateGate.shared.check() } }
                 }
+                .task { await AppUpdateGate.shared.check() }
                 .preferredColorScheme(themeScheme)
     }
 

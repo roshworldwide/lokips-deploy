@@ -48,6 +48,8 @@ struct ConversationView: View {
     @State private var draft: String = ""
     @State private var isSending = false
     @State private var blockedNotice: String?
+    /// The server refused a send for who the other person is (C4).
+    @State private var messageBlock: MessageBlock?
     @State private var replyingTo: Message?
     @State private var actionTarget: Message?
     @State private var pickerItem: PhotosPickerItem?
@@ -235,6 +237,14 @@ struct ConversationView: View {
                             titleVisibility: .visible, presenting: endPollTarget) { target in
             Button(MessagesCopy.endPoll, role: .destructive) { Task { await endPoll(target) } }
             Button(MessagesCopy.cancel, role: .cancel) {}
+        }
+        .messageBlockAlert($messageBlock)
+        // A photo, video, voice note or file the server refused the same way:
+        // the queue has already dropped it, so only the alert is left to show.
+        // `initial`: it may have been refused while this chat wasn't open.
+        .onChange(of: uploadQueue.refusals.map(\.id), initial: true) { _, _ in
+            guard let refusal = uploadQueue.takeRefusals(for: conversationId).first else { return }
+            showRefusal(refusal.error)
         }
         .toolbar {
             ToolbarItem(placement: .principal) { headerTitle }
@@ -1138,6 +1148,12 @@ struct ConversationView: View {
             }
             await inboxStore.refresh()
         } catch let err as APIError {
+            if MessageBlock.isRefusal(err) {
+                // No failed bubble for a message that can never go (B5).
+                messages.removeAll { $0.id == tempId }
+                showRefusal(err)
+                return
+            }
             if let idx = messages.firstIndex(where: { $0.id == tempId }) {
                 messages[idx].sendFailed = true
             }
@@ -1153,6 +1169,13 @@ struct ConversationView: View {
             }
             ToastCenter.shared.show("Send failed", systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
+    }
+
+    /// The Can't message alert for a refused send (C4).
+    private func showRefusal(_ error: Error) {
+        guard let block = MessageBlock.refusal(error, handle: otherHandle ?? "") else { return }
+        messageBlock = block
+        block.track(.server)
     }
 
     private func loadAttachment(_ item: PhotosPickerItem?) async {
@@ -1680,6 +1703,11 @@ extension ConversationView {
             }
             await inboxStore.refresh()
         } catch {
+            if MessageBlock.isRefusal(error) {
+                messages.removeAll { $0.id == optimistic.id }
+                showRefusal(error)
+                return
+            }
             if let index = messages.firstIndex(where: { $0.id == optimistic.id }) {
                 messages[index].sendFailed = true
             }

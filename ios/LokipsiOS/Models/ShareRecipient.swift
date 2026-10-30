@@ -25,11 +25,18 @@ struct ShareRecipient: Identifiable, Decodable, Equatable {
     /// these entirely rather than sending false/null, so both stay optional.
     let isBot: Bool?
     let botLabel: String?
+    /// Private accounts v2 (C2): whether this viewer may start a chat with
+    /// them, and why not. nil from a server without `private_account_v2`,
+    /// which leaves the row as it is (`MessageablePerson`).
+    var isPrivate: Bool?
+    var viewerCanMessage: Bool?
+    var messageBlockReason: String?
 
     var avatarURL: URL? { avatar.flatMap(URL.init(string:)) }
 
     enum CodingKeys: String, CodingKey {
         case id, name, username, avatar, isVerified, plan, followsMe, isBot, botLabel
+        case isPrivate, viewerCanMessage, messageBlockReason
     }
 
     /// Decoded by hand, because **a default value on a property does not
@@ -54,11 +61,15 @@ struct ShareRecipient: Identifiable, Decodable, Equatable {
         followsMe = (try? c.decodeIfPresent(Bool.self, forKey: .followsMe)).flatMap { $0 } ?? false
         isBot = (try? c.decodeIfPresent(Bool.self, forKey: .isBot)).flatMap { $0 }
         botLabel = (try? c.decodeIfPresent(String.self, forKey: .botLabel)).flatMap { $0 }
+        isPrivate = (try? c.decodeIfPresent(Bool.self, forKey: .isPrivate)).flatMap { $0 }
+        viewerCanMessage = (try? c.decodeIfPresent(Bool.self, forKey: .viewerCanMessage)).flatMap { $0 }
+        messageBlockReason = (try? c.decodeIfPresent(String.self, forKey: .messageBlockReason)).flatMap { $0 }
     }
 
     init(id: String, name: String, username: String, avatar: String? = nil,
          isVerified: Bool = false, plan: SubscriptionTier = .free,
-         followsMe: Bool = false, isBot: Bool? = nil, botLabel: String? = nil) {
+         followsMe: Bool = false, isBot: Bool? = nil, botLabel: String? = nil,
+         isPrivate: Bool? = nil, viewerCanMessage: Bool? = nil, messageBlockReason: String? = nil) {
         self.id = id
         self.name = name
         self.username = username
@@ -68,6 +79,9 @@ struct ShareRecipient: Identifiable, Decodable, Equatable {
         self.followsMe = followsMe
         self.isBot = isBot
         self.botLabel = botLabel
+        self.isPrivate = isPrivate
+        self.viewerCanMessage = viewerCanMessage
+        self.messageBlockReason = messageBlockReason
     }
 }
 
