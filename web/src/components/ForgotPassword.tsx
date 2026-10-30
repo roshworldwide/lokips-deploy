@@ -126,7 +126,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
               cursor: identifier.trim() ? 'pointer' : 'not-allowed', marginTop: 8,
             }}
           >
-            {t('auth.find_account', 'Find Account')}
+            {t('auth.find_account_cta', 'Find Account')}
           </button>
           
           <button onClick={onBack} style={{

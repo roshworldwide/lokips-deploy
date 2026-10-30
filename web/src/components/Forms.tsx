@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { LibraryUploadSection } from '@/components/LibraryUploadSection';
 import { compressBannerImage } from '@/lib/storageUtils';
 import { useForm } from 'react-hook-form';
@@ -107,6 +108,9 @@ const publishSchema = z.object({
   path: ['websiteUrl'],
 });
 
+// PublishToolForm is the Web Network tool-upload form. Web Network stays in
+// English in every language -- see Lokips_language_instructions. Do not wire
+// t() into this component; only PostForm and MessageForm below are translated.
 export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void }) {
   const { user } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_TOOL_CATEGORY);
@@ -756,6 +760,7 @@ const postSchema = z.object({
 });
 
 export function PostForm({ onSubmit }: { onSubmit: (data: any) => void }) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [media, setMedia] = useState<string | null>(null);
   const form = useForm<z.infer<typeof postSchema>>({
@@ -802,7 +807,7 @@ export function PostForm({ onSubmit }: { onSubmit: (data: any) => void }) {
                     <FormItem>
                       <FormControl>
                         <Textarea
-                          placeholder="What's the latest in AI?"
+                          placeholder={t('compose.whats_latest_ai', "What's the latest in AI?")}
                           className="min-h-[100px] border-none bg-transparent focus-visible:ring-0 text-lg resize-none p-0 placeholder:text-muted-foreground/60"
                           {...field}
                         />
@@ -880,6 +885,7 @@ const messageSchema = z.object({
 });
 
 export function MessageForm({ recipientId, onSubmit }: { recipientId: string, onSubmit: (data: any) => void }) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const form = useForm<z.infer<typeof messageSchema>>({
     resolver: zodResolver(messageSchema),
@@ -917,7 +923,7 @@ export function MessageForm({ recipientId, onSubmit }: { recipientId: string, on
                 <FormItem className="flex-1">
                   <FormControl>
                     <Input
-                      placeholder="Write a message..."
+                      placeholder={t('messages.write_placeholder', 'Write a message...')}
                       className="border-none bg-transparent focus-visible:ring-0 shadow-none px-0"
                       autoComplete="off"
                       {...field}

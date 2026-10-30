@@ -31,6 +31,7 @@ import { demoUsers } from '@/data/index';
 import { formatCompactNumber, getRelativeTime } from '@/lib/index';
 import { cn } from '@/lib/utils';
 import { ReplyComposer } from './ReplyComposer';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { ShareModal } from './ShareModal';
 
 interface ReplyThreadProps {
@@ -52,6 +53,7 @@ export function ReplyThread({
   onHideReply,
   className 
 }: ReplyThreadProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const { sortReplies, getHiddenReplies, canReply, getReplyPermissionText, getReplyPermissionIcon } = useReplySystem();
   
@@ -177,7 +179,7 @@ export function ReplyThread({
               {/* Badges */}
               {isPostAuthor && (
                 <Badge variant="secondary" className="text-xs px-1.5 py-0.5">
-                  Author
+                  {t('reply.author', 'Author')}
                 </Badge>
               )}
               {replyAuthor?.isVerified && (
@@ -206,11 +208,11 @@ export function ReplyThread({
                   {canHide && (
                     <DropdownMenuItem onClick={() => onHideReply?.(reply.id)}>
                       <EyeOff className="w-4 h-4 mr-2" />
-                      Hide reply
+                      {t('reply.hide', 'Hide reply')}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem>
-                    Report reply
+                    {t('reply.report', 'Report reply')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -226,7 +228,7 @@ export function ReplyThread({
               <div className="mb-3 rounded-xl overflow-hidden">
                 <img 
                   src={reply.media[0]} 
-                  alt="Reply media" 
+                  alt={t('reply.media', 'Reply media')} 
                   className="w-full max-w-sm h-auto" 
                 />
               </div>
@@ -351,7 +353,7 @@ export function ReplyThread({
               <AvatarImage src={user?.avatar} />
               <AvatarFallback>{user?.name?.[0] || 'U'}</AvatarFallback>
             </Avatar>
-            <span>Post your reply...</span>
+            <span>{t('reply.placeholder', 'Post your reply')}</span>
           </Button>
         </div>
       ) : (
@@ -400,9 +402,11 @@ export function ReplyThread({
       {sortedReplies.length === 0 && hiddenReplies.length === 0 && (
         <div className="px-4 py-12 text-center text-muted-foreground">
           <ReplyIcon className="w-16 h-16 mx-auto mb-4 opacity-30" />
-          <p className="text-lg mb-2">No replies yet</p>
+          <p className="text-lg mb-2">{t('reply.no_replies', 'No replies yet')}</p>
           <p className="text-sm">
-            {canReplyToPost ? 'Be the first to reply!' : 'This conversation is restricted.'}
+            {canReplyToPost
+              ? t('reply.be_first', 'Be the first to reply.')
+              : t('reply.conversation_restricted', 'This conversation is restricted.')}
           </p>
         </div>
       )}

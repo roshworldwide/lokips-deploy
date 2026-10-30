@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import { enforceMobileGate } from './lib/mobileGate'
 import { migrateLegacyMediaUrls } from './lib/storageUtils'
+import { startSession } from './lib/analytics'
 // Self-hosted fonts (bundled, no external CDN request). Inter for UI text,
 // JetBrains Mono for code. Replaces the Google Fonts @import in index.css.
 import '@fontsource/inter/latin-300.css'
@@ -76,5 +77,10 @@ migrateLegacyMediaUrls();
 // never paints a frame of the desktop UI (on Vercel the edge middleware has
 // usually redirected long before this point — see src/lib/mobileGate.ts).
 if (!enforceMobileGate()) {
+  // One `session_started` per session. After the gate, so a phone being sent
+  // to the app store is not counted as a web session; before render, so a
+  // visitor who leaves immediately is still counted. This is the only source
+  // of daily/weekly/monthly active users — see lib/analytics.ts.
+  startSession();
   createRoot(document.getElementById("root")!).render(<App />);
 }

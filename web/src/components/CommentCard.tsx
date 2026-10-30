@@ -4,6 +4,7 @@ import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { formatDistanceToNow } from 'date-fns';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface Comment {
   id: string;
@@ -40,6 +41,7 @@ export function CommentCard({
   onLike,
   onDelete,
 }: CommentCardProps) {
+  const { t } = useLanguage();
   const [showMenu, setShowMenu] = useState(false);
   const [showReplies, setShowReplies] = useState(true);
 
@@ -112,7 +114,7 @@ export function CommentCard({
                           className="w-full px-4 py-2 text-left hover:bg-accent transition-colors flex items-center gap-2 text-red-600"
                         >
                           <Trash2 className="w-4 h-4" />
-                          Delete
+                          {t('common.delete', 'Delete')}
                         </button>
                       )}
                       {!isOwnComment && (
@@ -124,7 +126,7 @@ export function CommentCard({
                           className="w-full px-4 py-2 text-left hover:bg-accent transition-colors flex items-center gap-2"
                         >
                           <Flag className="w-4 h-4" />
-                          Report
+                          {t('common.report', 'Report')}
                         </button>
                       )}
                     </div>
@@ -159,7 +161,7 @@ export function CommentCard({
                 className="flex items-center gap-1 text-muted-foreground hover:text-primary transition-colors"
               >
                 <ReplyIcon className="w-4 h-4" />
-                <span className="text-xs">Reply</span>
+                <span className="text-xs">{t('feed.reply', 'Reply')}</span>
               </button>
             </div>
 

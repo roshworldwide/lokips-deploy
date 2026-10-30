@@ -52,7 +52,8 @@ export interface EventDef {
   unwired?: string;
 }
 
-const DROPS_UNBUILT = 'Drops is not implemented in this backend yet';
+const DROPS_UNBUILT =
+  'Drops has tables and routes, but drops.routes.ts makes no trackServer call yet';
 
 /** Objects are open: unknown keys are stripped by `validateProps`, not rejected. */
 const obj = <T extends z.ZodRawShape>(shape: T) => z.object(shape);
@@ -113,18 +114,18 @@ export const EVENTS = {
   drop_composer_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ entry: s, drop_event_id: id.nullable().optional() }) },
   drop_media_selected: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ kind: z.enum(['photo', 'video']), size_mb: num, duration_sec: num.optional() }) },
   drop_media_rejected: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ reason: z.enum(['over_200mb', 'unreadable']) }) },
-  drop_posted: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_ids: z.array(id).max(50), kind: z.enum(['photo', 'video']), segment_count: int, duration_sec: num, size_mb: num, drop_event_id: id.nullable().optional(), is_first_drop: bool }) },
+  drop_posted: { source: 'server', priority: 'P0', props: obj({ drop_ids: z.array(id).max(50), kind: z.enum(['photo', 'video']), segment_count: int, duration_sec: num, size_mb: num, drop_event_id: id.nullable().optional(), is_first_drop: bool }) },
   drop_upload_failed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ kind: s, reason: z.enum(['network', 'server', 'timeout']), size_mb: num }) },
-  drop_liked: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional() }) },
-  drop_unliked: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, author_id: id }) },
-  drop_reply_sent: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional(), reply_len: len }) },
-  drop_deleted: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, drop_event_id: id.nullable().optional(), age_min: num }) },
-  drop_event_created: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, hours: int, name_len: len, location_len: len }) },
+  drop_liked: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional() }) },
+  drop_unliked: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id }) },
+  drop_reply_sent: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional(), reply_len: len }) },
+  drop_deleted: { source: 'server', priority: 'P0', props: obj({ drop_id: id, drop_event_id: id.nullable().optional(), age_min: num }) },
+  drop_event_created: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, hours: int, name_len: len, location_len: len }) },
   drop_event_create_failed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ reason: z.enum(['validation', 'server']) }) },
   drop_event_search_submitted: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ query_len: len, results_count: int, from_suggestion: bool }) },
   drop_event_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, source: s, drop_count: int, is_owner: bool }) },
   drop_event_drop_in_tapped: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, from: z.enum(['header', 'empty_state']) }) },
-  drop_event_deleted: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, drop_count: int, age_hours: num }) },
+  drop_event_deleted: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, drop_count: int, age_hours: num }) },
   drop_event_ended: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, hours: int, drop_count: int, contributor_count: int, view_count: int }) },
   drop_expired: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, view_count: int, like_count: int }) },
   drops_people_expanded: { source: 'client', priority: 'P2', unwired: DROPS_UNBUILT, props: obj({ hidden_count: int }) },

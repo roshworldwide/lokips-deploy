@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { COUNTRIES } from '@/data/countries';
@@ -21,7 +22,30 @@ function normalizeWebsite(raw: string): string | undefined {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
+// Industry names double as the stored value for `formData.industry`, so the
+// English string must survive the round trip. This maps each one to its
+// display key; the value attribute keeps the English name.
+const INDUSTRY_KEYS: Record<string, string> = {
+  'Technology': 'industry.technology',
+  'Finance': 'industry.finance',
+  'Healthcare': 'industry.healthcare',
+  'Education': 'industry.education',
+  'Manufacturing': 'industry.manufacturing',
+  'Retail': 'industry.retail',
+  'Real Estate': 'industry.real_estate',
+  'Consulting': 'industry.consulting',
+  'Marketing & Advertising': 'industry.marketing',
+  'Media & Entertainment': 'industry.media',
+  'Transportation': 'industry.transportation',
+  'Energy': 'industry.energy',
+  'Agriculture': 'industry.agriculture',
+  'Construction': 'industry.construction',
+  'Hospitality': 'industry.hospitality',
+  'Other': 'industry.other',
+};
+
 export default function CreateCompany() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { signUp, isAuthenticated, updateProfile } = useAuth();
   const [step, setStep] = useState(1);
@@ -158,26 +182,26 @@ export default function CreateCompany() {
     // Basic validation for each step
     if (step === 1) {
       if (!formData.companyName || !formData.username || !formData.industry || !formData.companySize) {
-        showToast('Please fill in all required fields', 'error');
+        showToast(t('company.err_required', 'Please fill in all required fields'), 'error');
         return;
       }
       // Validate username format
       if (formData.username.length < 3) {
-        showToast('Company User ID must be at least 3 characters long', 'error');
+        showToast(t('company.err_userid_short', 'Company User ID must be at least 3 characters long'), 'error');
         return;
       }
       if (!/^[a-z0-9_]+$/.test(formData.username)) {
-        showToast('Company User ID can only contain lowercase letters, numbers, and underscores', 'error');
+        showToast(t('company.err_userid_chars', 'Company User ID can only contain lowercase letters, numbers, and underscores'), 'error');
         return;
       }
     } else if (step === 2) {
       if (!formData.email || !formData.country || !formData.city) {
-        showToast('Please fill in all required fields', 'error');
+        showToast(t('company.err_required', 'Please fill in all required fields'), 'error');
         return;
       }
     } else if (step === 3) {
       if (!formData.description) {
-        showToast('Please provide a company description', 'error');
+        showToast(t('company.err_desc', 'Please provide a company description'), 'error');
         return;
       }
     }
@@ -192,12 +216,12 @@ export default function CreateCompany() {
   // account and sends the code) and move to email verification.
   const handleSendVerification = async () => {
     if (!formData.adminEmail || !formData.password || !formData.confirmPassword) {
-      showToast('Please fill in all required fields', 'error');
+      showToast(t('company.err_required', 'Please fill in all required fields'), 'error');
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(formData.adminEmail)) {
-      showToast('Please enter a valid email address', 'error');
+      showToast(t('company.err_email', 'Please enter a valid email address'), 'error');
       return;
     }
     const freeEmailProviders = [
@@ -207,15 +231,15 @@ export default function CreateCompany() {
     ];
     const emailDomain = formData.adminEmail.split('@')[1]?.toLowerCase();
     if (emailDomain && freeEmailProviders.includes(emailDomain)) {
-      showToast('❌ Invalid Email\n\nPlease use a business email address. Personal email providers (Gmail, Yahoo, Outlook, etc.) are not allowed for company accounts.', 'error');
+      showToast(t('company.err_business_email', '❌ Invalid Email\n\nPlease use a business email address. Personal email providers (Gmail, Yahoo, Outlook, etc.) are not allowed for company accounts.'), 'error');
       return;
     }
     if (formData.password !== formData.confirmPassword) {
-      showToast('Passwords do not match. Please make sure both passwords are identical.', 'error');
+      showToast(t('company.err_pw_mismatch', 'Passwords do not match. Please make sure both passwords are identical.'), 'error');
       return;
     }
     if (formData.password.length < 8) {
-      showToast('Password must be at least 8 characters long', 'error');
+      showToast(t('company.err_pw_short', 'Password must be at least 8 characters long'), 'error');
       return;
     }
     if (isSendingCode) return;
@@ -246,9 +270,9 @@ export default function CreateCompany() {
         });
       }
       setStep(5);
-      showToast(`✉️ Verification code sent to ${adminEmail}`, 'success');
+      showToast(t('company.code_sent_toast', '✉️ Verification code sent to {email}', { email: adminEmail }), 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not send verification code', 'error');
+      showToast(apiErrorMessage(err) || t('company.err_send_code', 'Could not send verification code'), 'error');
     } finally {
       setIsSendingCode(false);
     }
@@ -266,9 +290,9 @@ export default function CreateCompany() {
       // user doesn't submit the stale code.
       setVerificationCode('');
       setVerificationError('');
-      showToast(`✉️ Code resent to ${adminEmail}`, 'success');
+      showToast(t('company.code_resent_toast', '✉️ Code resent to {email}', { email: adminEmail }), 'success');
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not resend the code', 'error');
+      showToast(apiErrorMessage(err) || t('company.err_resend', 'Could not resend the code'), 'error');
     } finally {
       setIsSendingCode(false);
     }
@@ -276,7 +300,7 @@ export default function CreateCompany() {
 
   const handleSubmit = async () => {
     if (!verificationCode.trim()) {
-      setVerificationError('Please enter the verification code.');
+      setVerificationError(t('company.err_enter_code', 'Please enter the verification code.'));
       return;
     }
     setIsVerifying(true);
@@ -294,7 +318,7 @@ export default function CreateCompany() {
         try {
           confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
         } catch (err) {
-          setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+          setVerificationError(apiErrorMessage(err) || t('company.err_wrong_code', 'Incorrect verification code. Please try again.'));
           setIsVerifying(false);
           return;
         }
@@ -360,7 +384,7 @@ export default function CreateCompany() {
         await updateProfile(profileSync as Parameters<typeof updateProfile>[0]);
       } catch (syncErr) {
         console.warn('[CreateCompany] company created but profile sync failed:', syncErr);
-        showToast('Account created, but some details could not be saved to your profile. You can add them in Edit Profile.', 'error');
+        showToast(t('company.warn_partial', 'Account created, but some details could not be saved to your profile. You can add them in Edit Profile.'), 'error');
       }
 
       setShowSuccess(true);
@@ -371,7 +395,7 @@ export default function CreateCompany() {
       // clear the retry won't need a new code (handleSubmit skips re-confirm).
       setSubmitError(
         `Your email is verified, but we couldn't finish creating the company page: ${apiErrorMessage(err)} ` +
-          'Tap "Verify & Create Account" to retry — no new code is needed.',
+          t('company.retry_hint', 'Tap "Verify & Create Account" to retry — no new code is needed.'),
       );
       setIsVerifying(false);
     }
@@ -409,12 +433,12 @@ export default function CreateCompany() {
                 <div className="w-20 h-20 bg-green-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
                   <CheckCircle className="w-10 h-10 text-green-500" />
                 </div>
-                <h2 className="text-2xl font-bold mb-2">Company Account Created!</h2>
+                <h2 className="text-2xl font-bold mb-2">{t('company.account_created', 'Company Account Created!')}</h2>
                 <p className="text-muted-foreground mb-4">
-                  Your company page has been successfully created.
+                  {t('company.page_created', 'Your company page has been successfully created.')}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Logging in...
+                  {t('company.logging_in', 'Logging in...')}
                 </p>
               </div>
             </motion.div>
@@ -441,7 +465,7 @@ export default function CreateCompany() {
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back
+            {t('common.back', 'Back')}
           </button>
           
           {/* Already have account link */}
@@ -451,7 +475,7 @@ export default function CreateCompany() {
               onClick={() => navigate('/auth?action=login')}
               className="text-primary font-semibold hover:underline"
             >
-              Login
+              {t('auth.login', 'Login')}
             </button>
           </p>
         </div>
@@ -470,10 +494,10 @@ export default function CreateCompany() {
             <div className="flex-1">
               <h1 className="text-3xl font-bold flex items-center gap-3">
                 <Building2 className="w-8 h-8 text-primary" />
-                Create Company Account
+                {t('company.create_account_title', 'Create Company Account')}
               </h1>
               <p className="text-muted-foreground mt-2">
-                Step {step} of 5 - {step === 1 ? 'Basic Information' : step === 2 ? 'Contact & Location' : step === 3 ? 'About Your Company' : step === 4 ? 'Account Credentials' : 'Email Verification'}
+                {t('company.step_of', 'Step {step} of 5', { step })} - {step === 1 ? t('company.basic_info', 'Basic Information') : step === 2 ? t('company.contact_location', 'Contact & Location') : step === 3 ? t('company.about', 'About Your Company') : step === 4 ? t('company.credentials', 'Account Credentials') : t('company.email_verification', 'Email Verification')}
               </p>
             </div>
           </div>
@@ -491,24 +515,24 @@ export default function CreateCompany() {
         {step === 1 && (
           <div className="space-y-8">
             <div className="space-y-6">
-              <h2 className="text-2xl font-semibold">Basic Information</h2>
+              <h2 className="text-2xl font-semibold">{t('company.basic_info', 'Basic Information')}</h2>
               
               <div className="space-y-4">
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Company Name <span className="text-red-500">*</span>
+                    {t('company.name_label', 'Company Name')} <span className="text-red-500">*</span>
                   </label>
                   <Input
                     value={formData.companyName}
                     onChange={(e) => handleInputChange('companyName', e.target.value)}
-                    placeholder="Enter your company name"
+                    placeholder={t('company.name_placeholder', 'Enter your company name')}
                     className="text-lg p-6"
                   />
                 </div>
 
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Company User ID <span className="text-red-500">*</span>
+                    {t('company.user_id_label', 'Company User ID')} <span className="text-red-500">*</span>
                   </label>
                   <Input
                     value={formData.username}
@@ -522,23 +546,25 @@ export default function CreateCompany() {
                     maxLength={30}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
-                    Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.
+                    {t('company.user_id_hint', 'Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.')}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="text-sm font-medium mb-2 block">
-                      Industry <span className="text-red-500">*</span>
+                      {t('company.industry_label', 'Industry')} <span className="text-red-500">*</span>
                     </label>
                     <Select value={formData.industry} onValueChange={(value) => handleInputChange('industry', value)}>
                       <SelectTrigger className="p-6">
-                        <SelectValue placeholder="Select industry" />
+                        <SelectValue placeholder={t('company.select_industry', 'Select industry')} />
                       </SelectTrigger>
                       <SelectContent>
                         {industries.map((industry) => (
+                          // The English name is the stored value; only the label
+                          // is translated, so the payload stays language-neutral.
                           <SelectItem key={industry} value={industry}>
-                            {industry}
+                            {t(INDUSTRY_KEYS[industry], industry)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -547,16 +573,19 @@ export default function CreateCompany() {
 
                   <div>
                     <label className="text-sm font-medium mb-2 block">
-                      Company Size <span className="text-red-500">*</span>
+                      {t('company.size_label', 'Company Size')} <span className="text-red-500">*</span>
                     </label>
                     <Select value={formData.companySize} onValueChange={(value) => handleInputChange('companySize', value)}>
                       <SelectTrigger className="p-6">
-                        <SelectValue placeholder="Select company size" />
+                        <SelectValue placeholder={t('company.select_size', 'Select company size')} />
                       </SelectTrigger>
                       <SelectContent>
                         {companySizes.map((size) => (
+                          // Same rule as industry: the English range is the value.
                           <SelectItem key={size} value={size}>
-                            {size}
+                            {t('company.size_employees', size, {
+                              range: size.replace(' employees', ''),
+                            })}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -568,12 +597,12 @@ export default function CreateCompany() {
 
             {/* Branding Section */}
             <div className="space-y-6 pt-6 border-t border-border">
-              <h2 className="text-2xl font-semibold">Company Branding</h2>
+              <h2 className="text-2xl font-semibold">{t('company.branding', 'Company Branding')}</h2>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Logo Upload */}
                 <div>
-                  <label className="text-sm font-medium mb-2 block">Company Logo</label>
+                  <label className="text-sm font-medium mb-2 block">{t('company.logo', 'Company Logo')}</label>
                   <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer"
                     onClick={() => logoInputRef.current?.click()}
                   >
@@ -588,7 +617,7 @@ export default function CreateCompany() {
                             setFormData(prev => ({ ...prev, logo: '' }));
                           }}
                           className="absolute top-0 right-0 p-1 text-muted-foreground hover:text-foreground bg-background/80 rounded hover:bg-accent transition-colors"
-                          title="Remove logo"
+                          title={t('company.remove_logo', 'Remove logo')}
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -596,8 +625,8 @@ export default function CreateCompany() {
                     ) : (
                       <>
                         <ImageIcon className="w-12 h-12 mx-auto mb-2 text-muted-foreground" />
-                        <p className="text-sm text-muted-foreground">Click to upload logo</p>
-                        <p className="text-xs text-muted-foreground mt-1">Recommended: Square image, 400x400px</p>
+                        <p className="text-sm text-muted-foreground">{t('company.upload_logo', 'Click to upload logo')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('company.rec_square', 'Recommended: Square image, 400x400px')}</p>
                       </>
                     )}
                   </div>
@@ -612,7 +641,7 @@ export default function CreateCompany() {
 
                 {/* Banner Upload */}
                 <div>
-                  <label className="text-sm font-medium mb-2 block">Company Banner</label>
+                  <label className="text-sm font-medium mb-2 block">{t('company.banner', 'Company Banner')}</label>
                   <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer"
                     onClick={() => bannerInputRef.current?.click()}
                   >
@@ -627,7 +656,7 @@ export default function CreateCompany() {
                             setFormData(prev => ({ ...prev, banner: '' }));
                           }}
                           className="absolute top-2 right-2 p-1 text-muted-foreground hover:text-foreground bg-background/80 rounded hover:bg-accent transition-colors"
-                          title="Remove banner"
+                          title={t('company.remove_banner', 'Remove banner')}
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -635,8 +664,8 @@ export default function CreateCompany() {
                     ) : (
                       <>
                         <ImageIcon className="w-12 h-12 mx-auto mb-2 text-muted-foreground" />
-                        <p className="text-sm text-muted-foreground">Click to upload banner</p>
-                        <p className="text-xs text-muted-foreground mt-1">Recommended: 1500x500px</p>
+                        <p className="text-sm text-muted-foreground">{t('company.upload_banner', 'Click to upload banner')}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{t('company.rec_banner', 'Recommended: 1500x500px')}</p>
                       </>
                     )}
                   </div>
@@ -652,7 +681,7 @@ export default function CreateCompany() {
             </div>
 
             <Button onClick={handleNext} className="w-full py-6 text-lg">
-              Next
+              {t('common.next', 'Next')}
             </Button>
           </div>
         )}
@@ -660,13 +689,13 @@ export default function CreateCompany() {
         {/* Step 2: Contact & Location */}
         {step === 2 && (
           <div className="space-y-6">
-            <h2 className="text-2xl font-semibold">Contact & Location</h2>
+            <h2 className="text-2xl font-semibold">{t('company.contact_location', 'Contact & Location')}</h2>
             
             <div className="space-y-4">
               <div>
                 <label className="text-sm font-medium mb-2 block flex items-center gap-2">
                   <Globe className="w-4 h-4" />
-                  Website
+                  {t('company.website', 'Website')}
                 </label>
                 <Input
                   value={formData.website}
@@ -680,7 +709,7 @@ export default function CreateCompany() {
               <div>
                 <label className="text-sm font-medium mb-2 block flex items-center gap-2">
                   <Mail className="w-4 h-4" />
-                  Company Email <span className="text-red-500">*</span>
+                  {t('company.email_label', 'Company Email')} <span className="text-red-500">*</span>
                 </label>
                 <Input
                   value={formData.email}
@@ -694,7 +723,7 @@ export default function CreateCompany() {
               <div>
                 <label className="text-sm font-medium mb-2 block flex items-center gap-2">
                   <Phone className="w-4 h-4" />
-                  Phone Number
+                  {t('company.phone', 'Phone Number')}
                 </label>
                 <div className="flex gap-2">
                   <Select value={formData.phoneCode} onValueChange={(value) => handleInputChange('phoneCode', value)}>
@@ -732,7 +761,7 @@ export default function CreateCompany() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Country <span className="text-red-500">*</span>
+                    {t('company.country_label', 'Country')} <span className="text-red-500">*</span>
                   </label>
                   <Select
                     value={formData.country}
@@ -753,7 +782,7 @@ export default function CreateCompany() {
 
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    City <span className="text-red-500">*</span>
+                    {t('company.city_label', 'City')} <span className="text-red-500">*</span>
                   </label>
                   <Input
                     value={formData.city}
@@ -767,7 +796,7 @@ export default function CreateCompany() {
               <div>
                 <label className="text-sm font-medium mb-2 block flex items-center gap-2">
                   <MapPin className="w-4 h-4" />
-                  Address
+                  {t('company.address', 'Address')}
                 </label>
                 <Input
                   value={formData.address}
@@ -779,7 +808,7 @@ export default function CreateCompany() {
             </div>
 
             <Button onClick={handleNext} className="w-full py-6 text-lg">
-              Next
+              {t('common.next', 'Next')}
             </Button>
           </div>
         )}
@@ -787,12 +816,12 @@ export default function CreateCompany() {
         {/* Step 3: Company Description */}
         {step === 3 && (
           <div className="space-y-6">
-            <h2 className="text-2xl font-semibold">About Your Company</h2>
+            <h2 className="text-2xl font-semibold">{t('company.about', 'About Your Company')}</h2>
             
             <div className="space-y-4">
               <div>
                 <label className="text-sm font-medium mb-2 block">
-                  Tagline
+                  {t('company.tagline', 'Tagline')}
                 </label>
                 <Input
                   value={formData.tagline}
@@ -808,12 +837,12 @@ export default function CreateCompany() {
 
               <div>
                 <label className="text-sm font-medium mb-2 block">
-                  Company Description <span className="text-red-500">*</span>
+                  {t('company.desc_label', 'Company Description')} <span className="text-red-500">*</span>
                 </label>
                 <Textarea
                   value={formData.description}
                   onChange={(e) => handleInputChange('description', e.target.value)}
-                  placeholder="Tell us about your company, what you do, your mission, and values..."
+                  placeholder={t('company.desc_placeholder', 'Tell us about your company, what you do, your mission, and values...')}
                   className="min-h-[250px] p-6 text-base"
                   maxLength={2000}
                 />
@@ -824,7 +853,7 @@ export default function CreateCompany() {
             </div>
 
             <Button onClick={handleNext} className="w-full py-6 text-lg">
-              Next
+              {t('common.next', 'Next')}
             </Button>
           </div>
         )}
@@ -832,9 +861,9 @@ export default function CreateCompany() {
         {/* Step 4: Account Credentials */}
         {step === 4 && (
           <div className="space-y-6">
-            <h2 className="text-2xl font-semibold">Account Credentials</h2>
+            <h2 className="text-2xl font-semibold">{t('company.credentials', 'Account Credentials')}</h2>
             <p className="text-muted-foreground">
-              Create login credentials for your company account
+              {t('company.credentials_hint', 'Create login credentials for your company account')}
             </p>
             
             <div className="space-y-4">
@@ -856,13 +885,13 @@ export default function CreateCompany() {
 
               <div>
                 <label className="text-sm font-medium mb-2 block">
-                  Password <span className="text-red-500">*</span>
+                  {t('auth.password', 'Password')} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Input
                     value={formData.password}
                     onChange={(e) => handleInputChange('password', e.target.value)}
-                    placeholder="Enter password"
+                    placeholder={t('company.enter_password', 'Enter password')}
                     type={showPassword ? "text" : "password"}
                     className="p-6 pr-12"
                   />
@@ -875,19 +904,19 @@ export default function CreateCompany() {
                   </button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Minimum 8 characters
+                  {t('company.min_8', 'Minimum 8 characters')}
                 </p>
               </div>
 
               <div>
                 <label className="text-sm font-medium mb-2 block">
-                  Confirm Password <span className="text-red-500">*</span>
+                  {t('company.confirm_password_label', 'Confirm Password')} <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <Input
                     value={formData.confirmPassword}
                     onChange={(e) => handleInputChange('confirmPassword', e.target.value)}
-                    placeholder="Confirm password"
+                    placeholder={t('company.confirm_password', 'Confirm password')}
                     type={showConfirmPassword ? "text" : "password"}
                     className="p-6 pr-12"
                   />
@@ -906,7 +935,7 @@ export default function CreateCompany() {
                 )}
                 {formData.confirmPassword && formData.password === formData.confirmPassword && (
                   <p className="text-xs text-green-500 mt-1">
-                    ✓ Passwords match
+                    ✓ {t('company.passwords_match', 'Passwords match')}
                   </p>
                 )}
               </div>
@@ -916,25 +945,25 @@ export default function CreateCompany() {
               <div className="flex items-start gap-3">
                 <CheckCircle className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
                 <div className="text-sm">
-                  <p className="font-medium mb-1">Review your information</p>
+                  <p className="font-medium mb-1">{t('company.review_info', 'Review your information')}</p>
                   <p className="text-muted-foreground">
-                    By creating a company account, you agree to our{' '}
+                    {t('company.agree_prefix', 'By creating a company account, you agree to our')}{' '}
                     <a 
                       href="/terms" 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
                     >
-                      Terms of Service
+                      {t('legal.terms_of_service', 'Terms of Service')}
                     </a>
-                    {' '}and{' '}
+                    {' '}{t('common.and', 'and')}{' '}
                     <a 
                       href="/privacy" 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
                     >
-                      Privacy Policy
+                      {t('legal.privacy_policy', 'Privacy Policy')}
                     </a>.
                   </p>
                 </div>
@@ -942,7 +971,7 @@ export default function CreateCompany() {
             </div>
 
             <Button onClick={handleSendVerification} disabled={isSendingCode} className="w-full py-6 text-lg">
-              {isSendingCode ? 'Sending code…' : 'Continue to Verification'}
+              {isSendingCode ? t('company.sending_code', 'Sending code…') : t('company.continue_verification', 'Continue to Verification')}
             </Button>
           </div>
         )}
@@ -954,17 +983,17 @@ export default function CreateCompany() {
               <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto">
                 <ShieldCheck className="w-8 h-8 text-primary" />
               </div>
-              <h2 className="text-2xl font-semibold">Verify Your Email</h2>
+              <h2 className="text-2xl font-semibold">{t('company.verify_email', 'Verify Your Email')}</h2>
               <p className="text-muted-foreground text-sm max-w-sm mx-auto">
-                A 6-digit verification code has been sent to{' '}
+                {t('company.code_sent_to', 'A 6-digit verification code has been sent to')}{' '}
                 <span className="font-medium text-foreground">{formData.adminEmail}</span>.
-                Enter it below to complete your company account setup.
+                {t('company.enter_below', 'Enter it below to complete your company account setup.')}
               </p>
             </div>
 
             <div className="space-y-2">
               <label className="text-sm font-medium block">
-                Verification Code <span className="text-red-500">*</span>
+                {t('company.verification_code', 'Verification Code')} <span className="text-red-500">*</span>
               </label>
               <Input
                 value={verificationCode}
@@ -972,7 +1001,7 @@ export default function CreateCompany() {
                   setVerificationCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6));
                   setVerificationError('');
                 }}
-                placeholder="Enter 6-digit code"
+                placeholder={t('company.enter_code', 'Enter 6-digit code')}
                 className="p-6 text-center text-2xl tracking-[0.5em] font-mono"
                 maxLength={6}
                 autoFocus
@@ -981,14 +1010,14 @@ export default function CreateCompany() {
                 <p className="text-xs text-red-500 mt-1">{verificationError}</p>
               )}
               <p className="text-xs text-muted-foreground mt-1">
-                Didn't receive the code?{' '}
+                {t('company.didnt_receive', "Didn't receive the code?")}{' '}
                 <button
                   type="button"
                   onClick={handleResendCode}
                   disabled={isSendingCode}
                   className="text-primary hover:underline font-medium disabled:opacity-50"
                 >
-                  {isSendingCode ? 'Sending…' : 'Resend'}
+                  {isSendingCode ? t('company.sending', 'Sending…') : t('company.resend', 'Resend')}
                 </button>
               </p>
             </div>
@@ -1001,7 +1030,7 @@ export default function CreateCompany() {
               className="w-full py-6 text-lg"
               disabled={isVerifying || verificationCode.length < 6}
             >
-              {isVerifying ? 'Creating Account...' : 'Verify & Create Account'}
+              {isVerifying ? t('company.creating_account', 'Creating Account...') : t('company.verify_create', 'Verify & Create Account')}
             </Button>
           </div>
         )}

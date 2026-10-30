@@ -702,6 +702,17 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
 > `trackServer()` *after* the transaction, never inside it, or a rollback
 > leaves an event behind claiming something happened.
 
+- **A catalogued event is not an emitted one.** 21 of the 60 server events in
+  the catalogue still have no `trackServer()` call anywhere; `docs/tracking.md`
+  lists them. Nothing errors when one is missing -- the admin portal simply
+  reports "Not live yet" forever, because `refreshLiveMetrics` decides a metric
+  is live by asking `SELECT DISTINCT event_name FROM analytics_events`. Before
+  adding a dashboard that reads an event, check something emits it.
+- **`signup_completed` is emitted in `POST /auth/email-verify/confirm`, not in
+  `POST /auth/signup`.** Signup only parks a `pending_signups` row; the account
+  is created when the OTP is confirmed, and someone who never enters the code
+  never became a user. New signups and Day-7 retention are both built from it.
+
 - **`trackServer()` never throws and never awaits.** Events buffer in memory
   and flush every 2 s / 200 events, off the request path. A flush failure logs
   and drops. Analytics must never be able to fail a user's request.

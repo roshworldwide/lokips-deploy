@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Search, 
@@ -88,6 +89,7 @@ export function AdvancedSearch({
   onClose: () => void;
   onResultSelect?: (result: SearchResult) => void;
 }) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<SearchFilters>(defaultFilters);
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -314,7 +316,7 @@ export function AdvancedSearch({
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <Input
                   ref={searchInputRef}
-                  placeholder="Search for AI tools, users, posts, or hashtags..."
+                  placeholder={t('search.advanced_placeholder', 'Search for AI tools, users, posts, or hashtags...')}
                   value={query}
                   onChange={(e) => handleSearch(e.target.value)}
                   className="pl-12 h-12 text-lg border-none bg-muted/50 rounded-full focus-visible:ring-primary"
@@ -357,62 +359,62 @@ export function AdvancedSearch({
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     {/* Type Filter */}
                     <div>
-                      <label className="text-sm font-medium mb-2 block">Type</label>
+                      <label className="text-sm font-medium mb-2 block">{t('common.type', 'Type')}</label>
                       <select
                         value={filters.type}
                         onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value as any }))}
                         className="w-full p-2 rounded-lg border border-border bg-background"
                       >
-                        <option value="all">All</option>
-                        <option value="tools">AI Tools</option>
-                        <option value="users">Users</option>
-                        <option value="posts">Posts</option>
-                        <option value="hashtags">Hashtags</option>
+                        <option value="all">{t('common.all', 'All')}</option>
+                        <option value="tools">{t('search.ai_tools', 'AI Tools')}</option>
+                        <option value="users">{t('search.users', 'Users')}</option>
+                        <option value="posts">{t('search.posts', 'Posts')}</option>
+                        <option value="hashtags">{t('search.hashtags', 'Hashtags')}</option>
                       </select>
                     </div>
 
                     {/* Price Filter */}
                     <div>
-                      <label className="text-sm font-medium mb-2 block">Price</label>
+                      <label className="text-sm font-medium mb-2 block">{t('common.price', 'Price')}</label>
                       <select
                         value={filters.priceRange}
                         onChange={(e) => setFilters(prev => ({ ...prev, priceRange: e.target.value as any }))}
                         className="w-full p-2 rounded-lg border border-border bg-background"
                       >
-                        <option value="all">All</option>
-                        <option value="free">Free</option>
-                        <option value="paid">Paid</option>
+                        <option value="all">{t('common.all', 'All')}</option>
+                        <option value="free">{t('common.free', 'Free')}</option>
+                        <option value="paid">{t('common.paid', 'Paid')}</option>
                       </select>
                     </div>
 
                     {/* Date Filter */}
                     <div>
-                      <label className="text-sm font-medium mb-2 block">Date</label>
+                      <label className="text-sm font-medium mb-2 block">{t('search.date', 'Date')}</label>
                       <select
                         value={filters.dateRange}
                         onChange={(e) => setFilters(prev => ({ ...prev, dateRange: e.target.value as any }))}
                         className="w-full p-2 rounded-lg border border-border bg-background"
                       >
-                        <option value="all">All time</option>
-                        <option value="day">Past day</option>
-                        <option value="week">Past week</option>
-                        <option value="month">Past month</option>
-                        <option value="year">Past year</option>
+                        <option value="all">{t('search.all_time', 'All time')}</option>
+                        <option value="day">{t('search.past_day', 'Past day')}</option>
+                        <option value="week">{t('search.past_week', 'Past week')}</option>
+                        <option value="month">{t('search.past_month', 'Past month')}</option>
+                        <option value="year">{t('search.past_year', 'Past year')}</option>
                       </select>
                     </div>
 
                     {/* Sort Filter */}
                     <div>
-                      <label className="text-sm font-medium mb-2 block">Sort by</label>
+                      <label className="text-sm font-medium mb-2 block">{t('search.sort_by', 'Sort by')}</label>
                       <select
                         value={filters.sortBy}
                         onChange={(e) => setFilters(prev => ({ ...prev, sortBy: e.target.value as any }))}
                         className="w-full p-2 rounded-lg border border-border bg-background"
                       >
-                        <option value="relevance">Relevance</option>
-                        <option value="recent">Most recent</option>
-                        <option value="popular">Most popular</option>
-                        <option value="rating">Highest rated</option>
+                        <option value="relevance">{t('search.relevance', 'Relevance')}</option>
+                        <option value="recent">{t('search.most_recent', 'Most recent')}</option>
+                        <option value="popular">{t('search.most_popular', 'Most popular')}</option>
+                        <option value="rating">{t('search.highest_rated', 'Highest rated')}</option>
                       </select>
                     </div>
                   </div>
@@ -495,14 +497,14 @@ export function AdvancedSearch({
               // Loading state
               <div className="p-12 text-center">
                 <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-4" />
-                <p className="text-muted-foreground">Searching...</p>
+                <p className="text-muted-foreground">{t('search.searching', 'Searching...')}</p>
               </div>
             ) : results.length === 0 ? (
               // No results
               <div className="p-12 text-center">
                 <Search className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-                <h3 className="text-lg font-semibold mb-2">No results found</h3>
-                <p className="text-muted-foreground">Try adjusting your search terms or filters</p>
+                <h3 className="text-lg font-semibold mb-2">{t('search.no_results', 'No results found')}</h3>
+                <p className="text-muted-foreground">{t('search.adjust_terms', 'Try adjusting your search terms or filters')}</p>
               </div>
             ) : (
               // Results

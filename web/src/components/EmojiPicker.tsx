@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface EmojiPickerProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface EmojiPickerProps {
 }
 
 export function EmojiPicker({ isOpen, onClose, onEmojiSelect }: EmojiPickerProps) {
+  const { t } = useLanguage();
   const [activeCategory, setActiveCategory] = useState('smileys');
 
   if (!isOpen) return null;
@@ -50,7 +52,7 @@ export function EmojiPicker({ isOpen, onClose, onEmojiSelect }: EmojiPickerProps
         <div className="bg-background rounded-2xl w-full max-w-md shadow-2xl max-h-[80vh] overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border">
-            <h2 className="text-lg font-semibold">Choose an emoji</h2>
+            <h2 className="text-lg font-semibold">{t('compose.choose_emoji', 'Choose an emoji')}</h2>
             <button
               onClick={onClose}
               className="p-2 hover:bg-muted rounded-full transition-colors"

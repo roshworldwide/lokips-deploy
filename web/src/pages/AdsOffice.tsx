@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
@@ -126,6 +127,7 @@ function StepTypeSelect({
 function StepContentSelect({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
+  const { t } = useLanguage();
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [hovered, setHovered] = useState('');
   const [expandedInfo, setExpandedInfo] = useState('');
@@ -419,7 +421,7 @@ function StepContentSelect({
           <p style={{ fontSize: 14, color: '#536471', margin: 0, lineHeight: 1.6 }}>{typeDescription}</p>
         </div>
         <div style={{ textAlign: 'center', padding: 40 }}>
-          <p style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', margin: '0 0 6px' }}>No content found</p>
+          <p style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', margin: '0 0 6px' }}>{t('ads.no_content', 'No content found')}</p>
           <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>{emptyMessage}</p>
         </div>
         {/* No Next button — user cannot proceed without content */}
@@ -513,6 +515,7 @@ function StepContentSelect({
 function StepBudget({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
+  const { t } = useLanguage();
   const isBoostType =
     (campaign.type === 'web_network' && campaign.subType === 'spring_boost') ||
     campaign.type === 'profile';
@@ -529,7 +532,7 @@ function StepBudget({
 
     return (
       <div style={{ padding: 16 }}>
-        <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>Boost Duration</h3>
+        <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{t('ads.boost_duration', 'Boost Duration')}</h3>
         <p style={{ fontSize: 14, color: '#536471', margin: '0 0 20px' }}>
           Set how long your promotion will be boosted.
         </p>
@@ -568,13 +571,13 @@ function StepBudget({
               <p style={{ fontSize: 22, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>
                 {duration} {unitLabel}
               </p>
-              <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Boost duration</p>
+              <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{t('ads.boost_duration_label', 'Boost duration')}</p>
             </div>
             <div>
               <p style={{ fontSize: 22, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>
                 ₹{totalCost.toLocaleString('en-IN')}
               </p>
-              <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Total cost</p>
+              <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{t('ads.total_cost', 'Total cost')}</p>
             </div>
           </div>
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid #EFF3F4', fontSize: 12, color: '#536471' }}>
@@ -612,7 +615,7 @@ function StepBudget({
 
   return (
     <div style={{ padding: 16 }}>
-      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>Budget & Duration</h3>
+      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{t('ads.budget_duration', 'Budget & Duration')}</h3>
       <p style={{ fontSize: 14, color: '#536471', margin: '0 0 20px' }}>
         Set your daily budget and campaign duration.
       </p>
@@ -674,17 +677,17 @@ function StepBudget({
             <p style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>
               ₹{totalCost.toLocaleString('en-IN')}
             </p>
-            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Total cost</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{t('ads.total_cost', 'Total cost')}</p>
           </div>
           <div>
             <p style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>{totalDays}d</p>
-            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Duration</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{t('common.duration', 'Duration')}</p>
           </div>
           <div>
             <p style={{ fontSize: 13, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>
               {minImpressions.toLocaleString('en-IN')}–{maxImpressions.toLocaleString('en-IN')}
             </p>
-            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Est. impressions</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{t('ads.est_impressions', 'Est. impressions')}</p>
           </div>
         </div>
       </div>
@@ -712,6 +715,7 @@ function StepBudget({
 function StepGoal({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
+  const { t } = useLanguage();
   const [hovered, setHovered] = useState('');
   const goals = [
     { id: 'profile_visit', name: 'Profile Visits',  desc: 'Drive users to visit your Lokips profile.' },
@@ -721,8 +725,8 @@ function StepGoal({
 
   return (
     <div style={{ padding: 16 }}>
-      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>Campaign Goal</h3>
-      <p style={{ fontSize: 14, color: '#536471', margin: '0 0 16px' }}>What do you want from this promotion?</p>
+      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{t('ads.campaign_goal', 'Campaign Goal')}</h3>
+      <p style={{ fontSize: 14, color: '#536471', margin: '0 0 16px' }}>{t('ads.promotion_goal_q', 'What do you want from this promotion?')}</p>
 
       {goals.map(goal => {
         const isSelected = campaign.goal === goal.id;
@@ -898,6 +902,7 @@ function StepBilling({
   setStep: (s: number) => void;
   onComplete: () => void;
 }) {
+  const { t } = useLanguage();
   const [showSuccess, setShowSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // The campaign is created as a DRAFT and only goes live once its order is
@@ -986,7 +991,7 @@ function StepBilling({
           <span style={{ flex: 1 }}>{payError}</span>
           <button
             onClick={() => setPayError(null)}
-            aria-label="Dismiss"
+            aria-label={t('common.dismiss', 'Dismiss')}
             style={{ background: 'none', border: 'none', color: '#DC2626', fontSize: 16, fontWeight: 700, cursor: 'pointer', lineHeight: 1 }}
           >
             &times;
@@ -994,7 +999,7 @@ function StepBilling({
         </div>
       )}
 
-      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 20px' }}>Review & Pay</h3>
+      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 20px' }}>{t('ads.review_pay', 'Review & Pay')}</h3>
 
       {/* Invoice card — Content row removed */}
       <div style={{ borderRadius: 12, border: '1px solid #EFF3F4', overflow: 'hidden', marginBottom: 24 }}>
@@ -1019,7 +1024,7 @@ function StepBilling({
             <InvoiceRow label="Daily budget" value={`₹${campaign.amount.toLocaleString('en-IN')}`} />
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 0 6px' }}>
-            <span style={{ fontSize: 16, fontWeight: 700, color: '#0F1419' }}>Total</span>
+            <span style={{ fontSize: 16, fontWeight: 700, color: '#0F1419' }}>{t('common.total', 'Total')}</span>
             <span style={{ fontSize: 26, fontWeight: 800, color: '#0F1419' }}>
               ₹{totalCost.toLocaleString('en-IN')}
             </span>
@@ -1028,22 +1033,22 @@ function StepBilling({
       </div>
 
       {/* Billing details */}
-      <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: '0 0 12px' }}>Billing Details</p>
+      <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: '0 0 12px' }}>{t('ads.billing_details', 'Billing Details')}</p>
       <input
-        placeholder="Full Name *"
+        placeholder={t('ads.full_name', 'Full Name *')}
         value={campaign.billingName}
         onChange={(e) => setCampaign({ ...campaign, billingName: e.target.value })}
         style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1px solid #CFD9DE', fontSize: 14, marginBottom: 10, outline: 'none', boxSizing: 'border-box' as const }}
       />
       <input
-        placeholder="Email *"
+        placeholder={t('ads.email', 'Email *')}
         type="email"
         value={campaign.billingEmail}
         onChange={(e) => setCampaign({ ...campaign, billingEmail: e.target.value })}
         style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1px solid #CFD9DE', fontSize: 14, marginBottom: 10, outline: 'none', boxSizing: 'border-box' as const }}
       />
       <input
-        placeholder="GST Number (optional)"
+        placeholder={t('ads.gst', 'GST Number (optional)')}
         value={campaign.billingGst}
         onChange={(e) => setCampaign({ ...campaign, billingGst: e.target.value })}
         style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1px solid #CFD9DE', fontSize: 14, marginBottom: 20, outline: 'none', boxSizing: 'border-box' as const }}
@@ -1066,6 +1071,7 @@ function StepBilling({
 
 // ─── Campaign Analytics Detail View ─────────────────────────────────────────
 function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; onBack: () => void }) {
+  const { t } = useLanguage();
   const [summary, setSummary] = React.useState({ impressions: 0, clicks: 0, ctr: 0 });
   React.useEffect(() => {
     fetchCampaignSummary(campaign.id).then(setSummary).catch(() => {});
@@ -1104,7 +1110,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           onMouseEnter={(e) => (e.currentTarget.style.background = '#E7E7E8')}
           onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
         >←</button>
-        <h2 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: 0 }}>Campaign Analytics</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: 0 }}>{t('ads.campaign_analytics', 'Campaign Analytics')}</h2>
       </div>
 
       <div style={{ padding: 16 }}>
@@ -1145,7 +1151,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
 
         {/* Goal */}
         <div style={{ padding: 14, borderRadius: 12, border: '1px solid #EFF3F4', marginBottom: 20 }}>
-          <p style={{ fontSize: 12, color: '#536471', margin: '0 0 4px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Campaign Goal</p>
+          <p style={{ fontSize: 12, color: '#536471', margin: '0 0 4px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>{t('ads.campaign_goal', 'Campaign Goal')}</p>
           <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: 0 }}>
             {GOAL_NAMES[campaign.goal] || campaign.goal || '—'}
           </p>
@@ -1165,6 +1171,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
 
 // ─── My Campaigns Page ────────────────────────────────────────────────────────
 function MyCampaignsPage({ onBack }: { onBack: () => void }) {
+  const { t } = useLanguage();
   const [myCampaigns, setMyCampaigns] = React.useState<ApiCampaign[]>([]);
   const [selectedCampaign, setSelectedCampaign] = React.useState<ApiCampaign | null>(null);
   React.useEffect(() => {
@@ -1202,30 +1209,30 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
           onMouseEnter={(e) => (e.currentTarget.style.background = '#E7E7E8')}
           onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
         >←</button>
-        <h2 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: 0 }}>My Campaigns</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: 0 }}>{t('ads.my_campaigns', 'My Campaigns')}</h2>
       </div>
 
       {myCampaigns.length > 0 && (
         <div style={{ padding: '14px 16px', borderBottom: '1px solid #EFF3F4', display: 'flex', gap: 10 }}>
           <div style={{ flex: 1, textAlign: 'center' as const, padding: 12, borderRadius: 10, background: '#F0F8FF' }}>
             <p style={{ fontSize: 20, fontWeight: 800, color: '#1D9BF0', margin: '0 0 2px' }}>{activeCampaigns}</p>
-            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>Active</p>
+            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>{t('analytics.active', 'Active')}</p>
           </div>
           <div style={{ flex: 1, textAlign: 'center' as const, padding: 12, borderRadius: 10, background: '#F7F9FA' }}>
             <p style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>{myCampaigns.length}</p>
-            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>Total</p>
+            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>{t('common.total', 'Total')}</p>
           </div>
           <div style={{ flex: 1, textAlign: 'center' as const, padding: 12, borderRadius: 10, background: '#F7F9FA' }}>
             <p style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>₹{totalSpent.toLocaleString('en-IN')}</p>
-            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>Spent</p>
+            <p style={{ fontSize: 11, color: '#536471', margin: 0, textTransform: 'uppercase' as const }}>{t('ads.spent', 'Spent')}</p>
           </div>
         </div>
       )}
 
       {myCampaigns.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '60px 20px' }}>
-          <p style={{ fontSize: 18, fontWeight: 700, color: '#0F1419', margin: '0 0 8px' }}>No campaigns yet</p>
-          <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>Create your first ad campaign to start promoting.</p>
+          <p style={{ fontSize: 18, fontWeight: 700, color: '#0F1419', margin: '0 0 8px' }}>{t('ads.no_campaigns', 'No campaigns yet')}</p>
+          <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>{t('ads.create_first', 'Create your first ad campaign to start promoting.')}</p>
         </div>
       ) : (
         myCampaigns.map((c) => {
@@ -1255,7 +1262,7 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
                     }}>
                       {c.status === 'active' ? 'Active' : 'Pending Payment'}
                     </span>
-                    <span style={{ fontSize: 11, color: '#536471' }}>Click for analytics</span>
+                    <span style={{ fontSize: 11, color: '#536471' }}>{t('ads.click_for_analytics', 'Click for analytics')}</span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column' as const, alignItems: 'flex-end', gap: 4 }}>

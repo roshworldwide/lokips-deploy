@@ -2,6 +2,7 @@ import { Image as ImageIcon, Play, Video } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import type { SharedPost } from '@/lib/api/messages';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 /**
  * Inbox share card — share spec §3. The card is the media and nothing else: no
@@ -18,9 +19,10 @@ import type { SharedPost } from '@/lib/api/messages';
  * card did nothing on either side of the chat. ClipGrid's tiles do the same.
  */
 export function SharedPostCard({ post }: { post: SharedPost | null | undefined }) {
+  const { t } = useLanguage();
   if (!post) {
     // id set but no post: deleted after sending — not the same as "never shared".
-    return <div className="rounded-2xl bg-muted px-3 py-3 text-sm text-muted-foreground">This post is no longer available</div>;
+    return <div className="rounded-2xl bg-muted px-3 py-3 text-sm text-muted-foreground">{t('feed.post_unavailable', 'This post is no longer available')}</div>;
   }
   const isVideo = post.mediaType === 'video';
   const src = post.media[0];

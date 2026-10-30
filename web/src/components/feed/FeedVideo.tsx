@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { saveFeedReturn } from '@/lib/feedReturn';
 import { feedCardAspect } from '@/lib/mediaAspect';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface FeedVideoProps {
   src: string;
@@ -71,6 +72,7 @@ const AUTOPLAY_VISIBILITY = 0.6;
  *     offset + post id first so the back button lands exactly where they left.
  */
 export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
@@ -169,7 +171,7 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
       onClick={openInVideos}
       role="button"
       tabIndex={0}
-      aria-label="Play video"
+      aria-label={t('feed.play_video', 'Play video')}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();

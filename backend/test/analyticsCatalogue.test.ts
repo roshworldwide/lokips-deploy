@@ -163,17 +163,26 @@ describe('Drops', () => {
    * These events were catalogued before Drops existed here, so the names and
    * shapes were agreed up front and nobody invented `dropPosted` later.
    *
-   * **Drops now IS built in this backend** — migration 058, `drops.routes.ts`
-   * — but `drops.routes.ts` still makes no `trackServer()` call, so the events
-   * remain unwired and `unwired` still describes reality. That gap is not
-   * cosmetic: every Drops number in the admin portal (spec section 5) reads
-   * these events, so until they are emitted the Drops page is honestly zero.
-   * Recorded in `docs/admin-api.md`.
+   * The seven write paths `drops.routes.ts` actually has are now wired
+   * (2026—10—30). What is still flagged is the rest: the view/seen funnel and
+   * the ring/tray events, which are CLIENT events — the apps have to send
+   * them, and no backend change can.
+   *
+   * The flag is not decoration. Every Drops number in the admin portal (spec
+   * section 5) reads these events, and `lib/adminSummaries.ts` reads the
+   * `drops` tables directly precisely because the event stream was empty.
    */
   const WIRED_DROP_EVENTS = new Set([
+    // Server events, emitted at their write paths in `drops.routes.ts`.
+    'drop_posted',
+    'drop_liked',
+    'drop_unliked',
+    'drop_reply_sent',
+    'drop_deleted',
+    'drop_event_created',
+    'drop_event_deleted',
     // A client event the apps send when the Drops tab closes — it needs
-    // nothing from this backend, so it is not waiting on the emitter work
-    // above. It is the admin's "Left Drops" automation trigger.
+    // nothing from this backend. It is the admin's "Left Drops" trigger.
     'drops_closed',
   ]);
 
@@ -181,7 +190,7 @@ describe('Drops', () => {
     const drops = EVENT_NAMES.filter(
       (n) => n.startsWith('drop') && !WIRED_DROP_EVENTS.has(n),
     );
-    expect(drops.length).toBe(22);
+    expect(drops.length).toBe(15);
     for (const n of drops) {
       expect(defOf(n).unwired, `${n} should be flagged unwired`).toBeTruthy();
     }

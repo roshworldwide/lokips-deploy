@@ -5,6 +5,7 @@
  * log, followers, profile views.
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
@@ -331,6 +332,7 @@ function TimeOfDayChart({ impressions }: { impressions: ImpressionEntry[] }) {
 // MAIN DASHBOARD
 // ─────────────────────────────────────────────────────────────────
 function AnalyticsDashboard() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
   const { dashboard, overview, failed, metric } = useAnalyticsDashboard();
@@ -458,7 +460,7 @@ function AnalyticsDashboard() {
               padding: '4px 8px 4px 0', display: 'flex', alignItems: 'center',
               color: '#536471', fontSize: 20,
             }}
-            title="Back to Social"
+            title={t('analytics.back_to_social', 'Back to Social')}
           >←</button>
           <span style={{ fontSize: 20 }}>📊</span>
           <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>Analytics Pro</h2>
@@ -524,12 +526,12 @@ function AnalyticsDashboard() {
         </div>
 
         {/* ── IMPRESSIONS OVER TIME ── */}
-        <AnalyticsSection title="Impressions Over Time" icon="📈">
+        <AnalyticsSection title={t('analytics.impressions_over_time', 'Impressions Over Time')} icon="📈">
           <ImpressionChart impressions={currentImpressions} timeRange={timeRange} />
         </AnalyticsSection>
 
         {/* ── WHO VIEWED YOUR PROFILE ── */}
-        <AnalyticsSection title="Who Viewed Your Profile" icon="👀">
+        <AnalyticsSection title={t('analytics.who_viewed', 'Who Viewed Your Profile')} icon="👀">
           {recentProfileViews.length === 0 ? (
             <EmptyState text="No profile views recorded yet. Views are tracked when users visit your profile." />
           ) : (
@@ -593,7 +595,7 @@ function AnalyticsDashboard() {
         </AnalyticsSection>
 
         {/* ── TOP PERFORMING POSTS ── */}
-        <AnalyticsSection title="Top Performing Posts" icon="🔥">
+        <AnalyticsSection title={t('analytics.top_posts', 'Top Performing Posts')} icon="🔥">
           {!dashboard ? (
             <EmptyState text={failed ? NO_METRIC : 'Loading…'} />
           ) : dashboard.topPosts.length === 0 ? (
@@ -668,7 +670,7 @@ function AnalyticsDashboard() {
         </AnalyticsSection>
 
         {/* ── FOLLOWER ANALYTICS ── */}
-        <AnalyticsSection title="Follower Analytics" icon="👥">
+        <AnalyticsSection title={t('analytics.follower_analytics', 'Follower Analytics')} icon="👥">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 16 }}>
             <MiniStatCard label="Following" value={followingCount} color="#1D9BF0" />
             <MiniStatCard label="Followers" value={followerCount} color="#00BA7C" />
@@ -691,7 +693,7 @@ function AnalyticsDashboard() {
 
             return (
               <div style={{ marginTop: 8 }}>
-                <p style={{ fontSize: 12, color: '#536471', marginBottom: 8, fontWeight: 600 }}>Top Industries of Your Followers</p>
+                <p style={{ fontSize: 12, color: '#536471', marginBottom: 8, fontWeight: 600 }}>{t('analytics.top_industries', 'Top Industries of Your Followers')}</p>
                 {sorted.map(([industry, count]) => {
                   const maxCount = sorted[0][1];
                   const pct = (count / maxCount) * 100;
@@ -722,7 +724,7 @@ function AnalyticsDashboard() {
 
             return (
               <div style={{ marginTop: 16 }}>
-                <p style={{ fontSize: 12, color: '#536471', marginBottom: 8, fontWeight: 600 }}>New Followers This Period</p>
+                <p style={{ fontSize: 12, color: '#536471', marginBottom: 8, fontWeight: 600 }}>{t('analytics.new_followers_period', 'New Followers This Period')}</p>
                 {recentFollowers.map((f: any) => (
                   <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0' }}>
                     <div style={{
@@ -740,7 +742,7 @@ function AnalyticsDashboard() {
         </AnalyticsSection>
 
         {/* ── ENGAGEMENT BREAKDOWN ── */}
-        <AnalyticsSection title="Engagement Breakdown" icon="📊">
+        <AnalyticsSection title={t('analytics.engagement_breakdown', 'Engagement Breakdown')} icon="📊">
           {overview ? (
             <>
               <EngagementPieChart
@@ -759,7 +761,7 @@ function AnalyticsDashboard() {
         </AnalyticsSection>
 
         {/* ── BEST TIME TO POST ── */}
-        <AnalyticsSection title="Best Time to Post" icon="⏰">
+        <AnalyticsSection title={t('analytics.best_time', 'Best Time to Post')} icon="⏰">
           <TimeOfDayChart impressions={myImpressions} />
         </AnalyticsSection>
 
@@ -806,7 +808,7 @@ function AnalyticsDashboard() {
         </AnalyticsSection>
 
         {/* ── CONTENT SUMMARY ── */}
-        <AnalyticsSection title="Content Summary" icon="📋">
+        <AnalyticsSection title={t('analytics.content_summary', 'Content Summary')} icon="📋">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
             <MiniStatCard label="Total Posts" value={myPosts.length} color="#0F1419" />
             <MiniStatCard label="Total Tools" value={myTools.length} color="#1D9BF0" />
@@ -981,6 +983,7 @@ function DemographicBreakdown({
 // COMPANY ANALYTICS DASHBOARD
 // ─────────────────────────────────────────────────────────────────
 function CompanyAnalyticsDashboard() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { overview, failed, metric } = useAnalyticsDashboard();
   const [timeRange, setTimeRange] = useState(30);
@@ -1122,10 +1125,10 @@ function CompanyAnalyticsDashboard() {
               padding: '4px 8px 4px 0', display: 'flex', alignItems: 'center',
               color: '#536471', fontSize: 20,
             }}
-            title="Back to Social"
+            title={t('analytics.back_to_social', 'Back to Social')}
           >←</button>
           <span style={{ fontSize: 20 }}>🏢</span>
-          <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>Company Analytics</h2>
+          <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>{t('analytics.company_analytics', 'Company Analytics')}</h2>
         </div>
 
         {/* Time range selector */}
@@ -1215,7 +1218,7 @@ function CompanyAnalyticsDashboard() {
         </div>
 
         {/* ── BRAND VISIBILITY ── */}
-        <CompanySection title="Brand Visibility" icon="📈">
+        <CompanySection title={t('analytics.brand_visibility', 'Brand Visibility')} icon="📈">
           <ImpressionChart impressions={currentImpressions} timeRange={timeRange} />
         </CompanySection>
 
@@ -1319,13 +1322,13 @@ function CompanyAnalyticsDashboard() {
         </CompanySection>
 
         {/* ── FOLLOWER DEMOGRAPHICS ── */}
-        <CompanySection title="Follower Demographics" icon="👥">
+        <CompanySection title={t('analytics.follower_demographics', 'Follower Demographics')} icon="👥">
           {followers.length === 0 ? (
             <CompanyEmpty text="Grow your followers to see demographic insights." />
           ) : (
             <div>
               <DemographicBreakdown
-                title="By Industry"
+                title={t('analytics.by_industry', 'By Industry')}
                 data={(() => {
                   const map: Record<string, number> = {};
                   followers.forEach((f: any) => {
@@ -1342,7 +1345,7 @@ function CompanyAnalyticsDashboard() {
                 color="#1D9BF0"
               />
               <DemographicBreakdown
-                title="By Role"
+                title={t('analytics.by_role', 'By Role')}
                 data={(() => {
                   const map: Record<string, number> = {};
                   followers.forEach((f: any) => {
@@ -1356,11 +1359,11 @@ function CompanyAnalyticsDashboard() {
               />
               <div style={{ marginTop: 16, padding: '12px 14px', borderRadius: 10, background: '#F7F9FA' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 13, color: '#536471' }}>Total Followers</span>
+                  <span style={{ fontSize: 13, color: '#536471' }}>{t('analytics.total_followers', 'Total Followers')}</span>
                   <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>{followers.length}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                  <span style={{ fontSize: 13, color: '#536471' }}>Following</span>
+                  <span style={{ fontSize: 13, color: '#536471' }}>{t('analytics.following', 'Following')}</span>
                   <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>{following.length}</span>
                 </div>
               </div>
@@ -1369,7 +1372,7 @@ function CompanyAnalyticsDashboard() {
         </CompanySection>
 
         {/* ── FUNDRAISING ANALYTICS ── */}
-        <CompanySection title="Fundraising Analytics" icon="💰">
+        <CompanySection title={t('analytics.fundraising', 'Fundraising Analytics')} icon="💰">
           {myListings.length === 0 ? (
             <CompanyEmpty text="Create a fundraising listing in Finance Office to track investor interest." />
           ) : (
@@ -1391,11 +1394,11 @@ function CompanyAnalyticsDashboard() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                   <div style={{ textAlign: 'center', padding: '8px', background: '#F7F9FA', borderRadius: 8 }}>
                     <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{listing.views || 0}</p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Views</p>
+                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.views', 'Views')}</p>
                   </div>
                   <div style={{ textAlign: 'center', padding: '8px', background: '#F7F9FA', borderRadius: 8 }}>
                     <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{listing.interestedUsers?.length || 0}</p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Interested</p>
+                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.interested', 'Interested')}</p>
                   </div>
                   <div style={{ textAlign: 'center', padding: '8px', background: '#F7F9FA', borderRadius: 8 }}>
                     <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
@@ -1403,7 +1406,7 @@ function CompanyAnalyticsDashboard() {
                         ? (((listing.interestedUsers?.length || 0) / listing.views) * 100).toFixed(1)
                         : '0.0'}%
                     </p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Conversion</p>
+                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.conversion', 'Conversion')}</p>
                   </div>
                 </div>
               </div>
@@ -1412,7 +1415,7 @@ function CompanyAnalyticsDashboard() {
         </CompanySection>
 
         {/* ── AD CAMPAIGN PERFORMANCE ── */}
-        <CompanySection title="Ad Campaign Performance" icon="📢">
+        <CompanySection title={t('analytics.ad_campaign_performance', 'Ad Campaign Performance')} icon="📢">
           {myCampaigns.length === 0 ? (
             <CompanyEmpty text="Create ad campaigns in Ads Office to track performance." />
           ) : (
@@ -1422,19 +1425,19 @@ function CompanyAnalyticsDashboard() {
                   <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
                     {myCampaigns.filter((c: any) => c.status === 'active' || c.status === 'pending_payment').length}
                   </p>
-                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Active</p>
+                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.active', 'Active')}</p>
                 </div>
                 <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
                   <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
                     ₹{myCampaigns.reduce((sum: number, c: any) => sum + (c.totalCost || c.amount || 0), 0).toLocaleString('en-IN')}
                   </p>
-                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Spend</p>
+                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.total_spend', 'Total Spend')}</p>
                 </div>
                 <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
                   <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
                     {impressionLog.filter(i => myCampaigns.some((c: any) => c.id === i.contentId) && i.type === 'impression').length.toLocaleString('en-IN')}
                   </p>
-                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Ad Impressions</p>
+                  <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.ad_impressions', 'Ad Impressions')}</p>
                 </div>
               </div>
               {myCampaigns.slice(0, 5).map((camp: any) => {
@@ -1470,7 +1473,7 @@ function CompanyAnalyticsDashboard() {
         </CompanySection>
 
         {/* ── CONTENT PERFORMANCE ── */}
-        <CompanySection title="Content Performance" icon="📋">
+        <CompanySection title={t('analytics.content_performance', 'Content Performance')} icon="📋">
           {overview?.totalPosts === 0 ? (
             <CompanyEmpty text="Publish posts to see content performance." />
           ) : (
@@ -1479,24 +1482,24 @@ function CompanyAnalyticsDashboard() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
                 <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{metric((o) => o.totalPosts)}</p>
-                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Posts</p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.total_posts', 'Total Posts')}</p>
               </div>
               <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
                 <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
                   {overview || failed ? formatEngagementRate(overview) : '…'}
                 </p>
-                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Engagement Rate</p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.engagement_rate', 'Engagement Rate')}</p>
               </div>
               <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
                 <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{metric(totalEngagement)}</p>
-                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Engagement</p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.total_engagement', 'Total Engagement')}</p>
               </div>
             </div>
           )}
         </CompanySection>
 
         {/* ── COMPANY PROFILE COMPLETENESS ── */}
-        <CompanySection title="Company Profile Completeness" icon="✅">
+        <CompanySection title={t('analytics.company_completeness', 'Company Profile Completeness')} icon="✅">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
               <div style={{ flex: 1, height: 10, borderRadius: 5, background: '#EFF3F4', overflow: 'hidden' }}>
@@ -1510,7 +1513,7 @@ function CompanyAnalyticsDashboard() {
             </div>
             {missingFields.length > 0 && (
               <div>
-                <p style={{ fontSize: 12, color: '#536471', marginBottom: 6 }}>Missing:</p>
+                <p style={{ fontSize: 12, color: '#536471', marginBottom: 6 }}>{t('analytics.missing', 'Missing:')}</p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {missingFields.map(f => (
                     <span key={f.label} style={{

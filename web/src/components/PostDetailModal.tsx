@@ -14,6 +14,7 @@ import { ReplyBody } from '@/components/composer/ReplyBody';
 import { demoUsers } from '@/data/index';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { useReplies } from '@/contexts/ReplyContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface PostDetailModalProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ export function PostDetailModal({
   onShare,
   onComment
 }: PostDetailModalProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [comment, setComment] = useState('');
   const [showComments, setShowComments] = useState(true);
@@ -104,7 +106,7 @@ export function PostDetailModal({
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h1 className="text-xl font-bold">Post</h1>
+            <h1 className="text-xl font-bold">{t('feed.post', 'Post')}</h1>
           </div>
 
           {/* Content */}
@@ -125,7 +127,7 @@ export function PostDetailModal({
                     <span className="text-muted-foreground text-sm ml-1">@{author?.username}</span>
                   </div>
                   <Button variant="outline" size="sm" className="rounded-full h-7 text-xs px-3 mt-1">
-                    Subscribe
+                    {t('feed.subscribe', 'Subscribe')}
                   </Button>
                 </div>
                 <button className="p-2 hover:bg-accent rounded-full transition-colors flex-shrink-0">
@@ -181,10 +183,10 @@ export function PostDetailModal({
 
               {/* Engagement Stats */}
               <div className="flex items-center gap-6 text-sm mb-4 pb-4 border-b border-border">
-                <span><strong>{formatCompactNumber(Math.max(totalReplyCount, post.comments ?? 0))}</strong> Replies</span>
-                <span><strong>{formatCompactNumber(post.reposts)}</strong> Reposts</span>
-                <span><strong>{formatCompactNumber(post.likes)}</strong> Likes</span>
-                <span><strong>{formatCompactNumber(Math.floor(Math.random() * 1000))}</strong> Bookmarks</span>
+                <span><strong>{formatCompactNumber(Math.max(totalReplyCount, post.comments ?? 0))}</strong> {t('feed.replies', 'Replies')}</span>
+                <span><strong>{formatCompactNumber(post.reposts)}</strong> {t('feed.reposts', 'Reposts')}</span>
+                <span><strong>{formatCompactNumber(post.likes)}</strong> {t('feed.likes', 'Likes')}</span>
+                <span><strong>{formatCompactNumber(Math.floor(Math.random() * 1000))}</strong> {t('feed.bookmarks', 'Bookmarks')}</span>
               </div>
 
               {/* Action Buttons */}
@@ -234,7 +236,7 @@ export function PostDetailModal({
                   <Textarea
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
-                    placeholder="Post your reply"
+                    placeholder={t('reply.placeholder', 'Post your reply')}
                     className="min-h-[60px] border-none p-0 text-lg placeholder:text-muted-foreground resize-none focus-visible:ring-0"
                   />
                   <div className="flex justify-end mt-2">
@@ -243,7 +245,7 @@ export function PostDetailModal({
                       disabled={!comment.trim()}
                       className="px-6 rounded-full"
                     >
-                      Reply
+                      {t('feed.reply', 'Reply')}
                     </Button>
                   </div>
                 </div>
@@ -255,7 +257,7 @@ export function PostDetailModal({
               <div id="post-detail-comments" className="divide-y divide-border">
                 {replies.length === 0 && (
                   <div className="p-6 text-center text-muted-foreground text-sm">
-                    No replies yet. Be the first to reply!
+                    {t('reply.no_replies_be_first', 'No replies yet. Be the first to reply!')}
                   </div>
                 )}
                 {replies.map((reply) => {

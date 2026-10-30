@@ -1,5 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 /**
  * Full-screen photo viewer, Instagram behaviour: tap a photo in a chat, or a
@@ -26,6 +27,7 @@ export function ImageViewer({ src, alt = '', round = false, onClose }: {
   round?: boolean;
   onClose: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <DialogPrimitive.Root open={!!src} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
@@ -49,7 +51,7 @@ export function ImageViewer({ src, alt = '', round = false, onClose }: {
             <img src={src ?? undefined} alt={alt} className="max-h-full max-w-full rounded-lg object-contain" />
           )}
           <DialogPrimitive.Close
-            aria-label="Close"
+            aria-label={t('common.close', 'Close')}
             className="absolute right-3 top-3 grid size-10 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
           >
             <X className="size-5" />

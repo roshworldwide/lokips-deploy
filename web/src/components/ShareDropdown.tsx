@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link2, Check } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ShareDropdownProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface ShareDropdownProps {
 }
 
 export function ShareDropdown({ isOpen, onClose, itemUrl, buttonRef }: ShareDropdownProps) {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const [showAbove, setShowAbove] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -103,12 +105,12 @@ export function ShareDropdown({ isOpen, onClose, itemUrl, buttonRef }: ShareDrop
             {copied ? (
               <>
                 <Check className="w-5 h-5 text-green-500 flex-shrink-0" />
-                <span className="text-green-500">Copied!</span>
+                <span className="text-green-500">{t('feed.copied', 'Copied!')}</span>
               </>
             ) : (
               <>
                 <Link2 className="w-5 h-5 flex-shrink-0" />
-                <span>Copy link</span>
+                <span>{t('feed.copy_link', 'Copy link')}</span>
               </>
             )}
           </button>

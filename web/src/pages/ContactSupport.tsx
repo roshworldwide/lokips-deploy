@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 
 type TicketType = 'general' | 'bug' | 'account' | 'billing' | 'business';
 
 export default function ContactSupport() {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const { user } = useAuth();
 
@@ -25,11 +27,11 @@ export default function ContactSupport() {
   const [activeSection, setActiveSection] = useState<'ticket' | 'callback'>('ticket');
 
   const ticketOptions: { value: TicketType; label: string; email: string }[] = [
-    { value: 'general', label: 'General Support', email: 'support@lokips.com' },
-    { value: 'bug', label: 'Report a Bug', email: 'support@lokips.com' },
-    { value: 'account', label: 'Account Issue', email: 'support@lokips.com' },
-    { value: 'billing', label: 'Billing / Subscription', email: 'support@lokips.com' },
-    { value: 'business', label: 'Business Enquiry', email: 'business@lokips.com' },
+    { value: 'general', label: t('support.type_general', 'General Support'), email: 'support@lokips.com' },
+    { value: 'bug', label: t('support.type_bug', 'Report a Bug'), email: 'support@lokips.com' },
+    { value: 'account', label: t('support.type_account', 'Account Issue'), email: 'support@lokips.com' },
+    { value: 'billing', label: t('support.type_billing', 'Billing / Subscription'), email: 'support@lokips.com' },
+    { value: 'business', label: t('support.type_business', 'Business Enquiry'), email: 'business@lokips.com' },
   ];
 
   const selectedOption = ticketOptions.find(o => o.value === ticketType)!;
@@ -132,7 +134,7 @@ export default function ContactSupport() {
         ← Back
       </button>
 
-      <h1 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 4 }}>Contact Support</h1>
+      <h1 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 4 }}>{t('support.title', 'Contact Support')}</h1>
       <p style={{ fontSize: 14, color: '#536471', marginBottom: 32, lineHeight: 1.5 }}>
         Our team typically responds within 24–48 hours. For urgent issues, please describe your problem in detail.
       </p>
@@ -158,7 +160,7 @@ export default function ContactSupport() {
         <>
           {submitted ? (
             <div style={{ padding: '32px 24px', borderRadius: 12, border: '1px solid #CFD9DE', textAlign: 'center' }}>
-              <p style={{ fontSize: 20, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>Ticket submitted</p>
+              <p style={{ fontSize: 20, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>{t('support.ticket_submitted', 'Ticket submitted')}</p>
               <p style={{ fontSize: 14, color: '#536471', marginBottom: 4 }}>
                 Your request has been sent to <strong>{selectedOption.email}</strong>.
               </p>
@@ -174,7 +176,7 @@ export default function ContactSupport() {
 
               {/* Type */}
               <div style={row}>
-                <label style={label}>Type of request</label>
+                <label style={label}>{t('support.request_type', 'Type of request')}</label>
                 <select
                   value={ticketType}
                   onChange={e => setTicketType(e.target.value as TicketType)}
@@ -185,13 +187,13 @@ export default function ContactSupport() {
                   ))}
                 </select>
                 <span style={{ fontSize: 12, color: '#536471' }}>
-                  This will be sent to <strong>{selectedOption.email}</strong>
+                  {t('support.sent_to', 'This will be sent to')} <strong>{selectedOption.email}</strong>
                 </span>
               </div>
 
               {/* Email */}
               <div style={row}>
-                <label style={label}>Your email address</label>
+                <label style={label}>{t('support.your_email', 'Your email address')}</label>
                 <input
                   type="email"
                   required
@@ -204,13 +206,13 @@ export default function ContactSupport() {
 
               {/* Subject */}
               <div style={row}>
-                <label style={label}>Subject</label>
+                <label style={label}>{t('support.subject', 'Subject')}</label>
                 <input
                   type="text"
                   required
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
-                  placeholder="Brief summary of your issue"
+                  placeholder={t('support.subject_placeholder', 'Brief summary of your issue')}
                   style={input}
                   maxLength={120}
                 />
@@ -218,19 +220,19 @@ export default function ContactSupport() {
 
               {/* Description */}
               <div style={row}>
-                <label style={label}>Description</label>
+                <label style={label}>{t('support.description', 'Description')}</label>
                 <textarea
                   required
                   value={description}
                   onChange={e => setDescription(e.target.value)}
-                  placeholder="Please describe your issue in as much detail as possible."
+                  placeholder={t('support.desc_placeholder', 'Please describe your issue in as much detail as possible.')}
                   style={textarea}
                 />
               </div>
 
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                <button type="submit" style={btnPrimary}>Submit Ticket</button>
-                <button type="button" style={btnSecondary} onClick={() => navigate(-1)}>Cancel</button>
+                <button type="submit" style={btnPrimary}>{t('support.submit_ticket', 'Submit Ticket')}</button>
+                <button type="button" style={btnSecondary} onClick={() => navigate(-1)}>{t('common.cancel', 'Cancel')}</button>
               </div>
 
             </form>
@@ -243,7 +245,7 @@ export default function ContactSupport() {
         <>
           {!isPhoneEligible ? (
             <div style={{ padding: '28px 24px', borderRadius: 12, border: '1px solid #CFD9DE' }}>
-              <p style={{ fontSize: 16, fontWeight: 600, color: '#0F1419', marginBottom: 8 }}>Request a Call Back</p>
+              <p style={{ fontSize: 16, fontWeight: 600, color: '#0F1419', marginBottom: 8 }}>{t('support.request_callback', 'Request a Call Back')}</p>
               <button
                 disabled
                 style={{
@@ -262,7 +264,7 @@ export default function ContactSupport() {
             </div>
           ) : callbackSubmitted ? (
             <div style={{ padding: '32px 24px', borderRadius: 12, border: '1px solid #CFD9DE', textAlign: 'center' }}>
-              <p style={{ fontSize: 20, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>Call back requested</p>
+              <p style={{ fontSize: 20, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>{t('support.callback_requested', 'Call back requested')}</p>
               <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
                 Our team will call you at <strong>{callbackPhone}</strong> within 1 business day.
               </p>
@@ -274,19 +276,19 @@ export default function ContactSupport() {
             <form onSubmit={handleSubmitCallback}>
 
               <div style={row}>
-                <label style={label}>Full name</label>
+                <label style={label}>{t('support.full_name', 'Full name')}</label>
                 <input
                   type="text"
                   required
                   value={callbackName}
                   onChange={e => setCallbackName(e.target.value)}
-                  placeholder="Your name"
+                  placeholder={t('support.your_name', 'Your name')}
                   style={input}
                 />
               </div>
 
               <div style={row}>
-                <label style={label}>Phone number</label>
+                <label style={label}>{t('support.phone', 'Phone number')}</label>
                 <input
                   type="tel"
                   required
@@ -298,18 +300,18 @@ export default function ContactSupport() {
               </div>
 
               <div style={row}>
-                <label style={label}>Brief note (optional)</label>
+                <label style={label}>{t('support.note_optional', 'Brief note (optional)')}</label>
                 <textarea
                   value={callbackNote}
                   onChange={e => setCallbackNote(e.target.value)}
-                  placeholder="Let us know what you'd like to discuss."
+                  placeholder={t('support.note_placeholder', "Let us know what you'd like to discuss.")}
                   style={{ ...textarea, minHeight: 80 }}
                 />
               </div>
 
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                <button type="submit" style={btnPrimary}>Request Call Back</button>
-                <button type="button" style={btnSecondary} onClick={() => navigate(-1)}>Cancel</button>
+                <button type="submit" style={btnPrimary}>{t('support.callback_btn', 'Request Call Back')}</button>
+                <button type="button" style={btnSecondary} onClick={() => navigate(-1)}>{t('common.cancel', 'Cancel')}</button>
               </div>
 
             </form>

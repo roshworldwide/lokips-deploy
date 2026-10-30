@@ -10,6 +10,7 @@ import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
 import { GIPHY_ID, GIPHY_MAX_OFFSET, GiphyUnavailable, searchGiphy } from '../lib/giphy.js';
 import { sanitizeFilename } from '../lib/filenames.js';
 import { makeId } from '../lib/paginate.js';
+import { trackServer } from '../lib/analytics/track.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { putObject } from '../lib/storage.js';
 import { parse, parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
@@ -142,7 +143,9 @@ async function storeMedia(file: MultipartFile, maxBytes: number) {
   if (file.file.truncated) throw BadRequest(`file exceeds ${maxBytes / MB} MB limit`);
   if (!media.magic(body)) throw BadRequest(`file content does not match its ${ext} extension`);
   const url = await putObject(`${makeId('drop')}${ext}`, body, media.type);
-  return { url, kind: media.kind };
+  // `bytes` is for the `drop_posted` event's `size_mb`; it is the only place
+  // the uploaded length is still in hand.
+  return { url, kind: media.kind, bytes: body.length };
 }
 
 interface DropRow {
@@ -293,7 +296,12 @@ function serializeEvent(e: EventRow, drops: DropRow[], me: string, ctx: DropCtx)
 }
 
 /** A live drop the viewer may see (author active, no block either way), else 404. */
-async function visibleDrop(id: string, me: string): Promise<{ id: string; user_id: string; replies_off: boolean }> {
+// `event_id` is in the row already and is part of the return type because the
+// drop_liked / drop_reply_sent events carry it.
+async function visibleDrop(
+  id: string,
+  me: string,
+): Promise<{ id: string; user_id: string; replies_off: boolean; event_id: string | null }> {
   const row = (await getDb()
     .prepare(
       `SELECT d.id, d.user_id, d.replies_off, d.event_id, d.mentions_json, d.stickers_json
@@ -578,6 +586,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const expiresAt = event ? event.expires_at : now + DROP_TTL_MS;
       const ids = windows.map(() => makeId('drp'));
       const db = getDb();
+      // Asked before the insert, or it would always answer "no".
+      const hadDropped = await db.prepare('SELECT 1 AS x FROM drops WHERE user_id = ? LIMIT 1').get(me);
       await db.transaction(async () => {
         for (const [i, w] of windows.entries()) {
           await db
@@ -615,6 +625,31 @@ const routes: FastifyPluginAsync = async (app) => {
         apiOrigin(req),
         req.log,
       );
+      /**
+       * Section 7.4. Drops shipped without any tracking at all, which is why
+       * the admin portal's "Drops posted" card reads "Not live yet" while the
+       * Drops pages themselves show real numbers — `lib/adminSummaries.ts`
+       * works around the gap by reading the `drops` tables directly.
+       *
+       * One event per POST, not per segment: a 30-second video is one drop to
+       * the person who posted it and several `drops` rows to the database.
+       * `segment_count` carries the difference.
+       */
+      trackServer(
+        'drop_posted',
+        me,
+        {
+          drop_ids: ids.slice(0, 50),
+          kind: upload.kind,
+          segment_count: ids.length,
+          duration_sec: duration ?? 0,
+          size_mb: Math.round((upload.bytes / MB) * 100) / 100,
+          drop_event_id: event?.id ?? null,
+          is_first_drop: !hadDropped,
+        },
+        req,
+      );
+
       const ctx = await dropCtx(me, rows);
       reply.code(201);
       return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
@@ -877,12 +912,24 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete('/:id', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    const row = (await getDb().prepare('SELECT user_id FROM drops WHERE id = ?').get(id)) as
-      | { user_id: string }
-      | undefined;
+    const row = (await getDb()
+      .prepare('SELECT user_id, event_id, created_at FROM drops WHERE id = ?')
+      .get(id)) as { user_id: string; event_id: string | null; created_at: number | string } | undefined;
     if (!row) throw NotFound('This drop is no longer available.');
     if (row.user_id !== me) throw Forbidden('Only the person who dropped it can delete it.');
     await getDb().prepare('DELETE FROM drops WHERE id = ?').run(id);
+    // `age_min` says whether deletes are second thoughts or housekeeping.
+    // `created_at` is a bigint, which pg hands back as a string.
+    trackServer(
+      'drop_deleted',
+      me,
+      {
+        drop_id: id,
+        drop_event_id: row.event_id ?? null,
+        age_min: Math.max(0, Math.round((Date.now() - Number(row.created_at)) / 60_000)),
+      },
+      req,
+    );
     return { ok: true };
   });
 
@@ -899,6 +946,17 @@ const routes: FastifyPluginAsync = async (app) => {
         .run(id, me, Date.now());
     } else {
       await db.prepare('DELETE FROM drop_likes WHERE drop_id = ? AND user_id = ?').run(id, me);
+    }
+    // `drop_unliked` carries no event id: the catalogue does not declare one.
+    if (liked) {
+      trackServer(
+        'drop_liked',
+        me,
+        { drop_id: id, author_id: drop.user_id, drop_event_id: drop.event_id ?? null },
+        req,
+      );
+    } else {
+      trackServer('drop_unliked', me, { drop_id: id, author_id: drop.user_id }, req);
     }
     return { ok: true, liked };
   });
@@ -934,6 +992,19 @@ const routes: FastifyPluginAsync = async (app) => {
         name: string;
         username: string;
       };
+      // `reply_len` and never the text — section 5 forbids any property that
+      // could carry what someone wrote.
+      trackServer(
+        'drop_reply_sent',
+        me,
+        {
+          drop_id: id,
+          author_id: drop.user_id,
+          drop_event_id: drop.event_id ?? null,
+          reply_len: text.length,
+        },
+        req,
+      );
       reply.code(201);
       return { reply: { id: replyId, segmentId: id, authorName: author.name || author.username, text, createdAt: now } };
     },
@@ -1060,6 +1131,18 @@ const routes: FastifyPluginAsync = async (app) => {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(id, me, event.name, event.cover_url, event.location, event.hours, now, event.expires_at);
+      // Lengths, never the name or the place someone typed (section 5).
+      trackServer(
+        'drop_event_created',
+        me,
+        {
+          drop_event_id: id,
+          hours: event.hours,
+          name_len: event.name.length,
+          location_len: (event.location ?? '').length,
+        },
+        req,
+      );
       reply.code(201);
       return { event: serializeEvent(event, [], me, await dropCtx(me, [])) };
     },
@@ -1068,13 +1151,27 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete('/events/:id', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    const row = (await getDb().prepare('SELECT user_id FROM drop_events WHERE id = ?').get(id)) as
-      | { user_id: string }
-      | undefined;
+    const row = (await getDb()
+      .prepare('SELECT user_id, created_at FROM drop_events WHERE id = ?')
+      .get(id)) as { user_id: string; created_at: number | string } | undefined;
     if (!row) throw NotFound('This event has ended.');
     if (row.user_id !== me) throw Forbidden('Only the person who created the event can delete it.');
+    // Counted BEFORE the delete: the cascade takes the drops with it.
+    const drops = (await getDb()
+      .prepare('SELECT COUNT(*)::int AS n FROM drops WHERE event_id = ?')
+      .get(id)) as { n: number } | undefined;
     // Its drops go with it (ON DELETE CASCADE), and their likes, views and replies.
     await getDb().prepare('DELETE FROM drop_events WHERE id = ?').run(id);
+    trackServer(
+      'drop_event_deleted',
+      me,
+      {
+        drop_event_id: id,
+        drop_count: drops?.n ?? 0,
+        age_hours: Math.max(0, Math.round(((Date.now() - Number(row.created_at)) / 3_600_000) * 10) / 10),
+      },
+      req,
+    );
     return { ok: true };
   });
 };

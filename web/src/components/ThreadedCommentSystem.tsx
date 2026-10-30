@@ -24,6 +24,7 @@ import { useReplies, type Reply as ApiReplyType } from '@/contexts/ReplyContext'
 import { demoUsers } from '@/data/index';
 import { friendlyErrorMessage } from '@/lib/apiClient';
 import { ReplyBody } from '@/components/composer/ReplyBody';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface Comment extends Post {
   replies?: Comment[];
@@ -37,6 +38,7 @@ interface ThreadedCommentSystemProps {
 }
 
 export function ThreadedCommentSystem({ post, onClose, isModal = false }: ThreadedCommentSystemProps) {
+  const { t } = useLanguage();
   const { user: currentUser } = useAuth();
   const { addPost } = usePostDistribution();
   const {
@@ -197,7 +199,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
               <span className="text-xs text-muted-foreground">@{commentAuthor?.username || 'user'}</span>
               {isAuthorComment && (
                 <Badge variant="secondary" className="text-xs px-1.5 py-0.5">
-                  Author
+                  {t('reply.author', 'Author')}
                 </Badge>
               )}
               <span className="text-xs text-muted-foreground">
@@ -211,7 +213,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
                 // TODO: Open thread view for this specific comment
                 console.log('Open thread view for comment:', comment.id);
               }}
-              title="Click to view thread"
+              title={t('reply.click_view_thread', 'Click to view thread')}
             >
               <ReplyBody content={comment.content} />
             </p>
@@ -225,7 +227,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
                 onClick={() => toggleInlineReply(comment.id)}
               >
                 <ReplyIcon className="w-3 h-3 mr-1" />
-                <span className="text-xs">Reply</span>
+                <span className="text-xs">{t('feed.reply', 'Reply')}</span>
               </Button>
               
               <Button variant="ghost" size="sm" className="h-6 px-2 hover:text-red-500">
@@ -272,7 +274,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
                 <Textarea
                   value={replyTexts[comment.id] || ''}
                   onChange={(e) => updateReplyText(comment.id, e.target.value)}
-                  placeholder={`Reply to ${commentAuthor?.name}...`}
+                  placeholder={t('reply.to_name', 'Reply to {name}...', { name: commentAuthor?.name ?? '' })}
                   className="min-h-[60px] text-sm"
                   autoFocus
                 />
@@ -295,7 +297,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
                     variant="outline"
                     onClick={() => toggleInlineReply(comment.id)}
                   >
-                    Cancel
+                    {t('common.cancel', 'Cancel')}
                   </Button>
                 </div>
               </motion.div>
@@ -364,7 +366,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
             {post.media && (
               <img 
                 src={Array.isArray(post.media) ? post.media[0] : post.media} 
-                alt="Post media" 
+                alt={t('reply.post_media', 'Post media')} 
                 className="rounded-lg max-w-full h-auto mb-3" 
               />
             )}
@@ -384,7 +386,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
               ref={textareaRef}
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
-              placeholder="Post your reply..."
+              placeholder={t('reply.placeholder', 'Post your reply')}
               className="min-h-[80px] resize-none"
             />
             <div className="flex justify-end">
@@ -421,7 +423,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
 
       {/* Loading skeleton on first paint. */}
       {repliesLoading && comments.length === 0 && (
-        <div className="p-6 text-center text-muted-foreground text-sm">Loading replies…</div>
+        <div className="p-6 text-center text-muted-foreground text-sm">{t('reply.loading', 'Loading replies…')}</div>
       )}
 
       {/* Network/5xx error — only when the list is empty. */}
@@ -429,7 +431,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
         <div className="p-4">
           <div className="text-sm text-red-600 mb-2">{friendlyErrorMessage(repliesError, 'Failed to load replies.')}</div>
           <Button variant="outline" size="sm" onClick={() => { void loadReplies(post.id); }}>
-            Tap to retry
+            {t('reply.tap_retry', 'Tap to retry')}
           </Button>
         </div>
       )}
@@ -437,7 +439,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
       {!repliesLoading && !repliesError && comments.length === 0 && (
         <div className="p-8 text-center text-muted-foreground">
           <ReplyIcon className="w-12 h-12 mx-auto mb-3 opacity-50" />
-          <p>No replies yet. Be the first to reply!</p>
+          <p>{t('reply.no_replies_be_first', 'No replies yet. Be the first to reply!')}</p>
         </div>
       )}
     </div>

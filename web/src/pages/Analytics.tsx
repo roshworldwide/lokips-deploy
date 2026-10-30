@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { motion } from 'framer-motion';
 import { 
   TrendingUp, 
@@ -158,6 +159,7 @@ const mockAnalyticsData: AnalyticsData = {
 };
 
 export default function UserAnalyticsDashboard() {
+  const { t } = useLanguage();
   const [selectedTimeRange, setSelectedTimeRange] = useState<'7d' | '30d' | '90d' | '1y'>('30d');
   const [data] = useState<AnalyticsData>(mockAnalyticsData);
 
@@ -192,7 +194,7 @@ export default function UserAnalyticsDashboard() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold">Analytics Dashboard</h1>
+            <h1 className="text-3xl font-bold">{t('analytics.title', 'Analytics Dashboard')}</h1>
             <p className="text-muted-foreground mt-1">
               Track your performance and grow your AI tools business
             </p>
@@ -226,7 +228,7 @@ export default function UserAnalyticsDashboard() {
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-muted-foreground">Total Views</p>
+                  <p className="text-sm font-medium text-muted-foreground">{t('analytics.total_views', 'Total Views')}</p>
                   <p className="text-2xl font-bold">{formatNumber(data.overview.totalViews)}</p>
                   <div className="flex items-center gap-1 mt-1">
                     {getGrowthIcon(data.overview.growthRate)}
@@ -246,7 +248,7 @@ export default function UserAnalyticsDashboard() {
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-muted-foreground">Total Likes</p>
+                  <p className="text-sm font-medium text-muted-foreground">{t('analytics.total_likes', 'Total Likes')}</p>
                   <p className="text-2xl font-bold">{formatNumber(data.overview.totalLikes)}</p>
                   <div className="flex items-center gap-1 mt-1">
                     {getGrowthIcon(data.engagement.likesGrowth)}
@@ -266,7 +268,7 @@ export default function UserAnalyticsDashboard() {
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-muted-foreground">Followers</p>
+                  <p className="text-sm font-medium text-muted-foreground">{t('analytics.followers', 'Followers')}</p>
                   <p className="text-2xl font-bold">{formatNumber(data.overview.totalFollowers)}</p>
                   <div className="flex items-center gap-1 mt-1">
                     {getGrowthIcon(data.engagement.followersGrowth)}
@@ -286,7 +288,7 @@ export default function UserAnalyticsDashboard() {
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-medium text-muted-foreground">Revenue</p>
+                  <p className="text-sm font-medium text-muted-foreground">{t('analytics.revenue', 'Revenue')}</p>
                   <p className="text-2xl font-bold">{formatCurrency(data.overview.totalRevenue)}</p>
                   <div className="flex items-center gap-1 mt-1">
                     {getGrowthIcon(15.8)}
@@ -304,9 +306,9 @@ export default function UserAnalyticsDashboard() {
         {/* Main Content */}
         <Tabs defaultValue="overview" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="overview">Overview</TabsTrigger>
-            <TabsTrigger value="performance">Performance</TabsTrigger>
-            <TabsTrigger value="audience">Audience</TabsTrigger>
+            <TabsTrigger value="overview">{t('analytics.overview', 'Overview')}</TabsTrigger>
+            <TabsTrigger value="performance">{t('analytics.performance', 'Performance')}</TabsTrigger>
+            <TabsTrigger value="audience">{t('analytics.audience', 'Audience')}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-6">
@@ -352,7 +354,7 @@ export default function UserAnalyticsDashboard() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Heart className="w-4 h-4 text-primary" />
-                        <span className="text-sm">Likes</span>
+                        <span className="text-sm">{t('analytics.likes', 'Likes')}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">{formatNumber(data.overview.totalLikes)}</span>
@@ -364,7 +366,7 @@ export default function UserAnalyticsDashboard() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <MessageSquare className="w-4 h-4 text-primary" />
-                        <span className="text-sm">Comments</span>
+                        <span className="text-sm">{t('analytics.comments', 'Comments')}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">2.4K</span>
@@ -376,7 +378,7 @@ export default function UserAnalyticsDashboard() {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <Share2 className="w-4 h-4 text-primary" />
-                        <span className="text-sm">Shares</span>
+                        <span className="text-sm">{t('analytics.shares', 'Shares')}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">1.8K</span>

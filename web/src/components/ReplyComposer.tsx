@@ -19,6 +19,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { PostWithReplies, Reply, ReplyPermission } from '@/hooks/useReplySystem';
 import { demoUsers } from '@/data/index';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ReplyComposerProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export function ReplyComposer({
   onSubmit,
   className 
 }: ReplyComposerProps) {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [content, setContent] = useState('');
   const [mentionedUsers, setMentionedUsers] = useState<string[]>([]);
@@ -165,7 +167,9 @@ export function ReplyComposer({
                 <X className="w-4 h-4" />
               </Button>
               <h2 className="font-semibold text-lg">
-                {parentReply ? 'Reply to reply' : 'Reply to post'}
+                {parentReply
+                  ? t('reply.to_reply', 'Reply to reply')
+                  : t('reply.to_post', 'Reply to post')}
               </h2>
             </div>
             <Button
@@ -179,7 +183,7 @@ export function ReplyComposer({
               ) : (
                 <>
                   <Send className="w-4 h-4 mr-2" />
-                  Reply
+                  {t('feed.reply', 'Reply')}
                 </>
               )}
             </Button>
@@ -235,7 +239,7 @@ export function ReplyComposer({
                     value={content}
                     onChange={(e) => handleContentChange(e.target.value)}
                     onKeyDown={handleKeyPress}
-                    placeholder="Post your reply..."
+                    placeholder={t('reply.placeholder', 'Post your reply')}
                     className="min-h-[120px] text-base resize-none border-none p-0 focus-visible:ring-0 bg-transparent"
                     maxLength={CHARACTER_LIMIT}
                   />

@@ -22,6 +22,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { ReplyPermission, ReplySettings } from '@/hooks/useReplySystem';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ReplySettingsModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export function ReplySettingsModal({
   onSave,
   isCreating = false 
 }: ReplySettingsModalProps) {
+  const { t } = useLanguage();
   const [selectedPermission, setSelectedPermission] = useState<ReplyPermission>(
     currentSettings.permission
   );
@@ -65,29 +67,29 @@ export function ReplySettingsModal({
     {
       value: 'everyone' as ReplyPermission,
       icon: Globe,
-      title: 'Everyone',
-      description: 'Anyone can reply to your post',
+      title: t('compose.everyone', 'Everyone'),
+      description: t('reply.opt_everyone_desc', 'Anyone can reply to your post'),
       color: 'text-green-500'
     },
     {
       value: 'following' as ReplyPermission,
       icon: Users,
-      title: 'People you follow',
-      description: 'Only accounts you follow can reply',
+      title: t('compose.people_you_follow', 'People you follow'),
+      description: t('reply.opt_following_desc', 'Only accounts you follow can reply'),
       color: 'text-blue-500'
     },
     {
       value: 'mentioned' as ReplyPermission,
       icon: AtSign,
-      title: 'Only people you mention',
-      description: 'Only users mentioned in your post can reply',
+      title: t('compose.only_mentioned', 'Only people you mention'),
+      description: t('reply.opt_mentioned_desc', 'Only users mentioned in your post can reply'),
       color: 'text-purple-500'
     },
     {
       value: 'verified' as ReplyPermission,
       icon: Shield,
-      title: 'Verified accounts only',
-      description: 'Only verified or premium accounts can reply',
+      title: t('reply.opt_verified', 'Verified accounts only'),
+      description: t('reply.opt_verified_desc', 'Only verified or premium accounts can reply'),
       color: 'text-yellow-500'
     }
   ];
@@ -98,12 +100,12 @@ export function ReplySettingsModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ReplyIcon className="w-5 h-5" />
-            Who can reply?
+            {t('compose.who_can_reply_q', 'Who can reply?')}
           </DialogTitle>
           <DialogDescription>
             {isCreating 
-              ? 'Choose who can reply to your post. You can change this later.'
-              : 'Update who can reply to this post.'
+              ? t('reply.choose_who_new', 'Choose who can reply to your post. You can change this later.')
+              : t('reply.choose_who_update', 'Update who can reply to this post.')
             }
           </DialogDescription>
         </DialogHeader>
@@ -172,10 +174,12 @@ export function ReplySettingsModal({
               <div className="flex gap-2">
                 <Lock className="w-4 h-4 text-yellow-600 dark:text-yellow-400 mt-0.5 flex-shrink-0" />
                 <div className="text-sm text-yellow-800 dark:text-yellow-200">
-                  <div className="font-medium mb-1">Limited replies</div>
+                  <div className="font-medium mb-1">{t('compose.limited_replies', 'Limited replies')}</div>
                   <div className="text-xs">
-                    This setting will restrict who can participate in the conversation. 
-                    You can change this anytime.
+                    {t(
+                      'reply.limited_warning',
+                      'This setting will restrict who can participate in the conversation. You can change this anytime.',
+                    )}
                   </div>
                 </div>
               </div>
@@ -190,7 +194,7 @@ export function ReplySettingsModal({
             className="flex-1"
             disabled={isSaving}
           >
-            Cancel
+            {t('common.cancel', 'Cancel')}
           </Button>
           <Button
             onClick={handleSave}
@@ -200,7 +204,7 @@ export function ReplySettingsModal({
             {isSaving ? (
               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
             ) : (
-              'Save'
+              t('common.save', 'Save')
             )}
           </Button>
         </div>
@@ -225,40 +229,41 @@ export function ReplyPermissionIndicator({
   size = 'sm',
   className 
 }: ReplyPermissionIndicatorProps) {
+  const { t } = useLanguage();
   const getPermissionConfig = (perm: ReplyPermission) => {
     switch (perm) {
       case 'everyone':
         return {
           icon: Globe,
-          text: 'Everyone can reply',
+          text: t('reply.perm_everyone', 'Everyone can reply'),
           color: 'text-green-500',
           bgColor: 'bg-green-500/10'
         };
       case 'following':
         return {
           icon: Users,
-          text: 'People you follow can reply',
+          text: t('reply.perm_following', 'People you follow can reply'),
           color: 'text-blue-500',
           bgColor: 'bg-blue-500/10'
         };
       case 'mentioned':
         return {
           icon: AtSign,
-          text: 'Only mentioned people can reply',
+          text: t('reply.perm_mentioned', 'Only mentioned people can reply'),
           color: 'text-purple-500',
           bgColor: 'bg-purple-500/10'
         };
       case 'verified':
         return {
           icon: Shield,
-          text: 'Only verified accounts can reply',
+          text: t('reply.perm_verified', 'Only verified accounts can reply'),
           color: 'text-yellow-500',
           bgColor: 'bg-yellow-500/10'
         };
       default:
         return {
           icon: Lock,
-          text: 'Replies restricted',
+          text: t('reply.perm_restricted', 'Replies restricted'),
           color: 'text-red-500',
           bgColor: 'bg-red-500/10'
         };

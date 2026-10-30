@@ -4,6 +4,7 @@ import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { Button } from '@/components/ui/button';
 import { useCommentInteractions } from '@/hooks/useCommentInteractions';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface CommentActionsProps {
   comment: any;
@@ -26,6 +27,7 @@ export function CommentActions({
   size = 'sm',
   className 
 }: CommentActionsProps) {
+  const { t } = useLanguage();
   const {
     handleLike,
     handleRepost,
@@ -64,7 +66,7 @@ export function CommentActions({
         }}
       >
         <ReplyIcon className={cn(iconSizes[size], 'mr-1')} />
-        <span className={textSizes[size]}>Reply</span>
+        <span className={textSizes[size]}>{t('feed.reply', 'Reply')}</span>
       </Button>
       
       {/* Like Button */}

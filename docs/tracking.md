@@ -71,17 +71,40 @@ the next person trusts it.
 These are in the catalogue (so the names and shapes are fixed) but nothing
 emits them yet. Each is a straightforward addition at its write path.
 
-- **Drops: all 22 events.** Drops does not exist in this backend -- no tables,
-  no routes, no code. Every Drop event is flagged `unwired` in the catalogue
-  with that reason, and `test/analyticsCatalogue.test.ts` asserts that the
-  flag is only ever used for Drops. Wire them when Drops ships.
-- Auth: `signup_completed`, `otp_*`, `password_reset_requested`,
-  `onboarding_interests_saved`, `onboarding_follows_saved`.
+- **Drops: 15 of the 22 still unwired, and all 15 are CLIENT events.** The
+  seven server events were wired on 2026-10-30 at their write paths in
+  `routes/drops.routes.ts`: `drop_posted`, `drop_liked`, `drop_unliked`,
+  `drop_reply_sent`, `drop_deleted`, `drop_event_created`,
+  `drop_event_deleted`. What is left is the view/seen funnel and the ring and
+  tray events, which only the apps can send -- no backend change reaches
+  them. `lib/adminSummaries.ts` still reads the `drops` tables directly for
+  the admin portal's Drop cards, which is why those showed real numbers
+  while the event stream was empty.
+- Auth: `otp_*`, `password_reset_requested`, `onboarding_interests_saved`,
+  `onboarding_follows_saved`. (`signup_completed` was wired on 2026-10-30, in
+  `POST /auth/email-verify/confirm` -- NOT in `POST /auth/signup`, which only
+  parks a `pending_signups` row. Someone who never enters the code never
+  became a user.)
 - `video_liked`, `opinion_topic_created`, `opinion_deleted`,
   `message_request_accepted`, `profile_updated`.
-- Web Network: `wn_search_submitted`, `wn_tool_uploaded`,
-  `wn_collaboration_accepted`.
+- Web Network: `wn_tool_uploaded`, `wn_collaboration_accepted`.
+  (`wn_search_submitted` was wired on 2026-10-30, in the relevance-ranked
+  branch of `GET /tools`. It mints a `query_id` and returns it as
+  `searchMeta.queryId` so a client can echo it on `wn_tool_clicked` -- the
+  search-to-click rate joins the two on that id, not on same-day proximity.)
 - Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
+
+### Where the web's client events come from
+
+`web/src/lib/analytics.ts` (added 2026-10-30) is the web app's only client-
+event sender; `main.tsx` calls `startSession()` once per session. Before it,
+the web sent **nothing**, which is why daily, weekly and monthly active users
+read "Not live yet" in the admin portal indefinitely: all three are defined as
+distinct users with a `session_started` event. Server events were arriving the
+whole time, so the gap looked like a reporting bug rather than a missing
+sender. Signed-out sessions carry an `anonymous_id` and no user, and
+`COUNT(DISTINCT user_id)` ignores them -- so they make the metric live without
+inflating it.
 
 ## Privacy
 

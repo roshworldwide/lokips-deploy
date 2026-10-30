@@ -570,12 +570,41 @@ const routes: FastifyPluginAsync = async (app) => {
             })),
             correctedQuery,
           );
+      /**
+       * Web Network search (section 7.6). Emitted here rather than from the
+       * clients because this is the only place that knows the search really
+       * ran — a keystroke in the box is not a search.
+       *
+       * `queryId` goes back in the response so a client can echo it on
+       * `wn_tool_clicked`: `lib/adminMetrics.ts` computes the search-to-click
+       * rate by joining the two on `query_id`, not by "a click happened the
+       * same day". Until a client sends that event the click-rate card stays
+       * "Not live yet" while the searches card works.
+       *
+       * `has_media: 'none'` — this endpoint takes a text query and nothing
+       * else. The other values exist for the media search the apps have.
+       */
+      const queryId = makeId('wnq');
+      trackServer(
+        'wn_search_submitted',
+        viewer,
+        {
+          query_id: queryId,
+          query_len: raw.length,
+          has_media: 'none',
+          ...(finalTools[0]?.category ? { top_category: finalTools[0].category } : {}),
+        },
+        req,
+      );
+
       // Search returns the top-relevance page; no cursor (relevance order has no
       // stable keyset, and nobody pages past the top 100 of a search).
       return {
         tools: finalTools,
         nextCursor: null,
-        searchMeta: { correctedQuery, answer, aiInsight },
+        // `queryId` is additive — two shipped mobile builds ignore an unknown
+        // field, which is what the one-contract-four-clients rule requires.
+        searchMeta: { correctedQuery, answer, aiInsight, queryId },
       };
     }
 

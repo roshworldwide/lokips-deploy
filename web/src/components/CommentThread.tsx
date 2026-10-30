@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { createToolNotification } from './NotificationSystem';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface Comment {
   id: string;
@@ -111,6 +112,7 @@ export function CommentThread({
   initialComments = MOCK_COMMENTS,
   defaultExpanded = false,
 }: CommentThreadProps) {
+  const { t } = useLanguage();
   // Load comments from localStorage or use initial comments
   const [comments, setComments] = useState<Comment[]>(() => {
     try {
@@ -299,7 +301,7 @@ export function CommentThread({
 
             <div className="flex-1">
               <Textarea
-                placeholder="Write a comment..."
+                placeholder={t('reply.write_comment', 'Write a comment...')}
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
                 className="min-h-[80px] resize-none"
@@ -311,7 +313,7 @@ export function CommentThread({
               />
               <div className="flex items-center justify-between mt-2">
                 <span className="text-xs text-muted-foreground">
-                  Press Cmd/Ctrl + Enter to comment
+                  {t('reply.shortcut_comment', 'Press Cmd/Ctrl + Enter to comment')}
                 </span>
                 <Button
                   size="sm"
@@ -321,7 +323,7 @@ export function CommentThread({
                   {isSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Posting...
+                      {t('reply.posting', 'Posting...')}
                     </>
                   ) : (
                     'Comment'
@@ -335,7 +337,7 @@ export function CommentThread({
           {comments.length === 0 ? (
             <div className="text-center py-12">
               <ReplyIcon className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
-              <p className="text-muted-foreground">Be the first to reply!</p>
+              <p className="text-muted-foreground">{t('reply.be_first', 'Be the first to reply.')}</p>
             </div>
           ) : (
             <div className="space-y-4">

@@ -700,6 +700,19 @@ const routes: FastifyPluginAsync = async (app) => {
         if (isUniqueViolation(err)) throw Conflict('username or email already registered');
         throw err;
       }
+      /**
+       * The account exists as of this line, so this is where signup completes
+       * — `POST /auth/signup` only parks a `pending_signups` row, and someone
+       * who never enters the code never became a user.
+       *
+       * Without this the admin portal's "New signups" and "Day-7 retention"
+       * cards read "Not live yet" forever: both are built from
+       * `signup_completed` (lib/adminMetrics.ts), the automation catalogue has
+       * a `signup_completed` trigger that could never fire, and nothing
+       * anywhere errored to say so.
+       */
+      trackServer('signup_completed', id, { method: 'email' }, req);
+
       const userRow = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id)) as UserRow;
       const token = await issueToken(app, req, userRow);
       return { ok: true, token, user: selfUser(userRow, await loadUserExtras(id)) };

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface PullToRefreshIndicatorProps {
   isRefreshing: boolean;
@@ -15,6 +16,7 @@ export function PullToRefreshIndicator({
   canRefresh,
   threshold = 80
 }: PullToRefreshIndicatorProps) {
+  const { t } = useLanguage();
   const opacity = Math.min(pullDistance / threshold, 1);
   const rotation = canRefresh ? 180 : 0;
 
@@ -32,7 +34,7 @@ export function PullToRefreshIndicator({
         {isRefreshing ? (
           <>
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
-            <span className="text-sm font-medium">Refreshing...</span>
+            <span className="text-sm font-medium">{t('feed.refreshing', 'Refreshing…')}</span>
           </>
         ) : (
           <>
@@ -44,7 +46,9 @@ export function PullToRefreshIndicator({
               style={{ transform: `rotate(${rotation}deg)` }}
             />
             <span className="text-sm font-medium">
-              {canRefresh ? 'Release to refresh' : 'Pull to refresh'}
+              {canRefresh
+                ? t('feed.release_to_refresh', 'Release to refresh')
+                : t('feed.pull_to_refresh', 'Pull to refresh')}
             </span>
           </>
         )}

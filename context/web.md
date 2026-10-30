@@ -429,9 +429,30 @@ warns in dev.
 - **Layout rule: never shrink the font to fit a translation.** Let a row grow.
   Verified in-browser: nav font stays 20px across en/hi/kn/ta while the drawer
   row grows 44px -> 68px (Kannada) -> 92px (Tamil), with nothing clipped.
-- **Coverage is partial.** 31 of ~153 components read from the catalogue; the
-  rest still hold English literals and simply render English. Run the audit in
-  this file's history or grep for hardcoded JSX text to find the remainder.
+- **Coverage is still partial, and the number to trust is the string count,
+  not the file count.** 57 of 177 components read from the catalogue (567 keys
+  x 7 languages as of 2026-10-30, up from 31 files / 495 keys). The whole feed
+  and reply surface is done: post card, post detail, threaded comments, the
+  comment and reply composers, reply permissions, reporting, the feed's
+  empty/offline/error states and pull-to-refresh.
+- **What is left is bigger than a file list suggests.** A JSX-text + attribute
+  grep finds ~668 untranslated strings in 86 in-scope files, but that **under**
+  counts: it cannot see default parameter values
+  (`({ message = 'No posts yet.' })`), ternaries (`isRetrying ? 'Retrying...' :
+  'Retry'`), object literals (`{ label: 'Spam', desc: '...' }`) or `toast({
+  title, description })`. `MeatballMenu.tsx` audited at 5 strings and actually
+  holds ~36. Budget on the order of 1,200-1,500 strings, and read each file
+  rather than trusting a grep.
+- **Two traps when wiring a file.** A default parameter is evaluated before the
+  body, so it cannot call `t()` — move the default into the body
+  (`message ?? t(...)`). And where a string is BOTH shown and sent, translate
+  only what is shown: `ReportPostModal` now submits an English `value` and
+  renders a translated `label`, because the reason reaches the moderation team
+  and a moderator should not have to read the reporter's language.
+- A plain function cannot call the hook, so it takes `t` as an argument —
+  `newPostsLabel(count, t)` in `feed/NewPostsPill.tsx`. Plural forms get one
+  key each (`feed.new_post_one` / `_many` / `_99`) rather than a number glued
+  to a translated noun: Bengali puts a classifier on the numeral (`1টি`).
 
 ## Gotchas
 

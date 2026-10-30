@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface ReplyFormProps {
   currentUser: {
@@ -22,6 +23,7 @@ export function ReplyForm({
   onSubmit,
   onCancel,
 }: ReplyFormProps) {
+  const { t } = useLanguage();
   const [content, setContent] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -47,7 +49,8 @@ export function ReplyForm({
       {/* Replying To Label */}
       <div className="flex items-center justify-between mb-3">
         <span className="text-sm text-muted-foreground">
-          Replying to <span className="text-primary">@{replyingTo}</span>
+          {t('feed.replying_to', 'Replying to')}{' '}
+          <span className="text-primary">@{replyingTo}</span>
         </span>
         <Button
           variant="ghost"
@@ -69,7 +72,7 @@ export function ReplyForm({
         <div className="flex-1">
           <Textarea
             ref={textareaRef}
-            placeholder="Write your reply..."
+            placeholder={t('reply.write_placeholder', 'Write your reply...')}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             className="min-h-[80px] resize-none bg-background"
@@ -82,11 +85,11 @@ export function ReplyForm({
 
           <div className="flex items-center justify-between mt-2">
             <span className="text-xs text-muted-foreground">
-              Press Cmd/Ctrl + Enter to reply
+              {t('reply.shortcut_reply', 'Press Cmd/Ctrl + Enter to reply')}
             </span>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={onCancel}>
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </Button>
               <Button
                 size="sm"

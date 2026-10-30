@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { SEO } from '@/components/SEO';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchPayouts, requestPayout, fetchBankingDetails, saveBankingDetails, type ApiPayout, type ApiBankingDetails } from '@/lib/api/payouts';
@@ -55,6 +56,7 @@ function EligibilityCard({
   followerProgress: number; impressionProgress: number;
   subscriptionTier: string;
 }) {
+  const { t } = useLanguage();
   const tierNames: Record<string, string> = { basic: 'Basic', portfolio: 'Portfolio', bureaucrat: 'Bureaucrat' };
 
   return (
@@ -99,7 +101,7 @@ function EligibilityCard({
               ) : (
                 <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid #CFD9DE' }} />
               )}
-              <span style={{ fontSize: 15, fontWeight: 600, color: '#0F1419' }}>Followers</span>
+              <span style={{ fontSize: 15, fontWeight: 600, color: '#0F1419' }}>{t('analytics.followers', 'Followers')}</span>
             </div>
             <span style={{ fontSize: 14, fontWeight: 700, color: followerCount >= requiredFollowers ? '#2E7D32' : '#0F1419' }}>
               {followerCount.toLocaleString('en-IN')} / {requiredFollowers.toLocaleString('en-IN')}
@@ -125,7 +127,7 @@ function EligibilityCard({
               ) : (
                 <div style={{ width: 24, height: 24, borderRadius: '50%', border: '2px solid #CFD9DE' }} />
               )}
-              <span style={{ fontSize: 15, fontWeight: 600, color: '#0F1419' }}>Total Impressions</span>
+              <span style={{ fontSize: 15, fontWeight: 600, color: '#0F1419' }}>{t('analytics.total_impressions', 'Total Impressions')}</span>
             </div>
             <span style={{ fontSize: 14, fontWeight: 700, color: totalImpressions >= requiredImpressions ? '#2E7D32' : '#0F1419' }}>
               {(() => {
@@ -152,7 +154,7 @@ function EligibilityCard({
 
       {/* Tier comparison */}
       <div style={{ marginTop: 24, padding: 16, borderRadius: 12, background: '#F7F9FA' }}>
-        <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: '#0F1419' }}>Impression requirements by tier:</p>
+        <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: '#0F1419' }}>{t('revenue.tier_requirements', 'Impression requirements by tier:')}</p>
         <div style={{ display: 'flex', gap: 8 }}>
           {[
             { tier: 'Basic', req: '1M', active: subscriptionTier === 'basic' || subscriptionTier === 'free' || !subscriptionTier },
@@ -220,6 +222,7 @@ const RATE_INFO = [
 ];
 
 function RateInfoTooltip({ info }: { info: string }) {
+  const { t } = useLanguage();
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
 
@@ -245,7 +248,7 @@ function RateInfoTooltip({ info }: { info: string }) {
           cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
           padding: 0, lineHeight: 1, flexShrink: 0,
         }}
-        aria-label="Rate information"
+        aria-label={t('revenue.rate_info', 'Rate information')}
       >?</button>
       {open && (
         <div style={{
@@ -300,6 +303,7 @@ function OverviewSection({ earnings, daysRemaining, canWithdraw, onWithdraw, vid
   earnings: Earnings; daysRemaining: number; canWithdraw: boolean; onWithdraw: () => void;
   videoImpressions: number; photoTextImpressions: number; toolImpressions: number;
 }) {
+  const { t } = useLanguage();
   return (
     <div style={{ padding: '20px 0' }}>
       {/* Estimated earnings card */}
@@ -318,13 +322,13 @@ function OverviewSection({ earnings, daysRemaining, canWithdraw, onWithdraw, vid
             <p style={{ fontSize: 12, color: '#9CA3AF', margin: '0 0 2px' }}>
               {canWithdraw ? 'Available for withdrawal' : `Withdrawal available in ${daysRemaining} day${daysRemaining !== 1 ? 's' : ''}`}
             </p>
-            <p style={{ fontSize: 12, color: '#9CA3AF', margin: 0 }}>Resets on the 30th day</p>
+            <p style={{ fontSize: 12, color: '#9CA3AF', margin: 0 }}>{t('revenue.resets_30', 'Resets on the 30th day')}</p>
           </div>
           {canWithdraw && (
             <button onClick={onWithdraw} style={{
               padding: '10px 24px', borderRadius: 9999, fontSize: 14, fontWeight: 700,
               background: '#1D9BF0', color: '#FFFFFF', border: 'none', cursor: 'pointer',
-            }}>Withdraw</button>
+            }}>{t('revenue.withdraw', 'Withdraw')}</button>
           )}
         </div>
       </div>
@@ -378,6 +382,7 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
   earnings: { low: number; high: number; impressions: number; adImpressions?: number };
   contentItems: any[]; rateLabel: string; rateDesc: string; contentType: string;
 }) {
+  const { t } = useLanguage();
   // Map contentType to its rate info tooltip
   const tooltipMap: Record<string, string> = {
     video: RATE_INFO[0].tooltip,
@@ -413,17 +418,17 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
           <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px', color: '#0F1419' }}>
             {earnings.impressions.toLocaleString('en-IN')}
           </p>
-          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Impressions</p>
+          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.total_impressions', 'Total Impressions')}</p>
         </div>
         <div style={{ padding: 12, borderRadius: 10, background: '#FFFFFF', border: '1px solid #EFF3F4', textAlign: 'center' }}>
           <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px', color: '#0F1419' }}>
             {(earnings.adImpressions ?? Math.floor(earnings.impressions / 10)).toLocaleString('en-IN')}
           </p>
-          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Ad Impressions</p>
+          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.ad_impressions', 'Ad Impressions')}</p>
         </div>
         <div style={{ padding: 12, borderRadius: 10, background: '#FFFFFF', border: '1px solid #EFF3F4', textAlign: 'center' }}>
           <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px', color: '#0F1419' }}>{contentItems.length}</p>
-          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Content Items</p>
+          <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>{t('analytics.content_items', 'Content Items')}</p>
         </div>
       </div>
 
@@ -434,7 +439,7 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
       {contentItems.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '32px 20px' }}>
           <p style={{ fontSize: 32, margin: '0 0 8px' }}>{icon}</p>
-          <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>No content in this category yet.</p>
+          <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>{t('revenue.no_content', 'No content in this category yet.')}</p>
         </div>
       ) : (
         [...contentItems]
@@ -488,6 +493,7 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
   canWithdraw: boolean; daysRemaining: number;
   onSaveBanking: (d: BankingDetails) => void; onWithdraw: () => void;
 }) {
+  const { t } = useLanguage();
   const [form, setForm] = useState({
     accountHolderName: bankingDetails.accountHolderName || '',
     accountNumber: bankingDetails.accountNumber || '',
@@ -575,7 +581,7 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
           <button onClick={handleSave} style={{
             width: '100%', padding: 14, borderRadius: 9999, fontSize: 15, fontWeight: 700,
             background: '#1D9BF0', color: '#FFFFFF', border: 'none', cursor: 'pointer', marginTop: 4,
-          }}>Save & Verify</button>
+          }}>{t('revenue.save_verify', 'Save & Verify')}</button>
         </div>
       )}
 
@@ -603,7 +609,7 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
                 color: '#FFFFFF', border: 'none',
                 cursor: canWithdraw ? 'pointer' : 'not-allowed',
               }}
-            >Withdraw</button>
+            >{t('revenue.withdraw', 'Withdraw')}</button>
           </div>
         </div>
       )}
@@ -616,7 +622,7 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
         {payoutHistory.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '32px 20px' }}>
             <p style={{ fontSize: 32, margin: '0 0 8px' }}>📭</p>
-            <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>No payouts yet.</p>
+            <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>{t('revenue.no_payouts', 'No payouts yet.')}</p>
           </div>
         ) : (
           payoutHistory.map(payout => (
@@ -650,6 +656,7 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
 function WithdrawConfirmModal({ amount, onConfirm, onCancel }: {
   amount: number; onConfirm: () => void; onCancel: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <div style={{
       position: 'fixed', inset: 0,
@@ -658,8 +665,8 @@ function WithdrawConfirmModal({ amount, onConfirm, onCancel }: {
     }}>
       <div style={{ background: '#FFFFFF', borderRadius: 20, padding: 28, maxWidth: 360, width: '100%', textAlign: 'center' }}>
         <p style={{ fontSize: 40, marginBottom: 12 }}>💸</p>
-        <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 8px', color: '#0F1419' }}>Confirm Withdrawal</h3>
-        <p style={{ fontSize: 14, color: '#536471', margin: '0 0 6px' }}>Estimated amount:</p>
+        <h3 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 8px', color: '#0F1419' }}>{t('revenue.confirm_withdrawal', 'Confirm Withdrawal')}</h3>
+        <p style={{ fontSize: 14, color: '#536471', margin: '0 0 6px' }}>{t('revenue.estimated_amount', 'Estimated amount:')}</p>
         <p style={{ fontSize: 30, fontWeight: 800, margin: '0 0 12px', color: '#0F1419' }}>₹{fmt(amount)}</p>
         <p style={{ fontSize: 12, color: '#536471', margin: '0 0 24px', lineHeight: 1.5 }}>
           Earnings will reset after withdrawal. Next withdrawal available in 30 days.
@@ -668,11 +675,11 @@ function WithdrawConfirmModal({ amount, onConfirm, onCancel }: {
           <button onClick={onCancel} style={{
             flex: 1, padding: 13, borderRadius: 9999, fontSize: 14, fontWeight: 600,
             background: '#FFFFFF', color: '#0F1419', border: '1px solid #CFD9DE', cursor: 'pointer',
-          }}>Cancel</button>
+          }}>{t('common.cancel', 'Cancel')}</button>
           <button onClick={onConfirm} style={{
             flex: 1, padding: 13, borderRadius: 9999, fontSize: 14, fontWeight: 700,
             background: '#1D9BF0', color: '#FFFFFF', border: 'none', cursor: 'pointer',
-          }}>Confirm</button>
+          }}>{t('common.confirm', 'Confirm')}</button>
         </div>
       </div>
     </div>
@@ -714,6 +721,7 @@ function SuccessPopup({ type, onClose }: { type: string; onClose: () => void }) 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function RevenueAnalytics() {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [activeSection, setActiveSection] = useState('overview');
   const [showWithdrawConfirm, setShowWithdrawConfirm] = useState(false);
@@ -960,7 +968,7 @@ export default function RevenueAnalytics() {
             )}
             {activeSection === 'video' && (
               <CategorySection
-                title="Video Post Earnings" icon="🎬"
+                title={t('revenue.video_earnings', 'Video Post Earnings')} icon="🎬"
                 earnings={earnings.video}
                 contentItems={myVideoPosts}
                 rateLabel="₹24,285 — ₹42,500 per 1M impressions"
@@ -970,7 +978,7 @@ export default function RevenueAnalytics() {
             )}
             {activeSection === 'posts' && (
               <CategorySection
-                title="Social Feed Post Earnings" icon="📱"
+                title={t('revenue.feed_earnings', 'Social Feed Post Earnings')} icon="📱"
                 earnings={earnings.posts}
                 contentItems={myNonVideoPosts}
                 rateLabel="₹300 — ₹500 per 1M impressions"

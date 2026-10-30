@@ -6,6 +6,7 @@ import { logImpression } from '@/lib/api/posts';
 import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
 import { useAuthGate } from '@/contexts/AuthGateContext';
 import { UniversalShareModal } from './UniversalShareModal';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { ReportPostModal } from './ReportPostModal';
 import { CommentModal } from './CommentModal';
 import { PostDetailModal } from './PostDetailModal';
@@ -550,7 +551,12 @@ export function AIToolCard({
           </div>
         </div>
         
-        {/* More Options Dropdown */}
+        {/* More Options Dropdown.
+
+            Everything in this menu — and everywhere else in `AIToolCard` —
+            is Web Network, which the multilingual spec excludes from
+            translation. The English here is deliberate, not a gap: the social
+            `PostCard` below goes through `t()`, this does not. */}
         {showMoreOptions && (
           <div className="absolute top-16 right-4 z-50 bg-background border border-border rounded-lg shadow-lg py-2 min-w-48">
             {isOwner ? (
@@ -705,6 +711,7 @@ export function AIToolCard({
  * PostCard - Social feed component (X/LinkedIn mix) - v3.0
  */
 export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post; onPostClick?: () => void; hideRepost?: boolean }) {
+  const { t } = useLanguage();
   const { user: currentUser } = useAuth();
   const [showFullContent, setShowFullContent] = useState(false);
   const [showThreadedComments, setShowThreadedComments] = useState(false);
@@ -1082,7 +1089,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
         {(post as any).isPinned && (
           <div className="px-3 pt-2 sm:px-4 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
             <span aria-hidden>📌</span>
-            <span>Pinned post</span>
+            <span>{t('feed.pinned_post', 'Pinned post')}</span>
           </div>
         )}
         <CardHeader className="px-3 py-3 sm:p-4 flex flex-row items-start justify-between space-y-0">
@@ -1164,7 +1171,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                   }}
                   className="text-primary hover:underline ml-2 font-medium"
                 >
-                  Show more
+                  {t('feed.show_more', 'Show more')}
                 </button>
               </>
             ) : (
@@ -1175,7 +1182,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                     onClick={() => setShowFullContent(false)}
                     className="text-primary hover:underline ml-2 font-medium"
                   >
-                    Show less
+                    {t('feed.show_less', 'Show less')}
                   </button>
                 )}
               </>
@@ -1375,6 +1382,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
  * UserCard - Discovery card for following new users/companies
  */
 export function UserCard({ user }: { user: User }) {
+  const { t } = useLanguage();
   return (
     <Card className="border-black/20 bg-card p-4 hover:bg-accent/5 transition-colors cursor-pointer group">
       <div className="flex items-center justify-between">
@@ -1394,7 +1402,7 @@ export function UserCard({ user }: { user: User }) {
           </div>
         </div>
         <Button size="sm" variant="outline" className="rounded-full font-bold h-8 group-hover:bg-primary group-hover:text-primary-foreground transition-all">
-          Follow
+          {t('nav.follow', 'Follow')}
         </Button>
       </div>
     </Card>
@@ -1405,6 +1413,7 @@ export function UserCard({ user }: { user: User }) {
  * TrendingCard - Sidebar component for hot topics or tools
  */
 export function TrendingCard({ title, items }: { title: string, items: any[] }) {
+  const { t } = useLanguage();
   return (
     <Card className="border-black/20 bg-card overflow-hidden">
       <div className="p-4 border-b border-border flex items-center gap-2">
@@ -1438,7 +1447,7 @@ export function TrendingCard({ title, items }: { title: string, items: any[] }) 
       </div>
       <div className="p-3 bg-muted/20">
         <Button variant="link" className="text-primary text-xs p-0 h-auto font-bold">
-          Show more
+          {t('feed.show_more', 'Show more')}
         </Button>
       </div>
     </Card>

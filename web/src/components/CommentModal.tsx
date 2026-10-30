@@ -5,6 +5,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { getRelativeTime } from '@/lib/index';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 interface CommentModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ interface CommentModalProps {
 }
 
 export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalProps) {
+  const { t } = useLanguage();
   const { user: currentUser } = useAuth();
   const [replyContent, setReplyContent] = useState('');
   const [charCount, setCharCount] = useState(0);
@@ -111,7 +113,7 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
               <X className="w-5 h-5" />
             </button>
             <Button variant="ghost" size="sm" className="text-primary font-medium">
-              Drafts
+              {t('compose.drafts', 'Drafts')}
             </Button>
           </div>
 
@@ -150,7 +152,7 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                     <div className="mb-3 rounded-2xl overflow-hidden border border-border/50">
                       <img 
                         src={post.media} 
-                        alt="Post media" 
+                        alt={t('reply.post_media', 'Post media')} 
                         // Contain, per the media spec — this box is capped at
                         // max-h-80 whatever the photo is, so filling it would
                         // crop a tall or wide shot.
@@ -159,7 +161,8 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                     </div>
                   )}
                   <div className="text-muted-foreground text-sm">
-                    Replying to <span className="text-primary">@{post.author.username}</span>
+                    {t('feed.replying_to', 'Replying to')}{' '}
+                    <span className="text-primary">@{post.author.username}</span>
                   </div>
                 </div>
               </div>
@@ -174,7 +177,7 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                 </Avatar>
                 <div className="flex-1">
                   <textarea
-                    placeholder="Post your reply"
+                    placeholder={t('reply.placeholder', 'Post your reply')}
                     value={replyContent}
                     onChange={handleContentChange}
                     onKeyDown={handleKeyDown}
@@ -252,7 +255,7 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                   disabled={!replyContent.trim() || charCount > maxChars}
                   className="rounded-full px-6 font-semibold"
                 >
-                  Reply
+                  {t('feed.reply', 'Reply')}
                 </Button>
               </div>
             </div>
