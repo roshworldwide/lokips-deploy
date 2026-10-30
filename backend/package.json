@@ -16,7 +16,8 @@
     "verify:seo": "node scripts/verify-seo-sql.mjs",
     "admin:dev": "tsx watch --env-file=.env src/admin/server.ts",
     "admin:start": "node dist/admin/server.js",
-    "admin:invite": "tsx --env-file=.env src/admin/cli/invite.ts"
+    "admin:invite": "tsx --env-file=.env src/admin/cli/invite.ts",
+    "admin:invite:prod": "node dist/admin/cli/invite.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1130.0",

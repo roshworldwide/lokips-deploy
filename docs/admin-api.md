@@ -139,12 +139,27 @@ Outstanding:
 
 ### First admin
 
+Locally, with dev dependencies installed:
+
 ```bash
 cd backend
 npm run admin:invite -- --email bapu@example.com
 ```
 
-Prints a single-use link valid 72 hours. There is no public sign-up.
+**On the server, use the compiled build.** `npm run admin:invite` runs through
+`tsx`, which is a devDependency the production image does not carry — it fails
+with `tsx: not found`. Run it inside the **backend** container, not `admin-api`:
+creating an invite calls `initDb()`, and the admin API deliberately connects as
+a role with no right to touch the schema.
+
+```bash
+cd ~/lokips/deploy/ec2
+docker compose -f docker-compose.prod.yml --env-file .env.production   exec -T backend node dist/admin/cli/invite.js --email bapu@example.com
+```
+
+Prints a single-use link valid 72 hours. A new invite for the same address
+replaces any earlier one, so there is never more than one live link. There is
+no public sign-up.
 
 ---
 
