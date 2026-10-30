@@ -1,6 +1,23 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
+
+/**
+ * `reason` is a verb phrase the caller passes ("read your messages"), dropped
+ * into a sentence. Each one is its own key, looked up by a slug of the
+ * English with the English itself as the fallback — so a reason added later
+ * still reads correctly until someone translates it, instead of rendering a
+ * humanized key.
+ */
+export function translateReason(
+  t: (key: string, fallback?: string) => string,
+  reason?: string | null,
+): string | undefined {
+  if (!reason) return undefined;
+  return t('auth.reason_' + reason.replace(/[^a-zA-Z]+/g, '_').toLowerCase(), reason);
+}
+
 
 /**
  * The "you need an account for that" prompt.
@@ -37,6 +54,7 @@ export function AuthPromptDialog({
   reason?: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   /** Remember where they were so auth can send them back. */
@@ -76,12 +94,19 @@ export function AuthPromptDialog({
               />
             </div>
             <DialogPrimitive.Title className="text-xl font-bold leading-snug">
-              Join Lokips to continue
+              {t('auth.join_to_continue', 'Join Lokips to continue')}
             </DialogPrimitive.Title>
             <DialogPrimitive.Description className="mt-2 text-sm leading-normal text-muted-foreground">
               {reason
-                ? `You need an account to ${reason}. Browsing the feed stays free.`
-                : 'You need an account for that. Browsing the feed stays free.'}
+                ? t(
+                    'auth.need_account_free',
+                    'You need an account to {reason}. Browsing the feed stays free.',
+                    { reason: translateReason(t, reason)! },
+                  )
+                : t(
+                    'auth.need_account_generic_free',
+                    'You need an account for that. Browsing the feed stays free.',
+                  )}
             </DialogPrimitive.Description>
           </div>
 
@@ -90,19 +115,19 @@ export function AuthPromptDialog({
               onClick={() => go('signup')}
               className="w-full rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground transition-opacity hover:opacity-90"
             >
-              Create account
+              {t('auth.create_account_short', 'Create account')}
             </button>
             <button
               onClick={() => go('login')}
               className="w-full rounded-full border border-border px-6 py-3 font-semibold transition-colors hover:bg-accent/50"
             >
-              Log in
+              {t('auth.login', 'Log in')}
             </button>
             <button
               onClick={() => onOpenChange(false)}
               className="w-full px-6 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
-              Keep browsing
+              {t('auth.keep_browsing', 'Keep browsing')}
             </button>
           </div>
         </DialogPrimitive.Content>

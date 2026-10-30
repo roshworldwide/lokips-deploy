@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { LogIn } from 'lucide-react';
 import { useAuthGate } from '@/contexts/AuthGateContext';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { translateReason } from '@/components/AuthPromptDialog';
 
 /**
  * What a signed-out visitor sees on a page that genuinely needs an account —
@@ -23,6 +25,7 @@ export function AuthRequiredPanel({
   reason?: string;
 }) {
   const { promptAuth } = useAuthGate();
+  const { t } = useLanguage();
 
   // Prompt immediately — the visitor asked for this page, so the answer
   // shouldn't need a second tap. Re-runs only if the reason changes, i.e. on a
@@ -36,18 +39,22 @@ export function AuthRequiredPanel({
       <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-accent/50">
         <LogIn className="h-6 w-6 text-muted-foreground" />
       </div>
-      <h1 className="mb-2 text-2xl font-bold text-foreground">Log in to continue</h1>
+      <h1 className="mb-2 text-2xl font-bold text-foreground">
+        {t('auth.login_to_continue', 'Log in to continue')}
+      </h1>
       <p className="mb-7 max-w-sm text-muted-foreground">
         {reason
-          ? `You need a Lokips account to ${reason}.`
-          : 'You need a Lokips account to see this page.'}{' '}
-        The feed, Web Network and search stay open without one.
+          ? t('auth.need_account_to', 'You need a Lokips account to {reason}.', {
+              reason: translateReason(t, reason)!,
+            })
+          : t('auth.need_account_generic', 'You need a Lokips account to see this page.')}{' '}
+        {t('auth.open_without_account', 'The feed, Web Network and search stay open without one.')}
       </p>
       <button
         onClick={() => promptAuth(reason)}
         className="rounded-full bg-primary px-7 py-2.5 font-semibold text-primary-foreground transition-opacity hover:opacity-90"
       >
-        Log in or sign up
+        {t('auth.login_or_signup', 'Log in or sign up')}
       </button>
     </div>
   );

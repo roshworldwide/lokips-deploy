@@ -129,7 +129,10 @@ describe('every key a call site asks for', () => {
    * found no keys at all.
    */
   function keysIn(text: string): string[] {
-    const rx = /\bt\(\s*'([a-z0-9_]+(?:\.[a-z0-9_]+)+)'/g;
+    // The trailing [,)] skips a key built by concatenation --
+    // t('auth.reason_' + slug, reason) -- which has no single literal
+    // to check. Those families are covered by their call site's fallback.
+    const rx = /\bt\(\s*'([a-z0-9_]+(?:\.[a-z0-9_]+)+)'\s*[,)]/g;
     const out: string[] = [];
     let m: RegExpExecArray | null;
     while ((m = rx.exec(text)) !== null) out.push(m[1]!);

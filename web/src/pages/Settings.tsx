@@ -88,6 +88,7 @@ function PrivateAccountToggle() {
  * over-promises is worse than one that explains itself.
  */
 function SearchVisibilityToggle() {
+  const { t } = useLanguage();
   const { user, updateProfile } = useAuth();
   const [busy, setBusy] = useState(false);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
@@ -113,12 +114,15 @@ function SearchVisibilityToggle() {
     <div className="flex justify-between items-center py-3.5 border-b border-border">
       <div className="flex-1">
         <div className="font-medium text-foreground text-[15px]">
-          Show my profile in search engines
+          {t('settings.show_in_search', 'Show my profile in search engines')}
         </div>
         <div className="text-[13px] text-muted-foreground mt-0.5">
           {isPrivate
-            ? 'Private accounts are never listed in search engines.'
-            : "When this is off, search engines like Google won't list your profile or your posts. It can take a few weeks for them to disappear from results. Your replies on other people's public posts are part of those posts, so they can still appear in search results there."}
+            ? t('settings.search_private', 'Private accounts are never listed in search engines.')
+            : t(
+                'settings.search_off_desc',
+                "When this is off, search engines like Google won't list your profile or your posts. It can take a few weeks for them to disappear from results. Your replies on other people's public posts are part of those posts, so they can still appear in search results there.",
+              )}
         </div>
       </div>
       <Switch
@@ -385,7 +389,7 @@ export default function Settings() {
     
     setCurrentUser(updatedUser);
     setEditField(null);
-    toast({ title: 'Updated successfully' });
+    toast({ title: t('settings.updated', 'Updated successfully') });
   }
 
   function handleAccountLifecycleSuccess() {
@@ -431,29 +435,33 @@ export default function Settings() {
     setMutedWords(updated);
     localStorage.setItem('lokips_muted_words', JSON.stringify(updated));
     setNewMutedWord('');
-    toast({ title: 'Word muted' });
+    toast({ title: t('settings.word_muted', 'Word muted') });
   }
 
   function removeMutedWord(word: string) {
     const updated = mutedWords.filter(w => w !== word);
     setMutedWords(updated);
     localStorage.setItem('lokips_muted_words', JSON.stringify(updated));
-    toast({ title: 'Word unmuted' });
+    toast({ title: t('settings.word_unmuted', 'Word unmuted') });
   }
 
   async function unblockUser(userId: string) {
     const ok = await unblockViaContext(userId);
-    if (ok) toast({ title: 'User unblocked' });
-    else toast({ title: 'Could not unblock', variant: 'destructive' });
+    if (ok) toast({ title: t('settings.user_unblocked', 'User unblocked') });
+    else toast({ title: t('settings.could_not_unblock', 'Could not unblock'), variant: 'destructive' });
   }
 
   async function unmuteUser(userId: string) {
     try {
       await unmuteUserApi(userId);
       setMutedUsers((prev) => prev.filter((u) => u.id !== userId));
-      toast({ title: 'User unmuted' });
+      toast({ title: t('settings.user_unmuted', 'User unmuted') });
     } catch (e) {
-      toast({ title: 'Could not unmute', description: apiErrorMessage(e), variant: 'destructive' });
+      toast({
+        title: t('settings.could_not_unmute', 'Could not unmute'),
+        description: apiErrorMessage(e),
+        variant: 'destructive',
+      });
     }
   }
 
@@ -607,7 +615,7 @@ export default function Settings() {
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>{t('settings.account', 'Account')}</h2>
               <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
-                Manage your account information and login details.
+                {t('settings.account_desc', 'Manage your account information and login details.')}
               </p>
 
               {/* Language inside Account as well */}
@@ -617,12 +625,12 @@ export default function Settings() {
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>Username</div>
+                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>{t('settings.username', 'Username')}</div>
                     <div style={{ fontSize: 14, color: '#536471', marginTop: 4 }}>
                       @{currentUser.username}
                     </div>
                     <div style={{ fontSize: 12, color: '#8899A6', marginTop: 4 }}>
-                      Username cannot be changed
+                      {t('settings.username_fixed', 'Username cannot be changed')}
                     </div>
                   </div>
                 </div>
@@ -632,7 +640,7 @@ export default function Settings() {
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>Display Name</div>
+                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>{t('settings.display_name', 'Display Name')}</div>
                     <div style={{ fontSize: 14, color: '#536471', marginTop: 4 }}>
                       {editField === 'name' ? (
                         <input
@@ -675,12 +683,12 @@ export default function Settings() {
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>Email</div>
+                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>{t('settings.email', 'Email')}</div>
                     <div style={{ fontSize: 14, color: '#536471', marginTop: 4 }}>
                       {currentUser.email || 'Not set'}
                     </div>
                     <div style={{ fontSize: 12, color: '#8899A6', marginTop: 4 }}>
-                      Email cannot be changed once linked
+                      {t('settings.email_fixed', 'Email cannot be changed once linked')}
                     </div>
                   </div>
                 </div>
@@ -690,7 +698,7 @@ export default function Settings() {
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>Phone</div>
+                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>{t('settings.phone', 'Phone')}</div>
                     <div style={{ fontSize: 14, color: '#536471', marginTop: 4 }}>
                       {currentUser.phone || 'Not set'}
                       {currentUser.phoneVerified && (
@@ -699,13 +707,13 @@ export default function Settings() {
                             <circle cx="12" cy="12" r="10" fill="#1D9BF0" />
                             <path d="M9 12.5L11 14.5L15.5 10" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                           </svg>
-                          Verified
+                          {t('settings.verified', 'Verified')}
                         </span>
                       )}
                     </div>
                     {!currentUser.phoneVerified && (
                       <div style={{ fontSize: 12, color: '#8899A6', marginTop: 4 }}>
-                        Verify your phone to secure your account
+                        {t('settings.verify_phone', 'Verify your phone to secure your account')}
                       </div>
                     )}
                   </div>
@@ -715,7 +723,7 @@ export default function Settings() {
                       background: '#1D9BF0', color: '#FFFFFF',
                       fontSize: 13, fontWeight: 700, border: 'none', cursor: 'pointer',
                     }}>
-                      Verify
+                      {t('settings.verify', 'Verify')}
                     </button>
                   )}
                 </div>
@@ -725,13 +733,13 @@ export default function Settings() {
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
-                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>Password</div>
+                    <div style={{ fontWeight: 500, color: '#0F1419', fontSize: 15 }}>{t('settings.password', 'Password')}</div>
                     <div style={{ fontSize: 14, color: '#536471', marginTop: 4 }}>
                       ••••••••
                     </div>
                   </div>
                   <button onClick={() => setShowChangePassword(true)} style={editBtnStyle}>
-                    Change
+                    {t('settings.change', 'Change')}
                   </button>
                 </div>
               </div>
@@ -861,9 +869,9 @@ export default function Settings() {
               
               {/* Interests */}
               <div style={{ marginBottom: 32 }}>
-                <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>Your Interests</div>
+                <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>{t('settings.your_interests', 'Your Interests')}</div>
                 <div style={{ fontSize: 13, color: '#536471', marginBottom: 12 }}>
-                  These are used to personalize your feed. Tap to add/remove.
+                  {t('settings.interests_desc', 'These are used to personalize your feed. Tap to add/remove.')}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {ALL_TOPICS.map(topic => {
@@ -899,9 +907,9 @@ export default function Settings() {
               
               {/* Muted Words */}
               <div style={{ marginTop: 32 }}>
-                <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>Muted Words</div>
+                <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>{t('settings.muted_words', 'Muted Words')}</div>
                 <div style={{ fontSize: 13, color: '#536471', marginBottom: 12 }}>
-                  Posts containing these words won't appear in your feed.
+                  {t('settings.muted_words_desc', "Posts containing these words won't appear in your feed.")}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                   {mutedWords.map(word => (
@@ -940,7 +948,7 @@ export default function Settings() {
                     type="text"
                     value={newMutedWord}
                     onChange={(e) => setNewMutedWord(e.target.value)}
-                    placeholder="Add a word..."
+                    placeholder={t('settings.add_word', 'Add a word...')}
                     style={{
                       flex: 1,
                       padding: '8px 12px',
@@ -963,7 +971,7 @@ export default function Settings() {
                       cursor: 'pointer',
                     }}
                   >
-                    Add
+                    {t('common.add', 'Add')}
                   </button>
                 </div>
               </div>
@@ -977,7 +985,7 @@ export default function Settings() {
               
               {/* Blocked Users */}
               <div style={{ marginBottom: 32 }}>
-                <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>Blocked Accounts</h3>
+                <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>{t('settings.blocked_accounts', 'Blocked Accounts')}</h3>
                 {blockedUsers.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {blockedUsers.map(user => (
@@ -1025,21 +1033,21 @@ export default function Settings() {
                             cursor: 'pointer',
                           }}
                         >
-                          Unblock
+                          {t('settings.unblock', 'Unblock')}
                         </button>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 32, color: '#536471' }}>
-                    No blocked accounts.
+                    {t('settings.no_blocked', 'No blocked accounts.')}
                   </div>
                 )}
               </div>
               
               {/* Muted Users */}
               <div>
-                <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>Muted Accounts</h3>
+                <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>{t('settings.muted_accounts', 'Muted Accounts')}</h3>
                 {mutedUsers.length > 0 ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {mutedUsers.map(user => (
@@ -1087,14 +1095,14 @@ export default function Settings() {
                             cursor: 'pointer',
                           }}
                         >
-                          Unmute
+                          {t('settings.unmute', 'Unmute')}
                         </button>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div style={{ textAlign: 'center', padding: 32, color: '#536471' }}>
-                    No muted accounts.
+                    {t('settings.no_muted', 'No muted accounts.')}
                   </div>
                 )}
               </div>
@@ -1111,7 +1119,7 @@ export default function Settings() {
                   <img src="/lokips-logo.jpg" alt="Lokips" style={{width:'100%',height:'100%',objectFit:'cover',transform:'scale(1.2)',transformOrigin:'center',display:'block'}} />
                 </div>
                 <div style={{ fontSize: 28, fontWeight: 700, color: '#0F1419', marginBottom: 4 }}>Lokips</div>
-                <div style={{ fontSize: 14, color: '#536471' }}>Version 1.0.0 (Beta)</div>
+                <div style={{ fontSize: 14, color: '#536471' }}>{t('settings.version', 'Version 1.0.0 (Beta)')}</div>
               </div>
               
               {[
