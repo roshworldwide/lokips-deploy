@@ -50,7 +50,7 @@ import { apiOrigin } from './messages.routes.js';
  * Drops v2 (iOS builds 51+, lib/dropMeta.ts and lib/dropRules.ts):
  *   GET    /drops/:id               { drop, person | event, available, canReshare }
  *   GET    /drops/people/:userId    { person }  one account's live drops (profile ring)
- *   GET    /drops/mention-suggestions[?q=]  { people }
+ *   GET    /drops/mention-suggestions[?q=&offset=]  { people, nextOffset? }
  *   POST   /drops/:id/reports       { alreadyReported, hiddenSegmentIds }
  *   POST   /drops takes `meta` (mentions by user id, a reshare); every drop
  *   carries authorIsVerified, authorPlan, mentions and reshare. Who sees an
@@ -203,20 +203,33 @@ interface DropCtx {
   meta: Map<string, { mentions: object[]; reshare?: object }>;
   replyRule: Map<string, unknown>;
   authorFollowsMe: Set<string>;
+  /** Authors the viewer has a pending follow request to. */
+  requested: Set<string>;
 }
 
 async function dropCtx(me: string, rows: DropRow[]): Promise<DropCtx> {
   const authors = [...new Set(rows.map((r) => r.user_id))];
-  const [meta, replyRule, followers] = await Promise.all([
+  const inAuthors = authors.map(() => '?').join(',');
+  const [meta, replyRule, followers, pending] = await Promise.all([
     dropMetaFor(rows),
     settingForUsers(authors, 'drops.replies'),
     authors.length > 0
       ? (getDb()
-          .prepare(`SELECT follower_id FROM follows WHERE followed_id = ? AND follower_id IN (${authors.map(() => '?').join(',')})`)
+          .prepare(`SELECT follower_id FROM follows WHERE followed_id = ? AND follower_id IN (${inAuthors})`)
           .all(me, ...authors) as Promise<{ follower_id: string }[]>)
       : Promise.resolve([]),
+    authors.length > 0
+      ? (getDb()
+          .prepare(`SELECT target_id FROM follow_requests WHERE requester_id = ? AND target_id IN (${inAuthors})`)
+          .all(me, ...authors) as Promise<{ target_id: string }[]>)
+      : Promise.resolve([]),
   ]);
-  return { meta, replyRule, authorFollowsMe: new Set(followers.map((f) => f.follower_id)) };
+  return {
+    meta,
+    replyRule,
+    authorFollowsMe: new Set(followers.map((f) => f.follower_id)),
+    requested: new Set(pending.map((p) => p.target_id)),
+  };
 }
 
 function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
@@ -252,6 +265,12 @@ function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
     // Drops v2 (iOS). Android ignores these.
     authorIsVerified: r.is_verified === 1,
     authorPlan: r.subscription_tier ?? 'free',
+    // Android handoff (drops viewer menu): the viewer's follow state for the author,
+    // omitted on their own drops, plus the avatar the menu shows.
+    authorAvatarUrl: r.avatar_url,
+    ...(r.user_id === me
+      ? {}
+      : { authorFollowState: r.follows_author ? 'following' : ctx.requested.has(r.user_id) ? 'requested' : 'none' }),
     mentions: meta?.mentions ?? [],
     ...(meta?.reshare ? { reshare: meta.reshare } : {}),
   };
@@ -481,7 +500,9 @@ const ReportBody = z
   })
   .strip();
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
-const SuggestQuery = z.object({ q: z.string().max(100).optional() }).strip();
+const SuggestQuery = z
+  .object({ q: z.string().max(100).optional(), offset: z.coerce.number().int().min(0).max(1000).default(0) })
+  .strip();
 const GifQuery = z
   .object({
     q: z.string().max(100).optional(),
@@ -661,7 +682,8 @@ const routes: FastifyPluginAsync = async (app) => {
   // themselves. Avatars are absolute: the app loads them as given.
   app.get('/mention-suggestions', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    const q = (parseQuery(req, SuggestQuery).q ?? '').trim().replace(/^@/, '');
+    const query = parseQuery(req, SuggestQuery);
+    const q = (query.q ?? '').trim().replace(/^@/, '');
     const db = getDb();
     const cols = 'u.id, u.name, u.username, u.avatar_url';
     const active = `u.id <> ? AND u.deleted_at IS NULL AND ${activeUserSql('u')}`;
@@ -674,29 +696,34 @@ const routes: FastifyPluginAsync = async (app) => {
           `SELECT ${cols} FROM users u
             WHERE ${active} AND (u.username ILIKE ? OR u.name ILIKE ?)
             ORDER BY (u.username ILIKE ?) DESC, u.is_verified DESC, u.username
-            LIMIT 40`,
+            LIMIT 40 OFFSET ?`,
         )
-        .all(me, `${like}%`, `%${like}%`, `${like}%`)) as Row[];
+        .all(me, `${like}%`, `%${like}%`, `${like}%`, query.offset)) as Row[];
     } else {
       rows = (await db
         .prepare(
           `SELECT ${cols} FROM follows f JOIN users u ON u.id = f.followed_id
             WHERE f.follower_id = ? AND ${active}
             ORDER BY f.created_at DESC
-            LIMIT 40`,
+            LIMIT 40 OFFSET ?`,
         )
-        .all(me, me)) as Row[];
+        .all(me, me, query.offset)) as Row[];
     }
     const hidden = await hiddenUserIds(me);
     const origin = apiOrigin(req);
     const people: { id: string; name: string; handle: string; avatarUrl?: string }[] = [];
+    let used = 0;
     for (const r of rows) {
       if (people.length >= 20) break;
+      used++;
       if (hidden.has(r.id) || !(await mentionAllowed(me, r.id))) continue;
       const avatar = absUrl(r.avatar_url, origin);
       people.push({ id: r.id, name: r.name || r.username, handle: r.username, ...(avatar ? { avatarUrl: avatar } : {}) });
     }
-    return { people };
+    // Up to 40 rows are read and filtered above; `nextOffset` resumes right after the
+    // last one used, and is absent once the list is exhausted.
+    const more = used < rows.length || rows.length === 40;
+    return { people, ...(more ? { nextOffset: query.offset + used } : {}) };
   });
 
   // GIPHY stickers for the composer's GIF tab: trending, or a search. The key

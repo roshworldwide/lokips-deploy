@@ -19,6 +19,9 @@ const EnvSchema = z
     // version gets 426 UpdateRequired (lib/appUpdate.ts). On unless set to
     // off/false/0 — the kill switch if Apple's lookup ever misleads.
     APP_UPDATE_ENFORCE: boolEnv(true),
+    // Android has no public "latest version" lookup, so the floor is ours: a
+    // build (versionCode) below this gets 426 too. 0 = nobody is refused.
+    ANDROID_MIN_VERSION_CODE: z.coerce.number().int().min(0).default(0),
     // true in the admin portal's deployable only (src/admin/server.ts sets it
     // before importing anything that reads env). It makes the ADMIN_* secrets
     // mandatory there and nowhere else.

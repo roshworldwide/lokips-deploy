@@ -74,7 +74,15 @@ import dropsRoutes from './routes/drops.routes.js';
 import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
-import { isUpdateRequired, iosClient, liveIosVersion, UPDATE_REQUIRED_MESSAGE } from './lib/appUpdate.js';
+import {
+  ANDROID_UPDATE_MESSAGE,
+  androidBuild,
+  isAndroidUpdateRequired,
+  isUpdateRequired,
+  iosClient,
+  liveIosVersion,
+  UPDATE_REQUIRED_MESSAGE,
+} from './lib/appUpdate.js';
 
 /** The caller's session id once auth has verified the token; null for anonymous / no-auth routes. */
 const sessionOf = (req: FastifyRequest): string | null => (req.user as { sid?: string } | null | undefined)?.sid ?? null;
@@ -407,12 +415,13 @@ export async function buildServer(): Promise<FastifyInstance> {
       // the App Store's live version gets nothing but the update answer.
       if (env.APP_UPDATE_ENFORCE) {
         api.addHook('onRequest', async (req, reply) => {
-          if (!isUpdateRequired(iosClient(req.headers), liveIosVersion())) return;
+          const android = isAndroidUpdateRequired(androidBuild(req.headers), env.ANDROID_MIN_VERSION_CODE);
+          if (!android && !isUpdateRequired(iosClient(req.headers), liveIosVersion())) return;
           return reply.code(426).send({
             statusCode: 426,
             error: 'UpdateRequired',
             code: 'UpdateRequired',
-            message: UPDATE_REQUIRED_MESSAGE,
+            message: android ? ANDROID_UPDATE_MESSAGE : UPDATE_REQUIRED_MESSAGE,
             requestId: req.id,
           });
         });

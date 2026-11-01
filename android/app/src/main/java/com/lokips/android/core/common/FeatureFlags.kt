@@ -24,8 +24,8 @@ import android.content.Context
  *    `SettingsBuild`, not by this flag.
  *  - **[Flag.MESSAGES_GIF] gates the plus sheet's GIF row.** On, it opens the GIF
  *    picker (`GifPickerSheet`); off, the row is dimmed "Coming soon". The server
- *    decides whether GIFs work at all (no `GIPHY_API_KEY`: `/gifs/*` answers 503
- *    and the picker says so).
+ *    decides whether GIFs work at all (no `GIPHY_API_KEY`: the GIF routes answer
+ *    503 and the picker says so).
  *
  * **There is no kill switch worth the name.** Android has no remote config, so
  * the override below is reachable only through adb or a debugger — these are

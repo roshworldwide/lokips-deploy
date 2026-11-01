@@ -1,6 +1,8 @@
 package com.lokips.android.core.network
 
+import com.lokips.android.BuildConfig
 import com.lokips.android.core.auth.TokenStore
+import com.lokips.android.core.update.ForcedUpdate
 import okhttp3.Interceptor
 import okhttp3.Response
 import javax.inject.Inject
@@ -12,6 +14,10 @@ class AuthInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val builder = chain.request().newBuilder()
             .header("Accept", "application/json")
+            // The server refuses builds below ANDROID_MIN_VERSION_CODE with 426.
+            .header("X-App-Platform", "android")
+            .header("X-App-Build", BuildConfig.VERSION_CODE.toString())
+            .header("X-App-Version", BuildConfig.VERSION_NAME)
         tokenStore.read()?.let { builder.header("Authorization", "Bearer $it") }
         return chain.proceed(builder.build())
     }
@@ -73,6 +79,15 @@ class MaintenanceInterceptor @Inject constructor(
         if (response.code == 503 && response.peekBody(256).string().contains("MaintenanceMode")) {
             authEventBus.signalMaintenance()
         }
+        return response
+    }
+}
+
+/** A 426 means this build is below the server's floor: raise the unskippable update dialog. */
+class UpdateRequiredInterceptor @Inject constructor() : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (response.code == 426) ForcedUpdate.required.value = true
         return response
     }
 }

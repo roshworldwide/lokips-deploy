@@ -157,6 +157,16 @@ immutable in this backend**: the only `SET username` is the anonymiser in
 account is gone, and the anonymised row 404s correctly via `deleted_at`). If a
 rename feature is ever added, writing `handle_history` is part of it.
 
+## Update gate (Android + iOS)
+
+The `426 UpdateRequired` hook in `server.ts` refuses old iOS apps (App Store lookup) and,
+since 2026-11-01, old Android builds: `X-App-Platform: android` + `X-App-Build` below
+`ANDROID_MIN_VERSION_CODE` (env, default `0` = off). See `docs/mandatory-updates.md`.
+Drops segments also carry `authorFollowState` (`none|following|requested`, omitted on your own
+drops) and `authorAvatarUrl`; `GET /drops/mention-suggestions` takes `offset` and returns
+`nextOffset` while more remain. Not built: dominant colour / video poster for drops (no
+image or video decoder on the server), message voice transcripts (no speech-to-text).
+
 ## Routes
 
 30 modules in `src/routes/`, all registered under `/api/v1` in `server.ts`.

@@ -4,6 +4,7 @@ import com.lokips.android.BuildConfig
 import com.lokips.android.core.network.AuthInterceptor
 import com.lokips.android.core.network.MaintenanceInterceptor
 import com.lokips.android.core.network.UnauthorizedInterceptor
+import com.lokips.android.core.network.UpdateRequiredInterceptor
 import com.lokips.android.data.remote.LokipsApi
 import dagger.Module
 import dagger.Provides
@@ -51,11 +52,13 @@ object NetworkModule {
         authInterceptor: AuthInterceptor,
         unauthorizedInterceptor: UnauthorizedInterceptor,
         maintenanceInterceptor: MaintenanceInterceptor,
+        updateRequiredInterceptor: UpdateRequiredInterceptor,
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .addInterceptor(unauthorizedInterceptor)
             .addInterceptor(maintenanceInterceptor)
+            .addInterceptor(updateRequiredInterceptor)
             .addInterceptor(perRequestTimeoutInterceptor())
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

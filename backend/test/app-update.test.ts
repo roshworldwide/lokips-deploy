@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { env } from '../src/env.js';
 import {
+  ANDROID_UPDATE_MESSAGE,
+  androidBuild,
   compareVersions,
   iosClient,
+  isAndroidUpdateRequired,
   isUpdateRequired,
   setLiveIosVersionForTests,
   UPDATE_REQUIRED_MESSAGE,
@@ -79,6 +83,51 @@ describe('isUpdateRequired', () => {
     expect(isUpdateRequired({ version: '1.0.20', osVersion: null }, needs18)).toBe(false);
     expect(isUpdateRequired({ version: '1.0.20', osVersion: '17.6' }, needs18)).toBe(false);
     expect(isUpdateRequired({ version: '1.0.20', osVersion: '18.1' }, needs18)).toBe(true);
+  });
+});
+
+describe('androidBuild / isAndroidUpdateRequired', () => {
+  it('reads the build only from an Android client', () => {
+    expect(androidBuild({ 'x-app-platform': 'android', 'x-app-build': '55' })).toBe(55);
+    expect(androidBuild({ 'x-app-build': '55' })).toBeNull();
+    expect(androidBuild({ 'x-app-platform': 'android', 'x-app-build': 'x' })).toBeNull();
+    expect(androidBuild({ 'x-app-platform': 'android' })).toBeNull();
+  });
+
+  it('refuses only builds below a non-zero floor', () => {
+    expect(isAndroidUpdateRequired(54, 55)).toBe(true);
+    expect(isAndroidUpdateRequired(55, 55)).toBe(false);
+    expect(isAndroidUpdateRequired(1, 0)).toBe(false);
+    expect(isAndroidUpdateRequired(null, 55)).toBe(false);
+  });
+});
+
+describe('the API refuses outdated Android apps', () => {
+  let app: FastifyInstance;
+  const was = env.ANDROID_MIN_VERSION_CODE;
+  beforeAll(async () => {
+    app = await makeApp();
+  });
+  afterAll(async () => {
+    env.ANDROID_MIN_VERSION_CODE = was;
+    await app.close();
+  });
+
+  const get = (headers: Record<string, string>) =>
+    app.inject({ method: 'GET', url: `${BASE}/users/search?q=a`, headers });
+
+  it('answers 426 below the floor with the Google Play message, 200 at or above it', async () => {
+    env.ANDROID_MIN_VERSION_CODE = 55;
+    const old = await get({ 'x-app-platform': 'android', 'x-app-build': '54' });
+    expect(old.statusCode).toBe(426);
+    expect(old.json()).toMatchObject({ code: 'UpdateRequired', message: ANDROID_UPDATE_MESSAGE });
+    expect((await get({ 'x-app-platform': 'android', 'x-app-build': '55' })).statusCode).toBe(200);
+    expect((await get({})).statusCode).toBe(200);
+  });
+
+  it('refuses nobody while the floor is 0', async () => {
+    env.ANDROID_MIN_VERSION_CODE = 0;
+    expect((await get({ 'x-app-platform': 'android', 'x-app-build': '1' })).statusCode).toBe(200);
   });
 });
 

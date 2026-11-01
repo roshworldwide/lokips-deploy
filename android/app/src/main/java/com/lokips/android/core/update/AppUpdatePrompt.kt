@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.lokips.android.ui.components.LocalToastController
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * "You're on an old version — update" whenever the app is opened, through Google
@@ -118,6 +120,26 @@ private class UpdateOffer(val info: AppUpdateInfo, val blocking: Boolean)
  */
 @Composable
 fun AppUpdateEffect() {
+    ForcedUpdateDialog()
+    PlayUpdateEffect()
+}
+
+/** Set by the network layer when the server answers 426: this build is no longer allowed in. */
+object ForcedUpdate {
+    val required = MutableStateFlow(false)
+}
+
+/** The server refused this build. No "Not now"; Update goes to the Play listing. */
+@Composable
+private fun ForcedUpdateDialog() {
+    val forced by ForcedUpdate.required.collectAsState()
+    if (!forced) return
+    val context = LocalContext.current
+    UpdateDialog(blocking = true, onUpdate = { openPlayStore(context) }, onLater = {})
+}
+
+@Composable
+private fun PlayUpdateEffect() {
     val context = LocalContext.current
     val activity = context as? Activity ?: return
     val toasts = LocalToastController.current
