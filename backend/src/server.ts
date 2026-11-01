@@ -71,6 +71,7 @@ import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
+import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
 import { isUpdateRequired, iosClient, liveIosVersion, UPDATE_REQUIRED_MESSAGE } from './lib/appUpdate.js';
@@ -446,6 +447,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(interactionsRoutes);
       await api.register(messagesRoutes);
       await api.register(messageExtrasRoutes); // messages v2 (iOS builds 51+)
+      await api.register(gifsRoutes, { prefix: '/gifs' }); // the GIF picker, proxied to GIPHY
       await api.register(meRoutes, { prefix: '/me' }); // Settings v2 (iOS builds 51+)
       await api.register(settingsRootRoutes); // /auth/reauth, /interests, /legal/*, /support/problems
       await api.register(notificationsRoutes, { prefix: '/notifications' });

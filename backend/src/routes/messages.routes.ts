@@ -30,6 +30,7 @@ import {
   type MessageRow,
 } from '../lib/messageView.js';
 import { forbidDuringRequest, mediaForSend } from '../lib/messageMedia.js';
+import { giphyEnabled, isGiphyMediaUrl } from '../lib/messageGifs.js';
 import { makeReceipt } from '../lib/deliveryReceipt.js';
 import { getSetting, settingForUsers } from '../lib/settings.js';
 import { mutedWordPatterns } from '../lib/mutedWords.js';
@@ -765,7 +766,10 @@ const routes: FastifyPluginAsync = async (app) => {
       if (options.length < 2 || options.length > 12) throw BadRequest('A poll needs 2 to 12 different options.');
       poll = { question, options, multiple: body.poll.multiple };
     } else if (type === 'gif') {
-      throw BadRequest('GIF messages are not available yet.');
+      // A GIF is the picker's own `url` (GIPHY's media CDN, never an arbitrary
+      // host), stored like any image URL and played straight from there.
+      if (!giphyEnabled()) throw new AppError(503, 'GifsUnavailable', 'GIFs are not available.');
+      if (!mediaUrl || !isGiphyMediaUrl(mediaUrl)) throw BadRequest('A GIF must come from the GIF picker.');
     }
     if (type && note0 && chars(note0) > 2000 && type !== 'text') throw BadRequest('A caption can be at most 2000 characters.');
 

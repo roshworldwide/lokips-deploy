@@ -170,7 +170,7 @@ rename feature is ever added, writing `handle_history` is part of it.
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below. **Off by default since 2026-10-22** (`OPINIONS_ENABLED`): removed from Android and web, data kept, iOS still calls it |
 | SEO | `seo` — read-only `/seo/*` for the web page renderer; key-gated, see "SEO API" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `gifs` (`GET /gifs/trending`, `/gifs/search?q=&offset=` — **GIPHY proxied through `lib/messageGifs.ts` (a sibling of `lib/giphy.ts`, which serves the Drops sticker tray from GIPHY's sticker endpoints), so the key never ships in an app**; a `type: "gif"` message stores GIPHY's own media URL, and `isGiphyMediaUrl` refuses any other host; no `GIPHY_API_KEY` means `/gifs/*` answers 503 and a gif message is refused; tests in `test/gifs.test.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |

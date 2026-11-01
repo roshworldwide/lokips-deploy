@@ -204,6 +204,10 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 `grok-4.3`). Each degrades gracefully when unset — no key, no network call.
 **The LLM provider here is OpenAI and xAI, not Anthropic.**
 
+`GIPHY_API_KEY` (message GIFs and the Drops sticker tray) is server-side only: the apps call `/api/v1/gifs/*`,
+never GIPHY. Unset, GIFs are simply off — the picker says "GIFs are not available".
+It is in the local `backend/.env`; production needs it set as a secret too.
+
 ## Conventions
 
 - **TypeScript is loose.** `web/tsconfig.app.json` sets `strict: false` (though
