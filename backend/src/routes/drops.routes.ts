@@ -661,6 +661,9 @@ const routes: FastifyPluginAsync = async (app) => {
             );
         }
       })();
+      if (reshare) {
+        trackServer('drop_reshared', me, { drop_id: ids[0], original_drop_id: reshare.dropId, original_author_id: reshare.authorId }, req);
+      }
       const ph = ids.map(() => '?').join(',');
       const rows = (await db
         .prepare(`${DROP_SELECT} WHERE d.id IN (${ph}) ${ORDER}`)
@@ -910,7 +913,10 @@ const routes: FastifyPluginAsync = async (app) => {
       const ids = await segmentsOf(drop.user_id, drop.media_url);
       const hiddenSegmentIds = ids.length > 0 ? ids : [id];
       const already = await db.prepare('SELECT 1 FROM drop_reports WHERE reporter_id = ? AND media_url = ?').get(me, drop.media_url);
-      if (already) return { alreadyReported: true, hiddenSegmentIds };
+      if (already) {
+        trackServer('drop_reported', me, { drop_id: id, reason: body.reason, has_details: !!details, in_event: !!(body.eventId ?? drop.event_id), already_reported: true }, req);
+        return { alreadyReported: true, hiddenSegmentIds };
+      }
 
       const reportId = makeId('drpt');
       try {
@@ -942,6 +948,7 @@ const routes: FastifyPluginAsync = async (app) => {
           .get(me, body.clientReportId);
         return { alreadyReported: !same, hiddenSegmentIds };
       }
+      trackServer('drop_reported', me, { drop_id: id, reason: body.reason, has_details: !!details, in_event: !!(body.eventId ?? drop.event_id), already_reported: false }, req);
       // No moderation queue reads drop reports yet, so a person is told.
       void emailProvider()
         .send({

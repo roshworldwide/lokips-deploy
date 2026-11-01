@@ -47,15 +47,11 @@ export interface EventDef {
    * reason. Drops was catalogued before it was built here, so its events were
    * defined up front (names, sources and shapes agreed) and wired as the
    * pieces shipped: the server ones in drops.routes.ts, the client ones by the
-   * Android app (2026-11-01). What is still flagged is listed in the Drops
-   * test. Keeping them listed is what stops a second team inventing
+   * Android app (2026-11-01); none are flagged any more. Keeping them listed is what stops a second team inventing
    * `dropPosted` or `drop_create` later.
    */
   unwired?: string;
 }
-
-const DROPS_UNBUILT =
-  'Drops has tables and routes, but drops.routes.ts makes no trackServer call yet';
 
 /** Objects are open: unknown keys are stripped by `validateProps`, not rejected. */
 const obj = <T extends z.ZodRawShape>(shape: T) => z.object(shape);
@@ -129,8 +125,8 @@ export const EVENTS = {
   drop_event_opened: { source: 'client', priority: 'P0', props: obj({ drop_event_id: id, source: s, drop_count: int, is_owner: bool }) },
   drop_event_drop_in_tapped: { source: 'client', priority: 'P0', props: obj({ drop_event_id: id, from: z.enum(['header', 'empty_state']) }) },
   drop_event_deleted: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, drop_count: int, age_hours: num }) },
-  drop_event_ended: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, hours: int, drop_count: int, contributor_count: int, view_count: int }) },
-  drop_expired: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, view_count: int, like_count: int }) },
+  drop_event_ended: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, hours: int, drop_count: int, contributor_count: int, view_count: int }) },
+  drop_expired: { source: 'server', priority: 'P0', props: obj({ drop_id: id, view_count: int, like_count: int }) },
   drops_people_expanded: { source: 'client', priority: 'P2', props: obj({ hidden_count: int }) },
   drop_event_search_cleared: { source: 'client', priority: 'P2', props: obj({}) },
 
@@ -144,8 +140,8 @@ export const EVENTS = {
   drop_report_reason_selected: { source: 'client', priority: 'P1', props: obj({ drop_id: id, reason: z.enum(['spam', 'nudity', 'harassment', 'hate', 'violence', 'self_harm', 'child_safety', 'illegal_goods', 'misinformation', 'impersonation', 'ip', 'other']) }) },
   drop_report_abandoned: { source: 'client', priority: 'P1', props: obj({ drop_id: id, step: z.enum(['reason', 'details']), had_details: bool }) },
   drop_report_failed: { source: 'client', priority: 'P1', props: obj({ drop_id: id, error: z.enum(['offline', 'rate_limited', 'server']) }) },
-  drop_reported: { source: 'server', priority: 'P1', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, reason: s, has_details: bool, in_event: bool, already_reported: bool }) },
-  drop_reshared: { source: 'server', priority: 'P1', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, original_drop_id: id, original_author_id: id }) },
+  drop_reported: { source: 'server', priority: 'P1', props: obj({ drop_id: id, reason: s, has_details: bool, in_event: bool, already_reported: bool }) },
+  drop_reshared: { source: 'server', priority: 'P1', props: obj({ drop_id: id, original_drop_id: id, original_author_id: id }) },
   drop_mention_card_opened: { source: 'client', priority: 'P1', props: obj({ drop_id: id, available: bool }) },
   drop_reshare_started: { source: 'client', priority: 'P1', props: obj({ drop_id: id }) },
   drop_reshare_discarded: { source: 'client', priority: 'P1', props: obj({ drop_id: id, edited: bool }) },

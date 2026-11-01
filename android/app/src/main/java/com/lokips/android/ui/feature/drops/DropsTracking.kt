@@ -15,12 +15,31 @@ import kotlin.math.roundToLong
  * ids, counts and enums only, never a name, a handle, a caption, a reply or a report's
  * details. `Analytics.track` never throws.
  */
+/**
+ * How the next visit to the Drops tab began. A caller that opens Drops for a reason other than the
+ * bottom bar sets [source] just before it navigates; the screen reads it once and it goes back to
+ * `tab`. A process-level value, not navigation state: it only labels an analytics event.
+ */
+object DropsEntry {
+    @Volatile
+    private var source: String = "tab"
+
+    fun markNext(value: String) {
+        source = value
+    }
+
+    internal fun consume(): String = source.also { source = "tab" }
+}
+
 internal object DropsTracking {
 
     // --- the tab ---
 
-    /** [source] is `tab`, `notification`, `deep_link` or `profile`. */
-    fun tabOpened(source: String = "tab") = Analytics.track("drops_tab_opened", "source" to source)
+    /**
+     * [source] is `tab`, `notification`, `deep_link` or `profile`. Defaults to whatever the
+     * code that navigated here said through [DropsEntry], else `tab`.
+     */
+    fun tabOpened(source: String = DropsEntry.consume()) = Analytics.track("drops_tab_opened", "source" to source)
 
     fun tabClosed(openedAtMs: Long) =
         Analytics.track("drops_closed", "duration_sec" to (System.currentTimeMillis() - openedAtMs) / 1000.0)

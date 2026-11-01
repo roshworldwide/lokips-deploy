@@ -782,11 +782,12 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
   the profile chip). The catalogue gained the item 3 / item 9 events
   (`drop_options_*`, `drop_report_*`, `drop_reshare_*`, `drop_tag_chip_shown`,
   `profile_photo_viewed`, plus `drop_reported` / `drop_reshared` /
-  `drop_mention_card_opened`). Still carrying an `unwired` reason, asserted
-  exactly by `test/analyticsCatalogue.test.ts`: `drop_event_ended`,
-  `drop_expired`, `drop_reported`, `drop_reshared` (server, nothing emits them)
-  and `drop_mention_card_opened` (the Android Messages card). iOS has no Drops,
-  so these are Android-only today.
+  `drop_mention_card_opened`). None is `unwired` now: `drop_reported` (`POST /drops/:id/reports`, also when already reported) and
+  `drop_reshared` (`POST /drops` with `meta.reshare`) are emitted inline; `drop_expired` and `drop_event_ended` by
+  `lib/dropLifecycle.ts`, a 10-minute sweep that claims ended drops/events with the migration 068 flags
+  (`drops.expiry_tracked`, `drop_events.end_tracked`; history before 068 is not replayed; a multi-window video is one
+  `drop_expired`). `drop_mention_card_opened` is sent by the Android Messages card. iOS has no Drops, so these are
+  Android-only today.
 - **`users.is_bot` comes from `bots/schema.ts`, not a migration.** `db.ts:280`
   applies `BOT_SCHEMA_SQL` unconditionally after `runMigrations`, so the column
   always exists -- but a search of `migrations/` alone will not find it, and

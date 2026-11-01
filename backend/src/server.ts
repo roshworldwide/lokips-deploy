@@ -74,6 +74,7 @@ import dropsRoutes from './routes/drops.routes.js';
 import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
+import { sweepDropLifecycle } from './lib/dropLifecycle.js';
 import {
   ANDROID_UPDATE_MESSAGE,
   androidBuild,
@@ -589,6 +590,8 @@ if (isMain) {
       setInterval(() => void runProfileViewsDigest(), 60 * 60 * 1000).unref();
       setInterval(() => void runMilestoneJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runNotificationCleanup(), 60 * 60 * 1000).unref();
+      // drop_expired / drop_event_ended: nothing is deleted when a drop ends, so a sweep claims them.
+      setInterval(() => void sweepDropLifecycle(), 10 * 60 * 1000).unref();
 
       /**
        * The admin portal's engine — admin spec sections 4.2, 7.6 and 8.3.

@@ -444,7 +444,12 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
                     // A drop mention opens Drops (when this build has it), where the author's ring is.
-                    onOpenDrops = { if (drops != null) nav.navigate(DropsRoute) { launchSingleTop = true } },
+                    onOpenDrops = {
+                        if (drops != null) {
+                            com.lokips.android.ui.feature.drops.DropsEntry.markNext("notification")
+                            nav.navigate(DropsRoute) { launchSingleTop = true }
+                        }
+                    },
                     onOpenSettings = { nav.navigate(settingsDestination(settingsContext, page = "notifications")) },
                 )
             }

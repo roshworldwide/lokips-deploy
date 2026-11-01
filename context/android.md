@@ -290,9 +290,9 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   report flow (`drop_report_started` / `_reason_selected` / `_abandoned` / `_failed`), the profile
   chip (`drop_tag_chip_shown`, `profile_viewed` with source `drop_options` / `drop_tag`),
   reshare (`drop_reshare_started` / `_discarded`) and `profile_photo_viewed` (profile
-  header). Never the report details, a name or a handle. Not sent: `drop_mention_card_opened`
-  (the chat card, `ui/feature/messages`) and the server events (`drop_reported`,
-  `drop_reshared`).
+  header). Never the report details, a name or a handle. `drop_mention_card_opened` comes from the chat card;
+  the server events (`drop_reported`, `drop_reshared`, `drop_expired`, `drop_event_ended`) are emitted by the backend.
+  `drops_tab_opened.source` is `notification` after a drop-mention tap (`DropsEntry`), else `tab`.
 - Ring colour: people use the server's `unseen`; an event is blue while it has
   an unwatched drop by someone else, or (with none yet) until opened this
   session (`DropsStore.eventFresh`). **"Your drop" is blue while you have a

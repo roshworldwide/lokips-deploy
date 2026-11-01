@@ -210,23 +210,13 @@ describe('Drops', () => {
     'drop_reshare_started',
     'drop_reshare_discarded',
     'drop_tag_chip_shown',
+    // Server events (drops.routes.ts, lib/dropLifecycle.ts) and the Messages card.
+    'drop_reported',
+    'drop_reshared',
+    'drop_expired',
+    'drop_event_ended',
+    'drop_mention_card_opened',
   ]);
-
-  it('is catalogued but marked unwired, with a reason', () => {
-    const drops = EVENT_NAMES.filter(
-      (n) => n.startsWith('drop') && !WIRED_DROP_EVENTS.has(n),
-    );
-    expect(drops.sort()).toEqual([
-      'drop_event_ended',
-      'drop_expired',
-      'drop_mention_card_opened',
-      'drop_reported',
-      'drop_reshared',
-    ]);
-    for (const n of drops) {
-      expect(defOf(n).unwired, `${n} should be flagged unwired`).toBeTruthy();
-    }
-  });
 
   it('has no unwired flag on the drop events that do not need one', () => {
     for (const n of WIRED_DROP_EVENTS) {
