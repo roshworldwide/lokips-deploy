@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.drops
 
+import com.lokips.android.core.common.FeatureFlags
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -52,10 +53,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,10 +75,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -111,9 +111,18 @@ fun DropViewer(
     onClose: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onDropIn: (String) -> Unit,
+    /**
+     * Item 3, A2.3: open on this drop rather than where the ring left off —
+     * a `drop_mention` card or notification names one. Ignored when the drop is
+     * not in the queue's first ring.
+     *
+     * "Play only this person, then close" needs no parameter: a one-element
+     * [queue] already has no next ring, so the last segment dismisses.
+     */
+    startDropId: String? = null,
 ) {
     DropsDialog(onDismiss = onClose) {
-        ViewerContent(store, queue, onClose, onOpenProfile, onDropIn)
+        ViewerContent(store, queue, onClose, onOpenProfile, onDropIn, startDropId)
     }
 }
 
@@ -131,6 +140,9 @@ private data class Nav(val seg: Int, val count: Int, val mine: Boolean, val hasN
 
 private val Slide = CubicBezierEasing(0.22f, 0.8f, 0.24f, 1f)
 
+/** Item 9, A1: the black band under the card — 8 dp, the 56 dp reply bar, 8 dp (plus the nav bar). */
+private val BandHeight = 72.dp
+
 @Composable
 private fun ViewerContent(
     store: DropsStore,
@@ -138,6 +150,7 @@ private fun ViewerContent(
     onClose: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onDropIn: (String) -> Unit,
+    startDropId: String? = null,
 ) {
     val people by store.people.collectAsState()
     val events by store.events.collectAsState()
@@ -147,7 +160,7 @@ private fun ViewerContent(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(DropsPalette.Stage),
+            .background(Color.Black),
     ) {
         val widthPx = constraints.maxWidth.toFloat()
         val heightPx = constraints.maxHeight.toFloat()
@@ -169,12 +182,16 @@ private fun ViewerContent(
         var muted by remember { mutableStateOf(false) }
         var menuOpen by remember { mutableStateOf(false) }
         var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
+        // Item 9: the report flow, open for this segment.
+        var reporting by remember { mutableStateOf<DropSegment?>(null) }
         var flash by remember { mutableStateOf<String?>(null) }
         var flashRun by remember { mutableIntStateOf(0) }
         var video by remember { mutableStateOf<Pair<String, Player>?>(null) }
         var videoEnded by remember { mutableStateOf(false) }
         // Your drop's "Viewed by" sheet, open for this segment.
         var viewersOf by remember { mutableStateOf<DropSegment?>(null) }
+        // Item 3, A2.5: the profile chip over a tapped mention or reshare card.
+        var chip by remember { mutableStateOf<DropChipTarget?>(null) }
         // Drag offsets follow the finger; the Animatables run the programmatic motion.
         var dragX by remember { mutableFloatStateOf(0f) }
         var dragY by remember { mutableFloatStateOf(0f) }
@@ -195,11 +212,27 @@ private fun ViewerContent(
         val segment = segments.getOrNull(segIndex)
         val isMineRing = route == ViewerRoute.Mine
         val ownedEvent = routeEvent?.takeIf { it.ownerId == store.meId }
+        // Only the Report drop row waits on the flag (item 9, D2); the rest ships to everyone.
+        val context = LocalContext.current
+        val reportOn = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.DROPS_REPORT_V1) }
+
+        // Item 3, A2.3: start on the drop a card or notification named. Once
+        // only — after that the ring steps normally.
+        LaunchedEffect(Unit) {
+            if (startDropId == null) return@LaunchedEffect
+            val at = segmentsOf(rings.first()).indexOfFirst { it.id == startDropId }
+            if (at >= 0) seg = at
+        }
+
+        // Stepping to another drop or person drops the chip: it names someone on
+        // the drop that was showing when it opened.
+        LaunchedEffect(route.ringId, segment?.id) { chip = null }
 
         val imeBottom = WindowInsets.ime.getBottom(density)
         val navBottom = WindowInsets.navigationBars.getBottom(density)
         val keyboardUp = imeBottom > navBottom
-        val paused = holding || animating || replying || keyboardUp || menuOpen || pendingDelete != null || viewersOf != null
+        val paused = holding || animating || replying || keyboardUp || menuOpen ||
+            pendingDelete != null || viewersOf != null || reporting != null || chip != null
         val isPaused by rememberUpdatedState(paused)
         val nav by rememberUpdatedState(
             Nav(segIndex, segments.size, isMineRing, hasNext = index < rings.lastIndex, canBack = index > 0, own = segment?.isMine == true),
@@ -279,6 +312,29 @@ private fun ViewerContent(
             }
         }
 
+        /**
+         * Item 9, A5: the reported drop's segments leave the viewer and the tray; the
+         * viewer goes on as if it had finished — the next segment, the next person, or closed.
+         */
+        fun afterReport(hidden: List<String>) {
+            val gone = hidden.toSet()
+            store.hide(gone)
+            hop = null
+            progress = 0f
+            val ahead = segments.drop(segIndex).count { it.id !in gone }
+            val left = segments.count { it.id !in gone }
+            when {
+                ahead > 0 -> seg = segments.take(segIndex).count { it.id !in gone }
+                route is ViewerRoute.Event || index >= rings.lastIndex -> dismiss()
+                // Nobody left in this ring: the next person takes its place.
+                left == 0 -> {
+                    rings = rings.filterIndexed { i, _ -> i != index }
+                    seg = 0
+                }
+                else -> slideTo(next = true)
+            }
+        }
+
         val goNext by rememberUpdatedState(::nextStep)
         val goPrev by rememberUpdatedState(::prevStep)
         val goDismiss by rememberUpdatedState(::dismiss)
@@ -340,6 +396,7 @@ private fun ViewerContent(
         val lockSlop = with(density) { 8.dp.toPx() }
         val flickPx = with(density) { 24.dp.toPx() }
         val closePx = with(density) { 110.dp.toPx() }
+        val bandTop by rememberUpdatedState(heightPx - with(density) { BandHeight.toPx() } - navBottom)
 
         Box(
             Modifier
@@ -348,7 +405,7 @@ private fun ViewerContent(
                     alpha = appear.value
                     translationY = lift.value + dragY - (imeBottom - navBottom).coerceAtLeast(0)
                 }
-                .background(DropsPalette.Stage)
+                .background(Color.Black)
                 .pointerInput(widthPx) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -394,10 +451,19 @@ private fun ViewerContent(
                         val dy = last.y - start.y
                         val dt = lastTime - down.uptimeMillis
                         when {
-                            lock == null -> if (abs(dx) < tapSlop && abs(dy) < tapSlop && dt < 340) {
-                                when {
-                                    start.x > widthPx * 0.7f -> goNext()
-                                    start.x < widthPx * 0.3f -> goPrev()
+                            // Taps step only inside the card; the black band is just its controls (A1).
+                            lock == null -> if (abs(dx) < tapSlop && abs(dy) < tapSlop && dt < 340 && start.y < bandTop) {
+                                // Item 3, A2.5 point 3: while the chip shows, a
+                                // tap anywhere else only hides it and resumes.
+                                // The chip and the pills take their own taps, so
+                                // a tap reaching here is always "somewhere else".
+                                if (chip != null) {
+                                    chip = null
+                                } else {
+                                    when {
+                                        start.x > widthPx * 0.7f -> goNext()
+                                        start.x < widthPx * 0.3f -> goPrev()
+                                    }
                                 }
                             }
                             lock == 'y' -> when {
@@ -426,13 +492,22 @@ private fun ViewerContent(
                 EmptyEvent(
                     event = routeEvent,
                     owned = ownedEvent != null,
-                    menuOpen = menuOpen,
-                    onMenu = { menuOpen = it },
+                    onMenu = { menuOpen = true },
                     onDropIn = { onDropIn(routeEvent.id) },
-                    onDelete = { pendingDelete = PendingDelete.Event(routeEvent.id) },
                     onClose = ::dismiss,
                 )
             } else if (segment != null) {
+                // Item 9, A1: the drop sits in a card with 12 dp corners, the reply bar on
+                // the black band below it — so a white photo can't swallow the controls.
+                // Its status-bar padding is consumed, so the panes' own adds nothing.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(bottom = BandHeight + with(density) { navBottom.toDp() })
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(DropsPalette.Stage),
+                ) {
                 // The pager: this person, and their neighbours ready to slide in.
                 for (i in (index - 1)..(index + 1)) {
                     val paneRoute = rings.getOrNull(i)
@@ -465,9 +540,26 @@ private fun ViewerContent(
                                 onVideoEnded = { videoEnded = true },
                                 onAuthor = { handle -> onOpenProfile(handle) },
                                 onTitle = personHandle?.let { handle -> { onOpenProfile(handle) } },
+                                onChipTarget = { chip = it },
                             )
                         }
                     }
+                }
+                // Typing a reply dims the card, not the band (A1).
+                if (replying) Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.4f)))
+                // Item 3, A2.5: inside the card, so the chip's stage pixels are
+                // the same ones the pills were placed in. Last, so it draws over
+                // the media and takes its own tap.
+                chip?.let { target ->
+                    DropProfileChip(
+                        target = target,
+                        onOpenProfile = { handle ->
+                            chip = null
+                            onOpenProfile(handle)
+                        },
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
                 }
 
                 // Top right: Drop in (events), sound (videos), options, close.
@@ -489,14 +581,8 @@ private fun ViewerContent(
                             onClick = { muted = !muted },
                         )
                     }
-                    if (segment.isMine || ownedEvent != null) {
-                        OptionsMenu(
-                            open = menuOpen,
-                            onOpen = { menuOpen = it },
-                            deleteDrop = if (segment.isMine) ({ pendingDelete = PendingDelete.Drop(segment) }) else null,
-                            deleteEvent = ownedEvent?.let { event -> { pendingDelete = PendingDelete.Event(event.id) } },
-                        )
-                    }
+                    // Item 9: on every drop now, opening the options sheet (it pauses the drop).
+                    RoundIcon(Icons.Outlined.MoreHoriz, "More options", size = 44.dp, iconSize = 20.dp, onClick = { menuOpen = true })
                     RoundIcon(
                         Icons.Filled.Close,
                         if (replying) "Exit reply" else "Close drop",
@@ -597,6 +683,46 @@ private fun ViewerContent(
             }
         }
 
+        // Item 9: the options sheet and the report flow, over the viewer (outside its gestures).
+        if (menuOpen && (segment != null || ownedEvent != null)) {
+            val other = segment?.takeIf { !it.isMine }
+            DropOptionsSheet(
+                author = segment,
+                avatar = segment?.let { s -> people.firstOrNull { it.id == s.authorId }?.avatarUri },
+                follow = other?.let { store.followState(it.authorId) },
+                showReport = other != null && reportOn,
+                canDeleteDrop = segment?.isMine == true,
+                canDeleteEvent = ownedEvent != null,
+                onPick = { option ->
+                    menuOpen = false
+                    when (option) {
+                        // Exactly what "by @handle" does.
+                        DropOption.VIEW_PROFILE -> segment?.let { onOpenProfile(it.authorHandle) }
+                        DropOption.FOLLOW -> other?.let { s ->
+                            store.followState(s.authorId)?.let { from -> store.setFollowing(s.authorId, s.authorHandle, from) }
+                        }
+                        DropOption.REPORT -> reporting = other
+                        DropOption.DELETE_DROP -> segment?.let { pendingDelete = PendingDelete.Drop(it) }
+                        DropOption.DELETE_EVENT -> ownedEvent?.let { pendingDelete = PendingDelete.Event(it.id) }
+                    }
+                },
+                onDismiss = { menuOpen = false },
+            )
+        }
+        reporting?.let { target ->
+            DropReportFlow(
+                send = { clientReportId, reason, details -> store.report(target.id, clientReportId, reason.code, details, target.eventId) },
+                onFinish = { outcome ->
+                    reporting = null
+                    when (outcome) {
+                        is DropReportOutcome.Sent -> afterReport(outcome.hiddenSegmentIds)
+                        DropReportOutcome.Gone -> afterReport(listOf(target.id))
+                        else -> Unit
+                    }
+                },
+            )
+        }
+
         pendingDelete?.let { target ->
             AlertDialog(
                 onDismissRequest = { pendingDelete = null },
@@ -655,6 +781,8 @@ private fun Pane(
     onVideoEnded: () -> Unit,
     onAuthor: (String) -> Unit,
     onTitle: (() -> Unit)?,
+    /** Item 3, A2.5: a mention pill or the reshared card was tapped. */
+    onChipTarget: (DropChipTarget) -> Unit,
 ) {
     val segment = segments.getOrNull(seg.coerceIn(0, max(0, segments.lastIndex))) ?: return
     val live = bars == Bars.LIVE
@@ -701,20 +829,22 @@ private fun Pane(
                 }
             }
         }
+        // Item 9, A2: the top shade keeps the white bars and header legible on a white photo.
+        // No bottom scrim any more: the reply bar sits on the black band, off the media.
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(192.dp)
-                .background(Brush.verticalGradient(0f to DropsPalette.Stage.copy(alpha = 0.62f), 0.75f to DropsPalette.Stage.copy(alpha = 0f))),
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(256.dp)
-                .background(Brush.verticalGradient(0.19f to DropsPalette.Stage.copy(alpha = 0f), 1f to DropsPalette.Stage.copy(alpha = 0.8f))),
+                .height(128.dp)
+                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.5f to Color.Black.copy(alpha = 0.35f), 1f to Color.Transparent)),
         )
         if (segment.stickers.isNotEmpty()) StickerStage(segment.stickers, animate = live)
+        // Item 3, A2.5. Only on the live drop: a neighbour's page is a still
+        // preview, and a tappable pill on it would answer for the wrong drop.
+        // Reshare first, so a mention over the card wins the tap.
+        if (live) {
+            DropReshareTarget(segment, onChipTarget, Modifier.fillMaxSize())
+            DropMentionLayer(segment, onChipTarget, Modifier.fillMaxSize())
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -835,37 +965,6 @@ private fun DropInPill(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text("Drop in", color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** `.drop-menu`: a white card under the ⋯ — Delete for your drop, Delete event for your event. */
-@Composable
-private fun OptionsMenu(open: Boolean, onOpen: (Boolean) -> Unit, deleteDrop: (() -> Unit)?, deleteEvent: (() -> Unit)?) {
-    Box {
-        RoundIcon(Icons.Outlined.MoreHoriz, "Drop options", size = 44.dp, iconSize = 20.dp, onClick = { onOpen(!open) })
-        // The app theme paints menus with its surface (dark in dark mode); this card is always paper.
-        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(surfaceContainer = DropsPalette.Paper, surface = DropsPalette.Paper)) {
-            DropdownMenu(expanded = open, onDismissRequest = { onOpen(false) }, modifier = Modifier.widthIn(min = 152.dp)) {
-                deleteDrop?.let { action ->
-                    DropdownMenuItem(
-                        text = { Text("Delete", color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
-                        onClick = {
-                            onOpen(false)
-                            action()
-                        },
-                    )
-                }
-                deleteEvent?.let { action ->
-                    DropdownMenuItem(
-                        text = { Text("Delete event", color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
-                        onClick = {
-                            onOpen(false)
-                            action()
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1060,10 +1159,9 @@ private fun LikeRise() {
 private fun EmptyEvent(
     event: DropEvent,
     owned: Boolean,
-    menuOpen: Boolean,
-    onMenu: (Boolean) -> Unit,
+    /** Opens the options sheet, which holds only Delete event here (item 9, A3). */
+    onMenu: () -> Unit,
     onDropIn: () -> Unit,
-    onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
     Column(
@@ -1079,7 +1177,7 @@ private fun EmptyEvent(
         ) {
             DropInPill(onDropIn)
             Box(Modifier.weight(1f))
-            if (owned) OptionsMenu(open = menuOpen, onOpen = onMenu, deleteDrop = null, deleteEvent = onDelete)
+            if (owned) RoundIcon(Icons.Outlined.MoreHoriz, "More options", size = 44.dp, iconSize = 20.dp, onClick = onMenu)
             RoundIcon(Icons.Filled.Close, "Close", size = 44.dp, iconSize = 20.dp, modifier = Modifier.padding(start = 4.dp), onClick = onClose)
         }
         Column(

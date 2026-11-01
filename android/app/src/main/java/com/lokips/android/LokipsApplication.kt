@@ -8,6 +8,8 @@ import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.video.VideoFrameDecoder
 import com.lokips.android.core.common.AppForegroundTracker
 import com.lokips.android.core.push.notificationSoundUri
@@ -31,7 +33,11 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(VideoFrameDecoder.Factory()) }
+            .components {
+                add(VideoFrameDecoder.Factory())
+                // Animated GIFs (message GIFs): the platform decoder from API 28, Coil's own below.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
+            }
             .build()
 
     override fun onCreate() {

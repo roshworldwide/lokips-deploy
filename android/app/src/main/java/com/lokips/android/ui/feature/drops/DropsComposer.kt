@@ -7,33 +7,41 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,28 +59,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import com.lokips.android.R
+import com.lokips.android.core.common.FeatureFlags
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * "Your media" and the composer (`upload-sheet.tsx`). The library is what the
+ * The media page and the composer (`upload-sheet.tsx`). The library is what the
  * user picked with the system photo picker or shot with the camera, kept
  * between visits ([DropsStore.library]) — no bundled photos, no storage
  * permission. The access card is asked once; "Don't allow" leaves the page
  * empty, asking to allow or select. Tapping an item opens it full
- * screen with the tool rail (Text, Music (off), Stickers, Mention, More →
+ * screen with the tool rail on one frosted panel (Text, Music (dimmed: a tap says
+ * "Music is coming soon."), Stickers, Mention, More →
  * Disable reply) and one button: "Drop it", or "Drop in event" for [eventId].
  * The upload runs in the store, so this closes at once and the banner shows progress.
  */
@@ -89,8 +113,25 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
     var stickers by remember { mutableStateOf<List<DropSticker>>(emptyList()) }
     var textDraft by remember { mutableStateOf<TextSticker?>(null) }
     var panel by remember { mutableStateOf<StickerPanel?>(null) }
+    // Item 3, D3. On by default since 31 Oct — a real feature, not an experiment.
+    val mentionsOn = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.DROPS_MENTIONS_V1) }
     var error by remember { mutableStateOf<String?>(null) }
     var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    // A dimmed tool's note (item 14, A2). The text stays while it fades, so the capsule doesn't shrink mid-fade.
+    var noteText by remember { mutableStateOf("") }
+    var noteVisible by remember { mutableStateOf(false) }
+    var noteTick by remember { mutableIntStateOf(0) }
+    val showNote: (String) -> Unit = {
+        noteText = it
+        noteVisible = true
+        noteTick++
+    }
+    LaunchedEffect(noteTick) {
+        if (noteTick > 0) {
+            delay(2_000) // a new tap restarts the 2 seconds
+            noteVisible = false
+        }
+    }
 
     // A different item starts clean: no stickers, no open panel.
     LaunchedEffect(editing) {
@@ -205,23 +246,22 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                RoundIcon(
-                    Icons.Filled.Close,
-                    "Close",
-                    ring = DropsPalette.StageFg.copy(alpha = 0.3f),
-                    modifier = Modifier.padding(start = 12.dp, top = 12.dp),
-                    onClick = { if (askAccess) askDismissed = true else onClose() },
-                )
+                // No "Your media" header and no Manage (handoff 27 Oct 2026, item 7): the
+                // picker tile in the grid opens the system photo picker instead.
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Your media", color = DropsPalette.StageFg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    RoundIcon(
+                        Icons.Filled.Close,
+                        "Close",
+                        ring = DropsPalette.StageFg.copy(alpha = 0.3f),
+                        onClick = { if (askAccess) askDismissed = true else onClose() },
+                    )
+                    Spacer(Modifier.weight(1f))
                     if (!denied) {
-                        StagePill("Manage", on = false) { openPicker() }
                         StagePill("Multi drop", on = multi) {
                             multi = !multi
                             selected.clear()
@@ -258,6 +298,17 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Outlined.PhotoCamera, contentDescription = "Camera", tint = DropsPalette.StageFg, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                    item(key = "picker") {
+                        Box(
+                            Modifier
+                                .aspectRatio(1f)
+                                .background(DropsPalette.StageFg.copy(alpha = 0.1f))
+                                .clickable(onClickLabel = "Photos and videos", role = Role.Button) { openPicker() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Photos and videos", tint = DropsPalette.StageFg, modifier = Modifier.size(28.dp))
                         }
                     }
                     items(library, key = { it.id }) { item ->
@@ -333,6 +384,10 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                             )
                         }
                     }
+                    // Bottom to top (handoff items 7 and 14): media, edge shades, stickers, controls,
+                    // sheets, the note. The controls carry no full-size touch layer, and the
+                    // sticker stage only consumes touches that land on a sticker.
+                    ComposerEdgeShades()
                     StickerStage(
                         stickers = stickers,
                         onChange = { stickers = it },
@@ -347,41 +402,51 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
                         ) {
-                            RoundIcon(
-                                Icons.Filled.Close,
-                                "Discard",
-                                ring = DropsPalette.StageFg.copy(alpha = 0.3f),
-                                modifier = Modifier.padding(start = 12.dp, top = 12.dp),
-                                onClick = {
-                                    editing = null
-                                    more = false
-                                },
-                            )
+                            // Level with the first tool's icon: panel 12 down + 10 padding + half of 34 = 39; minus half of 48.
+                            FrostedClose(Modifier.padding(start = 10.dp, top = 15.dp)) {
+                                editing = null
+                                more = false
+                            }
                             Column(
                                 Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(top = 80.dp, end = 12.dp),
+                                    .padding(top = 12.dp, end = 12.dp),
                                 horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Tool("Text", onClick = {
-                                    textDraft = null
-                                    panel = StickerPanel.TEXT
-                                }) {
-                                    Text("Aa", color = DropsPalette.StageFg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                Tool("Music", enabled = false) {
-                                    Icon(DropsIcons.Music, contentDescription = null, tint = DropsPalette.StageFg, modifier = Modifier.size(16.dp))
-                                }
-                                Tool("Stickers", onClick = { panel = StickerPanel.MENU }) {
-                                    Icon(DropsIcons.Sticker, contentDescription = null, tint = DropsPalette.StageFg, modifier = Modifier.size(16.dp))
-                                }
-                                Tool("Mention", onClick = { panel = StickerPanel.MENTION }) {
-                                    Icon(DropsIcons.AtSign, contentDescription = null, tint = DropsPalette.StageFg, modifier = Modifier.size(16.dp))
-                                }
-                                Tool("More", pressed = more, onClick = { more = !more }) {
-                                    Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = DropsPalette.StageFg, modifier = Modifier.size(20.dp))
-                                }
+                                ComposerToolPanel(
+                                    buildList {
+                                        add(ComposerTool("text", "Text", icon = { tint ->
+                                            Text("Aa", color = tint, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                        }) {
+                                            textDraft = null
+                                            panel = StickerPanel.TEXT
+                                        })
+                                        // Dimmed until a track API exists; a tap says so.
+                                        add(ComposerTool("music", "Music", icon = { tint -> ToolIcon(DropsIcons.Music, tint) }, dimmedNote = "Music is coming soon.") {})
+                                        add(
+                                            ComposerTool(
+                                                "stickers", "Stickers",
+                                                icon = { tint ->
+                                                    Icon(painterResource(R.drawable.ic_drops_sticker), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                                                },
+                                                active = panel != null && panel != StickerPanel.MENTION,
+                                            ) { panel = StickerPanel.MENU },
+                                        )
+                                        // Left out, not dimmed, when the flag is off:
+                                        // dimmed reads as "coming soon", and mentions
+                                        // are not coming soon, they are switched off.
+                                        if (mentionsOn) {
+                                            add(
+                                                ComposerTool("mention", "Mention", icon = { tint -> ToolIcon(DropsIcons.AtSign, tint) }, active = panel == StickerPanel.MENTION) {
+                                                    panel = StickerPanel.MENTION
+                                                },
+                                            )
+                                        }
+                                        add(ComposerTool("more", "More", icon = { tint -> ToolIcon(Icons.Outlined.MoreHoriz, tint) }, active = more) { more = !more })
+                                    },
+                                    onDimmedTap = showNote,
+                                )
                                 if (more) {
                                     Text(
                                         if (replyOff) "Reply disabled" else "Disable reply",
@@ -413,7 +478,8 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                                     .align(Alignment.BottomCenter)
                                     .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp)
                                     .widthIn(max = 320.dp)
-                                    .fillMaxWidth(),
+                                    .fillMaxWidth()
+                                    .testTag("drops.dropIt"),
                                 onClick = ::post,
                             )
                         }
@@ -434,6 +500,17 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                             textDraft = null
                         },
                         searchPeople = { query -> store.searchPeople(query) },
+                        mentioned = stickers.filterIsInstance<MentionSticker>(),
+                        onRemoveMention = { gone -> stickers = stickers.filterNot { it.id == gone.id } },
+                    )
+                    // Last, so it draws over everything; it takes no touches.
+                    ComposerNote(
+                        noteText,
+                        noteVisible,
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .padding(top = 12.dp),
                     )
                 }
             }
@@ -519,7 +596,7 @@ private fun PaperPill(text: String, color: Color, background: Color, onClick: ()
     }
 }
 
-/** "Manage" / "Multi drop": 36 dp pills, blue when on. */
+/** "Multi drop": a 36 dp pill, blue when on. */
 @Composable
 private fun StagePill(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
@@ -535,39 +612,146 @@ private fun StagePill(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** A rail tool: its name in a small pill, then the round button. */
+/**
+ * Dark frosted fill for the tool panel, the close button and the note (item 7,
+ * A3.1). No backdrop blur without a library, so stage at 62 %: over a pure
+ * white photo that lands at #686D77 (spec: #75797F or darker) for 4.5:1 white text.
+ * Don't lighten it.
+ */
+private fun Modifier.frostedDark(shape: Shape): Modifier = this
+    .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+    .clip(shape)
+    .background(DropsPalette.Stage.copy(alpha = 0.62f))
+    .border(0.5.dp, Color.White.copy(alpha = 0.16f), shape)
+
+/** One tool on the rail. [dimmedNote] non-null = dimmed, and a tap shows that note instead of acting. */
+private class ComposerTool(
+    val id: String,
+    val label: String,
+    val icon: @Composable (tint: Color) -> Unit,
+    val active: Boolean = false,
+    val dimmedNote: String? = null,
+    val onClick: () -> Unit,
+)
+
 @Composable
-private fun Tool(
-    label: String,
-    pressed: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit = {},
-    icon: @Composable () -> Unit,
-) {
-    Row(
+private fun ToolIcon(icon: ImageVector, tint: Color) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+}
+
+/** The tools on one frosted panel, 58 dp wide, white icons and labels, readable over any media (item 7, A3). */
+@Composable
+private fun ComposerToolPanel(tools: List<ComposerTool>, onDimmedTap: (String) -> Unit) {
+    Column(
         Modifier
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .width(58.dp)
+            .frostedDark(RoundedCornerShape(29.dp))
+            .padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            label,
-            color = DropsPalette.StageFg,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .background(DropsPalette.Stage.copy(alpha = 0.45f), CircleShape)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+        tools.forEach { tool ->
+            val note = tool.dimmedNote
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val down = pressed && note == null
+            val scale by animateFloatAsState(if (down) 0.94f else 1f, tween(100), label = "press")
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (down) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                    .alpha(if (note != null) 0.4f else 1f)
+                    .clickable(interaction, indication = null, role = Role.Button) {
+                        if (note != null) onDimmedTap(note) else tool.onClick()
+                    }
+                    .semantics { contentDescription = if (note != null) "${tool.label}, dimmed" else tool.label }
+                    .testTag("drops.tool.${tool.id}"),
+            ) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .then(if (tool.active) Modifier.background(Color.White, CircleShape) else Modifier)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) { tool.icon(if (tool.active) DropsPalette.Ink else Color.White) }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    tool.label,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+        }
+    }
+}
+
+/** A 44 dp frosted circle with a white cross, inside a 48 dp touch target (item 7, A4). */
+@Composable
+private fun FrostedClose(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = "Close", role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Close" }
+            .testTag("drops.close"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(44.dp).frostedDark(CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Always in the composition, so TalkBack's live region announces it; only its opacity animates (item 14, A2). */
+@Composable
+private fun ComposerNote(text: String, visible: Boolean, modifier: Modifier = Modifier) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 150 else 200), label = "note")
+    if (text.isEmpty()) return
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier
+            .graphicsLayer { this.alpha = alpha }
+            .frostedDark(CircleShape)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .then(
+                if (visible) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier.clearAndSetSemantics {},
+            ),
+    )
+}
+
+/** Two soft gradients over the media, under the controls, for the status bar and the button (item 7, A5). Not touchable. */
+@Composable
+private fun ComposerEdgeShades() {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Transparent))),
         )
         Box(
             Modifier
-                .size(36.dp)
-                .then(if (pressed) Modifier.border(2.dp, DropsPalette.Paper, CircleShape) else Modifier)
-                .background(DropsPalette.Stage.copy(alpha = 0.45f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { icon() }
+                .fillMaxWidth()
+                .height(120.dp)
+                .align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f)))),
+        )
     }
 }
 

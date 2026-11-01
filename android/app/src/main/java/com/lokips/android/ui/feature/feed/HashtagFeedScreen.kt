@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.iconClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -380,7 +381,13 @@ private fun PersonRow(
         ) {
             UserAvatar(user.name, user.avatar, size = 44.dp)
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                NameWithBadges(
+                    user.name,
+                    isVerified = user.isVerified,
+                    tier = user.subscriptionTier,
+                    style = LokipsType.sans(15, FontWeight.SemiBold),
+                    color = colors.ink,
+                )
                 Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                 if (user.bio.isNotBlank()) {
                     Text(user.bio, style = LokipsType.sans(13), color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)

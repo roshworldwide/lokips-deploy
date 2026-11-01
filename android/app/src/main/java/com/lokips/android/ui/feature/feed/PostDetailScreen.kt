@@ -67,11 +67,12 @@ import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
 import com.lokips.android.data.model.ReplyPermission
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.LokipsIcons
-import com.lokips.android.ui.components.SubscriptionBadge
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -404,10 +405,10 @@ private fun PostHeader(
                 post.authorName, post.authorAvatar, size = 48.dp,
             )
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(post.authorName, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, maxLines = 1)
-                    SubscriptionBadge(post.authorSubscriptionTier, size = 16.dp)
-                }
+                NameWithBadges(
+                    post.authorName, post.authorIsVerified, post.authorSubscriptionTier,
+                    style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink,
+                )
                 Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted)
             }
         }
@@ -510,8 +511,11 @@ private fun ThreadContinuationRow(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(post.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                    SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
+                    NameWithBadges(
+                        post.authorName, post.authorIsVerified, post.authorSubscriptionTier,
+                        style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     Text(
                         "@${post.authorHandle}",
                         style = LokipsType.sans(13), color = colors.muted,
@@ -568,12 +572,10 @@ private fun ReplyHero(
                 modifier = Modifier.clickable { onOpenProfile(reply.authorHandle) },
             )
             Column(Modifier.weight(1f)) {
-                Text(
-                    reply.authorName,
+                NameWithBadges(
+                    reply.authorName, reply.authorIsVerified, SubscriptionTier.FREE,
                     style = LokipsType.sans(16, FontWeight.Bold),
                     color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable { onOpenProfile(reply.authorHandle) },
                 )
                 Text(

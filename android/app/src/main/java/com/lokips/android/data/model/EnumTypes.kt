@@ -12,6 +12,13 @@ enum class UserType {
 }
 
 /** Premium subscription tier. Mirrors `users.subscription_tier`. */
+/**
+ * The drop ring on a profile (item 3, A3). Not `@Serializable`: it is derived
+ * from `User.dropsRing`, which stays a String so an unknown server value cannot
+ * break a profile load.
+ */
+enum class DropRingState { NONE, UNSEEN, SEEN }
+
 @Serializable
 enum class SubscriptionTier {
     @SerialName("free") FREE,

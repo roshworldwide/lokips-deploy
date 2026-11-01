@@ -172,7 +172,8 @@ private data class Insignia(
     val rim: Color,
     val spark: Color,
 ) {
-    val description: String get() = "$label tier insignia"
+    // "{Plan} plan" — what TalkBack reads after a name ("…, Verified, Bureaucrat plan").
+    val description: String get() = "$label plan"
 }
 
 private val BureaucratInsignia = Insignia(

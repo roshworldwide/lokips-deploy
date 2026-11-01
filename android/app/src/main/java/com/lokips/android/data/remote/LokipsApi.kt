@@ -628,6 +628,16 @@ interface LokipsApi {
         @Body body: com.lokips.android.data.model.SendMessagePayload,
     ): MessageEnvelope
 
+    /** The GIF picker's default grid. The backend proxies GIPHY; 503 when it has no key. */
+    @GET("gifs/trending")
+    suspend fun gifsTrending(@Query("offset") offset: Int): com.lokips.android.data.model.GifPage
+
+    @GET("gifs/search")
+    suspend fun gifsSearch(
+        @Query("q") q: String,
+        @Query("offset") offset: Int,
+    ): com.lokips.android.data.model.GifPage
+
     /**
      * The Send video / Send post "Search people" list (§4), keyset-paginated.
      * Pass the previous page's `nextCursor` to load more; a null one back means
@@ -639,7 +649,7 @@ interface LokipsApi {
         @Query("limit") limit: Int,
         @Query("q") q: String? = null,
         @Query("cursor") cursor: String? = null,
-    ): com.lokips.android.data.model.ShareRecipientsEnvelope
+    ): kotlinx.serialization.json.JsonObject // decoded row by row — parseShareRecipients
 
     /** Delete a message for me only, or tombstone it for everyone. */
     @POST("conversations/{conversationId}/messages/{messageId}/delete")
@@ -653,6 +663,71 @@ interface LokipsApi {
     suspend fun markConversationRead(
         @Path("conversationId") conversationId: String,
     ): Response<Unit>
+
+    // Messages v2 (backend messageExtras.routes.ts; handoff 27 Oct 2026, items 2 and 4).
+
+    @POST("messages/uploads")
+    suspend fun messageUploadTicket(
+        @Body body: com.lokips.android.data.model.UploadTicketPayload,
+    ): com.lokips.android.data.model.UploadTicket
+
+    /** The ticket's signed URL (our own API; the signature is the auth). Streams, so a 200 MB video never sits in memory. */
+    @PUT
+    suspend fun putMessageUpload(
+        @retrofit2.http.Url url: String,
+        @Body body: okhttp3.RequestBody,
+    ): Response<Unit>
+
+    /** 409 while the file is being scanned, 410 once removed for safety. */
+    @retrofit2.http.Streaming
+    @GET("conversations/{conversationId}/messages/{messageId}/file")
+    suspend fun messageFile(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+    ): Response<okhttp3.ResponseBody>
+
+    @retrofit2.http.Streaming
+    @GET("conversations/{conversationId}/messages/{messageId}/voice")
+    suspend fun messageVoice(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+    ): Response<okhttp3.ResponseBody>
+
+    /** The caller's whole choice, replacing any earlier one; an empty list withdraws it. */
+    @POST("conversations/{conversationId}/messages/{messageId}/poll/votes")
+    suspend fun votePoll(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+        @Body body: com.lokips.android.data.model.PollVotesPayload,
+    ): com.lokips.android.data.model.PollEnvelope
+
+    @GET("conversations/{conversationId}/messages/{messageId}/poll/votes")
+    suspend fun pollVoters(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+        @Query("optionId") optionId: String,
+        @Query("cursor") cursor: String? = null,
+    ): com.lokips.android.data.model.PollVotersPage
+
+    @POST("conversations/{conversationId}/messages/{messageId}/poll/close")
+    suspend fun closePoll(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+    ): com.lokips.android.data.model.PollEnvelope
+
+    /** One reaction per person: setting another replaces it. */
+    @PUT("conversations/{conversationId}/messages/{messageId}/reaction")
+    suspend fun setReaction(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+        @Body body: com.lokips.android.data.model.ReactionPayload,
+    ): com.lokips.android.data.model.ReactionsEnvelope
+
+    @DELETE("conversations/{conversationId}/messages/{messageId}/reaction")
+    suspend fun clearReaction(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+    ): com.lokips.android.data.model.ReactionsEnvelope
 
     // ----------------------------------------------------------------------
     // Notifications (NotificationService.swift)
@@ -701,6 +776,135 @@ interface LokipsApi {
     suspend fun upload(@Part file: MultipartBody.Part): UploadResponse
 
     // ----------------------------------------------------------------------
+    // Settings v2 (handoff item 1, Part C; iOS builds 51+ use the same routes)
+    //
+    // Several of these answer a BARE ARRAY, and their timestamps are ISO
+    // strings rather than the epoch millis the rest of /api/v1 uses — they
+    // serialise through me.routes.ts's own `iso()` helper. Both are modelled as
+    // they are rather than normalised, so the shapes stay checkable against
+    // the route file.
+    // ----------------------------------------------------------------------
+
+    @GET("me/settings")
+    suspend fun settings(): com.lokips.android.data.model.SettingsAnswerDto
+
+    /** A partial merge; the answer is the whole document again. */
+    @PATCH("me/settings")
+    suspend fun patchSettings(
+        @Body body: com.lokips.android.data.model.PatchSettingsBody,
+    ): com.lokips.android.data.model.SettingsAnswerDto
+
+    @GET("me/sessions")
+    suspend fun mySessions(): List<com.lokips.android.data.model.SessionDto>
+
+    @DELETE("me/sessions/{id}")
+    suspend fun revokeSession(@Path("id") id: String): OkResponse
+
+    @POST("me/sessions/revoke-others")
+    suspend fun revokeOtherSessions(): OkResponse
+
+    @GET("me/two-step")
+    suspend fun twoStep(): com.lokips.android.data.model.TwoStepStateDto
+
+    @POST("me/two-step/setup")
+    suspend fun twoStepSetup(): com.lokips.android.data.model.TwoStepSetupDto
+
+    /** Deliberately not reauth-gated: the setup's reauth covers typing the code. */
+    @POST("me/two-step/confirm")
+    suspend fun twoStepConfirm(
+        @Body body: com.lokips.android.data.model.CodeBody,
+    ): com.lokips.android.data.model.BackupCodesDto
+
+    @POST("me/two-step/backup-codes")
+    suspend fun twoStepNewBackupCodes(): com.lokips.android.data.model.BackupCodesDto
+
+    @DELETE("me/two-step")
+    suspend fun twoStepDisable(): OkResponse
+
+    /** "Confirm it's you" (A6.3). A 401 here is about what was typed, not the session. */
+    @POST("auth/reauth")
+    suspend fun reauth(
+        @Body body: com.lokips.android.data.model.ReauthBody,
+    ): com.lokips.android.data.model.ReauthAnswerDto
+
+    @POST("me/email-change")
+    suspend fun startEmailChange(@Body body: com.lokips.android.data.model.EmailChangeBody): OkResponse
+
+    /** Answers `{ ok: true }` — the caller refreshes the session's user itself. */
+    @POST("me/email-change/confirm")
+    suspend fun confirmEmailChange(@Body body: com.lokips.android.data.model.CodeBody): OkResponse
+
+    @GET("me/exports/latest")
+    suspend fun latestExport(): com.lokips.android.data.model.DataExportDto
+
+    @POST("me/exports")
+    suspend fun requestExport(): OkResponse
+
+    @POST("me/exports/latest/link")
+    suspend fun exportLink(): com.lokips.android.data.model.ExportLinkDto
+
+    @GET("me/account-status")
+    suspend fun myAccountStatus(): com.lokips.android.data.model.AccountStatusDto
+
+    @POST("me/account-status/{id}/appeal")
+    suspend fun appealAccountStatus(
+        @Path("id") id: String,
+        @Body body: com.lokips.android.data.model.AppealBody,
+    ): OkResponse
+
+    @GET("me/reports")
+    suspend fun myReports(): List<com.lokips.android.data.model.FiledReportDto>
+
+    @GET("me/subscription")
+    suspend fun mySubscription(): com.lokips.android.data.model.SubscriptionDto
+
+    @GET("me/verification")
+    suspend fun myVerification(): com.lokips.android.data.model.VerificationDto
+
+    @GET("me/muted-words")
+    suspend fun mutedWords(): List<com.lokips.android.data.model.MutedWordDto>
+
+    @POST("me/muted-words")
+    suspend fun addMutedWord(
+        @Body body: com.lokips.android.data.model.MutedWordBody,
+    ): com.lokips.android.data.model.MutedWordDto
+
+    @PATCH("me/muted-words/{id}")
+    suspend fun updateMutedWord(
+        @Path("id") id: String,
+        @Body body: com.lokips.android.data.model.MutedWordPatch,
+    ): com.lokips.android.data.model.MutedWordDto
+
+    @DELETE("me/muted-words/{id}")
+    suspend fun deleteMutedWord(@Path("id") id: String): OkResponse
+
+    /**
+     * Only `close_friends`, `drops_hidden` and `restricted` — the live
+     * `ListParam` refuses `muted` and `blocked`, which keep their older
+     * `/mutes` and `/blocks` routes above.
+     */
+    @GET("me/lists/{list}")
+    suspend fun settingsList(
+        @Path("list") list: String,
+        @Query("cursor") cursor: String? = null,
+    ): com.lokips.android.data.model.ListPageDto
+
+    @PUT("me/lists/{list}/{userId}")
+    suspend fun addToSettingsList(@Path("list") list: String, @Path("userId") userId: String): OkResponse
+
+    @DELETE("me/lists/{list}/{userId}")
+    suspend fun removeFromSettingsList(@Path("list") list: String, @Path("userId") userId: String): OkResponse
+
+    /** The grouped interests catalog. Topic ids are today's interest titles. */
+    @GET("interests")
+    suspend fun interestCatalog(): List<com.lokips.android.data.model.InterestGroupDto>
+
+    @POST("support/problems")
+    suspend fun reportProblem(
+        @Body body: com.lokips.android.data.model.ProblemBody,
+    ): com.lokips.android.data.model.ProblemReceiptDto
+
+    // ----------------------------------------------------------------------
     // Drops (experimental; 404 unless the backend runs with DROPS_ENABLED)
     // ----------------------------------------------------------------------
 
@@ -712,6 +916,33 @@ interface LokipsApi {
 
     @GET("drops/events")
     suspend fun dropEvents(): com.lokips.android.data.model.DropEventsEnvelope
+
+    /**
+     * Item 3, C1: one account's live drops, for the ring on their profile.
+     * **404 when there is nothing visible** ("No drops to show.") — that is the
+     * documented signal to drop the ring, not an error to surface.
+     */
+    @GET("drops/people/{userId}")
+    suspend fun dropPerson(@Path("userId") userId: String): com.lokips.android.data.model.DropPersonEnvelope
+
+    /**
+     * Item 3, C1: one drop with its context, opened from a `drop_mention` card
+     * or notification. `available` and `canReshare` are computed for the viewer,
+     * so A2.4 re-checks this right before uploading a reshare.
+     */
+    @GET("drops/{id}")
+    suspend fun dropById(@Path("id") id: String): com.lokips.android.data.model.DropLookupEnvelope
+
+    /**
+     * Item 3, A2.1: people this viewer may name. One endpoint, two states — no
+     * `q` returns up to 20 people they follow, newest-followed first; with `q`
+     * it searches. Both honour the recipient's `mentions.who` and blocks in
+     * either direction, which `users/search` does not.
+     */
+    @GET("drops/mention-suggestions")
+    suspend fun dropMentionSuggestions(
+        @Query("q") q: String? = null,
+    ): com.lokips.android.data.model.DropMentionPeopleEnvelope
 
     /** Text fields first, then `file` — the server reads `eventId` before storing the bytes. */
     @Multipart
@@ -731,6 +962,10 @@ interface LokipsApi {
     /** Owner only (403 otherwise). */
     @GET("drops/{id}/viewers")
     suspend fun dropViewers(@Path("id") id: String): com.lokips.android.data.model.DropViewersEnvelope
+
+    /** Item 9: hides the whole drop from the reporter from now on. */
+    @POST("drops/{id}/reports")
+    suspend fun reportDrop(@Path("id") id: String, @Body body: com.lokips.android.data.model.DropReportPayload): com.lokips.android.data.model.DropReportResponse
 
     @POST("drops/seen")
     suspend fun markDropsSeen(@Body body: com.lokips.android.data.model.DropSeenPayload): OkResponse

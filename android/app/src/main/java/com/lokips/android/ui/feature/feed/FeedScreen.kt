@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -328,6 +330,7 @@ internal fun FeedContent(
             onVideos = onOpenVideos,
             onDrops = onOpenDrops,
             onMessages = onOpenMessages,
+            onSearch = onOpenSearch,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -335,7 +338,7 @@ internal fun FeedContent(
 
 internal val SocialBarHeight = 64.dp
 
-enum class SocialTab { Home, Clips, Drops, Messages }
+enum class SocialTab { Home, Clips, Drops, Search, Messages }
 
 /**
  * The lower nav bar (client design 2026-09-30) — only on this landing Social
@@ -346,7 +349,8 @@ enum class SocialTab { Home, Clips, Drops, Messages }
  * MainScaffold wires the taps there). Opinions was removed on 2026-10-22.
  *
  * Drops (experimental, 2026-10-17) sits in the middle when [onDrops] is given;
- * MainScaffold passes null unless BuildConfig.DROPS_ENABLED.
+ * MainScaffold passes null unless BuildConfig.DROPS_ENABLED. Search sits after
+ * it, as on iOS (Home · Clips · Drops · Search · Messages, 2026-10-27).
  */
 @Composable
 internal fun SocialBottomBar(
@@ -354,16 +358,18 @@ internal fun SocialBottomBar(
     onHome: () -> Unit,
     onVideos: () -> Unit,
     onMessages: () -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     onDrops: (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Column(modifier.fillMaxWidth().height(SocialBarHeight).background(colors.background)) {
         HorizontalDivider(color = colors.border)
-        Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().weight(1f).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             SocialBarItem(LokipsIcons.House, "Home", selected = selected == SocialTab.Home, onClick = onHome)
             SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = selected == SocialTab.Clips, onClick = onVideos)
             if (onDrops != null) SocialBarItem(LokipsIcons.Drops, "Drops", selected = selected == SocialTab.Drops, onClick = onDrops)
+            SocialBarItem(LokipsIcons.Search, "Search", selected = selected == SocialTab.Search, onClick = onSearch)
             SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = selected == SocialTab.Messages, onClick = onMessages)
         }
     }
@@ -374,7 +380,8 @@ private fun RowScope.SocialBarItem(icon: ImageVector, label: String, selected: B
     val colors = LokipsTheme.colors
     val tint = if (selected) colors.blue else colors.ink
     Column(
-        modifier = Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+        // Tab role: TalkBack reads "Search, tab, 4 of 5" and "selected" on the current one.
+        modifier = Modifier.weight(1f).fillMaxHeight().selectable(selected = selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

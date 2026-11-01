@@ -80,6 +80,7 @@ import com.lokips.android.core.common.MediaAspect
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.LokipsIcons
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -370,7 +371,11 @@ private fun ReelPage(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAvatar(reel.authorName, reel.authorAvatar, size = 40.dp, modifier = Modifier.clickable { onOpenProfile() })
                 // Author name only — web deliberately omits the @handle here.
-                Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
+                NameWithBadges(
+                    reel.authorName, reel.authorIsVerified, reel.authorTier,
+                    style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White,
+                    overMedia = true, modifier = Modifier.weight(1f, fill = false),
+                )
                 if (!isCurrentUser) {
                     Spacer(Modifier.size(2.dp))
                     FollowPill(isFollowing, onFollow)

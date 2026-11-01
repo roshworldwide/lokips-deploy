@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The app's one FileProvider (authority ${applicationId}.drops). -->
 <paths>
     <cache-path name="drops_camera" path="drops-camera/" />
+    <!-- Messages v2: downloaded attachments, opened in the system viewer (ConversationViewModel.openFile). -->
+    <cache-path name="message_files" path="message-files/" />
 </paths>

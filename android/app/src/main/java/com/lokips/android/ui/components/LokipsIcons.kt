@@ -61,6 +61,9 @@ object LokipsIcons {
     /** Round speech bubble, tail bottom-left — Messages. */
     val MessageCircle: ImageVector by lazy { stroked("MessageCircle", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z") }
 
+    /** Outline magnifying glass — the bottom bar's Search (handoff 27 Oct 2026, item 12). */
+    val Search: ImageVector by lazy { stroked("Search", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z", "M20 20l-4.2-4.2") }
+
     /**
      * Rounded-rectangle speech bubble, tail dropping from the bottom edge left
      * of centre — Reply, everywhere a reply is meant (action bars, reply

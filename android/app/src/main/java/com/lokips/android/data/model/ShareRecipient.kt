@@ -1,6 +1,11 @@
 package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * One row in the Send video / Send post "Search people" list.
@@ -20,6 +25,8 @@ data class ShareRecipient(
     val username: String = "",
     val avatar: String? = null,
     val isVerified: Boolean = false,
+    /** Plan badge after the seal. Missing, null or unknown ("gold") decodes to FREE. */
+    val plan: SubscriptionTier = SubscriptionTier.FREE,
     /**
      * True when this person follows the sender. §4 puts those first; the flag
      * rides along so the list can group "Followers" without a second request.
@@ -34,17 +41,26 @@ data class ShareRecipient(
 )
 
 /**
- * `GET /share-recipients`. [nextCursor] is null on the last page, which is how
- * the list knows to stop asking rather than firing one more request to find out.
+ * A page of `GET /share-recipients` plus the cursor that continues it. [nextCursor]
+ * is null on the last page, which is how the list knows to stop asking.
  */
-@Serializable
-data class ShareRecipientsEnvelope(
-    val recipients: List<ShareRecipient> = emptyList(),
-    val nextCursor: String? = null,
-)
-
-/** A page of recipients plus the cursor that continues it. */
 data class ShareRecipientPage(
     val recipients: List<ShareRecipient>,
     val nextCursor: String?,
 )
+
+/**
+ * Decodes `GET /share-recipients` one row at a time, so one person the model
+ * can't read (no id, a `plan` that's an object…) is skipped instead of failing
+ * the whole list — the bug that left iOS's New message list empty (handoff
+ * 27 Oct 2026, item 10). A row without an id or username is dropped too.
+ */
+fun parseShareRecipients(root: JsonObject, json: Json): ShareRecipientPage {
+    val rows = root["recipients"] as? JsonArray ?: JsonArray(emptyList())
+    val recipients = rows.mapNotNull { row ->
+        runCatching { json.decodeFromJsonElement(ShareRecipient.serializer(), row) }.getOrNull()
+            ?.takeIf { it.id.isNotBlank() && it.username.isNotBlank() }
+    }
+    val cursor = (root["nextCursor"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    return ShareRecipientPage(recipients, cursor)
+}

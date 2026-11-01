@@ -55,6 +55,7 @@ import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
@@ -245,66 +246,80 @@ private fun ConversationRow(
     val other = conv.other(viewerId)
     val hasUnread = conv.unreadCount > 0
 
-    // The ENTIRE row (avatar included) opens the conversation — nothing in an
-    // inbox row navigates to the profile (client report issue 4). The profile is
-    // reachable from the conversation's top bar instead.
-    Row(
-        modifier = Modifier
+    // The ENTIRE row (avatar, name, preview, date) opens the conversation — nothing
+    // in an inbox row navigates to the profile (client report issue 4). The profile
+    // is reachable from the conversation's top bar instead.
+    //
+    // The date and the unread count are NOT part of the text column: they sit in a
+    // fixed slot at the right edge (an overlay), and the text column reserves that
+    // slot as end padding. So the date's width, or having no date, can never move
+    // the name or the preview, and every row's text ends at the same x.
+    Box(
+        Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        UserAvatar(name = other?.name ?: "?", imageUrl = other?.avatar, size = 48.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(end = INBOX_DATE_SLOT),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            UserAvatar(name = other?.name ?: "?", imageUrl = other?.avatar, size = 48.dp)
 
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Display name only — no @username in inbox rows (issue 5).
-                Text(
+                NameWithBadges(
                     other?.name ?: "Unknown",
+                    other?.isVerified == true,
+                    other?.subscriptionTier ?: com.lokips.android.data.model.SubscriptionTier.FREE,
                     style = LokipsType.sans(15, if (hasUnread) FontWeight.Bold else FontWeight.SemiBold),
                     color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                Box(Modifier.weight(1f))
-                (conv.lastMessage?.createdAt ?: conv.lastMessageAt)?.let { ts ->
-                    Text(RelativeTime.short(ts), style = LokipsType.sans(12), color = colors.muted)
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // One line: a long message ends in "…" instead of growing the row.
                 Text(
                     previewText(conv, viewerId),
-                    style = LokipsType.sans(14),
+                    style = LokipsType.sans(14, if (hasUnread) FontWeight.Medium else FontWeight.Normal),
                     color = if (hasUnread) colors.ink else colors.muted,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
-                if (hasUnread) {
-                    Text(
-                        "${conv.unreadCount}",
-                        style = LokipsType.sans(11, FontWeight.Bold),
-                        color = colors.onBrand,
-                        modifier = Modifier
-                            .clip(LokipsShapes.pill)
-                            .background(colors.blue)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+            }
+        }
+
+        Box(Modifier.matchParentSize()) {
+            (conv.lastMessage?.createdAt ?: conv.lastMessageAt)?.let { ts ->
+                Text(
+                    RelativeTime.inbox(ts),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp),
+                    style = LokipsType.sans(12),
+                    color = if (hasUnread) colors.blue else colors.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            if (hasUnread) {
+                Text(
+                    "${conv.unreadCount}",
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .clip(LokipsShapes.pill)
+                        .background(colors.blue)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = LokipsType.sans(11, FontWeight.Bold),
+                    color = colors.onBrand,
+                )
             }
         }
     }
 }
 
-private fun previewText(conv: Conversation, viewerId: String): String {
-    val preview = conv.lastMessage ?: return "Start chatting..."
-    val prefix = if (preview.senderId == viewerId) "You: " else ""
-    return prefix + preview.label
-}
+/** The right-hand slot the date and the unread count live in, reserved from every row's text. */
+private val INBOX_DATE_SLOT = 64.dp
+
+/** One line: a newline inside a message would otherwise start a second one. */
+private fun previewText(conv: Conversation, viewerId: String): String =
+    conv.lastMessage?.line(viewerId)?.replace(Regex("\\s*\\n+\\s*"), " ") ?: "Start chatting..."
 
 @HiltViewModel
 class InboxViewModel @Inject constructor(

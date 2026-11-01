@@ -30,6 +30,26 @@ class ApiErrorMappingTest {
         assertTrue(mapped(401) is ApiError.Unauthorized)
     }
 
+    @Test fun maps_401_reauth_required_to_its_own_type() = runTest {
+        // Not Unauthorized: the session is alive, the server wants the password
+        // again for this one action. Mapping it to Unauthorized is what signed
+        // the viewer out of the whole app on a typo in "Confirm it's you".
+        val body = """{"statusCode":401,"error":"reauth_required","code":"reauth_required","message":"Confirm it's you."}"""
+        assertTrue(mapped(401, body) is ApiError.ReauthRequired)
+    }
+
+    @Test fun reauth_required_wins_over_the_credential_path_branch() = runTest {
+        // Checked before isCredentialPath, because reauth_required can come from
+        // any endpoint. Response.error() carries no URL, so this also pins that
+        // the branch order does not depend on having one.
+        val body = """{"error":"reauth_required","message":"Confirm it's you."}"""
+        assertTrue(mapped(401, body) is ApiError.ReauthRequired)
+    }
+
+    @Test fun a_plain_401_is_still_an_expired_session() = runTest {
+        assertTrue(mapped(401, """{"error":"Unauthorized","message":"No session"}""") is ApiError.Unauthorized)
+    }
+
     @Test fun maps_403_to_forbidden_with_message() = runTest {
         val e = mapped(403, """{"message":"Nope"}""")
         assertTrue(e is ApiError.Forbidden)

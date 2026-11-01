@@ -15,6 +15,8 @@ data class Reply(
     val authorName: String,
     val authorHandle: String,
     val authorAvatar: String? = null,
+    /** Author's verified seal (backend `authorIsVerified`). Replies carry no tier, so no plan badge. */
+    val authorIsVerified: Boolean = false,
 
     val content: String,
     val mentionedUsers: List<String>,

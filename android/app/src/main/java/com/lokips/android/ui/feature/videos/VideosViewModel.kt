@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.store.FeedStore
@@ -29,6 +30,8 @@ data class VideoReel(
     val authorName: String,
     val authorHandle: String,
     val authorAvatar: String?,
+    val authorIsVerified: Boolean = false,
+    val authorTier: SubscriptionTier = SubscriptionTier.FREE,
     val video: String,
     val thumbnail: String? = null,
     val caption: String = "",
@@ -209,6 +212,8 @@ private fun Post.toReel(url: String) = VideoReel(
     authorName = authorName,
     authorHandle = authorHandle,
     authorAvatar = authorAvatar,
+    authorIsVerified = authorIsVerified,
+    authorTier = authorSubscriptionTier,
     video = url,
     thumbnail = null,
     caption = content,

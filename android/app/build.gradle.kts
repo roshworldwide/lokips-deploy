@@ -76,7 +76,8 @@ android {
             )
             buildConfigField("String", "API_BASE_URL", "\"https://api.lokips.com/api/v1\"")
             buildConfigField("boolean", "PURCHASES_ENABLED", "true")
-            // Drops (experimental): on by default, as in debug.
+            // Drops ships on, as in debug. The backend's own DROPS_ENABLED
+            // (default on) must be on too, or every load 404s into an empty screen.
             buildConfigField("boolean", "DROPS_ENABLED", "true")
             if (keystorePropsFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -159,6 +160,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     // Video first-frame posters (feed video cards)
     implementation(libs.coil.video)
+    // Animated GIFs (the message GIF picker and the bubbles it sends)
+    implementation(libs.coil.gif)
 
     // Video playback (Videos screen)
     implementation(libs.media3.exoplayer)
@@ -170,6 +173,9 @@ dependencies {
 
     // Payments — Razorpay native checkout (subscriptions + Work credits)
     implementation(libs.razorpay.checkout)
+
+    // In-app updates — Play Core app-update (the launch prompt in core/update)
+    implementation(libs.play.app.update)
 
     // Desugaring
     coreLibraryDesugaring(libs.desugar.jdk.libs)

@@ -2,6 +2,8 @@ package com.lokips.android.ui.feature.drops
 
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import com.lokips.android.data.model.SubscriptionTier
+import kotlin.math.PI
 
 enum class DropMediaKind { PHOTO, VIDEO }
 
@@ -28,6 +30,21 @@ data class DropSegment(
     val viewCount: Int? = null,
     /** What the composer placed on it, drawn over the media. */
     val stickers: List<DropSticker> = emptyList(),
+    val authorIsVerified: Boolean = false,
+    val authorTier: SubscriptionTier = SubscriptionTier.FREE,
+    /**
+     * Who the author named on this drop (item 3, A2.1). Data, never pixels: the
+     * viewer draws them on top, so they work on photo and video alike and stay
+     * tappable. The server leaves out anyone the viewer has blocked or who
+     * blocked them, so blocks stay invisible.
+     */
+    val mentions: List<DropMention> = emptyList(),
+    /** Set when this drop is someone else's drop added to the author's (A2.4). */
+    val reshare: DropReshare? = null,
+    /** The media's dominant colour, for the reshare background. Optional. */
+    val color: String? = null,
+    /** A video segment's frame at [startSec], for thumbnails. Optional. */
+    val posterUri: String? = null,
 ) {
     /** How long it stays up. The server stores a photo as 0–0, so a photo gets [DropRules.PHOTO_SECONDS]. */
     val lengthMs: Long
@@ -38,6 +55,9 @@ data class DropSegment(
         }
 }
 
+/** Does the viewer follow a drop's author (item 9, A3). REQUESTED: a private account hasn't answered. */
+enum class DropFollowState { NONE, FOLLOWING, REQUESTED }
+
 data class DropPerson(
     val id: String,
     val name: String,
@@ -45,6 +65,8 @@ data class DropPerson(
     val avatarUri: Uri?,
     val segments: List<DropSegment>,
     val unseen: Boolean,
+    val isVerified: Boolean = false,
+    val tier: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 data class DropEvent(
@@ -82,13 +104,122 @@ sealed interface ViewerRoute {
 data class PickedMedia(val id: String, val uri: Uri, val kind: DropMediaKind)
 
 /** One item of a post: the media, and the stickers placed on it (only the edited one has any). */
-data class DropDraft(val media: PickedMedia, val stickers: List<DropSticker>)
+data class DropDraft(
+    val media: PickedMedia,
+    val stickers: List<DropSticker>,
+    /**
+     * Item 3, A2.4: the drop this one carries, and where its card landed. Set
+     * only by the reshare composer, which is also why a reshare rides the same
+     * post path as any other photo drop.
+     */
+    val reshare: ResharePlacement? = null,
+) {
+
+    /**
+     * The `meta` part for this draft (item 3, C1), or null when it names nobody
+     * and carries nothing.
+     *
+     * **The one place the two coordinate conventions are converted.** A sticker
+     * stores its centre as a percent of the frame and its rotation in degrees;
+     * `meta.mentions` wants 0..1 and radians. Getting this backwards puts every
+     * pill in the corner, which reads as a dead sticker rather than a unit bug —
+     * `DropHitGeometryTest` pins both ends.
+     *
+     * A mention with no [MentionSticker.userId] is dropped: it came from a draft
+     * written before the id was carried, and the server keys on the id. It still
+     * shows in the composer's preview, it just cannot notify anyone.
+     *
+     * The 10-per-drop cap (A2.1) is enforced in the picker; this re-applies it so
+     * a draft that somehow holds more cannot 422 the whole upload.
+     */
+    fun postMeta(): DropPostMeta? {
+        val placements = stickers
+            .filterIsInstance<MentionSticker>()
+            .filter { it.userId.isNotBlank() }
+            .distinctBy { it.userId }
+            .take(DropRules.MAX_MENTIONS)
+            .map { sticker ->
+                MentionPlacement(
+                    userId = sticker.userId,
+                    x = sticker.x / 100f,
+                    y = sticker.y / 100f,
+                    scale = sticker.scale,
+                    rotation = (sticker.rotation / 180f * PI).toFloat(),
+                )
+            }
+        if (placements.isEmpty() && reshare == null) return null
+        return DropPostMeta(mentions = placements, reshare = reshare)
+    }
+}
 
 /** The banner shown while a post uploads. */
 data class DropUpload(val label: String, val preview: Uri?)
 
 /** Someone the Mention sticker can name. */
 data class MentionHit(val id: String, val name: String, val handle: String, val avatarUri: Uri?)
+
+/**
+ * A mention as it comes back on a drop (item 3, C1). [x] and [y] are the
+ * sticker's centre, 0..1 across the media frame; [rotation] is radians about
+ * that centre. Relative on purpose, so one drop renders the same on every
+ * screen size and in the composer's preview.
+ */
+data class DropMention(
+    val userId: String,
+    val handle: String,
+    val name: String? = null,
+    val avatarUri: String? = null,
+    val x: Float,
+    val y: Float,
+    val scale: Float = 1f,
+    val rotation: Float = 0f,
+)
+
+/** A rectangle in the media's own coordinates, 0..1 on both axes. */
+data class NormalizedRect(val x: Float, val y: Float, val w: Float, val h: Float)
+
+/** The drop this one was built from, and where its card sits (item 3, A2.4). */
+data class DropReshare(
+    val dropId: String,
+    val authorId: String,
+    val handle: String,
+    val name: String? = null,
+    val avatarUri: String? = null,
+    val rect: NormalizedRect,
+    val rotation: Float = 0f,
+)
+
+/** One mention being posted: the person, and where the composer put the sticker. */
+data class MentionPlacement(
+    val userId: String,
+    val x: Float,
+    val y: Float,
+    val scale: Float = 1f,
+    val rotation: Float = 0f,
+)
+
+/** The reshare being posted: which drop, and where its card landed. */
+data class ResharePlacement(val dropId: String, val rect: NormalizedRect, val rotation: Float = 0f)
+
+/**
+ * The optional `meta` part of `POST /drops`. Null when a drop names nobody and
+ * reshares nothing, which is the common case, so the part is simply omitted.
+ */
+data class DropPostMeta(
+    val mentions: List<MentionPlacement> = emptyList(),
+    val reshare: ResharePlacement? = null,
+) {
+    val isEmpty: Boolean get() = mentions.isEmpty() && reshare == null
+}
+
+/** What `GET /drops/:id` answers: one drop, its context, and what may be done with it. */
+data class DropLookup(
+    val segment: DropSegment,
+    val person: DropPerson? = null,
+    val event: DropEvent? = null,
+    val available: Boolean = true,
+    val canReshare: Boolean = false,
+)
 
 /** A row of your drop's "Viewed by" sheet. */
 data class DropViewerEntry(val id: String, val name: String, val handle: String, val avatarUri: Uri?, val liked: Boolean)
@@ -109,6 +240,9 @@ object DropRules {
 
     /** How many picks "Your media" keeps between visits; the oldest go first. */
     const val LIBRARY_MAX = 60
+
+    /** Item 3, A2.1: "You can mention up to 10 people in a drop." The server 422s past it. */
+    const val MAX_MENTIONS = 10
 }
 
 /** The prototype's palette (`styles.css`). The home screen swaps paper/ink/muted for the app theme's. */

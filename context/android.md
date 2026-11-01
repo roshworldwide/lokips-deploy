@@ -9,7 +9,7 @@ including resources), with the most tests of any client — **66 test files**.
 |---|---|---|
 | `applicationId` | `com.lokips.app` | `app/build.gradle.kts:47` |
 | `namespace` | `com.lokips.android` | `:32` |
-| `versionName` | `2.0.30` | `:51` |
+| `versionName` | `2.0.31` | `:51` |
 | `compileSdk` / `targetSdk` | 36 | `:33`, `:49` |
 | `minSdk` | 24 (Android 7.0) | `:48` |
 
@@ -77,7 +77,11 @@ server treats as "seen": `PostCardView` logs one when a card composes, and
 The Social screen, and only that screen, has a bottom bar (`SocialBottomBar`
 in `FeedScreen.kt`): Home, Clips, Messages — plus **Drops in the
 middle** (`LokipsIcons.Drops`, a drop with a plus in a broken ring) when the
-build has `BuildConfig.DROPS_ENABLED`; see "Drops" below. Home is always
+build has `BuildConfig.DROPS_ENABLED`; see "Drops" below — and, since the
+27 Oct handoff (item 12), **Search** after Drops (`SocialTab.Search`,
+`LokipsIcons.Search`; Search sits under `WithSocialBar`; tapping it again
+clears the query, then scrolls to top, then focuses the field — the
+`searchReselect` flow; the bar hides while the keyboard is up there). Home is always
 highlighted and opens the drawer. Its icons and the drawer's Clips /
 Messages icons are `ui/components/LokipsIcons.kt`: lucide-style
 outline vectors, because the design's icons have no Material equivalent. Web
@@ -153,6 +157,56 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   `DropsDialog`). Full-screen layers are `DropsDialog`s built on feed's
   `FullScreenDialogWindow`; their `BackHandler`s must sit **inside** the
   dialog content or the dialog just closes.
+- **27 Oct handoff (items 7, 9, 13, 14):**
+  - Rings are `CircleSize` 76dp, with a 2.5dp ring and a 3dp gap
+    (`DropsMedia.kt`).
+  - The composer's edit screen uses a frosted `ComposerToolPanel` (Music is
+    dimmed with a note) over `ComposerEdgeShades`. The "Your media" header
+    is only Close + Multi drop, and the picker is the grid's first tile.
+  - The viewer is a rounded card above a 72dp black reply band. Taps step only
+    above the band.
+  - `···` on every drop opens `DropOptionsSheet` (`DropOptionsAndReport.kt`):
+    View profile, Follow / Unfollow / Cancel request, Report drop, and the
+    owner's deletes. Follow goes through `/follows/:id`.
+  - Report (`DropReportFlow`, 12 reasons, `POST /drops/:id/reports`) is
+    behind `drops_report_v1`. Afterwards `DropsStore.hide` drops that drop's
+    segments from the rings for the session.
+  - Not built: the seconds chooser. Settled 30 Oct — photos stay at 15 s
+    (`DropRules.PHOTO_SECONDS`, locked by `PRODUCT.md`), so spec A4/B5 is
+    deliberately not built, not pending.
+- **Item 3 finished 30 Oct.** Mentions now travel as `meta.mentions`
+  (`DropDraft.postMeta` is the one place a sticker's percent/degrees becomes
+  C1's 0..1/radians) and **mention stickers no longer go in the `stickers`
+  payload** — the viewer draws them from `mentions` instead, so a drop carries
+  each mention once and the pill stays tappable. Drops from older builds keep
+  their mention stickers and simply are not tappable.
+  - The picker uses `GET /drops/mention-suggestions`, not `users/search`: only
+    that route applies the recipient's `mentions.who` and hides blocks both
+    ways. A blank query is the pre-typing list.
+  - `DropMentionTargets.kt` draws the pills, the reshare target and A2.5's
+    profile chip. They are real composables with their own tap handling, so a
+    child consumes its tap before the viewer's gesture loop sees it and the
+    30/70 % zones keep working untouched; draw order in `Pane` is what gives
+    A2.5's "the header and the band keep their own taps" for free.
+  - `hitsRotatedBox` (`DropsStickers.kt`) is now the single piece of hit
+    geometry, with thin adapters for a sticker (percent + degrees) and a
+    mention or reshare (0..1 + radians). `DropHitGeometryTest` pins both
+    conventions — getting one backwards reads as a dead sticker, not a maths
+    bug.
+  - "Add to your drop" is `DropsReshare.kt` + `DropsReshareRender.kt`, which
+    flattens the background and the card into a 1080x1920 JPEG. Mentions are
+    deliberately left out of the render so they stay tappable. A reshare rides
+    the normal `DropsStore.post` path (`DropDraft.reshare`), so it inherits the
+    banner, the notice and the failure copy.
+  - The profile ring is on the large avatar only (`ProfileScreen.ProfileHeader`
+    + `ProfileAvatarSheet.kt`); `User.dropsRing` is read as a **String**, folded
+    by `User.dropRing`, so an unknown server value cannot break a profile load.
+    `UserAvatar` is untouched — its KDoc's "deliberately has NO status ring"
+    still holds, and A3 limits the ring to the header.
+  - `DropsLauncher.kt` opens the viewer from outside the Drops tab (a profile
+    ring, a chat card), hosted in `MainScaffold` beside the upload banner
+    because the store lives there. Nothing to show closes it silently — drops
+    expire in 24 h, so that is the common case, not an error.
 - **Stickers and "Disable reply" are stored server-side** (backend migration
   059): `stickers` (JSON, `encodeStickers`) and `repliesOff` go up as text
   parts of `POST /drops`; each drop comes back with them. `DropDto.stickers`
@@ -265,8 +319,9 @@ Before 2026-10-10 only 9 types were modelled and the rest rendered as "You have
 a new notification". A `reply` row's preview is `payload.commentText`.
 
 Looks like web/X since 2026-10-10 (`NotificationsScreen.kt`): header with the
-drawer avatar, title and a settings gear (`SettingsRoute(section =
-"notifications")`), **All | Mentions** tabs (Mentions = `COMMENTS`), rows of
+drawer avatar, title and a settings gear (`settingsDestination(page =
+"notifications")`: the new Notifications page, or `SettingsRoute(section =
+"notifications")` when `settings_v2` is off), **All | Mentions** tabs (Mentions = `COMMENTS`), rows of
 type icon · "**Name** and N others … · Oct 6" · 2-line muted preview · the
 post's photo (`payload.postImage`, from the backend). `groupNotifications` /
 `shortTime` mirror web `lib/notifications.ts` (`GroupNotificationsTest`); a tap
@@ -300,17 +355,42 @@ matching status-bar style so the icons stay readable.
 ## Messages
 
 Inbox rows and reply chips share ONE label rule, `messagePreviewLabel` in
-`data/model/Message.kt` (the note → "📹 Shared a clip" / "Shared a post" →
-"📎 doc" → "📷 Photo"). `Conversation.Preview` reads the additive
-`lastMessage.mediaUrl` / `sharedPostId` / `sharedPostMediaType` from
-`GET /conversations` (all default null; an older server still yields
-"📷 Photo"). Tapping a shared card opens a clip in Clips at that clip
+`data/model/Message.kt` — **no emoji since the 27 Oct handoff** (item 3): the
+note → "Sent a clip" / "Sent a post" → "Voice message (0:12)" / "Poll: …" /
+"File: …" / "GIF" / "Mentioned you in their drop" → "Video" / "Photo". The
+inbox row adds the sender (`Conversation.Preview.line(viewerId)`: "You: …",
+"Sent a clip by @h", "You mentioned @h in your drop"). `Conversation.Preview`
+reads the additive `lastMessage.*` fields from `GET /conversations` (all
+default null; an older server still yields "Photo"). Tapping a shared card opens a clip in Clips at that clip
 (`VideosRoute(startPostId)`, same as a Search clip tile) and any other post in
 `PostDetailRoute`; `ConversationScreen`'s `onOpenPost` / `onOpenClip` are
 deliberately non-defaulted — a `= {}` default is how the card shipped dead.
 `ui/components/ImageViewer.kt` is the app's only full-screen image viewer (a
 `Dialog`; back or tap closes; no pinch-zoom): DM photos use it, and the profile
 avatar uses its `circular` variant (only when there is a photo).
+
+**Messages v2 (27 Oct handoff, items 2–4; status and deviations in
+`android/docs/handoff-2026-10-27.md`).**
+- `Message` keeps `voice` / `file` / `poll` / `reactions` as raw
+  `JsonElement`s, decoded lazily (`decodeBlock`, `messageBlockJson`), so one
+  bad block never breaks a thread. A `type` outside `KNOWN_MESSAGE_TYPES`
+  renders `UnknownTypeLine` ("needs the latest version").
+- `MessageKinds.kt` holds `PollCard` / `PollVotesSheet`, `VoiceBubble` +
+  `VoicePlayer` (MediaPlayer, prefs `lokips_voice`), `FileBubble` (downloaded
+  to `cache/message-files/`, opened through the `.drops` FileProvider),
+  `VideoTile`, and `ReactionPill` / `QUICK_REACTIONS` (the only emoji allowed
+  in the UI). Receive side is unflagged.
+- Send side is `MessageComposer.kt` (`ComposerV2`, `PlusSheet`,
+  `CreatePollSheet`, `VoiceRecorder`), behind `messages_composer_v2`.
+  Uploads use `MessageRepository.uploadAttachment`: a ticket from
+  `POST /messages/uploads`, then a PUT to the signed URL. Sends carry a
+  `clientId` and are serialised by `ConversationViewModel.sendLock`.
+- The long-press overlay is `MessageActions.kt` (`MessageActionsOverlay`;
+  `layoutActions` is pure and unit-tested), behind `messages_actions_v2`.
+  Its reaction bar is behind `messages_reactions`. Bubble bounds come from
+  `onGloballyPositioned` coordinates, looked up when the overlay opens.
+- The manifest now declares **`RECORD_AUDIO`** (voice messages; mic feature
+  `required=false`). It still declares no CAMERA permission.
 
 `ConversationScreen` polls every 6s. Its auto-scroll must target the LAST LIST
 ITEM (messages + date separators + "load older"), not `messages.size - 1` — that
@@ -333,7 +413,18 @@ first because the sheet's VM is Activity-scoped and outlives it.
 
 JWT in `core/auth/TokenStore.kt`, attached as `Authorization: Bearer` by an
 OkHttp interceptor. There's an auth event bus so a 401 anywhere propagates to a
-single sign-out path. `core/network` wraps responses in `ApiResult`/`ApiError`
+single sign-out path.
+
+> **Not every 401 is a dead session.** `UnauthorizedInterceptor` skips the
+> sign-out for `CREDENTIAL_PATH` (login/signup/verify/forgot/reset, `/auth/reauth`,
+> and the two `users/me` password re-checks) **and** for any 401 whose body
+> carries `reauth_required`, which it finds by peeking the body the way
+> `MaintenanceInterceptor` does. Settings v2 raises three such 401s —
+> `wrong_password`, `wrong_code` and `reauth_required` — and without this a typo
+> in "Confirm it's you" signs the viewer out of the whole app. The body check
+> beats extending the path list, because any endpoint may demand re-auth while a
+> genuine expiry on those same endpoints still should sign out.
+> `ApiError.ReauthRequired` is the typed case. `core/network` wraps responses in `ApiResult`/`ApiError`
 with retry logic — use it rather than calling Retrofit services raw.
 
 Push is **FCM HTTP v1**. Backend side needs `FCM_PROJECT_ID`,
@@ -341,11 +432,195 @@ Push is **FCM HTTP v1**. Backend side needs `FCM_PROJECT_ID`,
 `private_key`, base64-encoded, because hosting providers store secret *values*,
 not files). Push no-ops when unset.
 
+## Update prompt on launch
+
+Added 30 Oct 2026, reworked 1 Nov (not a handoff item). **Google Play In-App Updates**,
+not a backend minimum-version endpoint: Play already knows the latest version, so
+there is no fourth version line to keep in step with the three that have already
+diverged.
+
+- One new dependency: `com.google.android.play:app-update:2.1.0`, the
+  Task-based artifact rather than `app-update-ktx`.
+- `core/update/AppUpdatePrompt.kt`. `AppUpdateEffect()` is called from
+  `LokipsApp.kt` beside `ToastHost`, so it runs whatever the auth phase. It checks
+  on **every resume** (the launch's first one included), and when Play has a newer
+  version it shows the app's own dialog: "You're using an older version of Lokips."
+  with **Update** and **Not now**.
+- **Update** starts Play's IMMEDIATE in-app flow (one confirmation in Play's sheet,
+  then it downloads, installs and reopens the app); FLEXIBLE if Play refuses that
+  (with `completeUpdate()` on `DOWNLOADED`, because Play does not restart a flexible
+  update itself); and if Play runs neither, `openPlayStore()` — the Play listing,
+  where Update is one tap. `MessageKinds.UnknownTypeLine` uses the same helper.
+- **Not now** lasts until the process dies (`UpdateSession.postponed`), so the prompt
+  is back the next time the app is opened but does not nag within a sitting. There is
+  no longer a 7-day preference. A release with `updatePriority >= 4`, or a build
+  `clientVersionStalenessDays >= 7` behind, gets **no "Not now"** and cannot be
+  dismissed; it stays up until the update is installed.
+- The two decisions are pure (`AppUpdatePolicy.mustUpdate`, `AppUpdatePolicy.flow`),
+  so they are tested without Play Services.
+- **Silent on debug and sideloaded builds** — Play answers `UPDATE_NOT_AVAILABLE`
+  there, and for a release Play has not yet rolled out to that device. That is
+  inherent to the mechanism. Covering sideloaded APKs (the downloads page) would need a
+  version number served by our own backend.
+
 ## CI
 
 `.github/workflows/android.yml` runs on pushes to `main` / `android-app` and PRs
-touching `android/**`: assemble debug, unit tests, lint, and uploads reports as
-artifacts.
+touching `android/**`: assemble debug → **upload the debug APK** (artifact
+`lokips-debug-apk`, before the tests so a red test still leaves an installable
+build) → unit tests → lint, then the reports. It uses the runner image's own
+Android SDK: the `android-actions/setup-android@v3` step it had died on
+`sdkmanager --licenses` (exit 1, cmdline-tools 16.0), so **every run from
+2026-10-10 to 2026-10-22 failed in ~25 s before Gradle started** — no test or
+lint result from that period means anything. Licenses are now accepted with
+`yes | sdkmanager --licenses || true`. CI runs no Roborazzi verify, so stale
+screenshot goldens don't fail it.
+
+## Feature flags and the 27 Oct 2026 handoff
+
+Status of all 14 items, the deviations and the backend todos:
+`android/docs/handoff-2026-10-27.md`. **Uncompiled when written.**
+
+- **Flags:** `core/common/FeatureFlags.kt` is one line —
+  `getBoolean(flag.key, true)`. **Every flag is on by default, release
+  included**, since 2026-10-31 (owner: these are real production features, not
+  experiments). Nothing calls `FeatureFlags.set`, so the prefs file is never
+  written and the default always wins; the `lokips_flags` override is adb-only.
+  There's no remote config, so these are **effectively build-time constants** — a
+  bad one needs another release, not a switch.
+  - **They are no longer a staging mechanism:** a default-on flag hides nothing,
+    so never wire an unfinished feature to one. Leave its entry point unwired
+    instead. That is how `settings_v2` was handled until the page existed; it
+    now gates the drawer's Settings & Privacy entry (`settingsDestination`).
+  - `messages_gif_enabled` is on but **vestigial**: there is no GIF API, so the
+    plus sheet's GIF row is hard-dimmed on its own and never reads it.
+  The flags are `settings_v2`,
+  `messages_composer_v2`, `messages_gif_enabled` (always off),
+  `messages_actions_v2`, `messages_reactions`, `drops_report_v1`,
+  `drops_mentions_v1`, `drops_reshare_v1` and `profile_drop_ring_v1`.
+  **Received data is never flagged** — a `drop_mention` card and the viewer's
+  mention pills always draw, because the server already sends them to iOS.
+- **Badges (items 5, 6):** `VerifiedBadge` draws the `LokipsSeal`.
+  `NameWithBadges` / `NameWithInlineBadges` (`ui/components/NameWithBadges.kt`)
+  put the seal and the plan badge after every name, sized to the text's cap
+  height. Models carry `authorIsVerified` / `isVerified` and a
+  `SubscriptionTier`, both optional and defaulting to not verified and FREE.
+  Edit profile refuses names with check marks or badge symbols
+  (`nameRuleError`).
+- **Drawer (item 8):** the Services row is now **Developer Consult**, a Custom
+  Tab to `developerhelp.lokips.com` (`DEVELOPER_CONSULT_URL`).
+  `ServicesListRoute` still exists in MainScaffold.
+- **New message (item 10):** suggestions come from `/share-recipients`, parsed
+  row by row (`parseShareRecipients`), so one bad row is dropped and the list
+  still shows.
+- **Search (item 11):** results have Latest | Top (`PostSort`). Top is sorted
+  on the device because `/search` has no sort parameter.
+- **Settings & Privacy (item 1): built (1 Nov), as few screens as possible.** The
+  drawer opens it when `settings_v2` is on (`settingsDestination`, also used by the
+  Notifications gear) and today's `SettingsRoute` otherwise. Not compiled or run —
+  see the handoff log.
+  - **Where:** schema asset `app/src/main/assets/lokips-settings-schema.json`;
+    `store/SettingsSchema.kt` (types), `store/SettingsRules.kt` (visibility,
+    hosting, search — pure, `SettingsRulesTest`), `store/SettingsStore.kt` (values,
+    optimistic saves, cache, fallback); UI in `ui/feature/settings/SettingsV2*.kt`
+    (`Screen`, `Rows`, `Checkup`, `People`, `Account`, `Hubs`, `Style`). Today's
+    `SettingsScreen.kt` is unchanged and still the fallback.
+  - **Pages are merged, on purpose** (owner, 1 Nov: fewer screens, fewer taps — the
+    design had a page each). `SettingsBuild.MERGED` hosts Drops, Messages, Mentions,
+    Posts, Blocked and AI-and-data as sections of **Privacy**, Study mode on
+    **Notifications**, Media, Display and Accessibility on **Feed and interests**. The
+    root drops the links to hosted pages; search sends a hosted row to its host
+    (`Entry.pageId`) with a breadcrumb like "Privacy › Drops". To un-merge a page,
+    delete its line.
+  - **A choice is a bottom sheet** (`ChoiceSheet`): open, tap, closed — no page. The
+    Privacy Checkup's choices use the same sheet over the step.
+  - **One route, one stack.** `SettingsV2Route(page)`; each page is a string on a
+    saveable stack inside it (`"page:privacy"`, `"manage:blocked"`,
+    `"hub:security:two_step"`, `"list:close_friends"`, `"checkup:2"`), all reading
+    the one `SettingsStore` singleton through `SettingsV2ViewModel`. That makes the
+    iOS "crashed on every row tap" bug impossible here.
+  - **A row shows only if the schema, the server and this build all agree.**
+    `SettingsBuild` (in `SettingsRules.kt`) lists the `screen:` targets that open
+    something, the custom components, actions and device keys this build can honour.
+    Everything else is hidden — a switch is a promise (A1.3). Growing the build means
+    growing one of those sets in the same change as the screen.
+  - **The old Account tab's flows run inside Settings** (`SettingsV2Account.kt`):
+    display name (a dialog, held to Edit profile's `nameRuleError`), phone, password
+    and "forgot it", deactivate, delete — each a dialog over the page — and Blocked and
+    muted, Muted words and Interests as `ManagePage`, using the old sections
+    (`AccountListSection`, `MutedWordsSection`, `InterestsSection`) so what they
+    store is unchanged. Nothing sends the user to the old tabbed screen any more.
+  - **Two combined account pages** (`SettingsV2Hubs.kt`): **Security and data**
+    (Email, Two-step, Where you're logged in, Download your data) and **Plan and
+    status** (Plan, Verification, Account status, Your reports). A row that would have
+    opened one of them opens its page scrolled to that section. "Confirm it's you"
+    (`ReauthDialog`) is shared: any call that answers `reauth_required` asks for the
+    password (then a code if two-step is on) and runs again — a wrong password never
+    signs anyone out (`ApiError.ReauthRequired`). Two-step shows the key in groups of
+    four plus "Open authenticator app" on the `otpauth://` link, because the server
+    sends no QR image.
+  - **Contact support, Report a problem and Help Centre are one screen** (see
+    "Help & support" below).
+  - **Still hidden:** Passkeys and Linked sign-ins (the server withholds them), View
+    profile as, Study mode, Grievance Officer, Storage, Licences, and every `media.*` /
+    `a11y.reduce_motion` device setting (nothing reads them yet). `display.theme` is
+    applied: it reads and writes `ThemeMode` (`System` is `ThemeMode.clear`), so the
+    drawer toggle and Settings agree.
+  - `privacy.private_account` and `messages.who` also live in `PATCH /users/me`'s
+    columns, so a v2 save of either calls `SessionManager.refreshMe`.
+  - **The schema asset is iOS's copy, not the handoff pack's.** They differ in
+    one row: the pack omits `messages.who`'s `followers` option, which the
+    backend *does* enforce, so with the pack's copy an account set to Followers
+    would show no value at all.
+  - `SettingsSchemaSource.schema` is `by lazy` and **no constructor touches
+    it**: parsing 87 KB at launch would cost every cold start even with the flag
+    off. `SettingsStore` is built only when Settings opens, and its settings
+    cache (`lokips_settings_cache` prefs, per account) is cleared on sign-out
+    and account switch through `clearOnAccountChange`.
+  - A `404` or `501` from `GET /me/settings` sets
+    `SettingsStore.fallbackForSession`; the screen hands over to today's
+    `SettingsRoute` and the drawer keeps doing so until the process restarts.
+  - **The backend has moved well past START_HERE.** `supportedList()` returns
+    29 keys + 19 features, not 4, and every supported screen has a live
+    endpoint, so item 1 needs no backend work. The shapes that differ from
+    Part C — bare arrays, ISO-string timestamps, `status` not `state`,
+    `/me/lists` refusing `muted`/`blocked`, no `qrSvg` — are tabled in
+    `android/docs/settings-backend-todo.md`.
+  - Today's notification, Discoverability, location and sensitive-content
+    switches are still **device-only and read by nothing**. The inventory is
+    `android/docs/settings-inventory.md`.
+
+
+## Help & support (one screen, 1 Nov)
+
+`HelpCentreScreen` is the whole Support area. The Help Centre's search, topics,
+answers and quick links come first; the last item is `ContactSection` — a switch
+between **Send a message** (category, subject, message; the account's own email goes
+with it, so there is no email field) and **Request a call** (paid plans), then the
+viewer's tickets. It replaced `SupportScreen`, `FileTicketScreen` and
+`RequestCallbackScreen` (and their screenshot tests and goldens). `HelpCentreRoute(contact,
+bug)` is the one route: `contact` opens it scrolled to the last section, `bug`
+preselects "Report a Bug" — Settings' Contact support and Report a problem both land
+there. The form fields are `rememberSaveable`, so scrolling away mid-sentence keeps the
+text. Report a problem goes through the ticket route (`POST /support/tickets`, type
+`bug`); `SettingsRepository.reportProblem` (`/support/problems`) is unused.
+
+## Messages: GIFs and the chat list (1 Nov)
+
+- **GIFs.** The plus sheet's GIF row opens `GifPickerSheet` (trending, debounced
+  search, paging, "Powered by GIPHY" — GIPHY's attribution rule). It calls
+  `GET /gifs/trending|search` through `MessageRepository.gifs`; **the key is on the
+  server only** (`GIPHY_API_KEY`, see [backend.md](backend.md)). A pick sends one
+  `type: "gif"` message whose `mediaUrl` is GIPHY's own URL — nothing uploads — and the
+  bubble draws it like a photo. It animates because `coil-gif` is registered in
+  `LokipsApplication` (`AnimatedImageDecoder` from API 28, `GifDecoder` below). The
+  row is gated by `messages_gif_enabled`.
+- **The chat list's row** (`InboxScreen.ConversationRow`): the date and unread count are
+  an overlay in a **fixed 64 dp slot** at the right edge, and the text column reserves
+  that slot as end padding, so a wide date or a long name can never move the name or
+  the preview. The preview is one line ending in "…"; the whole row opens the thread.
+  The date is `RelativeTime.inbox`: the app's `5m` / `3h` / `2d` for a week, then the
+  phone's short date — never "Oct 31, 2025", which was what pushed the layout around.
 
 ## Gotchas
 

@@ -202,7 +202,10 @@ internal fun EditProfileContent(
 
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 // Common fields (both account types).
-                Labeled("Name", counter = "${ui.name.length}/50") { LokipsTextField(ui.name, onName, placeholder = "Your name") }
+                Labeled("Name", counter = "${ui.name.length}/50") {
+                    LokipsTextField(ui.name, onName, placeholder = "Your name")
+                    if (!ui.isCompany) ui.nameError?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+                }
                 Labeled("Bio", counter = "${ui.bio.length}/160") { LokipsTextField(ui.bio, onBio, placeholder = "Tell us about yourself", singleLine = false) }
                 Labeled("Location") { LokipsTextField(ui.location, onLocation, placeholder = "Where are you based?") }
                 Labeled("Website") { LokipsTextField(ui.website, onWebsite, placeholder = "https://yourwebsite.com", keyboardType = KeyboardType.Uri) }
@@ -245,7 +248,10 @@ private fun CompanyForm(
     onCity: (String) -> Unit,
     onAddress: (String) -> Unit,
 ) {
-    Labeled("Company Name") { LokipsTextField(ui.companyName, onCompanyName, placeholder = "Your Company Name") }
+    Labeled("Company Name") {
+        LokipsTextField(ui.companyName, onCompanyName, placeholder = "Your Company Name")
+        ui.nameError?.let { Text(it, style = LokipsType.sans(13), color = LokipsTheme.colors.error) }
+    }
     Labeled("Tagline") { LokipsTextField(ui.tagline, onTagline, placeholder = "A short tagline for your company") }
     Labeled("Description", counter = "${ui.description.length}/500") {
         LokipsTextField(ui.description, onDescription, placeholder = "Describe your company", singleLine = false)

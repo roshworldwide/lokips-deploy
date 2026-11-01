@@ -24,6 +24,18 @@ sealed class ApiError(message: String?) : Exception(message) {
         private fun readResolve(): Any = InvalidCredentials
     }
 
+    /**
+     * 401 `reauth_required` — "Confirm it's you" before a sensitive action
+     * (`backend/src/lib/reauth.ts`). The session is perfectly alive; the server
+     * is asking for the password again because this *action* needs it. Treating
+     * it as an expired session is how a typo in the confirm sheet used to sign
+     * the viewer out of the whole app, which is why
+     * [UnauthorizedInterceptor] checks for it too.
+     */
+    data object ReauthRequired : ApiError("Confirm it's you.") {
+        private fun readResolve(): Any = ReauthRequired
+    }
+
     data class Forbidden(val reason: String) : ApiError(reason)
 
     data class NotFound(val resource: String?) :
