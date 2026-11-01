@@ -54,42 +54,34 @@ class SettingsColors(
     val switchOff: Color,
 )
 
-private val SettingsLight = SettingsColors(
-    page = Color(0xFFF4F6F9),
-    group = Color(0xFFFFFFFF),
-    searchField = Color(0xFFE9EDF2),
-    divider = Color(0xFFE3E8EF),
-    pressed = Color(0xFFEEF2F7),
-    textPrimary = Color(0xFF122033),
-    textSecondary = Color(0xFF5B6B80),
-    icon = Color(0xFF122033),
-    accent = Color(0xFF1565F0),
-    accentText = Color(0xFF1565F0),
-    accentWash = Color(0xFF1565F0).copy(alpha = 0.10f),
-    danger = Color(0xFFC62F35),
-    success = Color(0xFF1F8A4C),
-    switchOff = Color(0xFFD5DBE4),
-)
-
-private val SettingsDark = SettingsColors(
-    page = Color(0xFF0C1424),
-    group = Color(0xFF1A2333),
-    searchField = Color(0xFF1A2333),
-    divider = Color(0xFF263247),
-    pressed = Color(0xFF222D40),
-    textPrimary = Color(0xFFF2F5F9),
-    textSecondary = Color(0xFF9AA8BA),
-    icon = Color(0xFFF2F5F9),
-    accent = Color(0xFF1565F0),
-    accentText = Color(0xFF5B9BFF),
-    accentWash = Color(0xFF5B9BFF).copy(alpha = 0.14f),
-    danger = Color(0xFFFF5C61),
-    success = Color(0xFF4CC38A),
-    switchOff = Color(0xFF3A465B),
-)
+/**
+ * Built from the app's own tokens ([LokipsTheme.colors], 1 Nov 2026: one design language for
+ * every screen). The grouped look needs the page and the groups to differ: in light the page
+ * is the `hover` grey under white groups; in dark it is the black background under `surface`.
+ */
+@Composable
+private fun settingsPalette(): SettingsColors {
+    val c = LokipsTheme.colors
+    return SettingsColors(
+        page = if (c.isDark) c.background else c.hover,
+        group = if (c.isDark) c.surface else c.background,
+        searchField = if (c.isDark) c.surface else c.hover,
+        divider = c.border,
+        pressed = if (c.isDark) c.border.copy(alpha = 0.5f) else c.hover,
+        textPrimary = c.ink,
+        textSecondary = c.muted,
+        icon = c.ink,
+        accent = c.blue,
+        accentText = c.blue,
+        accentWash = c.blue.copy(alpha = if (c.isDark) 0.14f else 0.10f),
+        danger = c.error,
+        success = c.success,
+        switchOff = c.border,
+    )
+}
 
 internal val settingsColors: SettingsColors
-    @Composable get() = if (LokipsTheme.colors.isDark) SettingsDark else SettingsLight
+    @Composable get() = settingsPalette()
 
 /**
  * The schema's icon names (A9). Android draws Material's closest outline where

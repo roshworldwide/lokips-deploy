@@ -15,6 +15,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.lokips.android.store.DeviceSettings
+import com.lokips.android.store.applyCaptionSetting
 
 /** A feed video item must be at least this fraction on-screen to autoplay. */
 private const val MIN_VISIBLE_FRACTION = 0.6f
@@ -85,12 +87,17 @@ internal fun rememberFeedVideoPlayer(activeVideoUrl: String?): Player? {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(activeVideoUrl) {
-        if (activeVideoUrl == null) {
+    // Autoplay and Data saver (Settings > Media and data): when they say no, nothing starts by itself
+    // and the card keeps its poster. Read here so a change applies to the next video that scrolls in.
+    val autoplayAllowed = DeviceSettings.autoplayAllowed(context)
+    val videoUrl = activeVideoUrl.takeIf { autoplayAllowed }
+    LaunchedEffect(videoUrl) {
+        if (videoUrl == null) {
             player.pause()
             player.clearMediaItems()
         } else {
-            player.setMediaItem(MediaItem.fromUri(activeVideoUrl))
+            player.applyCaptionSetting(context)
+            player.setMediaItem(MediaItem.fromUri(videoUrl))
             player.prepare()
             player.play()
         }

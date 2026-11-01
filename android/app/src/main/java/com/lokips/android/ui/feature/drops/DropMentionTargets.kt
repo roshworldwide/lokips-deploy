@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -147,6 +150,14 @@ internal fun DropMentionLayer(
                             scaleY = mention.scale,
                             rotationZ = mention.rotation * DEGREES_PER_RADIAN,
                         )
+                        // B4: TalkBack reaches the pill and its click shows the chip.
+                        .semantics {
+                            contentDescription = "@${mention.handle}, mentioned"
+                            onClick {
+                                onTap(DropChipTarget(mention.handle, mention.name, mention.avatarUri, Offset(cx, cy)))
+                                true
+                            }
+                        }
                         .pointerInput(mention.userId, cx, cy, size) {
                             detectTapGestures { local ->
                                 // The finger in stage pixels: the pill's
@@ -187,13 +198,30 @@ internal fun DropReshareTarget(
     val reshare = segment.reshare ?: return
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
-        val left = reshare.rect.x * with(density) { maxWidth.toPx() }
-        val top = reshare.rect.y * with(density) { maxHeight.toPx() }
+        val stageW = with(density) { maxWidth.toPx() }
+        val stageH = with(density) { maxHeight.toPx() }
+        val left = reshare.rect.x * stageW
+        val top = reshare.rect.y * stageH
         Box(
             Modifier
                 .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
                 .size(maxWidth * reshare.rect.w, maxHeight * reshare.rect.h)
                 .graphicsLayer(rotationZ = reshare.rotation * DEGREES_PER_RADIAN)
+                .semantics {
+                    contentDescription = "Drop by @${reshare.handle}. Opens the drop."
+                    onClick {
+                        onTap(
+                            DropChipTarget(
+                                reshare.handle, reshare.name, reshare.avatarUri,
+                                Offset(
+                                    left + stageW * reshare.rect.w / 2f,
+                                    top + stageH * reshare.rect.h / 2f,
+                                ),
+                            ),
+                        )
+                        true
+                    }
+                }
                 .pointerInput(reshare.dropId) {
                     detectTapGestures { local ->
                         onTap(

@@ -965,7 +965,7 @@ private fun CommentsSection(
                 UserAvatar(comment.author.name, comment.author.avatar, size = 32.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(comment.author.name, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+                        com.lokips.android.ui.components.NameWithBadges(comment.author.name, comment.author.isVerified, comment.author.subscriptionTier, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.weight(1f, fill = false))
                         Text("@${comment.author.username}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
                         Text("·", color = colors.muted)
                         Text(

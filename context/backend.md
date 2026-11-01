@@ -164,7 +164,7 @@ since 2026-11-01, old Android builds: `X-App-Platform: android` + `X-App-Build` 
 `ANDROID_MIN_VERSION_CODE` (env, default `0` = off). See `docs/mandatory-updates.md`.
 Drops segments also carry `authorFollowState` (`none|following|requested`, omitted on your own
 drops) and `authorAvatarUrl`; `GET /drops/mention-suggestions` takes `offset` and returns
-`nextOffset` while more remain. Not built: dominant colour / video poster for drops (no
+`nextOffset` while more remain. `GET /search` takes `sort=latest|top` and `offset` for posts and hashtag posts; `GET /drops/:id/viewers` carries `isVerified` and `plan`. The settings analytics events (`settings_opened`, `setting_changed`, ...) are in the event catalogue. Not built: dominant colour / video poster for drops (no
 image or video decoder on the server), message voice transcripts (no speech-to-text).
 
 ## Routes

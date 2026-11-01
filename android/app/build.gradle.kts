@@ -163,9 +163,20 @@ dependencies {
     // Animated GIFs (the message GIF picker and the bubbles it sends)
     implementation(libs.coil.gif)
 
+    // Passkeys (Settings > Passkeys): Credential Manager
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+
     // Video playback (Videos screen)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+
+    // In-app camera for chat (messages_composer_v2)
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.video)
+    implementation(libs.camerax.view)
 
     // Push (guarded — works only when google-services.json is present)
     implementation(platform(libs.firebase.bom))

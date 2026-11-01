@@ -13,6 +13,7 @@ import coil3.gif.GifDecoder
 import coil3.video.VideoFrameDecoder
 import com.lokips.android.core.common.AppForegroundTracker
 import com.lokips.android.core.push.notificationSoundUri
+import com.lokips.android.store.DataSaverInterceptor
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -30,6 +31,7 @@ import javax.inject.Inject
 class LokipsApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject lateinit var foregroundTracker: AppForegroundTracker
+    @Inject lateinit var eventPoster: com.lokips.android.core.analytics.EventPoster
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
@@ -37,6 +39,8 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
                 add(VideoFrameDecoder.Factory())
                 // Animated GIFs (message GIFs): the platform decoder from API 28, Coil's own below.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
+                // Settings > Media and data > Data saver: smaller decodes on mobile data.
+                add(DataSaverInterceptor(context))
             }
             .build()
 
@@ -45,6 +49,7 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
         createDefaultNotificationChannel()
         // Before any activity starts, so the first ON_START is seen as a launch.
         foregroundTracker.start()
+        eventPoster.start()
     }
 
     /**

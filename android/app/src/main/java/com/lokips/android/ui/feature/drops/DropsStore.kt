@@ -124,7 +124,7 @@ class DropsStore(
      * up one after another. Photos are converted to JPEG first (same as iOS);
      * videos go up as picked.
      */
-    fun post(context: Context, drafts: List<DropDraft>, eventId: String?, repliesOff: Boolean) {
+    fun post(context: Context, drafts: List<DropDraft>, eventId: String?, repliesOff: Boolean, photoSeconds: Int = DropRules.PHOTO_SECONDS) {
         if (drafts.isEmpty()) return
         val app = context.applicationContext
         scope.launch {
@@ -135,7 +135,7 @@ class DropsStore(
             val posted = mutableListOf<DropSegment>()
             try {
                 for (draft in drafts) {
-                    posted += postOne(app, draft, eventId, repliesOff)
+                    posted += postOne(app, draft, eventId, repliesOff, photoSeconds)
                 }
                 _notice.value = when {
                     eventId != null -> "Dropped in the event."
@@ -224,7 +224,7 @@ class DropsStore(
         }
     }
 
-    private suspend fun postOne(app: Context, draft: DropDraft, eventId: String?, repliesOff: Boolean): List<DropSegment> {
+    private suspend fun postOne(app: Context, draft: DropDraft, eventId: String?, repliesOff: Boolean, photoSeconds: Int): List<DropSegment> {
         val media = draft.media
         // Mentions leave the sticker list and become `meta` (item 3, C1), so the
         // drop carries each one once: the server notifies the person and the
@@ -238,7 +238,7 @@ class DropsStore(
         try {
             val jpeg = readJpeg(app, media.uri, maxSide = 2160)
             withContext(Dispatchers.IO) { file.writeBytes(jpeg) }
-            return repository.postDrop(Uri.fromFile(file), media.kind, eventId, stickers, repliesOff, meta)
+            return repository.postDrop(Uri.fromFile(file), media.kind, eventId, stickers, repliesOff, meta, photoSeconds)
         } finally {
             file.delete()
         }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Poll
@@ -99,6 +100,10 @@ internal class MessageV2Handlers(
      * into someone's Requests.
      */
     val isRequest: Boolean = false,
+    /** A10: "Not sent. Tap to retry." — sends again with the same `clientId`, so it never lands twice. */
+    val onRetry: (Message) -> Unit = {},
+    /** A10: "Cancel" on a message that is still sending or failed. */
+    val onCancelSend: (Message) -> Unit = {},
 )
 
 /** A row of the long-press menu (item 4, A5), in menu order. */
@@ -106,6 +111,8 @@ internal enum class MessageAction(val label: String, val destructive: Boolean) {
     REPLY("Reply", false),
     COPY("Copy", false),
     END_POLL("End poll", false),
+    /** A message still sending (A10): stops the upload and removes the bubble. */
+    CANCEL("Cancel", false),
     DELETE_FOR_ME("Delete for me", true),
     DELETE_FOR_EVERYONE("Delete for everyone", true),
 }
@@ -375,6 +382,7 @@ private fun MenuRow(action: MessageAction, tint: Color, onPick: (MessageAction) 
         MessageAction.REPLY -> Icons.AutoMirrored.Outlined.Reply
         MessageAction.COPY -> Icons.Outlined.ContentCopy
         MessageAction.END_POLL -> Icons.Outlined.Poll
+        MessageAction.CANCEL -> Icons.Outlined.Close
         MessageAction.DELETE_FOR_ME, MessageAction.DELETE_FOR_EVERYONE -> Icons.Outlined.Delete
     }
     Row(

@@ -1,22 +1,23 @@
 package com.lokips.android.ui.feature.messages
 
-import android.content.Context
-import android.media.MediaRecorder
 import android.os.Build
-import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -31,11 +32,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.Videocam
@@ -53,9 +59,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,34 +73,42 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lokips.android.data.model.voiceClock
 import com.lokips.android.ui.feature.search.cssText
 import com.lokips.android.ui.theme.LokipsTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import java.io.File
-import kotlin.math.log10
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** Item 2, A13: every composer limit in one place. */
 internal object MessageLimits {
     const val PHOTO_MAX_LONG_SIDE_PX = 2160
+    const val PHOTO_JPEG_QUALITY = 80
+    const val CAMERA_VIDEO_MAX_SEC = 60
     const val PICKER_MAX_ITEMS = 10
     const val VIDEO_MAX_BYTES = 200L * 1024 * 1024
     const val VIDEO_MAX_SEC = 600
@@ -103,6 +120,9 @@ internal object MessageLimits {
     const val POLL_OPTIONS_MIN = 2
     const val POLL_OPTIONS_MAX = 12
     const val POLL_OPTION_MAX = 100
+
+    /** The existing maximum for a text message (backend `body` is `max(5000)`). */
+    const val CAPTION_MAX = 5000
 
     /** What the server stores as a video (`VIDEO_TYPES` in backend `messageMedia.ts`). */
     val VIDEO_TYPES = setOf("video/mp4", "video/quicktime", "video/x-m4v")
@@ -121,81 +141,15 @@ internal object MessageLimits {
     )
 }
 
-/** A finished voice note, ready to send. */
-class Recording(val file: File, val durationSec: Double, val waveform: List<Int>)
-
-/** [levels] (0–100, 20 a second) cut down to [n] bars, each the loudest of its slice (A7). */
-internal fun waveformBars(levels: List<Int>, n: Int = MessageLimits.VOICE_WAVEFORM_BARS): List<Int> {
-    if (levels.isEmpty()) return List(n) { 0 }
-    return List(n) { i ->
-        val from = i * levels.size / n
-        levels.subList(from, maxOf((i + 1) * levels.size / n, from + 1)).max()
-    }
-}
-
-/** −50…0 dBFS → 0…100, from `MediaRecorder.maxAmplitude` (B2). */
-internal fun levelOf(amplitude: Int): Int {
-    if (amplitude <= 0) return 0
-    val db = 20 * log10(amplitude / 32767.0)
-    return ((db + 50) / 50 * 100).roundToInt().coerceIn(0, 100)
-}
-
-/** AAC-LC in .m4a, mono, 44.1 kHz, 64 kbps (A7), into `cache/voice-out/`. */
-internal class VoiceRecorder(private val context: Context) {
-    private var recorder: MediaRecorder? = null
-    private var file: File? = null
-    private var startedAt = 0L
-    private val levels = ArrayList<Int>()
-
-    val seconds: Double get() = if (recorder == null) 0.0 else (SystemClock.elapsedRealtime() - startedAt) / 1000.0
-
-    fun start(): Boolean = runCatching {
-        val out = File(File(context.cacheDir, "voice-out").apply { mkdirs() }, "voice-${System.currentTimeMillis()}.m4a")
-        @Suppress("DEPRECATION")
-        val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioChannels(1)
-        r.setAudioSamplingRate(44_100)
-        r.setAudioEncodingBitRate(64_000)
-        r.setOutputFile(out.path)
-        r.prepare()
-        r.start()
-        recorder = r
-        file = out
-        levels.clear()
-        startedAt = SystemClock.elapsedRealtime()
-        true
-    }.getOrDefault(false)
-
-    fun sample() {
-        recorder?.let { levels += levelOf(runCatching { it.maxAmplitude }.getOrDefault(0)) }
-    }
-
-    /** Stops. [keep] false (cancelled), under a second, or a recorder error → nothing, and the file is gone. */
-    fun stop(keep: Boolean): Recording? {
-        val r = recorder ?: return null
-        val secs = seconds
-        recorder = null
-        val ok = runCatching { r.stop() }.isSuccess
-        r.release()
-        val out = file ?: return null
-        if (!keep || !ok || secs < MessageLimits.VOICE_MIN_SEC) {
-            out.delete()
-            return null
-        }
-        return Recording(out, secs.coerceAtMost(MessageLimits.VOICE_MAX_SEC), waveformBars(levels))
-    }
-}
+/** A3: camera and mic show while the field holds nothing but spaces and line breaks; send takes over otherwise. */
+internal fun showsSend(draft: String): Boolean = draft.isNotBlank()
 
 /**
  * Item 2, A3 (`messages_composer_v2`): plus · field · camera · mic, the mic and
- * camera giving way to send while there's text. Hold the mic to record, slide
- * left to cancel, release to send. While a request is pending only text goes.
+ * camera giving way to send while there's text. A7: hold the mic to record, release to
+ * send, slide left to cancel, slide up to lock (then pause, listen back, resume, send).
+ * While a request is pending only text goes.
  */
-// ponytail: no lock / pause / listen-back while recording — an interrupted note is kept as a draft row
-// instead; add the locked row (A7) when the recorder gets a pause UI.
 @Composable
 internal fun ComposerV2(
     draft: String,
@@ -213,34 +167,41 @@ internal fun ComposerV2(
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
+    val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    val recorder = remember { VoiceRecorder(context) }
-    var recording by remember { mutableStateOf(false) }
-    var slide by remember { mutableFloatStateOf(0f) }
-    var elapsed by remember { mutableStateOf(0.0) }
-    var kept by remember { mutableStateOf<Recording?>(null) }
-    var keptNote by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val session = remember { VoiceSession(context) }
+    var slideX by remember { mutableFloatStateOf(0f) }
+    var slideY by remember { mutableFloatStateOf(0f) }
     var hint by remember { mutableStateOf<String?>(null) }
-    var hintTick by remember { mutableStateOf(0) }
+    var hintTick by remember { mutableIntStateOf(0) }
     fun showHint(text: String) { hint = text; hintTick++ }
     // The mic's gesture outlives recompositions: read the latest callbacks.
     val micReady by rememberUpdatedState(ensureMic)
     val sendVoice by rememberUpdatedState(onSendVoice)
     val requestHint = "You can send photos, videos, voice messages, files and polls once $otherFirstName accepts your request."
+    val holdHint = "Hold to record, release to send."
+    val phase = session.phase
+    // B3: the features are required=false, so a phone without a camera or a mic simply doesn't show the button.
+    val hasCamera = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) }
+    val hasMic = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_MICROPHONE) }
+
+    fun confirmHaptic() {
+        if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        else haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    fun rejectHaptic() {
+        if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        else haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
 
     LaunchedEffect(hintTick) {
         if (hint != null) { delay(if (hint == requestHint) 4_000 else 2_000); hint = null }
     }
-    // Levels 20 a second; the 10-minute cap stops and keeps it.
-    LaunchedEffect(recording) {
-        while (recording) {
-            recorder.sample()
-            elapsed = recorder.seconds
-            if (elapsed >= MessageLimits.VOICE_MAX_SEC) {
-                recording = false
-                kept = recorder.stop(keep = true)
-                keptNote = "Voice messages can be up to 10 minutes."
-            }
+    // Levels 20 a second, the clock, and the 10-minute cap (which pauses, locked, ready to send).
+    LaunchedEffect(phase) {
+        while (session.phase == VoicePhase.Holding || session.phase == VoicePhase.Locked) {
+            session.beat()
             delay(50)
         }
     }
@@ -248,21 +209,39 @@ internal fun ComposerV2(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && recording) {
-                recording = false
-                kept = recorder.stop(keep = true)
-                keptNote = "Recording stopped. Send it or delete it."
-            }
+            if (event == Lifecycle.Event.ON_STOP) session.pause(VoiceSession.INTERRUPTED)
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            recorder.stop(keep = false)
+            if (VoicePlayer.playingId == DRAFT_VOICE_ID) VoicePlayer.stop()
+            session.release()
+        }
+    }
+
+    fun sendDraft() {
+        VoicePlayer.stop()
+        val rec = session.finish(keep = true)
+        if (rec != null) sendVoice(rec) else showHint(holdHint)
+    }
+    fun deleteDraft() {
+        VoicePlayer.stop()
+        session.finish(keep = false)
+    }
+    fun playDraft() {
+        if (VoicePlayer.playingId == DRAFT_VOICE_ID) {
+            VoicePlayer.stop()
+            return
+        }
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { session.recorder.preview() }
+            if (file != null) VoicePlayer.toggle(DRAFT_VOICE_ID, file, VoicePrefs.speed(context))
         }
     }
 
     Column(Modifier.fillMaxWidth().background(colors.background)) {
-        hint?.let {
+        val shown = hint ?: if (phase == VoicePhase.Paused) session.note else null
+        shown?.let {
             Text(
                 it,
                 style = cssText(13, 18f),
@@ -270,29 +249,29 @@ internal fun ComposerV2(
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
             )
         }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            val note = kept
-            when {
-                note != null -> {
-                    BarIcon(Icons.Outlined.Delete, "Delete voice message") { note.file.delete(); kept = null }
-                    Text(
-                        "$keptNote ${voiceClock(note.durationSec)}",
-                        style = cssText(15, 20f),
-                        color = colors.ink,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 12.dp),
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                when (phase) {
+                    VoicePhase.Locked, VoicePhase.Paused -> LockedRow(
+                        session = session,
+                        onSend = ::sendDraft,
+                        onDelete = ::deleteDraft,
+                        onPlay = ::playDraft,
+                        onResume = { VoicePlayer.stop(); session.resume() },
                     )
-                    BlueCircle(Icons.AutoMirrored.Filled.Send, "Send") { onSendVoice(note); kept = null }
-                }
-                recording -> {
-                    Row(Modifier.weight(1f).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.padding(start = 12.dp).size(10.dp).alpha(if ((elapsed * 2).toInt() % 2 == 0) 1f else 0.3f).background(colors.error, CircleShape))
+                    VoicePhase.Holding -> Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.padding(start = 12.dp).size(10.dp)
+                                .alpha(if ((session.elapsed * 2).toInt() % 2 == 0) 1f else 0.3f)
+                                .background(colors.error, CircleShape),
+                        )
                         Text(
-                            voiceClock(elapsed),
+                            voiceClock(session.elapsed),
                             style = cssText(15, 20f),
-                            color = if (elapsed >= 590) colors.error else colors.ink,
+                            color = if (session.elapsed >= 590) colors.error else colors.ink,
                             modifier = Modifier.padding(start = 8.dp),
                         )
                         Spacer(Modifier.weight(1f))
@@ -300,95 +279,195 @@ internal fun ComposerV2(
                             "‹ Slide to cancel",
                             style = cssText(15, 20f),
                             color = colors.muted,
-                            modifier = Modifier.offset { IntOffset(slide.roundToInt(), 0) },
+                            modifier = Modifier.offset { IntOffset(slideX.roundToInt(), 0) },
                         )
                         Spacer(Modifier.weight(1f))
                     }
-                }
-                else -> {
-                    BarIcon(Icons.Outlined.Add, "Add attachment", dimmed = isRequest) {
-                        if (isRequest) showHint(requestHint) else onPlus()
-                    }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .padding(horizontal = 4.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(colors.hover)
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                    ) {
-                        val textStyle = cssText(15, 20f)
-                        if (draft.isEmpty()) Text("Message", style = textStyle, color = colors.muted, maxLines = 1)
-                        BasicTextField(
-                            value = draft,
-                            onValueChange = onDraftChange,
-                            textStyle = textStyle.copy(color = colors.ink),
-                            cursorBrush = SolidColor(colors.blue),
-                            maxLines = 5,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            if (kept == null) {
-                val hasText = draft.isNotBlank()
-                Crossfade(targetState = hasText && !recording, animationSpec = tween(150), label = "send-or-mic") { sendMode ->
-                    if (sendMode) {
-                        BlueCircle(Icons.AutoMirrored.Filled.Send, "Send", enabled = canSend, onClick = onSend)
-                    } else {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            if (!recording) {
-                                BarIcon(Icons.Outlined.PhotoCamera, "Camera", dimmed = isRequest) {
-                                    if (isRequest) showHint(requestHint) else onCamera()
-                                }
-                            }
-                            val cancelPx = with(LocalDensity.current) { 120.dp.toPx() }
-                            MicCircle(
-                                dimmed = isRequest,
-                                modifier = Modifier.pointerInput(isRequest) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown()
-                                        // A tap (no hold) explains; recording starts 100 ms into a hold.
-                                        val early = withTimeoutOrNull(100) { waitForUpOrCancellation() }
-                                        if (isRequest) { showHint(requestHint); return@awaitEachGesture }
-                                        if (early != null) { showHint("Hold to record, release to send."); return@awaitEachGesture }
-                                        if (!micReady()) return@awaitEachGesture
-                                        if (!recorder.start()) return@awaitEachGesture
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        recording = true
-                                        slide = 0f
-                                        var cancelled = false
-                                        while (recording) {
-                                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                            slide = (change.position.x - down.position.x).coerceAtMost(0f)
-                                            if (slide < -cancelPx) { cancelled = true; break }
-                                            if (!change.pressed) break
-                                        }
-                                        if (!recording) return@awaitEachGesture // the cap or ON_STOP kept it
-                                        recording = false
-                                        val tooShort = recorder.seconds < MessageLimits.VOICE_MIN_SEC
-                                        val done = recorder.stop(keep = !cancelled)
-                                        when {
-                                            cancelled -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            done != null -> sendVoice(done)
-                                            tooShort -> showHint("Hold to record, release to send.")
-                                        }
-                                    }
-                                },
+                    VoicePhase.Idle -> {
+                        BarIcon(Icons.Outlined.Add, "Add attachment", dimmed = isRequest) {
+                            if (isRequest) showHint(requestHint) else onPlus()
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(colors.hover)
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                        ) {
+                            val textStyle = cssText(15, 20f)
+                            if (draft.isEmpty()) Text("Message", style = textStyle, color = colors.muted, maxLines = 1)
+                            BasicTextField(
+                                value = draft,
+                                onValueChange = onDraftChange,
+                                textStyle = textStyle.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.blue),
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
                 }
+                if (phase == VoicePhase.Idle || phase == VoicePhase.Holding) {
+                    Crossfade(targetState = showsSend(draft) && phase == VoicePhase.Idle, animationSpec = tween(150), label = "send-or-mic") { sendMode ->
+                        if (sendMode) {
+                            BlueCircle(Icons.AutoMirrored.Filled.Send, "Send", enabled = canSend, onClick = onSend)
+                        } else {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                if (phase == VoicePhase.Idle && hasCamera) {
+                                    BarIcon(Icons.Outlined.PhotoCamera, "Camera", dimmed = isRequest) {
+                                        if (isRequest) showHint(requestHint) else onCamera()
+                                    }
+                                }
+                                val density = LocalDensity.current
+                                MicCircle(
+                                    visible = hasMic,
+                                    dimmed = isRequest,
+                                    // TalkBack: hold-and-slide is hard, so one activation records straight into the locked row (A7).
+                                    onA11yClick = {
+                                        when {
+                                            isRequest -> showHint(requestHint)
+                                            micReady() && session.beginLocked() -> confirmHaptic()
+                                        }
+                                    },
+                                    modifier = Modifier.pointerInput(isRequest) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown()
+                                            // A tap (no hold) explains; recording starts 100 ms into a hold.
+                                            val early = withTimeoutOrNull(100) { waitForUpOrCancellation() }
+                                            if (isRequest) { showHint(requestHint); return@awaitEachGesture }
+                                            if (early != null) { showHint(holdHint); return@awaitEachGesture }
+                                            if (!micReady()) return@awaitEachGesture
+                                            if (!session.begin()) return@awaitEachGesture
+                                            confirmHaptic()
+                                            slideX = 0f
+                                            slideY = 0f
+                                            var outcome = VoiceSlide.None
+                                            while (session.phase == VoicePhase.Holding) {
+                                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                                val dx = change.position.x - down.position.x
+                                                val dy = change.position.y - down.position.y
+                                                slideX = dx.coerceAtMost(0f)
+                                                slideY = dy.coerceAtMost(0f)
+                                                outcome = voiceSlide(dx / density.density, dy / density.density)
+                                                if (outcome != VoiceSlide.None) break
+                                                if (!change.pressed) break
+                                                change.consume()
+                                            }
+                                            slideX = 0f
+                                            slideY = 0f
+                                            // The cap or an interruption already paused it into the locked row.
+                                            if (session.phase != VoicePhase.Holding) return@awaitEachGesture
+                                            when (outcome) {
+                                                VoiceSlide.Lock -> session.lock()
+                                                VoiceSlide.Cancel -> { session.finish(keep = false); rejectHaptic() }
+                                                VoiceSlide.None -> {
+                                                    val rec = session.finish(keep = true)
+                                                    if (rec != null) sendVoice(rec) else showHint(holdHint)
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (phase == VoicePhase.Holding) {
+                LockPill(
+                    progress = (-slideY / with(LocalDensity.current) { VOICE_LOCK_DP.dp.toPx() }).coerceIn(0f, 1f),
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = (-84).dp),
+                )
             }
         }
     }
 }
 
+/** The lock pill above the mic while holding (A7): a lock and an up chevron; it fills as the finger nears 80 dp. */
+@Composable
+private fun LockPill(progress: Float, modifier: Modifier) {
+    val colors = LokipsTheme.colors
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier
+            .width(40.dp)
+            .height(72.dp)
+            .clip(shape)
+            .background(if (progress >= 1f) colors.blue else colors.surface)
+            .border(1.dp, colors.border, shape),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        val tint = if (progress >= 1f) colors.onBrand else colors.ink
+        Icon(Icons.Outlined.Lock, null, tint = tint, modifier = Modifier.size(18.dp))
+        Icon(Icons.Outlined.KeyboardArrowUp, null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A7 locked and paused: delete · (play) · waveform and timer · red pause or blue resume · send. */
+@Composable
+private fun RowScope.LockedRow(
+    session: VoiceSession,
+    onSend: () -> Unit,
+    onDelete: () -> Unit,
+    onPlay: () -> Unit,
+    onResume: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val paused = session.phase == VoicePhase.Paused
+    val playing = VoicePlayer.playingId == DRAFT_VOICE_ID
+    LaunchedEffect(playing) {
+        while (playing) {
+            VoicePlayer.tick()
+            delay(100)
+        }
+    }
+    BarIcon(Icons.Outlined.Delete, "Delete voice message", onClick = onDelete)
+    if (paused) {
+        BarIcon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause preview" else "Play preview", onClick = onPlay)
+    }
+    val bars = if (paused) {
+        waveformBars(session.recorder.levels, DRAFT_BARS)
+    } else {
+        val live = session.tick.let { session.recorder.levels.takeLast(DRAFT_BARS) }
+        List((DRAFT_BARS - live.size).coerceAtLeast(0)) { 0 } + live
+    }
+    Waveform(
+        bars = bars,
+        progress = if (playing) VoicePlayer.progress else 0f,
+        filled = colors.blue,
+        idle = colors.ink.copy(alpha = 0.35f),
+        modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 4.dp).align(Alignment.CenterVertically),
+    )
+    Text(
+        voiceClock(session.elapsed),
+        style = cssText(15, 20f),
+        color = if (session.elapsed >= 590) colors.error else colors.ink,
+        modifier = Modifier.padding(horizontal = 8.dp).align(Alignment.CenterVertically),
+    )
+    if (paused) {
+        BlueCircle(Icons.Filled.Mic, "Resume recording", enabled = session.elapsed < MessageLimits.VOICE_MAX_SEC, onClick = onResume)
+    } else {
+        Box(
+            Modifier.size(48.dp).clickable(role = Role.Button, onClick = { session.pause() }).semantics { contentDescription = "Pause recording" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(40.dp).background(colors.error, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Pause, null, tint = colors.onBrand, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+    BlueCircle(Icons.AutoMirrored.Filled.Send, "Send", onClick = onSend)
+}
+
+private const val DRAFT_BARS = 40
+
 @Composable
 private fun BarIcon(icon: ImageVector, label: String, dimmed: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .alpha(if (dimmed) 0.4f else 1f)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = null, onClick = onClick)
@@ -400,11 +479,11 @@ private fun BarIcon(icon: ImageVector, label: String, dimmed: Boolean = false, o
 }
 
 @Composable
-private fun BlueCircle(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun BlueCircle(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -417,13 +496,17 @@ private fun BlueCircle(icon: ImageVector, label: String, enabled: Boolean = true
 }
 
 @Composable
-private fun MicCircle(dimmed: Boolean, modifier: Modifier) {
+private fun MicCircle(visible: Boolean, dimmed: Boolean, onA11yClick: () -> Unit, modifier: Modifier) {
+    if (!visible) return
     val colors = LokipsTheme.colors
     Box(
         modifier
-            .size(44.dp)
+            .size(48.dp)
             .alpha(if (dimmed) 0.4f else 1f)
-            .semantics { contentDescription = "Record voice message" },
+            .semantics {
+                contentDescription = "Record voice message"
+                onClick(label = "Record voice message") { onA11yClick(); true }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(40.dp).background(colors.blue, CircleShape), contentAlignment = Alignment.Center) {
@@ -494,20 +577,64 @@ internal fun pollReady(question: String, options: List<String>): Boolean {
     return question.isNotBlank() && filled.size >= MessageLimits.POLL_OPTIONS_MIN && filled.size == filled.toSet().size
 }
 
-/** A9 Create poll: a question, 2–12 options that grow as you fill them, and "Allow multiple answers". */
-// ponytail: no drag-to-reorder (needs a reorder helper the app doesn't have); add with the first list that needs one.
+/** A9: once the last row has text a new empty one appears, up to 12 rows. */
+internal fun growsPollRow(rowCount: Int, lastText: String): Boolean =
+    lastText.isNotBlank() && rowCount < MessageLimits.POLL_OPTIONS_MAX
+
+/** One option row. [id] is stable across drags, so a row keeps its focus and state while it moves. */
+internal data class PollRow(val id: Int, val text: String)
+
+/**
+ * The index a dragged row ends up at when it has been pulled [dy] px from [index]. [heights] are the rows'
+ * heights in order; [lastMovable] is the last index it may take (the empty "Add an option" row stays last).
+ * Returns the new index and the drag offset that is left over after the rows it passed.
+ */
+internal fun reorderTarget(index: Int, dy: Float, heights: List<Float>, lastMovable: Int): Pair<Int, Float> {
+    var i = index
+    var offset = dy
+    while (true) {
+        val down = heights.getOrNull(i + 1)
+        val up = heights.getOrNull(i - 1)
+        if (down != null && i + 1 <= lastMovable && offset > down / 2f) {
+            offset -= down
+            i++
+        } else if (up != null && offset < -up / 2f) {
+            offset += up
+            i--
+        } else {
+            return i to offset
+        }
+    }
+}
+
+/** A9 Create poll: a question, 2–12 options that grow as you fill them and drag to reorder, and "Allow multiple answers". */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreatePollSheet(onSend: (question: String, options: List<String>, multiple: Boolean) -> Unit, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
     var question by remember { mutableStateOf("") }
-    val options = remember { mutableStateListOf("", "", "") }
+    val options = remember { mutableStateListOf(PollRow(0, ""), PollRow(1, ""), PollRow(2, "")) }
+    var nextId by remember { mutableIntStateOf(3) }
     var multiple by remember { mutableStateOf(true) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val typed = question.isNotBlank() || options.any { it.isNotBlank() }
-    val ready = pollReady(question, options)
-    val dupes = duplicateRows(options)
+    // Row heights in px by id, and the row being dragged (its id and how far it is pulled).
+    val heights = remember { HashMap<Int, Int>() }
+    var dragging by remember { mutableStateOf<Int?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val texts = options.map { it.text }
+    val typed = question.isNotBlank() || texts.any { it.isNotBlank() }
+    val ready = pollReady(question, texts)
+    val dupes = duplicateRows(texts)
     fun close() { if (typed) confirmDiscard = true else onDismiss() }
+
+    fun dragBy(id: Int, dy: Float) {
+        val index = options.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val lastMovable = if (options.last().text.isBlank()) options.lastIndex - 1 else options.lastIndex
+        val (to, left) = reorderTarget(index, dragY + dy, options.map { (heights[it.id] ?: 0).toFloat() }, lastMovable)
+        if (to != index) options.add(to, options.removeAt(index))
+        dragY = left
+    }
 
     ModalBottomSheet(
         onDismissRequest = ::close,
@@ -519,24 +646,48 @@ internal fun CreatePollSheet(onSend: (question: String, options: List<String>, m
                 BarIcon(Icons.Outlined.Close, "Close") { close() }
                 Text("Create poll", style = cssText(17, 22f, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp))
                 TextButton(enabled = ready, onClick = {
-                    onSend(question.trim(), options.map { it.trim() }.filter { it.isNotEmpty() }, multiple)
+                    onSend(question.trim(), texts.map { it.trim() }.filter { it.isNotEmpty() }, multiple)
                     onDismiss()
                 }) { Text("Send", color = if (ready) colors.blue else colors.muted) }
             }
             SectionLabel("QUESTION")
-            PollField(question, "Ask a question", MessageLimits.POLL_QUESTION_MAX, maxLines = 3) { question = it }
+            PollField(question, "Ask a question", MessageLimits.POLL_QUESTION_MAX, maxLines = 3) { question = it.take(MessageLimits.POLL_QUESTION_MAX) }
             SectionLabel("OPTIONS")
-            options.forEachIndexed { i, text ->
-                PollField(
-                    value = text,
-                    placeholder = if (i < 2) "Option ${i + 1}" else "Add an option",
-                    max = MessageLimits.POLL_OPTION_MAX,
-                    error = if (i in dupes) "Each option must be different." else null,
-                    // Clearing a row drops it once you leave it, keeping two plus the empty last one.
-                    onBlur = { if (text.isBlank() && i < options.lastIndex && options.size > 3) options.removeAt(i) },
-                ) { value ->
-                    options[i] = value
-                    if (i == options.lastIndex && value.isNotBlank() && options.size < MessageLimits.POLL_OPTIONS_MAX) options.add("")
+            options.forEachIndexed { i, row ->
+                key(row.id) {
+                    val isDragging = dragging == row.id
+                    val update by rememberUpdatedState(::dragBy)
+                    Box(
+                        Modifier
+                            .onGloballyPositioned { heights[row.id] = it.size.height }
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .graphicsLayer { translationY = if (isDragging) dragY else 0f },
+                    ) {
+                        PollField(
+                            value = row.text,
+                            placeholder = if (i < 2) "Option ${i + 1}" else "Add an option",
+                            max = MessageLimits.POLL_OPTION_MAX,
+                            error = if (i in dupes) "Each option must be different." else null,
+                            // Clearing a row drops it once you leave it, keeping two plus the empty last one.
+                            onBlur = {
+                                val at = options.indexOfFirst { it.id == row.id }
+                                if (at >= 0 && options[at].text.isBlank() && at < options.lastIndex && options.size > 3) options.removeAt(at)
+                            },
+                            handle = row.text.isNotBlank(),
+                            onDragStart = { dragging = row.id; dragY = 0f },
+                            onDrag = { dy -> update(row.id, dy) },
+                            onDragEnd = { dragging = null; dragY = 0f },
+                        ) { value ->
+                            val at = options.indexOfFirst { it.id == row.id }
+                            if (at >= 0) {
+                                options[at] = row.copy(text = value)
+                                if (at == options.lastIndex && growsPollRow(options.size, value)) {
+                                    options.add(PollRow(nextId, ""))
+                                    nextId++
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Row(
@@ -572,23 +723,54 @@ private fun PollField(
     maxLines: Int = 1,
     error: String? = null,
     onBlur: () -> Unit = {},
+    /** The drag handle (≡) on the right: only a filled option row has one. */
+    handle: Boolean = false,
+    onDragStart: () -> Unit = {},
+    onDrag: (Float) -> Unit = {},
+    onDragEnd: () -> Unit = {},
     onChange: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val style = cssText(15, 20f)
+    val start by rememberUpdatedState(onDragStart)
+    val drag by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
     Column(Modifier.padding(bottom = 8.dp)) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.hover).padding(horizontal = 14.dp, vertical = 12.dp)) {
-            if (value.isEmpty()) Text(placeholder, style = style, color = colors.muted)
-            BasicTextField(
-                value = value,
-                onValueChange = { onChange(it.take(max).replace("\n", if (maxLines == 1) "" else "\n")) },
-                textStyle = style.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.blue),
-                singleLine = maxLines == 1,
-                maxLines = maxLines,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) onBlur() },
-            )
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.hover).padding(start = 14.dp, end = if (handle) 4.dp else 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                if (value.isEmpty()) Text(placeholder, style = style, color = colors.muted)
+                BasicTextField(
+                    value = value,
+                    onValueChange = { onChange(it.take(max).replace("\n", if (maxLines == 1) "" else "\n")) },
+                    textStyle = style.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.blue),
+                    singleLine = maxLines == 1,
+                    maxLines = maxLines,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) onBlur() },
+                )
+            }
+            if (handle) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { start() },
+                                onDragEnd = { end() },
+                                onDragCancel = { end() },
+                            ) { change, amount ->
+                                change.consume()
+                                drag(amount.y)
+                            }
+                        }
+                        .semantics { contentDescription = "Reorder option" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.DragHandle, null, tint = colors.muted, modifier = Modifier.size(22.dp)) }
+            }
         }
         val left = max - value.length
         when {

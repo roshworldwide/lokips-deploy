@@ -1,6 +1,7 @@
 package com.lokips.android.ui.feature.drops
 
 import com.lokips.android.core.common.FeatureFlags
+import com.lokips.android.store.DeviceSettings
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -143,6 +145,11 @@ private val Slide = CubicBezierEasing(0.22f, 0.8f, 0.24f, 1f)
 /** Item 9, A1: the black band under the card — 8 dp, the 56 dp reply bar, 8 dp (plus the nav bar). */
 private val BandHeight = 72.dp
 
+/** Item 9, A2: black 30 %, radius 2, 1 dp down, under the header's text so it reads on a white photo. */
+private val HeaderShadow = TextStyle(
+    shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.3f), androidx.compose.ui.geometry.Offset(0f, 1f), 2f),
+)
+
 @Composable
 private fun ViewerContent(
     store: DropsStore,
@@ -214,6 +221,8 @@ private fun ViewerContent(
         val ownedEvent = routeEvent?.takeIf { it.ownerId == store.meId }
         // Only the Report drop row waits on the flag (item 9, D2); the rest ships to everyone.
         val context = LocalContext.current
+        // Settings > Accessibility > Reduce motion: the viewer's slides and fades become cuts.
+        val reduce = DeviceSettings.reduceMotion(context)
         val reportOn = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.DROPS_REPORT_V1) }
 
         // Item 3, A2.3: start on the drop a card or notification named. Once
@@ -245,7 +254,7 @@ private fun ViewerContent(
             scope.launch {
                 lift.snapTo(lift.value + dragY)
                 dragY = 0f
-                lift.animateTo(heightPx, tween(340, easing = EaseOutExpo))
+                lift.animateTo(heightPx, if (reduce) snap() else tween(340, easing = EaseOutExpo))
                 close()
             }
         }
@@ -254,12 +263,12 @@ private fun ViewerContent(
             scope.launch {
                 slide.snapTo(slide.value + dragX)
                 dragX = 0f
-                slide.animateTo(0f, tween(240, easing = Slide))
+                slide.animateTo(0f, if (reduce) snap() else tween(240, easing = Slide))
             }
             scope.launch {
                 lift.snapTo(lift.value + dragY)
                 dragY = 0f
-                lift.animateTo(0f, tween(240, easing = Slide))
+                lift.animateTo(0f, if (reduce) snap() else tween(240, easing = Slide))
             }
         }
 
@@ -270,7 +279,7 @@ private fun ViewerContent(
             scope.launch {
                 slide.snapTo(slide.value + dragX)
                 dragX = 0f
-                slide.animateTo(if (next) -widthPx else widthPx, tween(240, easing = Slide))
+                slide.animateTo(if (next) -widthPx else widthPx, if (reduce) snap() else tween(240, easing = Slide))
                 savedSeg[rings[index].ringId] = seg
                 if (next) {
                     index += 1
@@ -343,7 +352,7 @@ private fun ViewerContent(
 
         // Opens in place over the whole screen, a page of its own like Instagram's stories —
         // not a sheet sliding up over Drops, which read as a pop-up.
-        LaunchedEffect(Unit) { appear.animateTo(1f, tween(180)) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, if (reduce) snap() else tween(180)) }
         BackHandler(enabled = !animating) { dismiss() }
 
         // Back or the hide key closes the keyboard but keeps focus; drop it too so the drop resumes.
@@ -803,7 +812,8 @@ private fun Pane(
                     },
                 )
             }
-            LaunchedEffect(Unit) { enterX.animateTo(0f, tween(220, easing = Slide)) }
+            val reduceHop = DeviceSettings.reduceMotion(LocalContext.current)
+            LaunchedEffect(Unit) { enterX.animateTo(0f, if (reduceHop) snap() else tween(220, easing = Slide)) }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -897,12 +907,22 @@ private fun Pane(
                     fontSize = 14.sp,
                 )
                 Column {
-                    Text(title, color = DropsPalette.StageFg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (isEvent) {
+                        Text(title, color = DropsPalette.StageFg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = HeaderShadow)
+                    } else {
+                        // Item 6: a person's name carries the seal and plan, over media so with a shadow.
+                        com.lokips.android.ui.components.NameWithBadges(
+                            title, segment.authorIsVerified, segment.authorTier,
+                            style = HeaderShadow.merge(TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)),
+                            color = DropsPalette.StageFg,
+                            overMedia = true,
+                        )
+                    }
                     val ago = formatAgo(segment.postedAtEpochMs)
                     if (isEvent) {
                         AgoHandle(ago, segment.authorHandle) { onAuthor(segment.authorHandle) }
                     } else {
-                        Text(ago, color = DropsPalette.StageDim, fontSize = 14.sp)
+                        Text(ago, color = DropsPalette.StageDim, fontSize = 14.sp, style = HeaderShadow)
                     }
                 }
             }
@@ -928,7 +948,8 @@ private fun AgoHandle(ago: String, handle: String, onOpen: () -> Unit) {
     ) {
         key(showHandle) {
             val enter = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { enter.animateTo(1f, tween(420, easing = EaseOutExpo)) }
+            val reduceHandle = DeviceSettings.reduceMotion(LocalContext.current)
+            LaunchedEffect(Unit) { enter.animateTo(1f, if (reduceHandle) snap() else tween(420, easing = EaseOutExpo)) }
             Box(
                 Modifier.graphicsLayer {
                     translationY = (1f - enter.value) * -1.2f * size.height
@@ -943,10 +964,11 @@ private fun AgoHandle(ago: String, handle: String, onOpen: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = HeaderShadow,
                         modifier = Modifier.clickable(onClickLabel = "Open profile", role = Role.Button, onClick = onOpen),
                     )
                 } else {
-                    Text(ago, color = DropsPalette.StageDim, fontSize = 14.sp, maxLines = 1)
+                    Text(ago, color = DropsPalette.StageDim, fontSize = 14.sp, maxLines = 1, style = HeaderShadow)
                 }
             }
         }

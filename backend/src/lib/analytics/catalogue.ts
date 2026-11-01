@@ -238,6 +238,17 @@ export const EVENTS = {
   // Route pattern only - never ids or query strings (section 5.2).
   app_opened_from_deep_link: { source: 'client', priority: 'P2', props: obj({ path: s }) },
   api_error: { source: 'client', priority: 'P2', props: obj({ screen: s, code: s }) },
+
+  // Settings & Privacy (Android handoff item 1, D1). Lengths, ids and enums only - never typed text.
+  settings_opened: { source: 'client', priority: 'P1', props: obj({ source: s.optional() }) },
+  settings_page_viewed: { source: 'client', priority: 'P1', props: obj({ page: s.optional() }) },
+  settings_search_used: { source: 'client', priority: 'P1', props: obj({ query_length: len.optional(), results: len.optional(), opened_row: s.nullish() }) },
+  setting_changed: { source: 'client', priority: 'P1', props: obj({ key: s, value: s.nullish(), from: s.optional(), scope: z.enum(['device', 'account']).optional() }) },
+  setting_save_failed: { source: 'client', priority: 'P1', props: obj({ key: s, error: s.optional() }) },
+  settings_v2_fallback: { source: 'client', priority: 'P1', props: obj({ status: int.optional() }) },
+  privacy_checkup_started: { source: 'client', priority: 'P1', props: obj({ from: s.optional() }) },
+  privacy_checkup_completed: { source: 'client', priority: 'P1', props: obj({ from: s.optional() }) },
+  privacy_checkup_card_dismissed: { source: 'client', priority: 'P1', props: obj({}) },
 } as const satisfies Record<string, EventDef>;
 
 export type EventName = keyof typeof EVENTS;

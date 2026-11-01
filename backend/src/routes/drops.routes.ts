@@ -1073,20 +1073,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const hidden = await hiddenUserIds(me);
     const rows = (await db
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, MAX(x.created_at) AS seen_at, BOOL_OR(x.liked) AS liked
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier, MAX(x.created_at) AS seen_at, BOOL_OR(x.liked) AS liked
            FROM (SELECT user_id, created_at, false AS liked FROM drop_views WHERE drop_id = ?
                  UNION ALL
                  SELECT user_id, created_at, true AS liked FROM drop_likes WHERE drop_id = ?) x
            JOIN users u ON u.id = x.user_id
           WHERE ${activeUserSql('u')}
-          GROUP BY u.id, u.name, u.username, u.avatar_url
+          GROUP BY u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
           ORDER BY seen_at DESC`,
       )
-      .all(id, id)) as { id: string; name: string; username: string; avatar_url: string | null; seen_at: number; liked: boolean }[];
+      .all(id, id)) as { id: string; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null; seen_at: number; liked: boolean }[];
     return {
       viewers: rows
         .filter((r) => !hidden.has(r.id))
-        .map((r) => ({ id: r.id, name: r.name || r.username, handle: r.username, avatar: r.avatar_url, liked: r.liked, viewedAt: r.seen_at })),
+        .map((r) => ({ id: r.id, name: r.name || r.username, handle: r.username, avatar: r.avatar_url, isVerified: r.is_verified === 1, plan: r.subscription_tier ?? 'free', liked: r.liked, viewedAt: r.seen_at })),
     };
   });
 

@@ -70,6 +70,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.lokips.android.store.applyCaptionSetting
 import com.lokips.android.R
 import com.lokips.android.core.common.MediaAspect
 import com.lokips.android.ui.components.stroked
@@ -251,6 +252,7 @@ internal fun SegmentVideo(
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            applyCaptionSetting(context)
             setMediaItem(MediaItem.fromUri(uri), startMs.toLong())
             prepare()
         }

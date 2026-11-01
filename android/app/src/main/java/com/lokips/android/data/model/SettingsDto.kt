@@ -322,3 +322,29 @@ data class InterestGroupDto(
 )
 
 @Serializable data class InterestTopicDto(val id: String, val title: String = "")
+
+// ── Passkeys, Grievance Officer ─────────────────────────────────────────────
+
+/** `GET /me/passkeys` (a bare array) and the answer to `POST /me/passkeys`. Dates are ISO strings. */
+@Serializable
+data class PasskeyDto(
+    val id: String,
+    val name: String? = null,
+    val createdAt: String? = null,
+    val lastUsedAt: String? = null,
+)
+
+/**
+ * `GET /legal/grievance-officer`: from the server's config, so legal can change it
+ * without a release. The route is a 404 until `GRIEVANCE_OFFICER_*` is set, and
+ * the Grievance Officer row is not offered until `grievance` is in `supported`.
+ */
+@Serializable
+data class GrievanceOfficerDto(
+    val name: String = "",
+    val designation: String = "",
+    val email: String = "",
+    val address: String? = null,
+    val acknowledgeHours: Int = 24,
+    val resolveDays: Int = 15,
+)

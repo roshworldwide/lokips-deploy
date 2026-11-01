@@ -461,7 +461,7 @@ private fun MentionPanel(
             ) {
                 DropAvatar(person.avatarUri, person.name, Modifier.size(36.dp).clip(CircleShape), fontSize = 14.sp)
                 Column(Modifier.weight(1f)) {
-                    Text(person.name, color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    com.lokips.android.ui.components.NameWithBadges(person.name, person.isVerified, person.tier, style = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = DropsPalette.Ink)
                     Text("@${person.handle}", color = DropsPalette.Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 if (already != null) {

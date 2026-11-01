@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lokips.android.BuildConfig
+import com.lokips.android.core.analytics.Analytics
 import com.lokips.android.core.di.ApplicationScope
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.SettingsAnswerDto
@@ -19,10 +20,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -84,6 +88,13 @@ class SettingsStore @Inject constructor(
     var fallback by mutableStateOf(false)
         private set
 
+    /** "This device" size for the Storage row (A2.3), measured off the main thread by [load]; null until known. */
+    var storageText by mutableStateOf<String?>(null)
+        private set
+
+    /** Where a change is made from, for the `setting_changed` event (D1): "page", or "checkup" inside the Privacy Checkup. */
+    var origin: String = "page"
+
     private class Pending(val value: JsonElement, val seq: Int)
 
     private val pending = mutableMapOf<String, Pending>()
@@ -100,11 +111,11 @@ class SettingsStore @Inject constructor(
 
     val rules: SettingsRules get() = SettingsRules(schema, supported, valueOf = { value(it) })
 
-    private class KeyInfo(val device: Boolean, val default: JsonElement?)
+    private class KeyInfo(val device: Boolean, val default: JsonElement?, val extra: Boolean = false)
 
     private val keys: Map<String, KeyInfo> by lazy {
         val out = mutableMapOf<String, KeyInfo>()
-        schema.extraKeys.forEach { out[it.key] = KeyInfo(false, it.defaultValue) }
+        schema.extraKeys.forEach { out[it.key] = KeyInfo(false, it.defaultValue, extra = true) }
         schema.allRows.forEach { row ->
             val key = row.key ?: return@forEach
             if (row.kind == SettingsRow.Kind.TOGGLE || row.kind == SettingsRow.Kind.CHOICE) {
@@ -125,7 +136,17 @@ class SettingsStore @Inject constructor(
                 },
             )
         }
-        return values[key] ?: keys[key]?.default
+        val info = keys[key]
+        if (info?.device == true) {
+            // A device key lives on this phone (B3); its schema default is the fallback.
+            val default = info.default
+            return if (default is JsonPrimitive && default.booleanOrNull != null) {
+                JsonPrimitive(DeviceSettings.bool(context, key, default.booleanOrNull == true))
+            } else {
+                JsonPrimitive(DeviceSettings.string(context, key, default.stringOrNull.orEmpty()))
+            }
+        }
+        return values[key] ?: info?.default
     }
 
     fun bool(key: String): Boolean = value(key).boolOrNull == true
@@ -144,6 +165,7 @@ class SettingsStore @Inject constructor(
             if (cachedFor != account) restoreCache(account)
             loadState = if (values.isEmpty()) Load.LOADING else Load.LOADED
             try {
+                launch(Dispatchers.IO) { measureStorage() }
                 val answer = repo.settings()
                 if (sessionManager.user?.id != account) return@launch
                 adopt(account, answer)
@@ -160,6 +182,7 @@ class SettingsStore @Inject constructor(
                 if (e is ApiError.NotFound || (e is ApiError.Server && e.statusCode == 501)) {
                     fallbackForSession = true
                     fallback = true
+                    Analytics.track("settings_v2_fallback", "status" to if (e is ApiError.NotFound) 404 else 501)
                 }
                 offline = e is ApiError.Network
                 loadState = if (values.isEmpty()) Load.FAILED else Load.LOADED
@@ -173,7 +196,13 @@ class SettingsStore @Inject constructor(
     fun set(key: String, next: JsonElement) {
         val info = keys[key] ?: return
         if (info.device) {
-            if (key == THEME) applyTheme(next.stringOrNull)
+            when {
+                key == THEME -> applyTheme(next.stringOrNull)
+                next is JsonPrimitive && next.booleanOrNull != null ->
+                    DeviceSettings.putBool(context, key, next.booleanOrNull == true)
+                else -> DeviceSettings.putString(context, key, next.stringOrNull.orEmpty())
+            }
+            trackChange(key, next, info, device = true)
             return
         }
         val account = sessionManager.user?.id ?: return
@@ -182,6 +211,8 @@ class SettingsStore @Inject constructor(
             val mine = ++seq
             pending[key] = Pending(next, mine)
             values = values + (key to next)
+            if (key == CAPTIONS) DeviceSettings.mirrorCaptions(context, next.boolOrNull == true)
+            trackChange(key, next, info, device = false)
             try {
                 val answer = repo.patch(mapOf(key to next))
                 if (pending[key]?.seq == mine) pending.remove(key)
@@ -196,11 +227,45 @@ class SettingsStore @Inject constructor(
                 if (pending[key]?.seq == mine) {
                     pending.remove(key)
                     values = if (old == null) values - key else values + (key to old)
+                    if (key == CAPTIONS) DeviceSettings.mirrorCaptions(context, (old ?: info.default).boolOrNull != false)
+                    Analytics.track("setting_save_failed", "key" to key, "error" to errorKind(e))
                     showNotice("Couldn't save. Try again.")
                 }
                 if (e is ApiError.Network) offline = true
             }
         }
+    }
+
+    /**
+     * D1 `setting_changed`. The value goes up only for switches and choices, which are never
+     * free text; the keys that hold times and day lists send the key alone.
+     */
+    private fun trackChange(key: String, next: JsonElement, info: KeyInfo, device: Boolean) {
+        val value = if (info.extra) null else (next as? JsonPrimitive)?.contentOrNull
+        Analytics.track(
+            "setting_changed",
+            "key" to key,
+            "value" to value,
+            "from" to origin,
+            "scope" to if (device) "device" else "account",
+        )
+    }
+
+    private fun errorKind(e: Throwable): String = when (e) {
+        is ApiError.Network -> "network"
+        is ApiError.Server -> "server"
+        else -> "refused"
+    }
+
+    /** Sizes the caches off the main thread, so the Storage row has its value by the time it is looked at. */
+    private suspend fun measureStorage() {
+        val text = DeviceStorage.format(DeviceStorage.sizes(context).total)
+        withContext(Dispatchers.Main) { storageText = text }
+    }
+
+    /** Called by the Storage page after "Clear cache". */
+    fun storageChanged() {
+        scope.launch(Dispatchers.IO) { measureStorage() }
     }
 
     fun showNotice(text: String) {
@@ -256,6 +321,7 @@ class SettingsStore @Inject constructor(
         }
         "notifications.pause_summary" -> pauseSummary()
         "display.theme" -> optionLabel("display.theme")
+        "storage.size" -> storageText
         "app.version" -> "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
         "always_on" -> "Always on"
         else -> if (src.startsWith("lists.") && src.endsWith(".count")) {
@@ -284,6 +350,7 @@ class SettingsStore @Inject constructor(
         val merged = answer.values.toMutableMap()
         pending.forEach { (key, p) -> merged[key] = p.value }
         values = merged
+        answer.values[CAPTIONS].boolOrNull?.let { DeviceSettings.mirrorCaptions(context, it) }
         supported = answer.supported.toSet()
         summaries = answer.summaries
         cachePrefs.edit()
@@ -324,6 +391,7 @@ class SettingsStore @Inject constructor(
 
     companion object {
         private const val THEME = "display.theme"
+        private const val CAPTIONS = "a11y.captions"
         private val USER_COLUMN_KEYS = setOf("privacy.private_account", "messages.who")
         private val CACHE_JSON = Json { ignoreUnknownKeys = true }
 

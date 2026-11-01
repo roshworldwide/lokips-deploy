@@ -75,6 +75,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.layout.height
 import coil3.compose.AsyncImage
+import com.lokips.android.store.DeviceSettings
+import com.lokips.android.store.applyCaptionSetting
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.MediaAspect
 import kotlinx.coroutines.delay
@@ -258,7 +260,9 @@ private fun ReelPage(
     onShare: () -> Unit,
     onFailed: () -> Unit,
 ) {
-    var paused by remember { mutableStateOf(false) }
+    // Autoplay / Data saver: a reel that may not start by itself waits for a tap (Settings > Media and data).
+    val autoplayContext = LocalContext.current
+    var paused by remember { mutableStateOf(!DeviceSettings.autoplayAllowed(autoplayContext)) }
     // 0..1 playback fraction of the active player, polled ~4x/sec (issue 10).
     var progress by remember { mutableStateOf(0f) }
     // Scrubbing the progress bar: playback pauses, and [seekTo] (0..1) moves the player.
@@ -512,6 +516,7 @@ private fun VideoSurface(
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
             playWhenReady = false
+            applyCaptionSetting(context)
         }
     }
     var ready by remember { mutableStateOf(false) }

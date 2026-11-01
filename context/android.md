@@ -150,7 +150,7 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   drop and the banner carries the upload; no Share item (there is no drop URL).
 - Files: `DropsScreen` (home), `DropViewer` (pager over a ring queue: tap
   zones 30/70 %, swipe sideways between people, down to close, keyboard lift),
-  `DropsComposer` (Your media + access card + camera + multi drop + tool
+  `DropsComposer` (system photo picker on open, no media page; multi pick = multi drop; tool
   rail), `DropsStickers` (sticker model/JSON, `StickerStage` gestures, faces,
   text looks), `DropsStickerSheets`, `DropsTextEditor`, `DropsEvents` (create /
   drop in event), `DropsMedia` (ring, avatar, `SegmentVideo`, `UploadBanner`,
@@ -161,8 +161,11 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   - Rings are `CircleSize` 76dp, with a 2.5dp ring and a 3dp gap
     (`DropsMedia.kt`).
   - The composer's edit screen uses a frosted `ComposerToolPanel` (Music is
-    dimmed with a note) over `ComposerEdgeShades`. The "Your media" header
-    is only Close + Multi drop, and the picker is the grid's first tile.
+    dimmed with a note) over `ComposerEdgeShades`. There is **no "Your media" page**
+    (31 Oct): opening the composer launches the system picker; one pick opens it, several
+    open the first as a multi drop; cancelling with nothing picked closes it. The in-app
+    camera tile, access card and persisted library were dropped with the page
+    (`DropsStore.mediaAccess`/`library` are now unused).
   - The viewer is a rounded card above a 72dp black reply band. Taps step only
     above the band.
   - `···` on every drop opens `DropOptionsSheet` (`DropOptionsAndReport.kt`):
@@ -251,16 +254,11 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   `SegmentVideo` fill only a vertical file, and fit anything wider — in the
   viewer and in the composer's preview, so a drop looks the same before and
   after upload. Thumbnails (rings, the media grid) still crop.
-- Media comes from the system photo picker, or the system camera app through
-  the `${applicationId}.drops` FileProvider — still no storage or CAMERA
-  permission (declaring CAMERA would make the camera intent throw). The
-  access card is **asked once per account** (`DropsStore.mediaAccess`, prefs
-  `lokips_drops`); "Don't allow" leaves the media page empty with Allow /
-  Select buttons. **"Your media" persists** (`DropsStore.library`, newest 60):
-  picker URIs are taken with `takePersistableUriPermission` (released when
-  evicted) and unreadable ones are pruned on open. Without
-  `READ_MEDIA_IMAGES/VIDEO` there is no whole-gallery view — "Allow full
-  access" still opens the picker; adding those needs a Play declaration.
+- Media comes from the system photo picker — no storage or CAMERA permission
+  (the in-composer camera shot via the `${applicationId}.drops` FileProvider was
+  dropped with the media page; `cameraFileUri` is unused). The
+  composer opens the system photo picker itself (no access card, no persisted
+  library since 31 Oct; `DropsStore.mediaAccess`/`library` remain but are unused).
 - Ring colour: people use the server's `unseen`; an event is blue while it has
   an unwatched drop by someone else, or (with none yet) until opened this
   session (`DropsStore.eventFresh`). **"Your drop" is blue while you have a
@@ -366,8 +364,11 @@ default null; an older server still yields "Photo"). Tapping a shared card opens
 `PostDetailRoute`; `ConversationScreen`'s `onOpenPost` / `onOpenClip` are
 deliberately non-defaulted — a `= {}` default is how the card shipped dead.
 `ui/components/ImageViewer.kt` is the app's only full-screen image viewer (a
-`Dialog`; back or tap closes; no pinch-zoom): DM photos use it, and the profile
-avatar uses its `circular` variant (only when there is a photo).
+`Dialog`; black, image fit, pinch 1-3x, double tap 2x, pan when zoomed, swipe down /
+close button / back closes): DM photos and the profile avatar (only when there is a
+photo) use it. The drop viewer header's text carries the A2 shadow and a person's
+name there uses `NameWithBadges`; tracking events for item 9 are not wired (no Analytics
+interface yet).
 
 **Messages v2 (27 Oct handoff, items 2–4; status and deviations in
 `android/docs/handoff-2026-10-27.md`).**
@@ -380,17 +381,32 @@ avatar uses its `circular` variant (only when there is a photo).
   to `cache/message-files/`, opened through the `.drops` FileProvider),
   `VideoTile`, and `ReactionPill` / `QUICK_REACTIONS` (the only emoji allowed
   in the UI). Receive side is unflagged.
-- Send side is `MessageComposer.kt` (`ComposerV2`, `PlusSheet`,
-  `CreatePollSheet`, `VoiceRecorder`), behind `messages_composer_v2`.
-  Uploads use `MessageRepository.uploadAttachment`: a ticket from
-  `POST /messages/uploads`, then a PUT to the signed URL. Sends carry a
-  `clientId` and are serialised by `ConversationViewModel.sendLock`.
+- Send side is behind `messages_composer_v2`: `MessageComposer.kt`
+  (`ComposerV2`, `PlusSheet`, `CreatePollSheet` with drag-to-reorder - pure
+  `reorderTarget`), `VoiceComposer.kt` (`VoiceSession` phases Idle / Holding /
+  Locked / Paused; `VoiceRecorder` records one file per pause and joins them
+  with `concatM4a`; `voiceSlide`: 120 dp left cancels, 80 dp up locks),
+  `MessageCamera.kt` (CameraX, in a `DropsDialog`), `MediaPreview.kt` (picker
+  preview pager + `CaptionBar`) and `MessagePhotos.kt` (upright, 2160 px, JPEG
+  80). Uploads use `MessageRepository.uploadAttachment`: a ticket from
+  `POST /messages/uploads`, then a PUT to the signed URL, wrapped by
+  `RequestBody.reporting` for the progress rings. **Every send** (text too) goes
+  through `ConversationViewModel.sendV2` -> `dispatch` on `MessageOutboxScope`
+  (process-wide, so leaving the chat does not stop it; not WorkManager). A
+  `PendingSend` per temp id lets a failed bubble ("Not sent. Tap to retry.")
+  `retry` with the same `clientId` and an already-uploaded `mediaId`;
+  `cancelSend` (long-press Cancel, or the link) stops and removes it. Sends are
+  serialised by `sendLock`. Camera shots live in `cache/drops-camera/` (already
+  a FileProvider path).
 - The long-press overlay is `MessageActions.kt` (`MessageActionsOverlay`;
   `layoutActions` is pure and unit-tested), behind `messages_actions_v2`.
   Its reaction bar is behind `messages_reactions`. Bubble bounds come from
   `onGloballyPositioned` coordinates, looked up when the overlay opens.
-- The manifest now declares **`RECORD_AUDIO`** (voice messages; mic feature
-  `required=false`). It still declares no CAMERA permission.
+- The manifest declares **`RECORD_AUDIO`** (voice; mic feature `required=false`)
+  and, since 1 Nov, **`CAMERA`** (camera feature `required=false`) for the
+  in-app camera, asked when the camera first opens. Still no `READ_MEDIA_*`.
+  **Side effect:** with CAMERA declared, any `ACTION_IMAGE_CAPTURE` intent (the
+  Drops composer's) throws until the permission is granted.
 
 `ConversationScreen` polls every 6s. Its auto-scroll must target the LAST LIST
 ITEM (messages + date separators + "load older"), not `messages.size - 1` — that
@@ -562,11 +578,39 @@ Status of all 14 items, the deviations and the backend todos:
     sends no QR image.
   - **Contact support, Report a problem and Help Centre are one screen** (see
     "Help & support" below).
-  - **Still hidden:** Passkeys and Linked sign-ins (the server withholds them), View
-    profile as, Study mode, Grievance Officer, Storage, Licences, and every `media.*` /
-    `a11y.reduce_motion` device setting (nothing reads them yet). `display.theme` is
+  - **Own pages** (`SettingsV2Extras.kt`, stack entries `screen:storage|licences|
+    grievance|view_as|passkeys`): **Storage** (cache sizes from `DeviceStorage`, Clear
+    cache removes the Coil caches, clip frames and downloaded message files, never
+    drafts or unsent media), **Licences** (hand-kept `LICENCES` list; Apache text is
+    `res/raw/licence_apache_2_0.txt`, the three non-Apache entries link out),
+    **Grievance Officer** (`GET /legal/grievance-officer`, row needs `grievance`),
+    **View profile as** (`GET /users/me/profile?viewAs=` drawn as a read-only header
+    card; no other route takes `viewAs`) and **Passkeys** (`androidx.credentials`,
+    `SettingsPasskeys.kt`; row needs the server to list `passkeys`, i.e.
+    `PASSKEYS_ENABLED`).
+  - **Device settings** (`store/SettingsDevice.kt`, `DeviceSettings`, prefs
+    `lokips_settings_device`): `media.autoplay`, `media.data_saver`,
+    `media.upload_quality`, `a11y.reduce_motion`, plus a mirror of the account's
+    `a11y.captions`. Readers: the feed player (`rememberFeedVideoPlayer`) and clips
+    (`ReelPage` starts paused) honour autoplay/data saver; all three players
+    (`applyCaptionSetting`) honour captions; `DataSaverInterceptor` (Coil, registered in
+    `LokipsApplication`) halves decode size on mobile data; `ImageUpload` and the post
+    composer use `uploadMaxEdge/uploadJpegQuality` (High on Wi-Fi = 4096 px, q90);
+    `DropViewer` and the search highlight skip animations under reduce motion (also on
+    when the phone's animator scale is 0). **Not read:** `media.download.*` (rows stay
+    hidden; no chat auto-download decision exists), video transcoding for upload quality,
+    the NavHost's own transitions.
+  - **Analytics** (`core/analytics/Analytics.kt`): `Analytics.track(event, props)` with an
+    `AnalyticsSink` seam; the D1 settings events are emitted but the sink only logs in debug
+    builds, because `POST /events` rejects names missing from
+    `backend/src/lib/analytics/catalogue.ts` (`unknown_event`) and none of the settings
+    events are catalogued. Install a batching sink once they are.
+  - **Still hidden:** Linked sign-ins (the server has no Google/Apple sign-in and lists
+    no `identities`; no page), Study mode (server withholds `study`),
+    `media.download.*`, and the rows the server withholds. Passkeys and Grievance Officer
+    exist but show only when the server lists them. `display.theme` is
     applied: it reads and writes `ThemeMode` (`System` is `ThemeMode.clear`), so the
-    drawer toggle and Settings agree.
+    drawer toggle and Settings agree. At font scale >= 1.3 a row's value moves under its title.
   - `privacy.private_account` and `messages.who` also live in `PATCH /users/me`'s
     columns, so a v2 save of either calls `SessionManager.refreshMe`.
   - **The schema asset is iOS's copy, not the handoff pack's.** They differ in

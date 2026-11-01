@@ -31,6 +31,9 @@ kotlinxDatetime = "0.6.1"
 coil = "3.0.4"
 media3 = "1.4.1"
 
+# In-app camera for chat (messages_composer_v2): CameraX photo + video + preview
+camerax = "1.4.1"
+
 # Push (guarded)
 firebaseBom = "33.5.1"
 googleServices = "4.4.2"
@@ -48,6 +51,9 @@ razorpayCheckout = "1.6.41"
 # the listener API is one fewer moving part. minSdk 21, ships its own consumer
 # R8 rules, so no proguard change.
 playAppUpdate = "2.1.0"
+
+# Passkeys (Settings > Passkeys): the system Credential Manager, as the handoff's B7.3 names.
+credentials = "1.3.0"
 
 # Test
 junit = "4.13.2"
@@ -105,6 +111,13 @@ coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 
+# Camera (chat composer)
+camerax-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+camerax-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camerax-video = { module = "androidx.camera:camera-video", version.ref = "camerax" }
+camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+
 # Push (guarded — applied only when google-services.json is present)
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
@@ -118,6 +131,10 @@ razorpay-checkout = { module = "com.razorpay:checkout", version.ref = "razorpayC
 
 # In-app updates
 play-app-update = { module = "com.google.android.play:app-update", version.ref = "playAppUpdate" }
+
+# Passkeys
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 
 # Test
 junit = { module = "junit:junit", version.ref = "junit" }

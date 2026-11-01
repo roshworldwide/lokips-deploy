@@ -32,6 +32,8 @@ data class DropDto(
     /** Drops v2: the author's seal and plan (handoff 27 Oct 2026, item 6). */
     val authorIsVerified: Boolean = false,
     val authorPlan: SubscriptionTier = SubscriptionTier.FREE,
+    /** The viewer's follow state for the author: "none" | "following" | "requested". Absent on your own drops. */
+    val authorFollowState: String? = null,
     /** Who the author named (item 3, C1). Empty when nobody. */
     val mentions: List<DropMentionDto> = emptyList(),
     /** Set when this drop carries someone else's (item 3, A2.4). */

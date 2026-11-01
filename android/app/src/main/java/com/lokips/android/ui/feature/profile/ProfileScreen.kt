@@ -646,7 +646,7 @@ internal fun ProfileHeader(
                 }
             }
             if (viewingAvatar && avatarUrl != null) {
-                ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false }, circular = true)
+                ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false })
             }
             if (avatarSheet) {
                 ProfileAvatarSheet(

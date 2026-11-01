@@ -12,7 +12,10 @@ import com.lokips.android.data.model.InterestGroupDto
 import com.lokips.android.data.model.ListPageDto
 import com.lokips.android.data.model.MutedWordBody
 import com.lokips.android.data.model.MutedWordDto
+import com.lokips.android.data.model.GrievanceOfficerDto
 import com.lokips.android.data.model.MutedWordPatch
+import com.lokips.android.data.model.PasskeyDto
+import com.lokips.android.data.model.User
 import com.lokips.android.data.model.PatchSettingsBody
 import com.lokips.android.data.model.ProblemBody
 import com.lokips.android.data.model.ReauthAnswerDto
@@ -158,6 +161,27 @@ class SettingsRepository @Inject constructor(
     suspend fun subscription(): SubscriptionDto = apiCall(json) { api.mySubscription() }
 
     suspend fun verification(): VerificationDto = apiCall(json) { api.myVerification() }
+
+    // ── Passkeys, Grievance Officer, View profile as ────────────────────────
+
+    suspend fun passkeys(): List<PasskeyDto> = apiCall(json) { api.myPasskeys() }
+
+    /** Needs reauth. The WebAuthn creation options, as the JSON text Credential Manager takes. */
+    suspend fun passkeyOptions(): String = apiCall(json) { api.passkeyOptions() }.toString()
+
+    /** Needs reauth. [responseJson] is Credential Manager's `registrationResponseJson`, sent as it is. */
+    suspend fun addPasskey(responseJson: String): PasskeyDto =
+        apiCall(json) { api.addPasskey(json.parseToJsonElement(responseJson)) }
+
+    /** Needs reauth. */
+    suspend fun removePasskey(id: String) {
+        apiCall(json) { api.removePasskey(id) }
+    }
+
+    suspend fun grievanceOfficer(): GrievanceOfficerDto = apiCall(json) { api.grievanceOfficer() }
+
+    /** [viewAs] is "public" or "follower". A private account is a locked stub to "public". */
+    suspend fun profileAs(viewAs: String): User = apiCall(json) { api.myProfileAs(viewAs) }
 
     // ── Lists, words, interests ─────────────────────────────────────────────
 

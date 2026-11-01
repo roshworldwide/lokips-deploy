@@ -103,6 +103,7 @@ class ApiDropsRepository @Inject constructor(
         stickers: List<DropSticker>,
         repliesOff: Boolean,
         meta: DropPostMeta?,
+        photoSeconds: Int?,
     ): List<DropSegment> {
         val resolver = context.contentResolver
         // Text parts before the file: the server validates them before storing any bytes.
@@ -116,6 +117,7 @@ class ApiDropsRepository @Inject constructor(
                 add(MultipartBody.Part.createFormData("meta", json.encodeToString(DropPostMetaPayload.serializer(), metaPayload(meta))))
             }
             val file = if (kind == DropMediaKind.PHOTO) {
+                photoSeconds?.let { add(MultipartBody.Part.createFormData("duration", it.toString())) }
                 MultipartBody.Part.createFormData("file", "drop.jpg", streamed(uri, JPEG))
             } else {
                 // The server can't read a video's length (no demuxer), so it splits on ours.
@@ -149,10 +151,12 @@ class ApiDropsRepository @Inject constructor(
         apiCall(json) { api.markDropsSeen(DropSeenPayload(ringId)) }
     }
 
-    // ponytail: a pending request isn't in the session's following list, so it reads as NONE until
-    // tapped (the server then answers `pending`); read `/users/:id` when the sheet opens if that matters.
-    override fun followState(userId: String): DropFollowState? =
-        sessionManager.user?.let { me -> if (userId in me.followingList) DropFollowState.FOLLOWING else DropFollowState.NONE }
+    /** What the server last said about each author, from `authorFollowState` on segments (a pending request shows here). */
+    private val serverFollow = java.util.concurrent.ConcurrentHashMap<String, DropFollowState>()
+
+    override fun followState(userId: String): DropFollowState? = sessionManager.user?.let { me ->
+        if (userId in me.followingList) DropFollowState.FOLLOWING else serverFollow[userId] ?: DropFollowState.NONE
+    }
 
     /** The same `/follows/:id` calls the profile's Follow button makes, then the session's lists catch up. */
     override suspend fun setFollowing(userId: String, follow: Boolean): DropFollowState {
@@ -162,7 +166,7 @@ class ApiDropsRepository @Inject constructor(
             answer.isFollowing -> DropFollowState.FOLLOWING
             answer.pending -> DropFollowState.REQUESTED
             else -> DropFollowState.NONE
-        }
+        }.also { serverFollow[userId] = it }
     }
 
     override suspend fun report(segmentId: String, clientReportId: String, reason: String, details: String?, eventId: String?): DropReportOutcome =
@@ -286,7 +290,12 @@ class ApiDropsRepository @Inject constructor(
         startSec = d.startSec,
         endSec = d.endSec,
         postedAtEpochMs = d.postedAt,
-        authorId = d.authorId,
+        authorId = d.authorId.also { id ->
+            when (d.authorFollowState) {
+                "requested" -> serverFollow[id] = DropFollowState.REQUESTED
+                "none", "following" -> serverFollow.remove(id)
+            }
+        },
         authorName = d.authorName,
         authorHandle = d.authorHandle,
         eventId = d.eventId,

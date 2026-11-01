@@ -100,6 +100,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -139,8 +140,10 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -152,9 +155,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
 import okio.source
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -217,6 +225,8 @@ fun ConversationScreen(
             voiceFile = viewModel::voiceFile,
             onReact = { m, emoji -> viewModel.react(m, emoji, showError) },
             onClosePoll = { viewModel.closePoll(it, showError) },
+            onRetry = { viewModel.retry(it, showError) },
+            onCancelSend = viewModel::cancelSend,
             actionsOverlay = FeatureFlags.isOn(context, FeatureFlags.Flag.MESSAGES_ACTIONS_V2),
             reactions = FeatureFlags.isOn(context, FeatureFlags.Flag.MESSAGES_REACTIONS),
             onOpenDrop = onOpenDrop,
@@ -230,26 +240,46 @@ fun ConversationScreen(
         uri?.let { viewModel.attachImage(it) }
     }
 
-    // Item 2 composer (messages_composer_v2): pickers, the system camera, the mic permission.
+    // Item 2 composer (messages_composer_v2): pickers, the in-app camera, the mic permission.
     val composerV2 = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.MESSAGES_COMPOSER_V2) }
+    val otherFirstName = ui.otherName?.substringBefore(' ')?.takeIf { it.isNotBlank() } ?: "this person"
     var plusOpen by remember { mutableStateOf(false) }
     var pollOpen by remember { mutableStateOf(false) }
     var gifOpen by remember { mutableStateOf(false) }
     val gifEnabled = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.MESSAGES_GIF) }
     var micOff by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<Uri?>(null) }
+    var cameraOff by remember { mutableStateOf(false) }
+    var cameraOpen by remember { mutableStateOf(false) }
+    /** Photos or videos just picked, waiting in the preview (A6). */
+    var picked by remember { mutableStateOf<List<PickedItem>?>(null) }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MessageLimits.PICKER_MAX_ITEMS)) { uris ->
-        if (uris.isNotEmpty()) viewModel.sendMedia(uris, showError)
+        if (uris.isNotEmpty()) {
+            picked = uris.map { PickedItem(it, context.contentResolver.getType(it).orEmpty().startsWith("video/")) }
+        }
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.sendFile(it, showError) }
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        shot?.takeIf { taken }?.let { viewModel.sendMedia(listOf(it), showError) }
-        shot = null
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) cameraOpen = true else cameraOff = true
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) micOff = true
+    }
+    // A7: when one voice note ends, the next unplayed one in this chat plays straight after.
+    val endedVoice = VoicePlayer.endedId
+    LaunchedEffect(endedVoice) {
+        if (endedVoice == null) return@LaunchedEffect
+        VoicePlayer.clearEnded()
+        val list = ui.messages
+        val at = list.indexOfFirst { it.id == endedVoice }
+        if (at < 0) return@LaunchedEffect
+        val next = list.drop(at + 1).firstOrNull {
+            it.type == "voice" && !it.isMine(viewModel.viewerId) && !VoicePrefs.played(context, it.id)
+        } ?: return@LaunchedEffect
+        val file = viewModel.voiceFile(next) ?: return@LaunchedEffect
+        VoicePlayer.toggle(next.id, file, VoicePrefs.speed(context))
+        VoicePrefs.markPlayed(context, next.id)
     }
 
     ConversationContent(
@@ -303,16 +333,15 @@ fun ConversationScreen(
                     draft = ui.draft,
                     canSend = ui.canSend && !ui.isSending,
                     isRequest = ui.isRequest,
-                    otherFirstName = ui.otherName?.substringBefore(' ')?.takeIf { it.isNotBlank() } ?: "this person",
+                    otherFirstName = otherFirstName,
                     onDraftChange = { viewModel.onDraftChange(it) },
                     onSend = { viewModel.send { toast.show("Send failed", Icons.Filled.Cancel, colors.error) } },
                     onPlus = { plusOpen = true },
                     onCamera = {
-                        // The system camera writes into the `.drops` FileProvider's cache dir; no CAMERA permission.
-                        val file = File(File(context.cacheDir, "drops-camera").apply { mkdirs() }, "message-${System.currentTimeMillis()}.jpg")
-                        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.drops", file)
-                        shot = uri
-                        runCatching { camera.launch(uri) }.onFailure { shot = null; showError("Couldn't open the camera.") }
+                        // CAMERA is asked the first time the camera opens, never at launch (B3).
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (granted) cameraOpen = true else cameraPermission.launch(android.Manifest.permission.CAMERA)
                     },
                     ensureMic = {
                         val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
@@ -344,6 +373,47 @@ fun ConversationScreen(
             load = { q, offset -> viewModel.gifs(q, offset) },
             onPick = { gifOpen = false; viewModel.sendGif(it, showError) },
             onDismiss = { gifOpen = false },
+        )
+    }
+    if (cameraOpen) {
+        MessageCameraScreen(
+            recipientFirstName = otherFirstName,
+            onSend = { file, _, caption ->
+                cameraOpen = false
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.drops", file)
+                viewModel.sendMedia(listOf(uri), caption, showError)
+            },
+            onOpenPhotos = {
+                cameraOpen = false
+                pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onDismiss = { cameraOpen = false },
+        )
+    }
+    picked?.let { items ->
+        MediaPreviewScreen(
+            items = items,
+            recipientFirstName = otherFirstName,
+            onSend = { chosen, caption ->
+                picked = null
+                viewModel.sendMedia(chosen.map { it.uri }, caption, showError)
+            },
+            onDismiss = { picked = null },
+        )
+    }
+    if (cameraOff) {
+        AlertDialog(
+            onDismissRequest = { cameraOff = false },
+            text = { Text("Camera access is off. Turn it on in Settings to take photos and videos.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cameraOff = false
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                    )
+                }) { Text("Open Settings") }
+            },
+            dismissButton = { TextButton(onClick = { cameraOff = false }) { Text("Not now") } },
         )
     }
     if (micOff) {
@@ -532,8 +602,12 @@ internal fun ConversationContent(
                         if (!target.deletedForEveryone && !pending) add(MessageAction.REPLY)
                         if (copyText.isNotEmpty()) add(MessageAction.COPY)
                         if (canEndPoll) add(MessageAction.END_POLL)
-                        add(MessageAction.DELETE_FOR_ME)
-                        if (isMine) add(MessageAction.DELETE_FOR_EVERYONE)
+                        if (pending) {
+                            add(MessageAction.CANCEL)
+                        } else {
+                            add(MessageAction.DELETE_FOR_ME)
+                            if (isMine) add(MessageAction.DELETE_FOR_EVERYONE)
+                        }
                     },
                     onReact = { v2.onReact(target, it) },
                     onAction = { action ->
@@ -541,6 +615,7 @@ internal fun ConversationContent(
                             MessageAction.REPLY -> onReply(target)
                             MessageAction.COPY -> clipboard.setText(AnnotatedString(copyText))
                             MessageAction.END_POLL -> endingPoll = target
+                            MessageAction.CANCEL -> v2.onCancelSend(target)
                             MessageAction.DELETE_FOR_ME -> onDeleteMessage(target, "me")
                             MessageAction.DELETE_FOR_EVERYONE -> onDeleteMessage(target, "everyone")
                         }
@@ -561,6 +636,7 @@ internal fun ConversationContent(
                         v2 = MessageV2Handlers(),
                         pollError = ui.pollErrors[target.id],
                         downloading = ui.downloading,
+                        uploadProgress = ui.uploadProgress[target.id],
                         onPillClick = {},
                     )
                 }
@@ -570,9 +646,11 @@ internal fun ConversationContent(
                     message = target,
                     isMine = isMine,
                     canEndPoll = canEndPoll,
+                    pending = target.id.startsWith("tmp-") || target.sendFailed,
                     onDismiss = onDismissActions,
                     onDelete = { scope -> onDeleteMessage(target, scope) },
                     onEndPoll = { onDismissActions(); endingPoll = target },
+                    onCancel = { onDismissActions(); v2.onCancelSend(target) },
                 )
             }
         }
@@ -606,9 +684,11 @@ private fun MessageActionSheet(
     message: Message,
     isMine: Boolean,
     canEndPoll: Boolean,
+    pending: Boolean,
     onDismiss: () -> Unit,
     onDelete: (String) -> Unit,
     onEndPoll: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -619,9 +699,13 @@ private fun MessageActionSheet(
                 onDismiss()
             }
             if (canEndPoll) SheetRow("End poll", colors.ink, onEndPoll)
-            SheetRow("Delete for me", colors.ink) { onDelete("me") }
-            if (isMine) {
-                SheetRow("Delete for everyone", colors.error) { onDelete("everyone") }
+            if (pending) {
+                SheetRow("Cancel", colors.ink, onCancel)
+            } else {
+                SheetRow("Delete for me", colors.ink) { onDelete("me") }
+                if (isMine) {
+                    SheetRow("Delete for everyone", colors.error) { onDelete("everyone") }
+                }
             }
         }
     }
@@ -726,6 +810,7 @@ private fun MessagesList(
                         v2 = v2,
                         pollError = ui.pollErrors[message.id],
                         downloading = ui.downloading,
+                        uploadProgress = ui.uploadProgress[message.id],
                         selected = v2.actionsOverlay && ui.actionTarget?.id == message.id,
                         onPositioned = onPositioned,
                     )
@@ -882,6 +967,8 @@ private fun MessageBubble(
     v2: MessageV2Handlers,
     pollError: String?,
     downloading: Set<String>,
+    /** 0..1 while this message's attachment uploads (A10); null otherwise. */
+    uploadProgress: Float?,
     /** Its long-press overlay is open: the lifted copy draws there, so this one hides. */
     selected: Boolean,
     /** The bubble's coordinates, kept for the overlay to read when it opens (item 4, B2.2). */
@@ -933,6 +1020,7 @@ private fun MessageBubble(
                 v2 = v2,
                 pollError = pollError,
                 downloading = downloading,
+                uploadProgress = uploadProgress,
                 onPillClick = { onLongPress(message) },
                 modifier = Modifier.alpha(if (selected) 0f else 1f),
                 bubbleModifier = Modifier
@@ -952,6 +1040,8 @@ private fun MessageBubble(
                     .pointerInput(message.id) {
                         detectTapGestures(
                             onLongPress = { onLongPress(message) },
+                            // A10: tapping a message that didn't go retries it.
+                            onTap = { if (message.sendFailed) v2.onRetry(message) },
                         )
                     }
                     // TalkBack has no long press to find: name the actions (item 4, B4).
@@ -969,6 +1059,9 @@ private fun MessageBubble(
                 message = message,
                 isMine = isMine,
                 otherDeliveredAt = otherDeliveredAt,
+                progress = uploadProgress,
+                onRetry = { v2.onRetry(message) },
+                onCancel = { v2.onCancelSend(message) },
                 modifier = Modifier
                     .align(if (isMine) Alignment.End else Alignment.Start)
                     // Theirs lines up with the bubble: 28dp avatar + 8dp gap.
@@ -999,6 +1092,7 @@ private fun BubbleStack(
     pollError: String?,
     downloading: Set<String>,
     onPillClick: () -> Unit,
+    uploadProgress: Float? = null,
     modifier: Modifier = Modifier,
     bubbleModifier: Modifier = Modifier,
 ) {
@@ -1027,7 +1121,7 @@ private fun BubbleStack(
                 )
                 voice != null -> VoiceBubble(message, voice, isMine) { v2.voiceFile(message) }
                 file != null -> FileBubble(file, message.body, isMine, downloading = message.id in downloading) { v2.onOpenFile(message) }
-                video != null -> VideoTile(video, message.body, isMine)
+                video != null -> VideoTile(video, message.body, isMine, progress = uploadProgress)
                 dropMention != null -> DropMentionCard(
                     block = dropMention,
                     isMine = isMine,
@@ -1049,6 +1143,7 @@ private fun BubbleStack(
                             viewerId = viewerId,
                             otherName = otherName,
                             onOpenImage = onOpenImage,
+                            uploadProgress = uploadProgress,
                         )
                     }
                     if (isShare) SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
@@ -1082,6 +1177,7 @@ private fun BubbleBody(
     viewerId: String,
     otherName: String?,
     onOpenImage: (String) -> Unit,
+    uploadProgress: Float? = null,
 ) {
     val colors = LokipsTheme.colors
     val deleted = message.deletedForEveryone
@@ -1129,17 +1225,28 @@ private fun BubbleBody(
             }
 
             photoUrl?.let { url ->
-                AsyncImage(
-                    model = url,
-                    contentDescription = "Photo",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 320.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.hover)
-                        .clickable { onOpenImage(url) },
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                        model = url,
+                        contentDescription = "Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 320.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colors.hover)
+                            .clickable { onOpenImage(url) },
+                    )
+                    // A10: a progress ring on the media while it uploads.
+                    if (uploadProgress != null) {
+                        CircularProgressIndicator(
+                            progress = { uploadProgress.coerceIn(0.03f, 1f) },
+                            color = colors.blue,
+                            trackColor = colors.background.copy(alpha = 0.6f),
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                }
             }
 
             message.document?.let { doc ->
@@ -1237,18 +1344,46 @@ private fun ReplyQuote(quoted: Message, label: String, isMine: Boolean, content:
  * the chat). A failed send shows "Failed to send" instead.
  */
 @Composable
-private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: Long, modifier: Modifier = Modifier) {
+private fun MessageMetaRow(
+    message: Message,
+    isMine: Boolean,
+    otherDeliveredAt: Long,
+    progress: Float?,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LokipsTheme.colors
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (message.sendFailed) {
-            // Delivery failed (e.g. blocked): no ticks.
-            Text("Failed to send", style = cssText(12, 16f, FontWeight.SemiBold), color = colors.error)
-            Icon(Icons.Outlined.ErrorOutline, null, tint = colors.error, modifier = Modifier.size(12.dp))
+            // A10: in the record red; tapping sends it again with the same clientId, Cancel drops it.
+            Row(
+                Modifier
+                    .clickable(role = Role.Button, onClickLabel = "Retry sending", onClick = onRetry)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("Not sent. Tap to retry.", style = cssText(12, 16f, FontWeight.SemiBold), color = colors.error)
+                Icon(Icons.Outlined.ErrorOutline, null, tint = colors.error, modifier = Modifier.size(12.dp))
+            }
+            Text(
+                "Cancel",
+                style = cssText(12, 16f, FontWeight.SemiBold),
+                color = colors.muted,
+                modifier = Modifier
+                    .clickable(role = Role.Button, onClick = onCancel)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         } else {
             Text(bubbleTime(message.createdAt), style = cssText(12, 16f), color = colors.muted)
             if (isMine && !message.deletedForEveryone) {
                 if (message.id.startsWith("tmp-")) {
-                    CircularProgressIndicator(color = colors.muted, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                    if (progress != null) {
+                        CircularProgressIndicator(progress = { progress.coerceIn(0.03f, 1f) }, color = colors.blue, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                    } else {
+                        CircularProgressIndicator(color = colors.muted, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                    }
                 } else {
                     val (icon, tint, label) = when {
                         message.readAt != null -> Triple(Icons.Filled.DoneAll, colors.blue, "Read")
@@ -1403,6 +1538,12 @@ internal fun dayLabel(date: LocalDate, today: LocalDate): String {
     }
 }
 
+/**
+ * Sends and uploads run here, not in a ViewModel's scope, so leaving the chat does not stop
+ * them (A10). Process-wide; it ends with the process.
+ */
+internal val MessageOutboxScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
 internal const val RUN_GAP_MS = 5 * 60 * 1000L
 
 /**
@@ -1485,6 +1626,8 @@ class ConversationViewModel @Inject constructor(
          * and no reactions (item 4, A4).
          */
         val isRequest: Boolean = false,
+        /** 0..1 per message id while its attachment uploads (A10). */
+        val uploadProgress: Map<String, Float> = emptyMap(),
     ) {
         val canSend: Boolean
             get() = draft.trim().isNotEmpty() || uploadedMediaUrl != null
@@ -1806,7 +1949,7 @@ class ConversationViewModel @Inject constructor(
     // MARK: - Composer v2 sends (item 2, A6–A10): one message per item, in order.
 
     /** Voice notes I recorded, by message id: they play from the recording, not a download. */
-    private val localVoice = HashMap<String, File>()
+    private val localVoice = java.util.concurrent.ConcurrentHashMap<String, File>()
     /** FIFO, so picked items arrive in the order picked even though they upload one by one. */
     private val sendLock = kotlinx.coroutines.sync.Mutex()
 
@@ -1825,29 +1968,110 @@ class ConversationViewModel @Inject constructor(
      * The bubble shows at once; then [upload] (when there are bytes) and the send,
      * reusing the bubble's `clientId`. A failure leaves it "Failed to send".
      */
-    // ponytail: uploads live in this ViewModel, so leaving the chat mid-upload drops it (the bubble
-    // stays failed); move to a WorkManager queue (B2) once that library is in the app.
+    // ponytail: the outbox scope outlives this ViewModel (so an upload carries on when you leave the
+    // chat) but not the process; a WorkManager job with a foreground notification would survive a
+    // killed app and a screen-off 90 MB upload (B2) — add androidx.work when that is wanted.
+    private class PendingSend(
+        val draft: Message,
+        val payload: SendMessagePayload,
+        /** Uploads the attachment, reporting 0..1, and returns its `mediaId`. */
+        val upload: (suspend ((Float) -> Unit) -> String)?,
+        val onSent: (Message) -> Unit,
+    ) {
+        /** Kept once uploaded, so a retry after a failed send does not upload again. */
+        var mediaId: String? = null
+        var job: Job? = null
+    }
+
+    /** Every message that is sending or failed, by its temporary id: what retry and cancel act on. */
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, PendingSend>()
+
     private fun sendV2(
         draft: Message,
         payload: SendMessagePayload,
         onError: (String) -> Unit,
-        upload: (suspend () -> String)? = null,
+        upload: (suspend ((Float) -> Unit) -> String)? = null,
         onSent: (Message) -> Unit = {},
     ) {
+        val send = PendingSend(draft, payload, upload, onSent)
+        pending[draft.id] = send
         _ui.update { it.copy(messages = it.messages + draft) }
-        viewModelScope.launch {
+        dispatch(send, onError)
+    }
+
+    /** Sends (or sends again) with the bubble's own `clientId`, so the server never keeps two copies. */
+    private fun dispatch(send: PendingSend, onError: (String) -> Unit) {
+        val draft = send.draft
+        send.job = MessageOutboxScope.launch {
             try {
                 val real = sendLock.withLock {
-                    val mediaId = upload?.invoke()
-                    messageRepository.send(conversationId, payload.copy(clientId = draft.clientId, mediaIds = mediaId?.let { listOf(it) }))
+                    val mediaId = send.mediaId ?: send.upload?.invoke { fraction ->
+                        _ui.update { st ->
+                            val before = st.uploadProgress[draft.id] ?: 0f
+                            if (fraction - before < 0.02f && fraction < 1f) st else st.copy(uploadProgress = st.uploadProgress + (draft.id to fraction))
+                        }
+                    }?.also { send.mediaId = it }
+                    messageRepository.send(conversationId, send.payload.copy(clientId = draft.clientId, mediaIds = mediaId?.let { listOf(it) }))
                 }
-                onSent(real)
-                _ui.update { st -> st.copy(messages = st.messages.map { if (it.id == draft.id) real else it }) }
+                send.onSent(real)
+                pending.remove(draft.id)
+                _ui.update { st ->
+                    st.copy(
+                        // The 6 s poll may have brought the real message in already; then just drop the draft.
+                        messages = if (st.messages.any { it.id == real.id }) st.messages.filter { it.id != draft.id }
+                        else st.messages.map { if (it.id == draft.id) real else it },
+                        uploadProgress = st.uploadProgress - draft.id,
+                    )
+                }
                 inboxStore.refresh()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 patch(draft.id) { it.copy(sendFailed = true) }
+                _ui.update { it.copy(uploadProgress = it.uploadProgress - draft.id) }
                 onError((e as? ApiError)?.message ?: "Send failed")
+            }
+        }
+    }
+
+    /** A10: "Not sent. Tap to retry." */
+    fun retry(message: Message, onError: (String) -> Unit) {
+        val send = pending[message.id] ?: return
+        if (send.job?.isActive == true) return
+        patch(message.id) { it.copy(sendFailed = false) }
+        dispatch(send, onError)
+    }
+
+    /** A10: Cancel — stops the upload and removes the bubble. */
+    fun cancelSend(message: Message) {
+        pending.remove(message.id)?.job?.cancel()
+        _ui.update { st ->
+            st.copy(
+                messages = st.messages.filter { it.id != message.id },
+                uploadProgress = st.uploadProgress - message.id,
+                actionTarget = null,
+            )
+        }
+    }
+
+    /** Reports how much of the body has gone out; the rest is the original body. */
+    private fun RequestBody.reporting(report: (Float) -> Unit): RequestBody {
+        val inner = this
+        return object : RequestBody() {
+            override fun contentType() = inner.contentType()
+            override fun contentLength() = inner.contentLength()
+            override fun writeTo(sink: BufferedSink) {
+                val total = inner.contentLength().coerceAtLeast(1L)
+                val counting = object : ForwardingSink(sink) {
+                    var written = 0L
+                    override fun write(source: Buffer, byteCount: Long) {
+                        super.write(source, byteCount)
+                        written += byteCount
+                        report((written.toFloat() / total).coerceAtMost(1f))
+                    }
+                }
+                val out = counting.buffer()
+                inner.writeTo(out)
+                out.flush()
             }
         }
     }
@@ -1868,18 +2092,19 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    /** Photos and videos from the picker or camera (A6): each its own message, the draft as the first one's caption. */
-    fun sendMedia(uris: List<Uri>, onError: (String) -> Unit) {
-        val caption = _ui.value.draft.trim()
-        _ui.update { it.copy(draft = "") }
+    /** Photos and videos from the picker or camera (A5, A6): each its own message, in order; [caption] goes with the first. */
+    fun sendMedia(uris: List<Uri>, caption: String, onError: (String) -> Unit) {
         uris.forEachIndexed { i, uri ->
-            val text = if (i == 0) caption else ""
+            val text = if (i == 0) caption.trim() else ""
             val mime = context.contentResolver.getType(uri).orEmpty()
             if (!mime.startsWith("video/")) {
-                sendV2(outgoing("image", text, uri.toString()), SendMessagePayload(body = text, type = "image"), onError, upload = {
-                    // Upright, 2160 px at most, re-encoded: the EXIF (and its location) doesn't survive.
-                    val jpeg = com.lokips.android.ui.feature.drops.readJpeg(context, uri, MessageLimits.PHOTO_MAX_LONG_SIDE_PX)
-                    messageRepository.uploadAttachment(conversationId, "image", "image/jpeg", jpeg.size.toLong(), null, jpeg.toRequestBody("image/jpeg".toMediaType()))
+                sendV2(outgoing("image", text, uri.toString()), SendMessagePayload(body = text, type = "image"), onError, upload = { report ->
+                    // Upright, 2160 px at most, JPEG 80, re-encoded: the EXIF (and its location) doesn't survive.
+                    val jpeg = messagePhotoJpeg(context, uri)
+                    messageRepository.uploadAttachment(
+                        conversationId, "image", "image/jpeg", jpeg.size.toLong(), null,
+                        jpeg.toRequestBody("image/jpeg".toMediaType()).reporting(report),
+                    )
                 })
                 return@forEachIndexed
             }
@@ -1896,8 +2121,8 @@ class ConversationViewModel @Inject constructor(
                 mime !in MessageLimits.VIDEO_TYPES || size < 0 -> onError("This file type can't be sent.")
                 size > MessageLimits.VIDEO_MAX_BYTES -> onError("This video is ${fileSizeLabel(size)}. Videos can be up to 200 MB.")
                 seconds > MessageLimits.VIDEO_MAX_SEC -> onError("Videos can be up to 10 minutes.")
-                else -> sendV2(outgoing("video", text, uri.toString()), SendMessagePayload(body = text, type = "video"), onError, upload = {
-                    messageRepository.uploadAttachment(conversationId, "video", mime, size, null, uri.body(mime, size))
+                else -> sendV2(outgoing("video", text, uri.toString()), SendMessagePayload(body = text, type = "video"), onError, upload = { report ->
+                    messageRepository.uploadAttachment(conversationId, "video", mime, size, null, uri.body(mime, size).reporting(report))
                 })
             }
         }
@@ -1914,8 +2139,8 @@ class ConversationViewModel @Inject constructor(
             else -> {
                 val block = Message.FileBlock(name = name, ext = ext, mimeType = mime, sizeBytes = size)
                 val draft = outgoing("file").copy(file = messageBlockJson.encodeToJsonElement(Message.FileBlock.serializer(), block))
-                sendV2(draft, SendMessagePayload(type = "file"), onError, upload = {
-                    messageRepository.uploadAttachment(conversationId, "file", mime, size, name, uri.body(mime, size))
+                sendV2(draft, SendMessagePayload(type = "file"), onError, upload = { report ->
+                    messageRepository.uploadAttachment(conversationId, "file", mime, size, name, uri.body(mime, size).reporting(report))
                 })
             }
         }
@@ -1929,8 +2154,11 @@ class ConversationViewModel @Inject constructor(
             draft,
             SendMessagePayload(type = "voice", voice = VoiceDraft(recording.durationSec, recording.waveform)),
             onError,
-            upload = {
-                messageRepository.uploadAttachment(conversationId, "voice", "audio/mp4", recording.file.length(), null, recording.file.asRequestBody("audio/mp4".toMediaType()))
+            upload = { report ->
+                messageRepository.uploadAttachment(
+                    conversationId, "voice", "audio/mp4", recording.file.length(), null,
+                    recording.file.asRequestBody("audio/mp4".toMediaType()).reporting(report),
+                )
             },
             onSent = { localVoice[it.id] = recording.file },
         )
@@ -1979,9 +2207,8 @@ class ConversationViewModel @Inject constructor(
         val mediaUrl = state.uploadedMediaUrl
         val replyTo = state.replyingTo?.id
 
-        val tempId = "tmp-${UUID.randomUUID()}"
         val optimistic = Message(
-            id = tempId,
+            id = "tmp-${UUID.randomUUID()}",
             conversationId = conversationId,
             senderId = viewerId,
             body = text,
@@ -1990,41 +2217,12 @@ class ConversationViewModel @Inject constructor(
             replyTo = replyTo,
             createdAt = System.currentTimeMillis(),
             readAt = null,
+            clientId = UUID.randomUUID().toString(),
         )
-        _ui.update {
-            it.copy(
-                messages = it.messages + optimistic,
-                draft = "",
-                attachedImageUri = null,
-                uploadedMediaUrl = null,
-                replyingTo = null,
-                isSending = true,
-            )
-        }
-
-        viewModelScope.launch {
-            try {
-                val real = messageRepository.send(
-                    conversationId,
-                    SendMessagePayload(body = text, mediaUrl = mediaUrl, replyTo = replyTo, clientId = UUID.randomUUID().toString()),
-                )
-                _ui.update { state2 ->
-                    state2.copy(messages = state2.messages.map { if (it.id == tempId) real else it }, isSending = false)
-                }
-                // Bump this thread in the inbox (store has no bumpToTop — a refresh re-sorts server-side).
-                inboxStore.refresh()
-            } catch (e: Exception) {
-                // Keep the bubble, marked failed — red "!" instead of ticks
-                // (e.g. the recipient blocked me). WhatsApp-style, no rollback.
-                _ui.update { state2 ->
-                    state2.copy(
-                        messages = state2.messages.map { if (it.id == tempId) it.copy(sendFailed = true) else it },
-                        isSending = false,
-                    )
-                }
-                onError((e as? ApiError)?.message ?: "Send failed")
-            }
-        }
+        _ui.update { it.copy(draft = "", attachedImageUri = null, uploadedMediaUrl = null, replyingTo = null) }
+        // Through the outbox like every v2 send: a failed one keeps its bubble ("Not sent. Tap to retry.")
+        // and a retry carries the same clientId. Also bumps this thread in the inbox once it lands.
+        sendV2(optimistic, SendMessagePayload(body = text, mediaUrl = mediaUrl, replyTo = replyTo), onError)
     }
 
     /** Decode → downscale to ≤2048px long edge → JPEG 85 (mirror of iOS uploadImage). */

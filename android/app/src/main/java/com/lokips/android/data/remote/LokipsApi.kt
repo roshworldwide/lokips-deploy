@@ -861,6 +861,26 @@ interface LokipsApi {
     @GET("me/verification")
     suspend fun myVerification(): com.lokips.android.data.model.VerificationDto
 
+    // Passkeys: the bodies are the standard WebAuthn JSON, passed through untouched.
+    @GET("me/passkeys")
+    suspend fun myPasskeys(): List<com.lokips.android.data.model.PasskeyDto>
+
+    @POST("me/passkeys/options")
+    suspend fun passkeyOptions(): kotlinx.serialization.json.JsonElement
+
+    @POST("me/passkeys")
+    suspend fun addPasskey(@Body body: kotlinx.serialization.json.JsonElement): com.lokips.android.data.model.PasskeyDto
+
+    @DELETE("me/passkeys/{id}")
+    suspend fun removePasskey(@Path("id") id: String): OkResponse
+
+    @GET("legal/grievance-officer")
+    suspend fun grievanceOfficer(): com.lokips.android.data.model.GrievanceOfficerDto
+
+    /** The caller's own profile as `public` or a `follower` sees it (C8): the one route that takes `viewAs`. */
+    @GET("users/me/profile")
+    suspend fun myProfileAs(@Query("viewAs") viewAs: String): com.lokips.android.data.model.User
+
     @GET("me/muted-words")
     suspend fun mutedWords(): List<com.lokips.android.data.model.MutedWordDto>
 
@@ -995,6 +1015,10 @@ interface LokipsApi {
     // ----------------------------------------------------------------------
     // Search (SearchService.swift)
     // ----------------------------------------------------------------------
+
+    /** Event tracking v3 batch sink (`core/analytics/EventPoster`); the verdicts are not read. */
+    @POST("events")
+    suspend fun postEvents(@Body body: com.lokips.android.core.analytics.ClientEventBatch): okhttp3.ResponseBody
 
     @GET("search")
     suspend fun search(

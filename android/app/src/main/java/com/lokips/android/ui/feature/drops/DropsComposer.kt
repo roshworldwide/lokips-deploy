@@ -89,34 +89,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * The media page and the composer (`upload-sheet.tsx`). The library is what the
- * user picked with the system photo picker or shot with the camera, kept
- * between visits ([DropsStore.library]) — no bundled photos, no storage
- * permission. The access card is asked once; "Don't allow" leaves the page
- * empty, asking to allow or select. Tapping an item opens it full
- * screen with the tool rail on one frosted panel (Text, Music (dimmed: a tap says
- * "Music is coming soon."), Stickers, Mention, More →
- * Disable reply) and one button: "Drop it", or "Drop in event" for [eventId].
- * The upload runs in the store, so this closes at once and the banner shows progress.
+ * The composer (`upload-sheet.tsx`). There is no "Your media" page (handoff 27 Oct
+ * 2026, item 7): opening it launches the system photo picker straight away, which
+ * needs no storage permission. One pick opens that item full screen; several open
+ * the first as a multi drop. The tool rail sits on one frosted panel (Text, Music
+ * (dimmed: a tap says "Music is coming soon."), Stickers, Mention, More → Disable
+ * reply) with one button: "Drop it", or "Drop in event" for [eventId]. The upload
+ * runs in the store, so this closes at once and the banner shows progress.
  */
 @Composable
 fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
     val context = LocalContext.current
-    var access by remember { mutableStateOf(store.mediaAccess) }
-    var askDismissed by remember { mutableStateOf(false) }
     val library = remember { mutableStateListOf<PickedMedia>() }
     var multi by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<String>() }
     var editing by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     var replyOff by remember { mutableStateOf(false) }
+    var photoSeconds by remember { mutableStateOf(DropRules.PHOTO_SECONDS) }
     var stickers by remember { mutableStateOf<List<DropSticker>>(emptyList()) }
     var textDraft by remember { mutableStateOf<TextSticker?>(null) }
     var panel by remember { mutableStateOf<StickerPanel?>(null) }
     // Item 3, D3. On by default since 31 Oct — a real feature, not an experiment.
     val mentionsOn = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.DROPS_MENTIONS_V1) }
     var error by remember { mutableStateOf<String?>(null) }
-    var cameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
     // A dimmed tool's note (item 14, A2). The text stays while it fades, so the capsule doesn't shrink mid-fade.
     var noteText by remember { mutableStateOf("") }
     var noteVisible by remember { mutableStateOf(false) }
@@ -141,7 +137,7 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
         more = false
     }
 
-    fun add(uris: List<Uri>, openFirst: Boolean) {
+    fun add(uris: List<Uri>) {
         error = null
         val added = mutableListOf<PickedMedia>()
         for (uri in uris) {
@@ -154,211 +150,68 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                 else -> added += PickedMedia(UUID.randomUUID().toString(), uri, kind)
             }
         }
-        if (added.isEmpty()) return
+        if (added.isEmpty()) {
+            // Nothing usable and nothing open: no empty page to sit on, unless there is an error to read.
+            if (library.isEmpty() && error == null) onClose()
+            return
+        }
         library.addAll(0, added)
-        store.keepLibrary(context, library.map { it.uri })
-        if (openFirst && !multi) editing = added.first().id
+        selected.clear()
+        multi = added.size > 1
+        if (multi) selected.addAll(added.map { it.id })
+        editing = added.first().id
     }
 
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-        add(uris, openFirst = false)
+        add(uris)
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val uri = cameraUri
-        if (taken && uri != null) add(listOf(uri), openFirst = true)
-    }
-
     fun openPicker() = pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 
-    fun openCamera() {
-        val uri = cameraFileUri(context)
-        cameraUri = uri
-        try {
-            camera.launch(uri)
-        } catch (e: ActivityNotFoundException) {
-            error = "There's no camera app on this phone."
-        }
-    }
-
-    fun answer(next: DropsStore.MediaAccess) {
-        store.mediaAccess = next
-        access = next
-        if (next != DropsStore.MediaAccess.DENIED) openPicker()
-    }
-
-    // Earlier picks, minus any that can't be read any more (a revoked grant, a cleared camera shot).
-    // With access given and nothing kept, straight to the picker.
-    LaunchedEffect(Unit) {
-        val kept = withContext(Dispatchers.IO) {
-            store.library.mapNotNull { uri ->
-                runCatching { mediaKind(context, uri) }.getOrNull()
-                    ?.takeIf { readable(context, uri) }
-                    ?.let { PickedMedia(UUID.randomUUID().toString(), uri, it) }
-            }
-        }
-        library.addAll(kept)
-        store.keepLibrary(context, library.map { it.uri })
-        if (library.isEmpty() && access.let { it != null && it != DropsStore.MediaAccess.DENIED }) openPicker()
-    }
-
-    fun choose(item: PickedMedia) {
-        if (multi) {
-            if (item.id in selected) selected.remove(item.id) else selected.add(item.id)
-            return
-        }
-        selected.clear()
-        selected.add(item.id)
-        editing = item.id
-        more = false
-    }
+    // Straight to the system picker; cancelling it with nothing picked closes the composer.
+    LaunchedEffect(Unit) { openPicker() }
 
     fun post() {
         val ids = if (multi && selected.isNotEmpty()) selected.toList() else listOfNotNull(editing)
         val items = ids.mapNotNull { id -> library.firstOrNull { it.id == id } }
         if (items.isEmpty()) return
         // Stickers belong to the item that was edited, as in the prototype.
-        store.post(context, items.map { DropDraft(it, if (it.id == editing) stickers else emptyList()) }, eventId, replyOff)
+        store.post(context, items.map { DropDraft(it, if (it.id == editing) stickers else emptyList()) }, eventId, replyOff, photoSeconds)
         onClose()
     }
 
     val current = library.firstOrNull { it.id == editing }
-    // Asked once, ever (per account): the answer is kept in the store's prefs.
-    val askAccess = access == null && !askDismissed
-    // "Don't allow", or the card closed unanswered: no media until they allow or select.
-    val denied = access == DropsStore.MediaAccess.DENIED || (access == null && askDismissed)
 
     DropsDialog(onDismiss = onClose) {
-        // Inside the dialog, so they register on its back dispatcher (outside it, the dialog would just close).
-        BackHandler(enabled = current != null) {
-            editing = null
-            more = false
-        }
-        // The card only closes itself; it doesn't send the page back to Drops.
-        BackHandler(enabled = current == null && askAccess) { askDismissed = true }
-
         Box(
             Modifier
                 .fillMaxSize()
                 .background(DropsPalette.Stage),
         ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-            ) {
-                // No "Your media" header and no Manage (handoff 27 Oct 2026, item 7): the
-                // picker tile in the grid opens the system photo picker instead.
-                Row(
+            if (current == null) {
+                // Only while the picker is up, or after a pick that could not be used.
+                Column(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(12.dp),
                 ) {
-                    RoundIcon(
-                        Icons.Filled.Close,
-                        "Close",
-                        ring = DropsPalette.StageFg.copy(alpha = 0.3f),
-                        onClick = { if (askAccess) askDismissed = true else onClose() },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (!denied) {
-                        StagePill("Multi drop", on = multi) {
-                            multi = !multi
-                            selected.clear()
-                        }
-                    }
-                }
-                if (access == DropsStore.MediaAccess.LIMITED) {
-                    Text(
-                        "You've given Lokips access to a select number of photos and videos.",
-                        color = DropsPalette.StageDim,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    )
-                }
-                if (denied) {
-                    NoAccess(
-                        onAllow = { answer(DropsStore.MediaAccess.FULL) },
-                        onSelect = { answer(DropsStore.MediaAccess.LIMITED) },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    item(key = "camera") {
-                        Box(
-                            Modifier
-                                .aspectRatio(1f)
-                                .background(DropsPalette.StageFg.copy(alpha = 0.1f))
-                                .clickable(onClickLabel = "Camera", role = Role.Button) { openCamera() },
-                            contentAlignment = Alignment.Center,
+                    RoundIcon(Icons.Filled.Close, "Close", ring = DropsPalette.StageFg.copy(alpha = 0.3f), onClick = onClose)
+                    error?.let {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(Icons.Outlined.PhotoCamera, contentDescription = "Camera", tint = DropsPalette.StageFg, modifier = Modifier.size(28.dp))
-                        }
-                    }
-                    item(key = "picker") {
-                        Box(
-                            Modifier
-                                .aspectRatio(1f)
-                                .background(DropsPalette.StageFg.copy(alpha = 0.1f))
-                                .clickable(onClickLabel = "Photos and videos", role = Role.Button) { openPicker() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Photos and videos", tint = DropsPalette.StageFg, modifier = Modifier.size(28.dp))
-                        }
-                    }
-                    items(library, key = { it.id }) { item ->
-                        val on = item.id in selected
-                        Box(
-                            Modifier
-                                .aspectRatio(1f)
-                                .background(DropsPalette.Ink)
-                                .clickable(role = Role.Button) { choose(item) },
-                        ) {
-                            AsyncImage(model = item.uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            if (multi) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(8.dp)
-                                        .size(24.dp)
-                                        .background(if (on) DropsPalette.Blue else DropsPalette.Ink.copy(alpha = 0.35f), CircleShape)
-                                        .border(2.dp, DropsPalette.Paper, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (on) Icon(Icons.Filled.Check, contentDescription = "Selected", tint = DropsPalette.Paper, modifier = Modifier.size(14.dp))
-                                }
-                            }
+                            Text(it, color = DropsPalette.StageFg, fontSize = 14.sp, textAlign = TextAlign.Center)
+                            BlueButton(
+                                "Choose again",
+                                icon = null,
+                                modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
+                                onClick = ::openPicker,
+                            )
                         }
                     }
                 }
-                if (multi && selected.isNotEmpty()) {
-                    BlueButton(
-                        "Next",
-                        icon = null,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                            .fillMaxWidth(),
-                    ) {
-                        editing = selected.firstOrNull()
-                        more = false
-                    }
-                }
-                error?.let {
-                    Text(it, color = DropsPalette.StageFg, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                }
-            }
-
-            if (askAccess) {
-                AccessCard(
-                    onFull = { answer(DropsStore.MediaAccess.FULL) },
-                    onLimited = { answer(DropsStore.MediaAccess.LIMITED) },
-                    onDeny = { answer(DropsStore.MediaAccess.DENIED) },
-                )
             }
 
             if (current != null) {
@@ -403,10 +256,7 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
                         ) {
                             // Level with the first tool's icon: panel 12 down + 10 padding + half of 34 = 39; minus half of 48.
-                            FrostedClose(Modifier.padding(start = 10.dp, top = 15.dp)) {
-                                editing = null
-                                more = false
-                            }
+                            FrostedClose(Modifier.padding(start = 10.dp, top = 15.dp), onClick = onClose)
                             Column(
                                 Modifier
                                     .align(Alignment.TopEnd)
@@ -469,7 +319,19 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .padding(start = 16.dp, end = 16.dp, bottom = 80.dp),
+                                        .padding(start = 16.dp, end = 16.dp, bottom = 136.dp),
+                                )
+                            }
+                            // Item 14, A4: how long a photo stays up. Video keeps its own length, so it hides.
+                            if (current?.kind == DropMediaKind.PHOTO) {
+                                DropDurationChooser(
+                                    options = DropRules.PHOTO_CHOICES,
+                                    selected = photoSeconds,
+                                    onSelect = { photoSeconds = it },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 76.dp)
+                                        .widthIn(max = 320.dp),
                                 )
                             }
                             BlueButton(
@@ -515,100 +377,6 @@ fun DropComposer(store: DropsStore, eventId: String?, onClose: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** The library-access card: it explains, then opens the system picker (either way — the picker needs no permission). */
-@Composable
-private fun AccessCard(onFull: () -> Unit, onLimited: () -> Unit, onDeny: () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(DropsPalette.Ink.copy(alpha = 0.3f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-        )
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "Photos and videos stay on this device. Lokips opens only what you pick for a drop.",
-                color = DropsPalette.Ink,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(16.dp, CircleShape)
-                    .background(DropsPalette.Paper, CircleShape)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-            )
-            BlueButton("Allow full access", icon = null, modifier = Modifier.fillMaxWidth().shadow(16.dp, CircleShape), onClick = onFull)
-            PaperPill("Select photos and videos", DropsPalette.Ink, DropsPalette.Paper, onLimited)
-            PaperPill("Don't allow", DropsPalette.Muted, DropsPalette.Paper.copy(alpha = 0.9f), onDeny)
-        }
-    }
-}
-
-/** "Don't allow": the page has no media, and says how to get some. */
-@Composable
-private fun NoAccess(onAllow: () -> Unit, onSelect: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("No photos or videos", color = DropsPalette.StageFg, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Allow access or select photos and videos to make a drop.",
-            color = DropsPalette.StageDim,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
-        )
-        BlueButton("Allow access", icon = null, modifier = Modifier.fillMaxWidth(), onClick = onAllow)
-        Box(Modifier.padding(top = 8.dp)) { PaperPill("Select photos and videos", DropsPalette.Ink, DropsPalette.Paper, onSelect) }
-    }
-}
-
-@Composable
-private fun PaperPill(text: String, color: Color, background: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .shadow(16.dp, CircleShape)
-            .clip(CircleShape)
-            .background(background)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** "Multi drop": a 36 dp pill, blue when on. */
-@Composable
-private fun StagePill(text: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(if (on) DropsPalette.Blue else DropsPalette.StageFg.copy(alpha = 0.15f))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = if (on) DropsPalette.Paper else DropsPalette.StageFg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

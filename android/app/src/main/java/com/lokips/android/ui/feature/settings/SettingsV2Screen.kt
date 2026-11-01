@@ -37,6 +37,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.core.analytics.Analytics
 import com.lokips.android.core.common.FeatureFlags
 import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.core.navigation.SettingsRoute
@@ -168,7 +170,13 @@ fun SettingsV2Screen(
     var accountFlow by remember { mutableStateOf<String?>(null) }
     val rootList = rememberLazyListState()
 
-    LaunchedEffect(Unit) { store.load() }
+    LaunchedEffect(Unit) {
+        store.load()
+        // D1. A page asked for by name came from a link or a deep link; otherwise it was the drawer.
+        Analytics.track("settings_opened", "source" to if (openPage != null) "deep_link" else "side_menu")
+    }
+    /** How the Privacy Checkup was started, for `privacy_checkup_completed`. */
+    var checkupFrom by remember { mutableStateOf("card") }
     LaunchedEffect(store.fallback) { if (store.fallback) onFallback() }
     LaunchedEffect(highlight) {
         if (highlight != null) {
@@ -184,7 +192,14 @@ fun SettingsV2Screen(
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else onBack()
     }
     BackHandler(enabled = stack.size > 1) { pop() }
-    BackHandler(enabled = stack.size == 1 && query.isNotEmpty()) { query = "" }
+    /** D1 `settings_search_used`: the field cleared after typing. Never the text itself. */
+    fun clearQuery() {
+        if (query.isNotBlank()) {
+            Analytics.track("settings_search_used", "query_length" to query.trim().length, "results" to store.rules.search(query).size, "opened_row" to null)
+        }
+        query = ""
+    }
+    BackHandler(enabled = stack.size == 1 && query.isNotEmpty()) { clearQuery() }
 
     val env = RowEnv(
         store = store,
@@ -194,7 +209,11 @@ fun SettingsV2Screen(
         onOpenChoice = { choiceId = it },
         onOpenScreen = { screen ->
             when (screen) {
-                "checkup" -> push("checkup:1")
+                "checkup" -> {
+                    checkupFrom = "row"
+                    Analytics.track("privacy_checkup_started", "from" to "row")
+                    push("checkup:1")
+                }
                 "list_close_friends" -> push("list:close_friends")
                 "list_drops_hidden" -> push("list:drops_hidden")
                 "edit_display_name" -> accountFlow = "name"
@@ -205,6 +224,7 @@ fun SettingsV2Screen(
                 "deactivate", "delete" -> accountFlow = screen
                 "list_blocked", "list_muted" -> push("manage:blocked")
                 "muted_words", "interests" -> push("manage:$screen")
+                "storage", "licences", "grievance", "view_as", "passkeys" -> push("screen:$screen")
                 "change_email", "two_step", "sessions", "data_export" -> push("hub:security:$screen")
                 "plan", "verification", "account_status", "reports" -> push("hub:status:$screen")
                 "contact_support" -> onOpenHelp(true, false)
@@ -222,10 +242,17 @@ fun SettingsV2Screen(
             }
         },
         onAction = { if (it == "open_os_notification_settings") openPhoneNotificationSettings(context) },
-        onStartCheckup = { push("checkup:1") },
+        onStartCheckup = {
+            checkupFrom = "card"
+            Analytics.track("privacy_checkup_started", "from" to "card")
+            push("checkup:1")
+        },
     )
 
     val top = stack.last()
+    LaunchedEffect(top) { Analytics.track("settings_page_viewed", "page" to analyticsPage(top)) }
+    // The rows save through the store; it says whether a change came from the checkup or a page (D1).
+    SideEffect { store.origin = if (top.startsWith("checkup:")) "checkup" else "page" }
     Box(
         Modifier.fillMaxSize().drawBehind {
             // The NavHost pads for the system bars and paints them white or black;
@@ -239,12 +266,24 @@ fun SettingsV2Screen(
             top == "root" -> RootPage(
                 env = env,
                 query = query,
-                onQuery = { query = it },
+                onQuery = {
+                    if (it.isEmpty()) {
+                        clearQuery()
+                    } else {
+                        query = it
+                    }
+                },
                 listState = rootList,
                 highlight = highlight,
                 onOpenResult = { entry ->
                     focus.clearFocus()
                     highlight = entry.row.id
+                    Analytics.track(
+                        "settings_search_used",
+                        "query_length" to query.trim().length,
+                        "results" to store.rules.search(query).size,
+                        "opened_row" to entry.row.id,
+                    )
                     if (entry.pageId == "root") query = "" else push("page:${entry.pageId}")
                 },
                 onBack = { pop() },
@@ -282,12 +321,22 @@ fun SettingsV2Screen(
                     )
                 }
             }
+            top.startsWith("screen:") -> when (top.removePrefix("screen:")) {
+                "storage" -> StoragePage(onBack = { pop() })
+                "licences" -> LicencesPage(onBack = { pop() })
+                "grievance" -> GrievancePage(onBack = { pop() })
+                "view_as" -> ViewAsPage(onBack = { pop() })
+                "passkeys" -> PasskeysPage(onBack = { pop() })
+            }
             top.startsWith("checkup:") -> PrivacyCheckup(
                 step = top.removePrefix("checkup:").toIntOrNull() ?: 1,
                 env = env,
                 onStep = { stack[stack.lastIndex] = "checkup:$it" },
                 onClose = { pop() },
-                onDone = { while (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                onDone = {
+                    Analytics.track("privacy_checkup_completed", "from" to checkupFrom)
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                },
             )
         }
         NoticePill(store.notice, Modifier.align(Alignment.BottomCenter))
@@ -295,6 +344,17 @@ fun SettingsV2Screen(
 
     choiceId?.let { id -> store.schema.row(id)?.let { row -> ChoiceSheet(row, env) { choiceId = null } } }
     accountFlow?.let { flow -> AccountFlows(flow = flow, onFlow = { accountFlow = it }, onSignOut = onSignOut) }
+}
+
+/** A stack entry as the schema names it, for `settings_page_viewed` (D1): "drops", "screen:sessions". */
+private fun analyticsPage(dest: String): String = when {
+    dest.startsWith("page:") -> dest.removePrefix("page:")
+    dest.startsWith("screen:") -> dest
+    dest.startsWith("hub:") -> dest.removePrefix("hub:").split(":").let { p -> p.getOrNull(1)?.let { "screen:$it" } ?: "hub:${p[0]}" }
+    dest.startsWith("manage:") -> "screen:" + dest.removePrefix("manage:").let { if (it == "blocked") "list_blocked" else it }
+    dest.startsWith("list:") -> "screen:list_" + dest.removePrefix("list:")
+    dest.startsWith("checkup:") -> "screen:checkup"
+    else -> dest
 }
 
 // ── Pages ───────────────────────────────────────────────────────────────────

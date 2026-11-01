@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.messages
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import com.lokips.android.core.update.openPlayStore
@@ -10,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -272,9 +274,11 @@ internal fun PollVotesSheet(
  * One voice note plays at a time, app-wide. The file is downloaded first (the
  * voice endpoint needs the app's auth), so this plays a local file.
  */
-// ponytail: no auto-play of the next unplayed note and no drag-to-seek (tap seeks); add with the composer's lock/pause work.
 internal object VoicePlayer {
     var playingId by mutableStateOf<String?>(null)
+        private set
+    /** The id of the note that just played to its end: the chat starts the next unplayed one (A7). */
+    var endedId by mutableStateOf<String?>(null)
         private set
     var progress by mutableFloatStateOf(0f)
         private set
@@ -288,16 +292,23 @@ internal object VoicePlayer {
         stop()
         val mp = runCatching {
             MediaPlayer().apply {
+                // USAGE_MEDIA: plays with the phone on silent, through the speaker or headphones (A7).
+                setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+                )
                 setDataSource(file.absolutePath)
                 prepare()
                 playbackParams = playbackParams.setSpeed(speed)
-                setOnCompletionListener { stop(); onDone() }
+                // `this@VoicePlayer`: a bare stop() inside apply is the MediaPlayer's, which left playingId set.
+                setOnCompletionListener { this@VoicePlayer.stop(); endedId = id; onDone() }
                 start()
             }
         }.getOrNull() ?: return
         player = mp
         playingId = id
     }
+
+    fun clearEnded() { endedId = null }
 
     fun setSpeed(speed: Float) {
         player?.let { mp -> runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) } }
@@ -369,6 +380,8 @@ internal fun VoiceBubble(
         }
     }
     LaunchedEffect(playing) {
+        // Playing it (also by the auto-play after the one before) counts as played.
+        if (playing) played = true
         while (playing) {
             VoicePlayer.tick()
             delay(100)
@@ -416,6 +429,15 @@ internal fun VoiceBubble(
                     .height(28.dp)
                     .pointerInput(playing) {
                         detectTapGestures { pos -> if (playing) VoicePlayer.seek(pos.x / size.width) }
+                    }
+                    .pointerInput(playing) {
+                        // Drag along the waveform to seek (A7).
+                        detectHorizontalDragGestures { change, _ ->
+                            if (playing) {
+                                change.consume()
+                                VoicePlayer.seek(change.position.x / size.width)
+                            }
+                        }
                     },
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -442,7 +464,7 @@ internal fun VoiceBubble(
 
 /** 64 bars from 0 to 100, filled from the left as it plays. */
 @Composable
-private fun Waveform(bars: List<Int>, progress: Float, filled: Color, idle: Color, modifier: Modifier = Modifier) {
+internal fun Waveform(bars: List<Int>, progress: Float, filled: Color, idle: Color, modifier: Modifier = Modifier) {
     val values = bars.ifEmpty { List(32) { 20 } }
     Canvas(modifier.clearAndSetSemantics {}) {
         val gap = 2.dp.toPx()
@@ -550,7 +572,7 @@ internal fun openInViewer(context: Context, file: File, mimeType: String): Boole
 
 /** A video message: chat has no inline player, so it opens in the system player. */
 @Composable
-internal fun VideoTile(url: String, caption: String, isMine: Boolean) {
+internal fun VideoTile(url: String, caption: String, isMine: Boolean, progress: Float? = null) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     Column(
@@ -571,7 +593,17 @@ internal fun VideoTile(url: String, caption: String, isMine: Boolean) {
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size(44.dp))
+            if (progress != null) {
+                // A10: the ring on the media while it uploads.
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0.03f, 1f) },
+                    color = colors.blue,
+                    trackColor = Color.White.copy(alpha = 0.3f),
+                    modifier = Modifier.size(44.dp),
+                )
+            } else {
+                Icon(Icons.Filled.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size(44.dp))
+            }
         }
         if (caption.isNotEmpty()) {
             Text(caption, style = cssText(15, 20f), color = if (isMine) colors.onBrand else colors.ink, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp))

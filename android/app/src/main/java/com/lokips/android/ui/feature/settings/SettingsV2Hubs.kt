@@ -210,12 +210,12 @@ internal fun HubPage(
 // ── Small pieces ────────────────────────────────────────────────────────────
 
 @Composable
-private fun HubCard(content: @Composable () -> Unit) {
+internal fun HubCard(content: @Composable () -> Unit) {
     GroupCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() } }
 }
 
 @Composable
-private fun HubText(text: String, muted: Boolean = true, bold: Boolean = false) {
+internal fun HubText(text: String, muted: Boolean = true, bold: Boolean = false) {
     val c = settingsColors
     Text(
         text,
@@ -226,7 +226,7 @@ private fun HubText(text: String, muted: Boolean = true, bold: Boolean = false) 
 
 /** A left label and a right value, like a read-only row. */
 @Composable
-private fun HubLine(label: String, value: String) {
+internal fun HubLine(label: String, value: String) {
     val c = settingsColors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f), style = LokipsType.sans(16), color = c.textPrimary)
@@ -235,13 +235,13 @@ private fun HubLine(label: String, value: String) {
 }
 
 @Composable
-private fun HubButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun HubButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     AccentCapsule(text, height = 40.dp, onClick = { if (enabled) onClick() }, modifier = Modifier.alpha(if (enabled) 1f else 0.4f))
 }
 
 /** A quiet text action: "Log out", "Turn off". [danger] paints it red. */
 @Composable
-private fun HubLink(text: String, danger: Boolean = false, onClick: () -> Unit) {
+internal fun HubLink(text: String, danger: Boolean = false, onClick: () -> Unit) {
     val c = settingsColors
     Text(
         text,
@@ -252,13 +252,13 @@ private fun HubLink(text: String, danger: Boolean = false, onClick: () -> Unit) 
 }
 
 @Composable
-private fun Loading(remote: Remote<*>) {
+internal fun Loading(remote: Remote<*>) {
     if (remote.value == null) HubText(if (remote.failed) "Couldn't load this. Try again." else "Loading…")
 }
 
 private fun isoMs(s: String?): Long? = runCatching { Instant.parse(s.orEmpty()).toEpochMilli() }.getOrNull()
 
-private fun isoDate(s: String?): String = isoMs(s)?.let { RelativeTime.absolute(it) }.orEmpty()
+internal fun isoDate(s: String?): String = isoMs(s)?.let { RelativeTime.absolute(it) }.orEmpty()
 
 private fun ago(s: String?): String {
     val ms = isoMs(s) ?: return ""
@@ -270,13 +270,13 @@ private fun ago(s: String?): String {
     }
 }
 
-private fun openHttps(uri: androidx.compose.ui.platform.UriHandler, url: String) {
+internal fun openHttps(uri: androidx.compose.ui.platform.UriHandler, url: String) {
     if (url.startsWith("https://")) runCatching { uri.openUri(url) }
 }
 
 /** "Confirm it's you" (A6.3): the password, then a code when two-step is on. Never signs anyone out. */
 @Composable
-private fun ReauthDialog(repo: SettingsRepository, onConfirmed: () -> Unit, onDismiss: () -> Unit) {
+internal fun ReauthDialog(repo: SettingsRepository, onConfirmed: () -> Unit, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }

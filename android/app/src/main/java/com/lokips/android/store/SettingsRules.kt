@@ -29,6 +29,9 @@ object SettingsBuild {
         "plan", "verification", "account_status", "reports",
         // Help & support (one screen).
         "contact_support", "report_problem",
+        // Own pages (SettingsV2Extras.kt). Passkeys and Grievance Officer still need the server to
+        // list them; Linked sign-ins has no page because the server has no Google/Apple sign-in.
+        "storage", "licences", "view_as", "grievance", "passkeys",
     )
 
     /**
@@ -57,11 +60,14 @@ object SettingsBuild {
     val ACTIONS = setOf("open_os_notification_settings")
 
     /**
-     * Device-only keys something reads. Today that is the theme alone, which
-     * `ThemeMode` applies. `media.*` and `a11y.reduce_motion` stay hidden until
-     * the players, the image loader and the uploader read them (B8).
+     * Device-only keys something reads: the theme (`ThemeMode`) and the four
+     * `DeviceSettings` keys the players, the image loader, the uploads and the
+     * animations read (B8). `media.download.*` stays hidden: nothing here decides
+     * whether a chat attachment downloads by itself.
      */
-    val DEVICE_KEYS = setOf("display.theme")
+    val DEVICE_KEYS = setOf(
+        "display.theme", "media.autoplay", "media.data_saver", "media.upload_quality", "a11y.reduce_motion",
+    )
 }
 
 /**

@@ -76,10 +76,18 @@ class SettingsRulesTest {
     @Test
     fun `a screen this build does not draw never shows a row that opens it`() {
         val r = rules()
-        // No screen for these yet (Licences, Storage), and Passkeys / Linked sign-ins the server withholds.
-        assertFalse(visible(r, "go_licences"))
-        assertFalse(visible(r, "go_storage"))
+        // Licences, Storage and View profile as have pages now; Passkeys and Grievance Officer wait for the
+        // server to list them, and Linked sign-ins has no page because the server has no Google/Apple sign-in.
+        assertTrue(visible(r, "go_licences"))
+        assertTrue(visible(r, "go_storage"))
+        assertTrue(visible(r, "view_as"))
         assertFalse(visible(r, "passkeys"))
+        assertFalse(visible(r, "go_grievance"))
+        assertFalse(visible(r, "identities"))
+        val listed = rules(supported = server + setOf("passkeys", "grievance", "identities"))
+        assertTrue(visible(listed, "passkeys"))
+        assertTrue(visible(listed, "go_grievance"))
+        assertFalse(visible(listed, "identities"))
         // Today's flows, the lists, the checkup and the two combined pages do show.
         assertTrue(visible(r, "password"))
         assertTrue(visible(r, "go_muted_words"))
@@ -128,11 +136,14 @@ class SettingsRulesTest {
     fun `device rows show only when something applies them`() {
         val r = rules()
         assertTrue(visible(r, "display.theme"))
-        assertFalse(visible(r, "media.autoplay"))
-        assertFalse(visible(r, "media.data_saver"))
-        assertFalse(visible(r, "a11y.reduce_motion"))
-        assertFalse(visible(r, "go_media"))
-        assertFalse(visible(r, "go_storage"))
+        // The four device keys DeviceSettings readers apply (B8)...
+        assertTrue(visible(r, "media.autoplay"))
+        assertTrue(visible(r, "media.data_saver"))
+        assertTrue(visible(r, "media.upload_quality"))
+        assertTrue(visible(r, "a11y.reduce_motion"))
+        // ...but nothing here decides whether a chat attachment downloads by itself.
+        for (kind in listOf("photos", "voice", "videos", "files")) assertFalse(visible(r, "media.download.$kind"))
+        assertTrue(r.sections(schema.page("feed")!!).any { it.title == "Media and data" })
     }
 
     @Test

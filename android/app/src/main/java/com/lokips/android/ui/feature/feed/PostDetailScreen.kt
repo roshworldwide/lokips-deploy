@@ -242,6 +242,8 @@ internal fun PostDetailContent(
                         item(key = "ancestor-post") {
                             AncestorRow(
                                 name = p.authorName,
+                                isVerified = p.authorIsVerified,
+                                tier = p.authorSubscriptionTier,
                                 handle = p.authorHandle,
                                 avatar = p.authorAvatar,
                                 content = p.content,
@@ -253,6 +255,8 @@ internal fun PostDetailContent(
                         items(ui.ancestors, key = { "anc-${it.id}" }) { anc ->
                             AncestorRow(
                                 name = anc.authorName,
+                                isVerified = anc.authorIsVerified,
+                                tier = SubscriptionTier.FREE,
                                 handle = anc.authorHandle,
                                 avatar = anc.authorAvatar,
                                 content = anc.content,
@@ -666,6 +670,8 @@ private fun ReplyHero(
 @Composable
 private fun AncestorRow(
     name: String,
+    isVerified: Boolean,
+    tier: SubscriptionTier,
     handle: String,
     avatar: String?,
     content: String,
@@ -700,7 +706,7 @@ private fun AncestorRow(
         }
         Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                NameWithBadges(name, isVerified, tier, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.weight(1f, fill = false))
                 Text("@$handle", style = LokipsType.sans(15), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Rich, like every other rendering of a reply body — an ancestor

@@ -234,6 +234,9 @@ object DropRules {
 
     /** A photo drop's length — the prototype's 15 s (its lengths are 15/30/45/60). Never 5. */
     const val PHOTO_SECONDS = 15
+
+    /** The photo seconds chooser's values (item 14); the server caps a photo at 60. */
+    val PHOTO_CHOICES = listOf(15, 30, 45, 60)
     const val EVENT_NAME_MAX = 28
     const val EVENT_LOCATION_MAX = 40
     const val REPLY_MAX = 240

@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -59,8 +61,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lokips.android.core.analytics.Analytics
 import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.User
+import com.lokips.android.store.DeviceSettings
 import com.lokips.android.store.SettingsGroup
 import com.lokips.android.store.SettingsRow
 import com.lokips.android.store.SettingsRules
@@ -89,6 +93,9 @@ internal class RowEnv(
 )
 
 internal val GROUP_SHAPE = RoundedCornerShape(14.dp)
+
+/** From this font scale a row's value moves under its title (A8). */
+private const val LARGE_TEXT = 1.3f
 
 // ── Frame ───────────────────────────────────────────────────────────────────
 
@@ -231,11 +238,18 @@ internal fun Modifier.pressable(enabled: Boolean = true, onClick: () -> Unit): M
 private fun Highlight(active: Boolean, content: @Composable () -> Unit) {
     val wash = settingsColors.accentWash
     val level = remember { Animatable(0f) }
+    val reduce = DeviceSettings.reduceMotion(LocalContext.current)
     LaunchedEffect(active) {
         if (active) {
             level.snapTo(1f)
-            delay(400)
-            level.animateTo(0f, tween(durationMillis = 1_200))
+            if (reduce) {
+                // A8: reduce motion shows the highlight for 1.2 seconds without fading it.
+                delay(1_200)
+                level.snapTo(0f)
+            } else {
+                delay(400)
+                level.animateTo(0f, tween(durationMillis = 1_200))
+            }
         }
     }
     Box(Modifier.drawBehind { drawRect(wash, alpha = level.value) }) { content() }
@@ -334,6 +348,7 @@ private fun LinkRow(row: SettingsRow, env: RowEnv) {
     val isChoice = row.kind == SettingsRow.Kind.CHOICE
     val enabled = !isChoice || (env.store.canEdit(row.key) && !env.rules.isDisabled(row))
     val value = rightValue(row, env)
+    val stacked = value != null && LocalDensity.current.fontScale >= LARGE_TEXT
     Row(
         Modifier
             .fillMaxWidth()
@@ -347,8 +362,14 @@ private fun LinkRow(row: SettingsRow, env: RowEnv) {
             Icon(it, null, tint = c.icon, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(14.dp))
         }
-        RowText(row, if (row.isDestructive) c.danger else c.textPrimary, Modifier.weight(1f).padding(vertical = 12.dp))
-        if (value != null) {
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            RowText(row, if (row.isDestructive) c.danger else c.textPrimary)
+            // A8: at the largest text sizes the value sits under the title instead of being cut.
+            if (stacked && value != null) {
+                Text(value, modifier = Modifier.padding(top = 2.dp), style = LokipsType.sans(15), color = c.textSecondary)
+            }
+        }
+        if (value != null && !stacked) {
             Text(
                 value,
                 modifier = Modifier.padding(start = 12.dp).widthIn(max = 150.dp),
@@ -431,6 +452,7 @@ private fun ReadOnlyRow(row: SettingsRow, env: RowEnv) {
     val c = settingsColors
     val clipboard = LocalClipboardManager.current
     val value = row.value?.let { env.store.valueText(it, env.user) }
+    val stacked = value != null && LocalDensity.current.fontScale >= LARGE_TEXT
     Row(
         Modifier
             .fillMaxWidth()
@@ -444,8 +466,13 @@ private fun ReadOnlyRow(row: SettingsRow, env: RowEnv) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowText(row, c.textPrimary, Modifier.weight(1f))
-        if (value != null) {
+        Column(Modifier.weight(1f)) {
+            RowText(row, c.textPrimary)
+            if (stacked && value != null) {
+                Text(value, modifier = Modifier.padding(top = 2.dp), style = LokipsType.sans(15), color = c.textSecondary)
+            }
+        }
+        if (value != null && !stacked) {
             Text(
                 value,
                 modifier = Modifier.padding(start = 12.dp).widthIn(max = 200.dp),
@@ -515,7 +542,10 @@ private fun CheckupCard(env: RowEnv) {
                 color = c.textPrimary,
             )
             IconButton(
-                onClick = { env.store.set("checkup.card_dismissed", JsonPrimitive(true)) },
+                onClick = {
+                    Analytics.track("privacy_checkup_card_dismissed")
+                    env.store.set("checkup.card_dismissed", JsonPrimitive(true))
+                },
                 modifier = Modifier.size(44.dp),
             ) {
                 Icon(Icons.Filled.Close, "Dismiss Privacy Checkup", tint = c.textSecondary, modifier = Modifier.size(18.dp))

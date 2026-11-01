@@ -31,6 +31,8 @@ interface DropsRepository {
          * request entirely when there is nothing in it.
          */
         meta: DropPostMeta? = null,
+        /** Item 14: how long a photo stays up (15, 30, 45 or 60). Ignored for video, which keeps its own length. */
+        photoSeconds: Int? = null,
     ): List<DropSegment>
 
     suspend fun deleteDrop(id: String, eventId: String?)
