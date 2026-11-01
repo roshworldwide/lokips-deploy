@@ -1001,6 +1001,9 @@ interface LokipsApi {
         @Query("q") q: String,
         @Query("type") type: String,
         @Query("limit") limit: Int,
+        // Posts and hashtag posts: the server sorts ("latest" | "top") and pages.
+        @Query("sort") sort: String? = null,
+        @Query("offset") offset: Int? = null,
     ): SearchResults
 
     /** Ranked trending hashtags — `{ topics: [{ tag, count }] }`. */

@@ -513,8 +513,9 @@ Status of all 14 items, the deviations and the backend todos:
 - **New message (item 10):** suggestions come from `/share-recipients`, parsed
   row by row (`parseShareRecipients`), so one bad row is dropped and the list
   still shows.
-- **Search (item 11):** results have Latest | Top (`PostSort`). Top is sorted
-  on the device because `/search` has no sort parameter.
+- **Search (item 11):** results have Latest | Top (`PostSort`). The server
+  sorts and pages each choice (`GET /search?type=posts&sort=latest|top&offset=`,
+  backend 1 Nov); the app only appends pages (`SearchViewModel.loadPosts`).
 - **Settings & Privacy (item 1): built (1 Nov), as few screens as possible.** The
   drawer opens it when `settings_v2` is on (`settingsDestination`, also used by the
   Notifications gear) and today's `SettingsRoute` otherwise. Not compiled or run —

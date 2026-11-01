@@ -205,6 +205,7 @@ fun SearchScreen(
         onExitResults = { viewModel.exitResults() },
         onSelectResultTab = { viewModel.selectResultTab(it) },
         onSelectPostSort = { viewModel.selectPostSort(it) },
+        onLoadPosts = { viewModel.loadPosts(it) },
         onToggleToolLike = { viewModel.toggleToolLike(it) },
         onClear = { viewModel.clearQuery() },
         onVoice = { voiceLauncher.launch(voiceIntent()) },
@@ -247,6 +248,7 @@ internal fun SearchContent(
     onExitResults: () -> Unit = {},
     onSelectResultTab: (ResultTab) -> Unit = {},
     onSelectPostSort: (PostSort) -> Unit = {},
+    onLoadPosts: (PostSort) -> Unit = {},
     onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit = {},
     onOpenTool: (String) -> Unit = {},
     onClear: () -> Unit = {},
@@ -295,6 +297,7 @@ internal fun SearchContent(
                 ui = ui,
                 onSelectResultTab = onSelectResultTab,
                 onSelectPostSort = onSelectPostSort,
+                onLoadPosts = onLoadPosts,
                 onOpenPost = onOpenPost,
                 onOpenProfile = onOpenProfile,
                 onOpenHashtag = onOpenHashtag,
@@ -489,6 +492,7 @@ private fun SearchResultsSection(
     ui: SearchViewModel.UiState,
     onSelectResultTab: (ResultTab) -> Unit,
     onSelectPostSort: (PostSort) -> Unit,
+    onLoadPosts: (PostSort) -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
@@ -554,17 +558,10 @@ private fun SearchResultsSection(
 
     when (ui.resultTab) {
         ResultTab.POSTS -> {
-            // Hashtag queries return hashtagPosts; plain queries return posts.
-            val basePosts = (results.posts ?: emptyList()) + (results.hashtagPosts ?: emptyList())
-            // ponytail: the server returns one page, newest first, with no sort or
-            // paging (`GET /search`), so Top re-orders that page here — as iOS does.
-            // A `sort` param with its own paging is on the backend todo list.
-            val posts = basePosts.distinctBy { it.id }.let { list ->
-                when (ui.postSort) {
-                    PostSort.TOP -> list.sortedByDescending { it.likes + it.comments }
-                    PostSort.LATEST -> list.sortedByDescending { it.createdAt }
-                }
-            }
+            // The server sorts and pages each choice (`GET /search?sort=&offset=`); nothing is re-ordered here.
+            val page = ui.sortedPosts[ui.postSort] ?: SortedPosts()
+            val posts = page.posts
+            LaunchedEffect(ui.submittedQuery, ui.postSort) { onLoadPosts(ui.postSort) }
             LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
             // One scroll position per choice, per query; saveable so back from a post returns to it.
             val latestList = rememberSaveable(ui.submittedQuery, saver = LazyListState.Saver) { LazyListState() }
@@ -589,10 +586,22 @@ private fun SearchResultsSection(
                         )
                     }
                 }
-                if (posts.isEmpty()) {
+                if (posts.isEmpty() && (page.loading || !page.done && !page.failed)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (posts.isEmpty() && page.failed) {
+                    ResultsEmpty("Couldn't load posts. Check your connection and try again.")
+                } else if (posts.isEmpty()) {
                     ResultsEmpty("No posts found for \"${ui.query.trim()}\"")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), state = if (ui.postSort == PostSort.LATEST) latestList else topList) {
+                    val listState = if (ui.postSort == PostSort.LATEST) latestList else topList
+                    // Near the end: ask for the next page of this sort.
+                    val nearEnd by remember(listState, posts.size) {
+                        androidx.compose.runtime.derivedStateOf {
+                            (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= posts.size - 4
+                        }
+                    }
+                    LaunchedEffect(nearEnd, posts.size) { if (nearEnd) onLoadPosts(ui.postSort) }
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         items(posts, key = { it.id }) { post ->
                             PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
                             HorizontalDivider(color = colors.border)
@@ -1020,7 +1029,15 @@ private fun voiceIntent(): Intent =
 enum class ResultTab(val label: String) { POSTS("Posts"), PEOPLE("People"), TOOLS("Tools"), CLIPS("Clips") }
 
 /** Sort for the Posts results, Latest first and the default (handoff 27 Oct 2026, item 11; iOS `PostSortOption`). */
-enum class PostSort(val label: String) { LATEST("Latest"), TOP("Top") }
+enum class PostSort(val label: String, val wire: String) { LATEST("Latest", "latest"), TOP("Top", "top") }
+
+/** One sort's server-paged Posts results. `done` once a page came back short. */
+data class SortedPosts(
+    val posts: List<Post> = emptyList(),
+    val loading: Boolean = false,
+    val done: Boolean = false,
+    val failed: Boolean = false,
+)
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -1064,6 +1081,8 @@ class SearchViewModel @Inject constructor(
         val resultsLoading: Boolean = false,
         val resultTab: ResultTab = ResultTab.POSTS,
         val postSort: PostSort = PostSort.LATEST,
+        /** Posts results per sort, sorted and paged by the server; reset with each new query. */
+        val sortedPosts: Map<PostSort, SortedPosts> = emptyMap(),
         /** The results' Clips tab (`GET /search?type=clips`); null = not fetched for this query yet. */
         val resultClips: List<Post>? = null,
         val resultClipsLoading: Boolean = false,
@@ -1259,6 +1278,7 @@ class SearchViewModel @Inject constructor(
                 searchSubmitted = true, submittedQuery = q,
                 // Every new search opens on Latest, even if Top was picked for the last one.
                 postSort = if (q == it.submittedQuery) it.postSort else PostSort.LATEST,
+                sortedPosts = if (q == it.submittedQuery) it.sortedPosts else emptyMap(),
                 resultsLoading = cached == null, results = cached,
                 resultClips = null, resultClipsLoading = false, resultClipsFailed = false,
             )
@@ -1320,6 +1340,24 @@ class SearchViewModel @Inject constructor(
         if (tab == ResultTab.CLIPS && s.searchSubmitted && s.resultClips == null && !s.resultClipsLoading) loadResultClips()
     }
 
+    /** The next server page of [sort]'s Posts results; a no-op while one is loading or the list is spent. */
+    fun loadPosts(sort: PostSort) {
+        val q = _ui.value.submittedQuery
+        val cur = _ui.value.sortedPosts[sort] ?: SortedPosts()
+        if (q.isEmpty() || cur.loading || cur.done) return
+        _ui.update { it.copy(sortedPosts = it.sortedPosts + (sort to cur.copy(loading = true, failed = false))) }
+        viewModelScope.launch {
+            val got = runCatching { searchRepository.posts(q, sort.wire, offset = cur.posts.size, limit = POSTS_PAGE) }.getOrNull()
+            _ui.update { st ->
+                if (st.submittedQuery != q) return@update st
+                val prev = st.sortedPosts[sort] ?: SortedPosts()
+                val next = if (got == null) prev.copy(loading = false, failed = true)
+                else SortedPosts((prev.posts + got).distinctBy { p -> p.id }, loading = false, done = got.size < POSTS_PAGE)
+                st.copy(sortedPosts = st.sortedPosts + (sort to next))
+            }
+        }
+    }
+
     fun selectPostSort(sort: PostSort) {
         _ui.update { it.copy(postSort = sort) }
     }
@@ -1378,5 +1416,6 @@ class SearchViewModel @Inject constructor(
         const val CLIPS_GRID = 21
         /** The results' Clips tab (the endpoint allows up to 50). */
         const val RESULT_CLIPS = 30
+        const val POSTS_PAGE = 25
     }
 }
