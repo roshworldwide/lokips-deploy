@@ -163,10 +163,13 @@ describe('Drops', () => {
    * These events were catalogued before Drops existed here, so the names and
    * shapes were agreed up front and nobody invented `dropPosted` later.
    *
-   * The seven write paths `drops.routes.ts` actually has are now wired
-   * (2026—10—30). What is still flagged is the rest: the view/seen funnel and
-   * the ring/tray events, which are CLIENT events — the apps have to send
-   * them, and no backend change can.
+   * The seven write paths `drops.routes.ts` actually has are wired
+   * (2026-10-30), and the Android app now sends every client event
+   * (2026-11-01: the viewer, the tray, the composer, the ... sheet, reporting,
+   * mentions and reshare — `ui/feature/drops/DropsTracking.kt`). What is still
+   * flagged is what nothing emits yet: `drop_reported`, `drop_reshared`,
+   * `drop_event_ended` and `drop_expired` (server) and
+   * `drop_mention_card_opened` (the Messages card).
    *
    * The flag is not decoration. Every Drops number in the admin portal (spec
    * section 5) reads these events, and `lib/adminSummaries.ts` reads the
@@ -184,13 +187,42 @@ describe('Drops', () => {
     // A client event the apps send when the Drops tab closes — it needs
     // nothing from this backend. It is the admin's "Left Drops" trigger.
     'drops_closed',
+    // Client events the Android app sends (DropsTracking.kt).
+    'drops_tab_opened',
+    'drops_people_expanded',
+    'drop_ring_opened',
+    'drop_viewed',
+    'drop_composer_opened',
+    'drop_media_selected',
+    'drop_media_rejected',
+    'drop_upload_failed',
+    'drop_event_create_failed',
+    'drop_event_search_submitted',
+    'drop_event_search_cleared',
+    'drop_event_opened',
+    'drop_event_drop_in_tapped',
+    'drop_options_opened',
+    'drop_options_action',
+    'drop_report_started',
+    'drop_report_reason_selected',
+    'drop_report_abandoned',
+    'drop_report_failed',
+    'drop_reshare_started',
+    'drop_reshare_discarded',
+    'drop_tag_chip_shown',
   ]);
 
   it('is catalogued but marked unwired, with a reason', () => {
     const drops = EVENT_NAMES.filter(
       (n) => n.startsWith('drop') && !WIRED_DROP_EVENTS.has(n),
     );
-    expect(drops.length).toBe(15);
+    expect(drops.sort()).toEqual([
+      'drop_event_ended',
+      'drop_expired',
+      'drop_mention_card_opened',
+      'drop_reported',
+      'drop_reshared',
+    ]);
     for (const n of drops) {
       expect(defOf(n).unwired, `${n} should be flagged unwired`).toBeTruthy();
     }
@@ -205,5 +237,23 @@ describe('Drops', () => {
   it('is the only thing flagged unwired', () => {
     const unwired = EVENT_NAMES.filter((n) => defOf(n).unwired);
     expect(unwired.every((n) => n.startsWith('drop'))).toBe(true);
+  });
+
+  it('takes what the Android viewer, report flow and reshare send, and keeps the details text out', () => {
+    expect(validateProps('drop_options_action', { drop_id: 'd1', action: 'cancel_request' }).ok).toBe(true);
+    expect(validateProps('drop_options_action', { drop_id: 'd1', action: 'block' }).ok).toBe(false);
+    expect(validateProps('drop_report_reason_selected', { drop_id: 'd1', reason: 'self_harm' }).ok).toBe(true);
+    expect(validateProps('drop_report_failed', { drop_id: 'd1', error: 'rate_limited' }).ok).toBe(true);
+    const abandoned = validateProps('drop_report_abandoned', {
+      drop_id: 'd1', step: 'details', had_details: true, details: 'what the reporter typed',
+    });
+    expect(abandoned.ok).toBe(true);
+    if (abandoned.ok) expect(abandoned.props).not.toHaveProperty('details');
+    expect(validateProps('drop_viewed', {
+      drop_id: 'd1', author_id: 'u1', ring_type: 'person', drop_event_id: null, kind: 'video',
+      watch_ms: 4200, completed: false, exit: 'tap_next', position: 0,
+    }).ok).toBe(true);
+    expect(validateProps('drop_tag_chip_shown', { drop_id: 'd1', target: 'reshare' }).ok).toBe(true);
+    expect(validateProps('profile_photo_viewed', { self: false, viewed_user_id: 'u2' }).ok).toBe(true);
   });
 });

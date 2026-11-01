@@ -101,6 +101,7 @@ import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.feature.drops.DropsPalette
+import com.lokips.android.ui.feature.drops.DropsTracking
 import com.lokips.android.ui.feature.drops.RingGap
 import com.lokips.android.ui.feature.drops.RingWidth
 import com.lokips.android.ui.feature.feed.PostCardView
@@ -583,6 +584,10 @@ internal fun ProfileHeader(
             val avatarUrl = (user.avatarFullUrl ?: user.avatar)?.takeIf { it.isNotBlank() }
             var viewingAvatar by remember { mutableStateOf(false) }
             var avatarSheet by remember { mutableStateOf(false) }
+            // profile_photo_viewed (item 3, D2): the picture opened, from the sheet's "View profile picture" or a direct tap.
+            LaunchedEffect(viewingAvatar) {
+                if (viewingAvatar) DropsTracking.profilePhotoViewed(user.id, isSelf)
+            }
             // Item 3, A3: the ring shows only on this large avatar, only when
             // the viewer may see a live drop, and only behind its flag. The
             // server computes `dropsRing` per viewer, so private accounts and

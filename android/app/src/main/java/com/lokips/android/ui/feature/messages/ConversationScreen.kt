@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material3.AlertDialog
@@ -100,8 +103,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -128,8 +133,16 @@ import com.lokips.android.data.repository.BlockRepository
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UploadRepository
+import com.lokips.android.store.ChatDownloads
+import com.lokips.android.store.DeviceSettings
+import com.lokips.android.store.DownloadKind
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.store.SettingsStore
+import com.lokips.android.store.autoDownload
+import com.lokips.android.work.MessageOutbox
+import com.lokips.android.work.OutboxJob
+import com.lokips.android.work.OutboxState
 import com.lokips.android.ui.components.ImageViewer
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsIcons
@@ -154,16 +167,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okio.Buffer
-import okio.BufferedSink
-import okio.ForwardingSink
-import okio.buffer
-import okio.source
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
@@ -182,7 +188,7 @@ import kotlin.math.min
  * sender, < 5 min apart): one tail, one time/ticks line and the other's avatar
  * once, on the run's last bubble. Swipe → reply; long-press → action sheet (the
  * item 4 overlay under `messages_actions_v2`; `messages_composer_v2` swaps in [ComposerV2]); the
- * photo icon attaches an image. Re-fetches every 6s while open.
+ * photo icon attaches an image. Re-fetches every 3s while open (also how "typing…" arrives).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -211,6 +217,15 @@ fun ConversationScreen(
     LaunchedEffect(conversationId) { viewModel.start(conversationId) }
     // A voice note stops when you leave the chat.
     DisposableEffect(Unit) { onDispose { VoicePlayer.stop() } }
+    // Backgrounding the app ends "typing…" for the other person at once (a recording is already paused by the composer).
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, viewModel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) viewModel.onBackground()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     val context = LocalContext.current
     val showError: (String) -> Unit = { toast.show(it, Icons.Filled.Cancel, colors.error) }
@@ -350,6 +365,7 @@ fun ConversationScreen(
                         granted
                     },
                     onSendVoice = { viewModel.sendVoice(it, showError) },
+                    onRecordingChange = viewModel::onRecording,
                 )
             }
         },
@@ -404,6 +420,7 @@ fun ConversationScreen(
     if (cameraOff) {
         AlertDialog(
             onDismissRequest = { cameraOff = false },
+            containerColor = colors.surface,
             text = { Text("Camera access is off. Turn it on in Settings to take photos and videos.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -419,6 +436,7 @@ fun ConversationScreen(
     if (micOff) {
         AlertDialog(
             onDismissRequest = { micOff = false },
+            containerColor = colors.surface,
             text = { Text("Microphone access is off. Turn it on in Settings to record voice messages.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -464,7 +482,7 @@ internal fun ConversationContent(
 ) {
     val colors = LokipsTheme.colors
     val clipboard = LocalClipboardManager.current
-    // Hoisted here, not kept per bubble: the 6s poll scrolls the list to a new
+    // Hoisted here, not kept per bubble: the poll scrolls the list to a new
     // message, which would dispose an off-screen bubble and its open viewer.
     var viewingImage by remember { mutableStateOf<String?>(null) }
     var votesFor by remember { mutableStateOf<String?>(null) }
@@ -501,8 +519,21 @@ internal fun ConversationContent(
                                 style = cssText(15, 20f, FontWeight.Bold),
                                 color = colors.ink,
                             )
-                            ui.otherHandle?.let {
-                                Text("@$it", style = cssText(13, 16f), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Their typing or recording takes the handle's place (spec A7), read out politely.
+                            val live = activityLine(ui.otherActivity, ui.otherName?.substringBefore(' ')?.takeIf { it.isNotBlank() } ?: "They")
+                            if (live != null) {
+                                Text(
+                                    live,
+                                    style = cssText(13, 16f, FontWeight.Medium),
+                                    color = colors.blue,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            } else {
+                                ui.otherHandle?.let {
+                                    Text("@$it", style = cssText(13, 16f), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -666,6 +697,7 @@ internal fun ConversationContent(
     endingPoll?.let { message ->
         AlertDialog(
             onDismissRequest = { endingPoll = null },
+            containerColor = colors.surface,
             text = { Text("End this poll? No one can vote after this.") },
             confirmButton = {
                 TextButton(onClick = { endingPoll = null; v2.onClosePoll(message) }) { Text("End poll", color = colors.error) }
@@ -737,7 +769,7 @@ private fun MessagesList(
 ) {
     val colors = LokipsTheme.colors
     // The list holds more rows than messages (date separators, "load older"), so
-    // scrolling to `messages.size - 1` stopped short and a message the 6s poll
+    // scrolling to `messages.size - 1` stopped short and a message the poll
     // brought in sat below the fold until the user left and came back.
     val itemCount = (if (ui.hasOlder) 1 else 0) + ui.messages.size +
         ui.messages.indices.count { shouldShowDate(ui.messages[it], ui.messages.getOrNull(it - 1)) }
@@ -762,7 +794,7 @@ private fun MessagesList(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("✉️", style = LokipsType.sans(40))
+                Icon(Icons.Outlined.MailOutline, null, tint = colors.muted, modifier = Modifier.size(40.dp))
                 Text(
                     "Start a conversation with ${ui.otherName ?: "them"}",
                     style = LokipsType.sans(16, FontWeight.SemiBold),
@@ -1097,6 +1129,11 @@ private fun BubbleStack(
     bubbleModifier: Modifier = Modifier,
 ) {
     val live = !message.deletedForEveryone
+    val context = LocalContext.current
+    // Settings > Auto-download in chats: a received attachment this phone may not fetch by itself waits
+    // behind a download tile until it is tapped. Mine are never held (I just sent them).
+    fun held(kind: DownloadKind) =
+        !isMine && !ChatDownloads.has(context, message.id) && !DeviceSettings.autoDownload(context, kind)
     val isShare = live && message.sharedPostId != null
     val reactions = if (live) message.reactionList else emptyList()
     val poll = message.pollBlock.takeIf { live && message.type == "poll" }
@@ -1119,9 +1156,22 @@ private fun BubbleStack(
                     onVote = { v2.onVote(message, it) },
                     onViewVotes = { onOpenVotes(message) },
                 )
-                voice != null -> VoiceBubble(message, voice, isMine) { v2.voiceFile(message) }
-                file != null -> FileBubble(file, message.body, isMine, downloading = message.id in downloading) { v2.onOpenFile(message) }
-                video != null -> VideoTile(video, message.body, isMine, progress = uploadProgress)
+                voice != null -> VoiceBubble(message, voice, isMine, held = held(DownloadKind.Voice), fetch = { v2.voiceFile(message) })
+                file != null -> FileBubble(
+                    file, message.body, isMine,
+                    downloading = message.id in downloading,
+                    held = held(DownloadKind.Files),
+                    onOpen = {
+                        ChatDownloads.mark(context, message.id)
+                        v2.onOpenFile(message)
+                    },
+                )
+                video != null -> VideoTile(
+                    video, message.body, isMine,
+                    progress = uploadProgress,
+                    held = held(DownloadKind.Videos),
+                    onDownload = { ChatDownloads.mark(context, message.id) },
+                )
                 dropMention != null -> DropMentionCard(
                     block = dropMention,
                     isMine = isMine,
@@ -1144,6 +1194,8 @@ private fun BubbleStack(
                             otherName = otherName,
                             onOpenImage = onOpenImage,
                             uploadProgress = uploadProgress,
+                            photoHeld = held(DownloadKind.Photos),
+                            onDownloadPhoto = { ChatDownloads.mark(context, message.id) },
                         )
                     }
                     if (isShare) SharedPostCard(post = message.sharedPost, onOpen = onOpenSharedPost)
@@ -1178,6 +1230,9 @@ private fun BubbleBody(
     otherName: String?,
     onOpenImage: (String) -> Unit,
     uploadProgress: Float? = null,
+    /** Settings > Auto-download in chats: this photo or GIF waits behind a download tile until it is tapped. */
+    photoHeld: Boolean = false,
+    onDownloadPhoto: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val deleted = message.deletedForEveryone
@@ -1224,7 +1279,13 @@ private fun BubbleBody(
                 )
             }
 
-            photoUrl?.let { url ->
+            if (photoUrl != null && photoHeld) {
+                DownloadTile(
+                    label = if (message.type == "gif") "GIF" else "Photo",
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    onClick = onDownloadPhoto,
+                )
+            } else photoUrl?.let { url ->
                 Box(contentAlignment = Alignment.Center) {
                     AsyncImage(
                         model = url,
@@ -1589,6 +1650,7 @@ class ConversationViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val inboxStore: InboxStore,
     private val sessionManager: SessionManager,
+    private val settingsStore: SettingsStore,
 ) : ViewModel() {
 
     data class UiState(
@@ -1628,6 +1690,11 @@ class ConversationViewModel @Inject constructor(
         val isRequest: Boolean = false,
         /** 0..1 per message id while its attachment uploads (A10). */
         val uploadProgress: Map<String, Float> = emptyMap(),
+        /**
+         * What the other person is doing right now, from the polled thread: `typing`, `recording`
+         * or null. Always null when this account's own typing indicator is off.
+         */
+        val otherActivity: String? = null,
     ) {
         val canSend: Boolean
             get() = draft.trim().isNotEmpty() || uploadedMediaUrl != null
@@ -1688,6 +1755,11 @@ class ConversationViewModel @Inject constructor(
             ?.other(viewerId)
             ?.let { other -> applyOther(other) }
 
+        // The typing indicator is an account setting: read it from the settings the app already has, and
+        // fetch them once if Settings has not been opened yet this run (until then it counts as on).
+        if (settingsStore.loadState == SettingsStore.Load.IDLE) settingsStore.load()
+        viewModelScope.launch(Dispatchers.IO) { MessageOutbox.sweep(context) }
+
         viewModelScope.launch {
             load(initial = true)
             inboxStore.optimisticallyMarkRead(conversationId)
@@ -1696,7 +1768,7 @@ class ConversationViewModel @Inject constructor(
         }
         pollJob = viewModelScope.launch {
             while (isActive) {
-                delay(6_000)
+                delay(THREAD_POLL_MS)
                 load()
             }
         }
@@ -1704,6 +1776,12 @@ class ConversationViewModel @Inject constructor(
 
     override fun onCleared() {
         pollJob?.cancel()
+        beatJob?.cancel()
+        // Leaving the chat ends "typing" and "recording" at once (the viewModelScope is gone by now).
+        if (sentActivity != "idle" && conversationId.isNotEmpty()) {
+            val id = conversationId
+            MessageOutboxScope.launch { runCatching { messageRepository.activity(id, "idle") } }
+        }
         super.onCleared()
     }
 
@@ -1730,7 +1808,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     private suspend fun load(initial: Boolean = false) {
-        // Only show the spinner on the first load. The 6s poll must not flip
+        // Only show the spinner on the first load. The poll must not flip
         // isLoading, or an empty/new thread flashes the loading state each cycle.
         if (initial) _ui.update { it.copy(isLoading = it.messages.isEmpty()) }
         try {
@@ -1744,9 +1822,14 @@ class ConversationViewModel @Inject constructor(
                 // can never demote "delivered" back to "sent".
                 _ui.update { it.copy(otherDeliveredAt = maxOf(it.otherDeliveredAt, other.lastDeliveredAt ?: 0L)) }
             }
-            // Merge by id, keep ascending (oldest-first) order.
+            // Merge by id, keep ascending (oldest-first) order. A draft of mine whose clientId the server
+            // already answers with is the same message arriving: show the real one only.
+            val delivered = page.messages.mapNotNull { it.clientId }.toSet()
             val byId = LinkedHashMap<String, Message>()
-            _ui.value.messages.forEach { byId[it.id] = it }
+            _ui.value.messages.forEach { m ->
+                val arrived = m.id.startsWith("tmp-") && m.clientId != null && m.clientId in delivered
+                if (!arrived) byId[m.id] = m
+            }
             page.messages.forEach { byId[it.id] = it }
             val merged = byId.values.sortedBy { it.createdAt }
             if (initial) olderCursor = page.nextCursor
@@ -1756,6 +1839,8 @@ class ConversationViewModel @Inject constructor(
                     error = null,
                     isRequest = page.isRequest,
                     hasOlder = if (initial) page.nextCursor != null else it.hasOlder,
+                    // Their typing/recording, unless my own indicator is off ("you won't see theirs either").
+                    otherActivity = if (typingIndicatorOn()) peerActivity(page.activity, it.otherId) else null,
                 )
             }
         } catch (e: ApiError) {
@@ -1950,8 +2035,15 @@ class ConversationViewModel @Inject constructor(
 
     /** Voice notes I recorded, by message id: they play from the recording, not a download. */
     private val localVoice = java.util.concurrent.ConcurrentHashMap<String, File>()
-    /** FIFO, so picked items arrive in the order picked even though they upload one by one. */
+    /**
+     * FIFO, so messages from this chat are handed over in the order they were made: a text goes out
+     * only after the earlier media has been copied and queued, and picked items are queued in the
+     * order picked even though the copies take different times.
+     */
     private val sendLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Where each media message of this chat stands in WorkManager, by draft id; a text waits for the ones ahead of it. */
+    private val mediaStates = MutableStateFlow<Map<String, OutboxState>>(emptyMap())
 
     private fun outgoing(type: String, body: String = "", mediaUrl: String? = null) = Message(
         id = "tmp-${UUID.randomUUID()}",
@@ -1965,85 +2057,196 @@ class ConversationViewModel @Inject constructor(
     )
 
     /**
-     * The bubble shows at once; then [upload] (when there are bytes) and the send,
-     * reusing the bubble's `clientId`. A failure leaves it "Failed to send".
+     * A file this message carries. It is first put in a file of ours ([stage]: a picker's URI may not
+     * outlive the process), then WorkManager uploads it and sends the message (work/MessageUploadWorker),
+     * so it survives leaving the chat, the screen going off and the app being killed.
      */
-    // ponytail: the outbox scope outlives this ViewModel (so an upload carries on when you leave the
-    // chat) but not the process; a WorkManager job with a foreground notification would survive a
-    // killed app and a screen-off 90 MB upload (B2) — add androidx.work when that is wanted.
+    private class Attachment(
+        /** The upload ticket's kind: `image`, `video`, `voice` or `file`. */
+        val kind: String,
+        val contentType: String,
+        /** A file's own name; tickets require it for `file`. */
+        val name: String?,
+        /** Gets the bytes into a file of ours and returns it. Runs once; the result is kept in [PendingSend.staged]. */
+        val stage: suspend () -> File,
+    )
+
+    /**
+     * The bubble shows at once; then the send, reusing the bubble's `clientId` so the server never keeps
+     * two copies. With an [attachment] WorkManager does the upload and the send; without one (text, poll,
+     * GIF) it is sent here. A failure leaves the bubble "Not sent. Tap to retry.".
+     */
     private class PendingSend(
         val draft: Message,
         val payload: SendMessagePayload,
-        /** Uploads the attachment, reporting 0..1, and returns its `mediaId`. */
-        val upload: (suspend ((Float) -> Unit) -> String)?,
-        val onSent: (Message) -> Unit,
+        val attachment: Attachment?,
+        /** Media of this chat that was still on its way when this was made: a text goes out after it. */
+        val ahead: Set<String>,
+        /** Called with the real message's id once it is sent. */
+        val onSent: (String) -> Unit,
     ) {
-        /** Kept once uploaded, so a retry after a failed send does not upload again. */
-        var mediaId: String? = null
+        /** The staged file, once there is one: a retry queues it again without copying. */
+        var staged: File? = null
         var job: Job? = null
     }
 
     /** Every message that is sending or failed, by its temporary id: what retry and cancel act on. */
     private val pending = java.util.concurrent.ConcurrentHashMap<String, PendingSend>()
 
+    private fun isOnItsWay(state: OutboxState?) = state is OutboxState.Waiting || state is OutboxState.Uploading
+
     private fun sendV2(
         draft: Message,
         payload: SendMessagePayload,
         onError: (String) -> Unit,
-        upload: (suspend ((Float) -> Unit) -> String)? = null,
-        onSent: (Message) -> Unit = {},
+        attachment: Attachment? = null,
+        onSent: (String) -> Unit = {},
     ) {
-        val send = PendingSend(draft, payload, upload, onSent)
+        val ahead = mediaStates.value.filterValues { isOnItsWay(it) }.keys
+        val send = PendingSend(draft, payload, attachment, ahead, onSent)
         pending[draft.id] = send
-        _ui.update { it.copy(messages = it.messages + draft) }
+        if (attachment != null) mediaStates.update { it + (draft.id to OutboxState.Waiting) }
+        _ui.update {
+            it.copy(
+                messages = it.messages + draft,
+                // The ring shows from the start, while the bytes are still being copied.
+                uploadProgress = if (attachment != null) it.uploadProgress + (draft.id to 0f) else it.uploadProgress,
+            )
+        }
         dispatch(send, onError)
     }
 
     /** Sends (or sends again) with the bubble's own `clientId`, so the server never keeps two copies. */
     private fun dispatch(send: PendingSend, onError: (String) -> Unit) {
-        val draft = send.draft
         send.job = MessageOutboxScope.launch {
             try {
-                val real = sendLock.withLock {
-                    val mediaId = send.mediaId ?: send.upload?.invoke { fraction ->
-                        _ui.update { st ->
-                            val before = st.uploadProgress[draft.id] ?: 0f
-                            if (fraction - before < 0.02f && fraction < 1f) st else st.copy(uploadProgress = st.uploadProgress + (draft.id to fraction))
-                        }
-                    }?.also { send.mediaId = it }
-                    messageRepository.send(conversationId, send.payload.copy(clientId = draft.clientId, mediaIds = mediaId?.let { listOf(it) }))
-                }
-                send.onSent(real)
-                pending.remove(draft.id)
-                _ui.update { st ->
-                    st.copy(
-                        // The 6 s poll may have brought the real message in already; then just drop the draft.
-                        messages = if (st.messages.any { it.id == real.id }) st.messages.filter { it.id != draft.id }
-                        else st.messages.map { if (it.id == draft.id) real else it },
-                        uploadProgress = st.uploadProgress - draft.id,
-                    )
-                }
-                inboxStore.refresh()
+                if (send.attachment != null) deliverThroughWork(send, send.attachment, onError) else deliverHere(send)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                patch(draft.id) { it.copy(sendFailed = true) }
-                _ui.update { it.copy(uploadProgress = it.uploadProgress - draft.id) }
-                onError((e as? ApiError)?.message ?: "Send failed")
+                markNotSent(send.draft.id)
+                onError((e as? ApiError)?.message ?: (e as? java.io.IOException)?.message ?: "Send failed")
             }
         }
+    }
+
+    /** Text, poll or GIF: sent from here, behind any media of this chat that was still on its way. */
+    private suspend fun deliverHere(send: PendingSend) {
+        val draft = send.draft
+        if (send.ahead.isNotEmpty()) {
+            // Not behind one that is waiting out a retry (no connection): that could take minutes.
+            mediaStates.first { states -> send.ahead.none { id -> isOnItsWay(states[id]) } }
+        }
+        val real = sendLock.withLock {
+            messageRepository.send(conversationId, send.payload.copy(clientId = draft.clientId))
+        }
+        send.onSent(real.id)
+        pending.remove(draft.id)
+        _ui.update { st ->
+            st.copy(
+                // The poll may have brought the real message in already; then just drop the draft.
+                messages = if (st.messages.any { it.id == real.id }) st.messages.filter { it.id != draft.id }
+                else st.messages.map { if (it.id == draft.id) real else it },
+                uploadProgress = st.uploadProgress - draft.id,
+            )
+        }
+        inboxStore.refresh()
+    }
+
+    /** What WorkManager needs to upload and send this one: the staged file plus the payload without clientId and mediaIds. */
+    private fun outboxJob(send: PendingSend, attachment: Attachment, file: File): OutboxJob = OutboxJob(
+        accountId = viewerId,
+        conversationId = conversationId,
+        clientId = send.draft.clientId ?: send.draft.id,
+        kind = attachment.kind,
+        contentType = attachment.contentType,
+        name = attachment.name,
+        path = file.absolutePath,
+        recipient = _ui.value.otherName?.substringBefore(' ')?.takeIf { it.isNotBlank() },
+        payloadJson = MessageOutbox.encode(send.payload.copy(clientId = null, mediaIds = null)),
+    )
+
+    /**
+     * Stage the bytes, queue the job, and mirror its state in the bubble until it is sent or has failed
+     * for good. The job carries on without this coroutine; this only watches it. Queued under
+     * [sendLock] so a big video's copy cannot let a later photo overtake it.
+     */
+    private suspend fun deliverThroughWork(send: PendingSend, attachment: Attachment, onError: (String) -> Unit) {
+        val workId = sendLock.withLock {
+            val file = send.staged ?: attachment.stage().also { send.staged = it }
+            MessageOutbox.enqueue(context, outboxJob(send, attachment, file))
+        }
+        MessageOutbox.states(context, workId).first { state ->
+            showOutbox(send, state, onError)
+            state.isFinal
+        }
+    }
+
+    private suspend fun showOutbox(send: PendingSend, state: OutboxState, onError: (String) -> Unit) {
+        val id = send.draft.id
+        mediaStates.update { if (state.isFinal) it - id else it + (id to state) }
+        when (state) {
+            OutboxState.Waiting -> {
+                setNotSent(id, false)
+                setProgress(id, 0f)
+            }
+            is OutboxState.Uploading -> {
+                setNotSent(id, false)
+                setProgress(id, state.fraction)
+            }
+            // Between attempts: "Not sent. Tap to retry." now, and WorkManager tries again by itself.
+            OutboxState.Retrying -> markNotSent(id)
+            is OutboxState.Sent -> {
+                pending.remove(id)
+                state.messageId?.let { send.onSent(it) }
+                // The worker sent it; bring the real message in, then drop the draft.
+                load()
+                _ui.update { st -> st.copy(messages = st.messages.filter { it.id != id }, uploadProgress = st.uploadProgress - id) }
+            }
+            is OutboxState.Failed -> {
+                markNotSent(id)
+                onError(state.reason ?: "Send failed")
+            }
+        }
+    }
+
+    /** The ring, throttled: a step of 2 % or more, a restart from the top, or the end. */
+    private fun setProgress(id: String, fraction: Float) = _ui.update { st ->
+        val before = st.uploadProgress[id]
+        if (before != null && fraction >= before && fraction - before < 0.02f && fraction < 1f) st
+        else st.copy(uploadProgress = st.uploadProgress + (id to fraction))
+    }
+
+    private fun setNotSent(id: String, failed: Boolean) = _ui.update { st ->
+        if (st.messages.none { it.id == id && it.sendFailed != failed }) st
+        else st.copy(messages = st.messages.map { if (it.id == id) it.copy(sendFailed = failed) else it })
+    }
+
+    private fun markNotSent(id: String) {
+        setNotSent(id, true)
+        _ui.update { it.copy(uploadProgress = it.uploadProgress - id) }
     }
 
     /** A10: "Not sent. Tap to retry." */
     fun retry(message: Message, onError: (String) -> Unit) {
         val send = pending[message.id] ?: return
-        if (send.job?.isActive == true) return
-        patch(message.id) { it.copy(sendFailed = false) }
+        // A text still in flight has nothing to retry. A media bubble that is waiting out WorkManager's
+        // back-off starts over now: the watcher is replaced by one on the new job.
+        if (send.job?.isActive == true && send.attachment == null) return
+        setNotSent(message.id, false)
+        send.job?.cancel()
         dispatch(send, onError)
     }
 
     /** A10: Cancel — stops the upload and removes the bubble. */
     fun cancelSend(message: Message) {
-        pending.remove(message.id)?.job?.cancel()
+        val send = pending.remove(message.id)
+        send?.job?.cancel()
+        if (send != null && send.attachment != null) {
+            val clientId = send.draft.clientId ?: send.draft.id
+            val staged = send.staged
+            MessageOutboxScope.launch { MessageOutbox.cancel(context, clientId, staged) }
+        }
+        mediaStates.update { it - message.id }
         _ui.update { st ->
             st.copy(
                 messages = st.messages.filter { it.id != message.id },
@@ -2053,43 +2256,26 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    /** Reports how much of the body has gone out; the rest is the original body. */
-    private fun RequestBody.reporting(report: (Float) -> Unit): RequestBody {
-        val inner = this
-        return object : RequestBody() {
-            override fun contentType() = inner.contentType()
-            override fun contentLength() = inner.contentLength()
-            override fun writeTo(sink: BufferedSink) {
-                val total = inner.contentLength().coerceAtLeast(1L)
-                val counting = object : ForwardingSink(sink) {
-                    var written = 0L
-                    override fun write(source: Buffer, byteCount: Long) {
-                        super.write(source, byteCount)
-                        written += byteCount
-                        report((written.toFloat() / total).coerceAtMost(1f))
-                    }
-                }
-                val out = counting.buffer()
-                inner.writeTo(out)
-                out.flush()
-            }
-        }
-    }
-
     /** Name and size from the provider (`OpenableColumns`); size -1 when it won't say. */
     private fun describe(uri: Uri): Pair<String, Long> =
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
             if (c.moveToFirst()) (c.getString(0) ?: "file") to (if (c.isNull(1)) -1L else c.getLong(1)) else null
         } ?: ("file" to -1L)
 
-    /** Streams the picked item straight from its provider: a 200 MB video is never held in memory. */
-    private fun Uri.body(mime: String, size: Long) = object : okhttp3.RequestBody() {
-        override fun contentType() = mime.toMediaTypeOrNull()
-        override fun contentLength() = size
-        override fun writeTo(sink: okio.BufferedSink) {
-            val input = context.contentResolver.openInputStream(this@body) ?: throw java.io.IOException("Couldn't read that file.")
-            input.source().use { sink.writeAll(it) }
+    /**
+     * Copies a picked item into `cache/outgoing/`, streaming, so a 200 MB video is never held in memory
+     * and the upload no longer depends on the picker's URI grant (it ends with the process).
+     */
+    private suspend fun copyToOutgoing(uri: Uri, fileName: String): File = withContext(Dispatchers.IO) {
+        val out = File(MessageOutbox.stagingDir(context), fileName)
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Couldn't read that file.")
+            input.use { src -> out.outputStream().use { src.copyTo(it) } }
+        } catch (e: java.io.IOException) {
+            out.delete()
+            throw java.io.IOException("Couldn't read that file.", e)
         }
+        out
     }
 
     /** Photos and videos from the picker or camera (A5, A6): each its own message, in order; [caption] goes with the first. */
@@ -2098,13 +2284,12 @@ class ConversationViewModel @Inject constructor(
             val text = if (i == 0) caption.trim() else ""
             val mime = context.contentResolver.getType(uri).orEmpty()
             if (!mime.startsWith("video/")) {
-                sendV2(outgoing("image", text, uri.toString()), SendMessagePayload(body = text, type = "image"), onError, upload = { report ->
+                val draft = outgoing("image", text, uri.toString())
+                val name = "${draft.clientId}.jpg"
+                sendV2(draft, SendMessagePayload(body = text, type = "image"), onError, attachment = Attachment("image", "image/jpeg", null) {
                     // Upright, 2160 px at most, JPEG 80, re-encoded: the EXIF (and its location) doesn't survive.
                     val jpeg = messagePhotoJpeg(context, uri)
-                    messageRepository.uploadAttachment(
-                        conversationId, "image", "image/jpeg", jpeg.size.toLong(), null,
-                        jpeg.toRequestBody("image/jpeg".toMediaType()).reporting(report),
-                    )
+                    withContext(Dispatchers.IO) { File(MessageOutbox.stagingDir(context), name).also { it.writeBytes(jpeg) } }
                 })
                 return@forEachIndexed
             }
@@ -2121,9 +2306,13 @@ class ConversationViewModel @Inject constructor(
                 mime !in MessageLimits.VIDEO_TYPES || size < 0 -> onError("This file type can't be sent.")
                 size > MessageLimits.VIDEO_MAX_BYTES -> onError("This video is ${fileSizeLabel(size)}. Videos can be up to 200 MB.")
                 seconds > MessageLimits.VIDEO_MAX_SEC -> onError("Videos can be up to 10 minutes.")
-                else -> sendV2(outgoing("video", text, uri.toString()), SendMessagePayload(body = text, type = "video"), onError, upload = { report ->
-                    messageRepository.uploadAttachment(conversationId, "video", mime, size, null, uri.body(mime, size).reporting(report))
-                })
+                else -> {
+                    val draft = outgoing("video", text, uri.toString())
+                    val name = "${draft.clientId}.${if (mime == "video/quicktime") "mov" else "mp4"}"
+                    sendV2(draft, SendMessagePayload(body = text, type = "video"), onError, attachment = Attachment("video", mime, null) {
+                        copyToOutgoing(uri, name)
+                    })
+                }
             }
         }
     }
@@ -2139,8 +2328,9 @@ class ConversationViewModel @Inject constructor(
             else -> {
                 val block = Message.FileBlock(name = name, ext = ext, mimeType = mime, sizeBytes = size)
                 val draft = outgoing("file").copy(file = messageBlockJson.encodeToJsonElement(Message.FileBlock.serializer(), block))
-                sendV2(draft, SendMessagePayload(type = "file"), onError, upload = { report ->
-                    messageRepository.uploadAttachment(conversationId, "file", mime, size, name, uri.body(mime, size).reporting(report))
+                val staged = "${draft.clientId}.$ext"
+                sendV2(draft, SendMessagePayload(type = "file"), onError, attachment = Attachment("file", mime, name) {
+                    copyToOutgoing(uri, staged)
                 })
             }
         }
@@ -2154,13 +2344,9 @@ class ConversationViewModel @Inject constructor(
             draft,
             SendMessagePayload(type = "voice", voice = VoiceDraft(recording.durationSec, recording.waveform)),
             onError,
-            upload = { report ->
-                messageRepository.uploadAttachment(
-                    conversationId, "voice", "audio/mp4", recording.file.length(), null,
-                    recording.file.asRequestBody("audio/mp4".toMediaType()).reporting(report),
-                )
-            },
-            onSent = { localVoice[it.id] = recording.file },
+            // Already a file of ours (cache/voice-out/): it is uploaded where it is, and kept for playback.
+            attachment = Attachment("voice", "audio/mp4", null) { recording.file },
+            onSent = { id -> localVoice[id] = recording.file },
         )
     }
 
@@ -2178,7 +2364,77 @@ class ConversationViewModel @Inject constructor(
         sendV2(outgoing("gif", mediaUrl = gif.url), SendMessagePayload(type = "gif", mediaUrl = gif.url), onError)
     }
 
-    fun onDraftChange(text: String) = _ui.update { it.copy(draft = text) }
+    // MARK: - "typing…" and "recording…" (messages spec A7): heartbeat out, `activity` back in on the poll.
+
+    /** What the server last heard from this person here: `typing`, `recording` or `idle`. */
+    private var sentActivity = "idle"
+    private var recording = false
+    private var lastKeyAt = 0L
+    private var beatJob: Job? = null
+
+    /** Posts go out one at a time, in the order made: an "idle" must never overtake the "typing" before it. */
+    private val activityLock = kotlinx.coroutines.sync.Mutex()
+
+    /** This account's own switch (`messages.typing_indicator`, default on): off sends nothing and shows nothing. */
+    private fun typingIndicatorOn(): Boolean =
+        (settingsStore.values["messages.typing_indicator"] as? JsonPrimitive)?.booleanOrNull != false
+
+    private fun ownActivityNow(): String =
+        ownActivity(recording, _ui.value.draft, SystemClock.elapsedRealtime() - lastKeyAt)
+
+    /**
+     * Brings the server in line with what this person is doing, and keeps the 3 s heartbeat going while
+     * it is not idle (the server forgets a state after 8 s). Nothing goes out during a message
+     * request (the server shares none) or with the indicator off.
+     */
+    private fun syncActivity() {
+        if (conversationId.isEmpty() || !typingIndicatorOn() || _ui.value.isRequest) return
+        val state = ownActivityNow()
+        if (state == "idle") {
+            beatJob?.cancel()
+            if (sentActivity != "idle") postActivity("idle")
+            return
+        }
+        if (state != sentActivity) postActivity(state)
+        if (beatJob?.isActive != true) {
+            beatJob = viewModelScope.launch {
+                while (isActive) {
+                    delay(ACTIVITY_BEAT_MS)
+                    // Turned off, or a request began, while it ran: stop quietly (the server's 8 s forgets it).
+                    if (!typingIndicatorOn() || _ui.value.isRequest) break
+                    val now = ownActivityNow()
+                    postActivity(now)
+                    if (now == "idle") break
+                }
+            }
+        }
+    }
+
+    private fun postActivity(state: String) {
+        sentActivity = state
+        val id = conversationId
+        viewModelScope.launch {
+            activityLock.withLock { runCatching { messageRepository.activity(id, state) } }
+        }
+    }
+
+    fun onDraftChange(text: String) {
+        _ui.update { it.copy(draft = text) }
+        if (text.isNotBlank()) lastKeyAt = SystemClock.elapsedRealtime()
+        syncActivity()
+    }
+
+    /** The mic is held or locked (recording), or it is not (paused, sent, cancelled). */
+    fun onRecording(on: Boolean) {
+        recording = on
+        syncActivity()
+    }
+
+    /** The chat left the screen: "typing" ends now; a recording was already paused by the composer. */
+    fun onBackground() {
+        lastKeyAt = 0L
+        syncActivity()
+    }
 
     fun setReplyTarget(message: Message?) = _ui.update { it.copy(replyingTo = message) }
 
@@ -2220,6 +2476,7 @@ class ConversationViewModel @Inject constructor(
             clientId = UUID.randomUUID().toString(),
         )
         _ui.update { it.copy(draft = "", attachedImageUri = null, uploadedMediaUrl = null, replyingTo = null) }
+        syncActivity() // sending ends "typing"
         // Through the outbox like every v2 send: a failed one keeps its bubble ("Not sent. Tap to retry.")
         // and a retry carries the same clientId. Also bumps this thread in the inbox once it lands.
         sendV2(optimistic, SendMessagePayload(body = text, mediaUrl = mediaUrl, replyTo = replyTo), onError)

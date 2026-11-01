@@ -9,6 +9,9 @@ data class CollabUser(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Badges after the name (item 6). Absent on older servers: no badge. */
+    val isVerified: Boolean = false,
+    val plan: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 /**
@@ -35,6 +38,8 @@ data class ToolCollaborator(
     val userName: String,
     val userHandle: String,
     val userAvatar: String? = null,
+    val userIsVerified: Boolean = false,
+    val userPlan: SubscriptionTier = SubscriptionTier.FREE,
 ) {
     val id: String get() = requestId
 }
@@ -57,6 +62,8 @@ data class ToolVersion(
     val uploaderName: String? = null,
     val uploaderHandle: String? = null,
     val uploaderAvatar: String? = null,
+    val uploaderIsVerified: Boolean = false,
+    val uploaderPlan: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 /** GET /tools/collaborations/me. */
@@ -87,6 +94,8 @@ data class ToolCollaboratorPublic(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    val isVerified: Boolean = false,
+    val plan: SubscriptionTier = SubscriptionTier.FREE,
     val acceptedAt: Long = 0L,
 )
 

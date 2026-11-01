@@ -225,7 +225,7 @@ fun SettingsV2Screen(
                 "list_blocked", "list_muted" -> push("manage:blocked")
                 "muted_words", "interests" -> push("manage:$screen")
                 "storage", "licences", "grievance", "view_as", "passkeys" -> push("screen:$screen")
-                "change_email", "two_step", "sessions", "data_export" -> push("hub:security:$screen")
+                "change_email", "two_step", "sessions", "identities", "data_export" -> push("hub:security:$screen")
                 "plan", "verification", "account_status", "reports" -> push("hub:status:$screen")
                 "contact_support" -> onOpenHelp(true, false)
                 "report_problem" -> onOpenHelp(true, true)
@@ -405,8 +405,8 @@ private fun RootPage(
     }
 }
 
-/** One item of a page's list: a hosted page's title, or one of its groups. */
-private class Block(val title: String? = null, val group: SettingsGroup? = null)
+/** One item of a page's list: a hosted page's title, the line under it, or one of its groups. */
+private class Block(val title: String? = null, val group: SettingsGroup? = null, val intro: String? = null)
 
 /**
  * A schema page: its intro, then its own groups, then each hosted page under its
@@ -415,7 +415,8 @@ private class Block(val title: String? = null, val group: SettingsGroup? = null)
 @Composable
 private fun PageView(page: SettingsPage, env: RowEnv, highlight: String?, onBack: () -> Unit) {
     val blocks = env.rules.sections(page).flatMap { s ->
-        listOfNotNull(s.title?.let { Block(title = it) }) + s.groups.map { Block(group = it) }
+        listOfNotNull(s.title?.let { Block(title = it) }, s.intro?.let { Block(intro = it) }) +
+            s.groups.map { Block(group = it) }
     }
     val listState = rememberLazyListState()
     val introItems = if (page.intro != null) 1 else 0
@@ -442,7 +443,16 @@ private fun PageView(page: SettingsPage, env: RowEnv, highlight: String?, onBack
                 }
             }
             items(blocks) { b ->
-                if (b.title != null) SectionTitle(b.title) else b.group?.let { SettingsGroupView(it, env, highlight) }
+                when {
+                    b.title != null -> SectionTitle(b.title)
+                    b.intro != null -> Text(
+                        b.intro,
+                        modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                        style = LokipsType.sans(15),
+                        color = settingsColors.textSecondary,
+                    )
+                    else -> b.group?.let { SettingsGroupView(it, env, highlight) }
+                }
             }
         }
     }
@@ -489,7 +499,7 @@ private fun ChoiceSheet(row: SettingsRow, env: RowEnv, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun OptionRow(option: SettingsRow.Option, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun OptionRow(option: SettingsRow.Option, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val c = settingsColors
     Row(
         Modifier

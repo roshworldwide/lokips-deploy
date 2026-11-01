@@ -44,10 +44,12 @@ export interface EventDef {
   props: z.ZodTypeAny;
   /**
    * Set when the event is in the catalogue but nothing emits it yet, with the
-   * reason. Drops is not built in this backend - no tables, no routes - so its
-   * 22 events are defined here (names, sources and shapes agreed) and wired
-   * the day Drops ships. Keeping them listed is what stops a second team
-   * inventing `dropPosted` or `drop_create` later.
+   * reason. Drops was catalogued before it was built here, so its events were
+   * defined up front (names, sources and shapes agreed) and wired as the
+   * pieces shipped: the server ones in drops.routes.ts, the client ones by the
+   * Android app (2026-11-01). What is still flagged is listed in the Drops
+   * test. Keeping them listed is what stops a second team inventing
+   * `dropPosted` or `drop_create` later.
    */
   unwired?: string;
 }
@@ -101,35 +103,54 @@ export const EVENTS = {
   video_liked: { source: 'server', priority: 'P0', props: obj({ video_id: id, author_id: id }) },
   video_swiped: { source: 'client', priority: 'P0', props: obj({ direction: z.enum(['next', 'previous']) }) },
 
-  // ─── 7.4 Drops - defined, not yet wired (see EventDef.unwired) ─────────────
-  drops_tab_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ source: z.enum(['tab', 'notification', 'deep_link', 'profile']) }) },
+  // ─── 7.4 Drops - the server events are wired at their write paths in drops.routes.ts;
+  //     the client ones are sent by the Android app (see EventDef.unwired for what is not) ───
+  drops_tab_opened: { source: 'client', priority: 'P0', props: obj({ source: z.enum(['tab', 'notification', 'deep_link', 'profile']) }) },
   /**
    * The admin's "Left Drops" trigger (admin spec 3). Not marked `unwired`
    * like its neighbours: it is a client event the apps send on closing the
    * tab, so it needs nothing from this backend to start arriving.
    */
   drops_closed: { source: 'client', priority: 'P0', props: obj({ duration_sec: num }) },
-  drop_ring_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ ring_type: z.enum(['mine', 'person', 'event']), ring_id: id, was_unseen: bool, segment_count: int, source: s }) },
-  drop_viewed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, author_id: id, ring_type: s, drop_event_id: id.nullable().optional(), kind: z.enum(['photo', 'video']), watch_ms: int, completed: bool, exit: s, position: int }) },
-  drop_composer_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ entry: s, drop_event_id: id.nullable().optional() }) },
-  drop_media_selected: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ kind: z.enum(['photo', 'video']), size_mb: num, duration_sec: num.optional() }) },
-  drop_media_rejected: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ reason: z.enum(['over_200mb', 'unreadable']) }) },
-  drop_posted: { source: 'server', priority: 'P0', props: obj({ drop_ids: z.array(id).max(50), kind: z.enum(['photo', 'video']), segment_count: int, duration_sec: num, size_mb: num, drop_event_id: id.nullable().optional(), is_first_drop: bool }) },
-  drop_upload_failed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ kind: s, reason: z.enum(['network', 'server', 'timeout']), size_mb: num }) },
+  drop_ring_opened: { source: 'client', priority: 'P0', props: obj({ ring_type: z.enum(['mine', 'person', 'event']), ring_id: id, was_unseen: bool, segment_count: int, source: s }) },
+  drop_viewed: { source: 'client', priority: 'P0', props: obj({ drop_id: id, author_id: id, ring_type: s, drop_event_id: id.nullable().optional(), kind: z.enum(['photo', 'video']), watch_ms: int, completed: bool, exit: s, position: int }) },
+  drop_composer_opened: { source: 'client', priority: 'P0', props: obj({ entry: s, drop_event_id: id.nullable().optional() }) },
+  drop_media_selected: { source: 'client', priority: 'P0', props: obj({ kind: z.enum(['photo', 'video']), size_mb: num, duration_sec: num.optional() }) },
+  drop_media_rejected: { source: 'client', priority: 'P0', props: obj({ reason: z.enum(['over_200mb', 'unreadable']) }) },
+  drop_posted: { source: 'server', priority: 'P0', props: obj({ drop_ids: z.array(id).max(50), kind: z.enum(['photo', 'video']), segment_count: int, duration_sec: num, size_mb: num, drop_event_id: id.nullable().optional(), is_first_drop: bool, mention_count: int.optional(), is_reshare: bool.optional() }) },
+  drop_upload_failed: { source: 'client', priority: 'P0', props: obj({ kind: s, reason: z.enum(['network', 'server', 'timeout']), size_mb: num }) },
   drop_liked: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional() }) },
   drop_unliked: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id }) },
   drop_reply_sent: { source: 'server', priority: 'P0', props: obj({ drop_id: id, author_id: id, drop_event_id: id.nullable().optional(), reply_len: len }) },
   drop_deleted: { source: 'server', priority: 'P0', props: obj({ drop_id: id, drop_event_id: id.nullable().optional(), age_min: num }) },
   drop_event_created: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, hours: int, name_len: len, location_len: len }) },
-  drop_event_create_failed: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ reason: z.enum(['validation', 'server']) }) },
-  drop_event_search_submitted: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ query_len: len, results_count: int, from_suggestion: bool }) },
-  drop_event_opened: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, source: s, drop_count: int, is_owner: bool }) },
-  drop_event_drop_in_tapped: { source: 'client', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, from: z.enum(['header', 'empty_state']) }) },
+  drop_event_create_failed: { source: 'client', priority: 'P0', props: obj({ reason: z.enum(['validation', 'server']) }) },
+  drop_event_search_submitted: { source: 'client', priority: 'P0', props: obj({ query_len: len, results_count: int, from_suggestion: bool }) },
+  drop_event_opened: { source: 'client', priority: 'P0', props: obj({ drop_event_id: id, source: s, drop_count: int, is_owner: bool }) },
+  drop_event_drop_in_tapped: { source: 'client', priority: 'P0', props: obj({ drop_event_id: id, from: z.enum(['header', 'empty_state']) }) },
   drop_event_deleted: { source: 'server', priority: 'P0', props: obj({ drop_event_id: id, drop_count: int, age_hours: num }) },
   drop_event_ended: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_event_id: id, hours: int, drop_count: int, contributor_count: int, view_count: int }) },
   drop_expired: { source: 'server', priority: 'P0', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, view_count: int, like_count: int }) },
-  drops_people_expanded: { source: 'client', priority: 'P2', unwired: DROPS_UNBUILT, props: obj({ hidden_count: int }) },
-  drop_event_search_cleared: { source: 'client', priority: 'P2', unwired: DROPS_UNBUILT, props: obj({}) },
+  drops_people_expanded: { source: 'client', priority: 'P2', props: obj({ hidden_count: int }) },
+  drop_event_search_cleared: { source: 'client', priority: 'P2', props: obj({}) },
+
+  // Android handoff 27 Oct 2026, item 3 (D2: mentions, reshare, the profile ring) and item 9 (D1: the ...
+  // sheet and reporting). `drop_id` is the segment id the person was on. Ids, counts and enums only:
+  // never the report's details text, a name or a handle. The Android app sends every client event here
+  // (ui/feature/drops/DropsTracking.kt) except `drop_mention_card_opened`, which belongs to the Messages card.
+  drop_options_opened: { source: 'client', priority: 'P1', props: obj({ drop_id: id, in_event: bool, own_drop: bool }) },
+  drop_options_action: { source: 'client', priority: 'P1', props: obj({ drop_id: id, action: z.enum(['view_profile', 'follow', 'unfollow', 'cancel_request', 'report', 'delete_drop', 'delete_event']) }) },
+  drop_report_started: { source: 'client', priority: 'P1', props: obj({ drop_id: id, in_event: bool }) },
+  drop_report_reason_selected: { source: 'client', priority: 'P1', props: obj({ drop_id: id, reason: z.enum(['spam', 'nudity', 'harassment', 'hate', 'violence', 'self_harm', 'child_safety', 'illegal_goods', 'misinformation', 'impersonation', 'ip', 'other']) }) },
+  drop_report_abandoned: { source: 'client', priority: 'P1', props: obj({ drop_id: id, step: z.enum(['reason', 'details']), had_details: bool }) },
+  drop_report_failed: { source: 'client', priority: 'P1', props: obj({ drop_id: id, error: z.enum(['offline', 'rate_limited', 'server']) }) },
+  drop_reported: { source: 'server', priority: 'P1', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, reason: s, has_details: bool, in_event: bool, already_reported: bool }) },
+  drop_reshared: { source: 'server', priority: 'P1', unwired: DROPS_UNBUILT, props: obj({ drop_id: id, original_drop_id: id, original_author_id: id }) },
+  drop_mention_card_opened: { source: 'client', priority: 'P1', props: obj({ drop_id: id, available: bool }) },
+  drop_reshare_started: { source: 'client', priority: 'P1', props: obj({ drop_id: id }) },
+  drop_reshare_discarded: { source: 'client', priority: 'P1', props: obj({ drop_id: id, edited: bool }) },
+  drop_tag_chip_shown: { source: 'client', priority: 'P1', props: obj({ drop_id: id, target: z.enum(['mention', 'reshare']) }) },
+  profile_photo_viewed: { source: 'client', priority: 'P1', props: obj({ self: bool, viewed_user_id: id }) },
 
   // ─── 7.5 Opinions - read section 5 before touching these ───────────────────
   // Never add author_id, the anonymous id, or any text to an Opinions event.

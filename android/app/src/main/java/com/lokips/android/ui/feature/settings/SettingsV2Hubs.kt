@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -163,6 +165,7 @@ internal fun HubPage(
             HubSection("change_email", "Email", "email_change") { EmailSection(h) },
             HubSection("two_step", "Two-step verification", "two_step") { TwoStepSection(h) },
             HubSection("sessions", "Where you're logged in", "sessions") { SessionsSection(h) },
+            HubSection("identities", "Linked sign-ins", "identities") { IdentitiesSection(h) },
             HubSection("data_export", "Download your data", "data_export") { ExportSection(h) },
         )
     } else {
@@ -381,9 +384,10 @@ private fun EmailSection(h: HubEnv) {
 }
 
 /**
- * A6.5 with an authenticator app. The server sends the secret and an `otpauth://`
- * link, not a QR image, so the key is shown in groups of four with a button that
- * opens the user's authenticator app straight onto it.
+ * A6.5 with an authenticator app. The server sends the secret, an `otpauth://` link and
+ * (since 1 Nov) the QR code as `qrModules`, which [QrCode] draws. The key stays under it in
+ * groups of four with a button that opens the user's authenticator app straight onto it, and
+ * is all there is on a server that sends no modules.
  */
 @Composable
 private fun TwoStepSection(h: HubEnv) {
@@ -415,7 +419,15 @@ private fun TwoStepSection(h: HubEnv) {
                 }
             }
             pendingSetup != null -> {
-                HubText("Add this key to your authenticator app, then enter the 6-digit code it shows.")
+                // The server draws the code as a grid of modules; an older one sends only the key.
+                val qr = remember(pendingSetup) { QrGrid.parse(pendingSetup.qrModules) }
+                if (qr != null) {
+                    HubText("Scan this QR code with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.")
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrCode(qr) }
+                    HubText("Can't scan it? Enter this key:")
+                } else {
+                    HubText("Add this key to your authenticator app, then enter the 6-digit code it shows.")
+                }
                 Text(
                     pendingSetup.secret.chunked(4).joinToString(" "),
                     style = LokipsType.mono(16, FontWeight.Medium),
@@ -425,6 +437,7 @@ private fun TwoStepSection(h: HubEnv) {
                     HubLink("Copy key") { clipboard.setText(AnnotatedString(pendingSetup.secret)) }
                     HubLink("Open authenticator app") { runCatching { uri.openUri(pendingSetup.otpauthUrl) } }
                 }
+                if (qr != null) HubText("Enter the 6-digit code from the app.")
                 LokipsTextField(code, { code = it.filter(Char::isDigit).take(6) }, placeholder = "6-digit code", keyboardType = KeyboardType.Number)
                 HubButton("Turn on", enabled = code.length == 6) {
                     h.guard.run {
@@ -513,6 +526,97 @@ private fun SessionsSection(h: HubEnv) {
                 }
             }
         }
+    }
+}
+
+private fun providerName(provider: String): String = provider.replaceFirstChar { it.uppercase() }
+
+/**
+ * A6.8: the Google and Apple sign-ins linked to this account. Connecting and disconnecting both
+ * ask for the password ([Guard]); the server refuses to remove the last way to log in.
+ *
+ * Google can be linked from here (Credential Manager, [GoogleIdSignIn]) once the build has a web
+ * client id. **Apple cannot be linked from Android**, so it is listed only when it is already
+ * linked, and then it can only be disconnected.
+ */
+@Composable
+private fun IdentitiesSection(h: HubEnv) {
+    val c = settingsColors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val identities = rememberRemote { h.repo.identities() }
+    var unlinking by remember { mutableStateOf<String?>(null) }
+    val list = identities.value
+    val linked = list.orEmpty().associateBy { it.provider }
+    val shown = listOf("google", "apple").filter { it in linked || (it == "google" && GoogleIdSignIn.available) }
+
+    HubCard {
+        Loading(identities)
+        if (list != null && shown.isEmpty()) HubText("No sign-ins are linked to this account.")
+        shown.forEachIndexed { i, provider ->
+            if (i > 0) RowDivider(0.dp)
+            val identity = linked[provider]
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(providerName(provider), style = LokipsType.sans(16), color = c.textPrimary)
+                    Text(
+                        if (identity != null) {
+                            listOfNotNull("Connected", identity.email?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        } else {
+                            "Not connected"
+                        },
+                        style = LokipsType.sans(14),
+                        color = c.textSecondary,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                if (identity != null) {
+                    HubLink("Disconnect", danger = true) { unlinking = provider }
+                } else {
+                    HubLink("Connect") {
+                        val activity = context.findActivity()
+                        scope.launch {
+                            if (activity == null) {
+                                h.store.showNotice("Couldn't connect Google.")
+                                return@launch
+                            }
+                            // The Google sheet opens once; if the password is asked for next, the token is reused.
+                            when (val outcome = GoogleIdSignIn.idToken(activity)) {
+                                is GoogleIdSignIn.Outcome.Ok -> h.guard.run {
+                                    h.repo.linkGoogle(outcome.idToken)
+                                    identities.refresh()
+                                    h.store.load()
+                                }
+                                GoogleIdSignIn.Outcome.Cancelled -> Unit
+                                GoogleIdSignIn.Outcome.NoAccount -> h.store.showNotice("There's no Google account on this phone.")
+                                GoogleIdSignIn.Outcome.Failed -> h.store.showNotice("Couldn't connect Google.")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    unlinking?.let { provider ->
+        AlertDialog(
+            onDismissRequest = { unlinking = null },
+            title = { Text("Disconnect ${providerName(provider)}?") },
+            text = { Text("You won't be able to log in with it any more.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        unlinking = null
+                        h.guard.run {
+                            h.repo.unlinkIdentity(provider)
+                            identities.refresh()
+                            h.store.load()
+                        }
+                    },
+                ) { Text("Disconnect", color = c.danger) }
+            },
+            dismissButton = { TextButton(onClick = { unlinking = null }) { Text("Cancel") } },
+        )
     }
 }
 

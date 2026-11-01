@@ -6,8 +6,14 @@ import android.content.ContextWrapper
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 
 /**
  * The system passkey sheet (handoff item 1, B7.3), through Credential Manager.
@@ -23,7 +29,31 @@ internal object Passkeys {
         data object Cancelled : Outcome
 
         data object Failed : Outcome
+
+        /** Signing in only: there is no passkey for this site on the phone to choose. */
+        data object NoCredential : Outcome
     }
+
+    /**
+     * Signing in (the login screen's "Log in with a passkey"). [requestJson] is the server's
+     * WebAuthn request options; on [Outcome.Ok] [Outcome.Ok.json] is `authenticationResponseJson`,
+     * which goes to `POST /auth/passkey` as it is. The origin Credential Manager signs into
+     * `clientDataJSON` for a native app is `android:apk-key-hash:<hash of the signing cert>`, which
+     * the server has to accept next to `https://lokips.com`.
+     */
+    suspend fun get(activity: Activity, requestJson: String): Outcome =
+        try {
+            val request = GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson)))
+            val credential = CredentialManager.create(activity).getCredential(activity, request).credential
+            val json = (credential as? PublicKeyCredential)?.authenticationResponseJson
+            if (json != null) Outcome.Ok(json) else Outcome.Failed
+        } catch (e: GetCredentialCancellationException) {
+            Outcome.Cancelled
+        } catch (e: NoCredentialException) {
+            Outcome.NoCredential
+        } catch (e: GetCredentialException) {
+            Outcome.Failed
+        }
 
     suspend fun create(activity: Activity, requestJson: String): Outcome =
         try {

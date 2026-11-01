@@ -256,7 +256,7 @@ internal fun PostDetailContent(
                             AncestorRow(
                                 name = anc.authorName,
                                 isVerified = anc.authorIsVerified,
-                                tier = SubscriptionTier.FREE,
+                                tier = anc.authorPlan,
                                 handle = anc.authorHandle,
                                 avatar = anc.authorAvatar,
                                 content = anc.content,
@@ -577,7 +577,7 @@ private fun ReplyHero(
             )
             Column(Modifier.weight(1f)) {
                 NameWithBadges(
-                    reply.authorName, reply.authorIsVerified, SubscriptionTier.FREE,
+                    reply.authorName, reply.authorIsVerified, reply.authorPlan,
                     style = LokipsType.sans(16, FontWeight.Bold),
                     color = colors.ink,
                     modifier = Modifier.clickable { onOpenProfile(reply.authorHandle) },

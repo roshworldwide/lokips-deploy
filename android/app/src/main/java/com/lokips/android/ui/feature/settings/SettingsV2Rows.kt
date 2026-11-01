@@ -312,6 +312,8 @@ internal fun SettingsRowView(row: SettingsRow, env: RowEnv) {
         SettingsRow.Kind.CUSTOM -> when (row.component) {
             "profile_card" -> ProfileCard(env)
             "checkup_card" -> CheckupCard(env)
+            "study_status" -> StudyStatusCard(env)
+            "study_schedule" -> StudySchedule(env)
             else -> Unit
         }
         null -> Unit

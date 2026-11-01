@@ -133,8 +133,10 @@ class DropsStore(
                 preview = drafts.first().media.uri,
             )
             val posted = mutableListOf<DropSegment>()
+            var failing: DropDraft? = null
             try {
                 for (draft in drafts) {
+                    failing = draft
                     posted += postOne(app, draft, eventId, repliesOff, photoSeconds)
                 }
                 _notice.value = when {
@@ -145,6 +147,10 @@ class DropsStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failing?.let { draft ->
+                    val size = withContext(Dispatchers.IO) { mediaSize(app, draft.media.uri) }
+                    DropsTracking.uploadFailed(draft.media.kind, e, size)
+                }
                 _notice.value = if (posted.isEmpty()) "Upload failed. Try again." else "Some drops didn't upload. Try again."
             } finally {
                 if (posted.isNotEmpty()) {

@@ -164,6 +164,8 @@ internal fun ComposerV2(
     /** RECORD_AUDIO granted? If not, this asks and returns false. */
     ensureMic: () -> Boolean,
     onSendVoice: (Recording) -> Unit,
+    /** True while the mic is held or locked (actually recording), false otherwise: the chat tells the other person ("is recording…"). */
+    onRecordingChange: (Boolean) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -179,6 +181,7 @@ internal fun ComposerV2(
     // The mic's gesture outlives recompositions: read the latest callbacks.
     val micReady by rememberUpdatedState(ensureMic)
     val sendVoice by rememberUpdatedState(onSendVoice)
+    val recordingChanged by rememberUpdatedState(onRecordingChange)
     val requestHint = "You can send photos, videos, voice messages, files and polls once $otherFirstName accepts your request."
     val holdHint = "Hold to record, release to send."
     val phase = session.phase
@@ -198,6 +201,9 @@ internal fun ComposerV2(
     LaunchedEffect(hintTick) {
         if (hint != null) { delay(if (hint == requestHint) 4_000 else 2_000); hint = null }
     }
+    // "{name} is recording…" shows on the other phone only while the mic is open: held or locked, not paused.
+    val recordingNow = phase == VoicePhase.Holding || phase == VoicePhase.Locked
+    LaunchedEffect(recordingNow) { recordingChanged(recordingNow) }
     // Levels 20 a second, the clock, and the 10-minute cap (which pauses, locked, ready to send).
     LaunchedEffect(phase) {
         while (session.phase == VoicePhase.Holding || session.phase == VoicePhase.Locked) {
@@ -216,6 +222,7 @@ internal fun ComposerV2(
             lifecycle.removeObserver(observer)
             if (VoicePlayer.playingId == DRAFT_VOICE_ID) VoicePlayer.stop()
             session.release()
+            recordingChanged(false)
         }
     }
 
@@ -703,6 +710,7 @@ internal fun CreatePollSheet(onSend: (question: String, options: List<String>, m
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
+            containerColor = colors.surface,
             text = { Text("Discard this poll?") },
             confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }) { Text("Discard", color = colors.error) } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },

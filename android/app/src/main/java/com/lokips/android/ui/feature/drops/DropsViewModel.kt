@@ -106,6 +106,9 @@ class ApiDropsRepository @Inject constructor(
         photoSeconds: Int?,
     ): List<DropSegment> {
         val resolver = context.contentResolver
+        // The server can't decode media, so the dominant colour (both kinds) and a video's
+        // poster are worked out here, off the main thread. Either may come back null.
+        val probe = probeDropMedia(context, uri, kind)
         // Text parts before the file: the server validates them before storing any bytes.
         val parts = buildList {
             eventId?.let { add(MultipartBody.Part.createFormData("eventId", it)) }
@@ -116,12 +119,15 @@ class ApiDropsRepository @Inject constructor(
             if (meta != null && !meta.isEmpty) {
                 add(MultipartBody.Part.createFormData("meta", json.encodeToString(DropPostMetaPayload.serializer(), metaPayload(meta))))
             }
+            probe.colorHex?.let { add(MultipartBody.Part.createFormData("color", it)) }
             val file = if (kind == DropMediaKind.PHOTO) {
                 photoSeconds?.let { add(MultipartBody.Part.createFormData("duration", it.toString())) }
                 MultipartBody.Part.createFormData("file", "drop.jpg", streamed(uri, JPEG))
             } else {
                 // The server can't read a video's length (no demuxer), so it splits on ours.
                 durationSec(uri)?.let { add(MultipartBody.Part.createFormData("duration", it.toString())) }
+                // A TEXT part (base64 JPEG), not a file part: the server reads one file part only.
+                probe.posterBase64?.let { add(MultipartBody.Part.createFormData("poster", it)) }
                 val mime = resolver.getType(uri) ?: "video/mp4"
                 val ext = when (mime) {
                     "video/quicktime" -> "mov"
@@ -176,15 +182,15 @@ class ApiDropsRepository @Inject constructor(
         } catch (e: ApiError) {
             when (e) {
                 is ApiError.NotFound -> DropReportOutcome.Gone
-                is ApiError.Network -> DropReportOutcome.Failed("Couldn't send your report. Check your connection and try again.")
-                is ApiError.RateLimited -> DropReportOutcome.Failed("You've sent a lot of reports. Try again later.")
+                is ApiError.Network -> DropReportOutcome.Failed("Couldn't send your report. Check your connection and try again.", kind = "offline")
+                is ApiError.RateLimited -> DropReportOutcome.Failed("You've sent a lot of reports. Try again later.", kind = "rate_limited")
                 else -> DropReportOutcome.Failed("Something went wrong. Try again.")
             }
         }
 
     override suspend fun viewers(segmentId: String): List<DropViewerEntry> =
         apiCall(json) { api.dropViewers(segmentId) }.viewers.map { v ->
-            DropViewerEntry(id = v.id, name = v.name, handle = v.handle, avatarUri = v.avatar?.let { mediaUri(it) }, liked = v.liked)
+            DropViewerEntry(id = v.id, name = v.name, handle = v.handle, avatarUri = v.avatar?.let { mediaUri(it) }, liked = v.liked, isVerified = v.isVerified, tier = v.plan)
         }
 
     /** Streams from the ContentResolver, so a 200 MB video is never held in memory. */
@@ -334,7 +340,8 @@ class ApiDropsRepository @Inject constructor(
             )
         },
         color = d.color,
-        posterUri = d.posterUrl,
+        // Resolved like mediaUrl (a dev server answers a relative path); Coil and the reshare composer load it as a string.
+        posterUri = d.posterUrl?.let { mediaUri(it).toString() },
     )
 
     private fun event(e: DropEventDto) = DropEvent(

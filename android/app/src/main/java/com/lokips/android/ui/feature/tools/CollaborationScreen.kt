@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.network.userMessage
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.ToolCollaborator
 import com.lokips.android.data.model.ToolVersion
@@ -63,6 +64,7 @@ import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsTextField
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -294,6 +296,7 @@ private fun MainLibraryCard(tool: Tool, mainVersion: String, isOwner: Boolean, o
                 "Last Updated" to RelativeTime.absolute(tool.createdAt),
                 "Owner" to (tool.publisherName ?: "Owner"),
             ),
+            badges = mapOf("Owner" to (tool.publisherIsVerified to tool.publisherPlan)),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlineActionButton("Download", Icons.Filled.Download, onClick = onComingSoon)
@@ -332,7 +335,13 @@ private fun CollaboratorCard(
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 UserAvatar(collaborator.userName, collaborator.userAvatar, size = 44.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(collaborator.userName, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+                    NameWithBadges(
+                        text = collaborator.userName,
+                        isVerified = collaborator.userIsVerified,
+                        tier = collaborator.userPlan,
+                        style = LokipsType.sans(16, FontWeight.Bold),
+                        color = colors.ink,
+                    )
                     Text("@${collaborator.userHandle}", style = LokipsType.sans(13), color = colors.muted)
                 }
             }
@@ -400,13 +409,22 @@ private fun CollaboratorCard(
 }
 
 @Composable
-private fun StatGrid(stats: List<Pair<String, String>>) {
+private fun StatGrid(
+    stats: List<Pair<String, String>>,
+    /** Stats whose value is a person's name, keyed by label: their seal and plan badge follow it. */
+    badges: Map<String, Pair<Boolean, SubscriptionTier>> = emptyMap(),
+) {
     val colors = LokipsTheme.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         stats.forEach { (label, value) ->
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(label, style = LokipsType.sans(12), color = colors.muted)
-                Text(value, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                val badge = badges[label]
+                if (badge == null) {
+                    Text(value, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                } else {
+                    NameWithBadges(value, badge.first, badge.second, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                }
             }
         }
     }

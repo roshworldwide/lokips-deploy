@@ -12,7 +12,9 @@ import com.lokips.android.data.model.InterestGroupDto
 import com.lokips.android.data.model.ListPageDto
 import com.lokips.android.data.model.MutedWordBody
 import com.lokips.android.data.model.MutedWordDto
+import com.lokips.android.data.model.GoogleLinkBody
 import com.lokips.android.data.model.GrievanceOfficerDto
+import com.lokips.android.data.model.IdentityDto
 import com.lokips.android.data.model.MutedWordPatch
 import com.lokips.android.data.model.PasskeyDto
 import com.lokips.android.data.model.User
@@ -83,7 +85,7 @@ class SettingsRepository @Inject constructor(
 
     suspend fun twoStep(): TwoStepStateDto = apiCall(json) { api.twoStep() }
 
-    /** Needs reauth. Answers a secret and an `otpauth://` URL — never a QR. */
+    /** Needs reauth. Answers a secret, an `otpauth://` URL and the QR code as a grid of modules. */
     suspend fun twoStepSetup(): TwoStepSetupDto = apiCall(json) { api.twoStepSetup() }
 
     /** Turns it on, and hands back the one-time backup codes. */
@@ -176,6 +178,21 @@ class SettingsRepository @Inject constructor(
     /** Needs reauth. */
     suspend fun removePasskey(id: String) {
         apiCall(json) { api.removePasskey(id) }
+    }
+
+    // ── Linked sign-ins ─────────────────────────────────────────────────────
+
+    /** The Google or Apple sign-ins linked to the account, oldest first. */
+    suspend fun identities(): List<IdentityDto> = apiCall(json) { api.myIdentities() }
+
+    /** Needs reauth. [idToken] is the Google ID token Credential Manager returned; the server verifies it. */
+    suspend fun linkGoogle(idToken: String) {
+        apiCall(json) { api.linkGoogle(GoogleLinkBody(idToken)) }
+    }
+
+    /** Needs reauth. [provider] is "google" or "apple". The account's last way to log in is refused. */
+    suspend fun unlinkIdentity(provider: String) {
+        apiCall(json) { api.unlinkIdentity(provider) }
     }
 
     suspend fun grievanceOfficer(): GrievanceOfficerDto = apiCall(json) { api.grievanceOfficer() }

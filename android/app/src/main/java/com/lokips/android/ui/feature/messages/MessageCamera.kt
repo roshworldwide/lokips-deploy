@@ -259,7 +259,7 @@ internal fun MessageCameraScreen(
                         },
                 ) { AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize()) }
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         RoundGlyph(Icons.Outlined.Close, "Close", onClick = onDismiss)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                             if (seconds >= 0) {
@@ -286,7 +286,7 @@ internal fun MessageCameraScreen(
                             )
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             RoundGlyph(Icons.Outlined.PhotoLibrary, "Photos") { onOpenPhotos() }
                         }
@@ -343,7 +343,7 @@ internal fun MessageCameraScreen(
                     AsyncImage(model = shot.file, contentDescription = "Photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 }
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         RoundGlyph(Icons.Outlined.Close, "Discard") { confirmDiscard = true }
                         Box(Modifier.weight(1f))
                         Text(
@@ -373,6 +373,7 @@ internal fun MessageCameraScreen(
         if (confirmDiscard) {
             AlertDialog(
                 onDismissRequest = { confirmDiscard = false },
+                containerColor = colors.surface,
                 text = { Text(if (captured?.isVideo == true) "Discard video?" else "Discard photo?") },
                 confirmButton = {
                     TextButton(onClick = { confirmDiscard = false; retake(); onDismiss() }) { Text("Discard", color = colors.error) }
@@ -383,6 +384,7 @@ internal fun MessageCameraScreen(
         if (failed) {
             AlertDialog(
                 onDismissRequest = { failed = false },
+                containerColor = colors.surface,
                 text = { Text("Couldn't take the photo. Try again.") },
                 confirmButton = { TextButton(onClick = { failed = false }) { Text("Not now") } },
             )

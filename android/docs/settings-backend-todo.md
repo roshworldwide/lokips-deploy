@@ -24,7 +24,9 @@ list screens that need two code paths. Either widen `ListParam` and serve `muted
 `{ people, cursor }` shape, or confirm the split is permanent so the client stops treating it as
 temporary.
 
-## 2. `/me/two-step/setup` sends no `qrSvg`
+## 2. `/me/two-step/setup` sends no `qrSvg` (done 2 Nov)
+
+**Resolved:** the route now also answers `qrModules` (a square grid, one string of `0`/`1` per row, no quiet zone) and `qrSvg`. Android draws the modules on a `Canvas` (`SettingsV2Qr.kt`); the history below is why it did not before.
 
 B7.1 says to render the server's `qrSvg`; `twoStep.beginSetup` returns `{ secret, otpauthUrl }`.
 iOS models the field, never receives it, and draws the code locally with CoreImage.
@@ -70,11 +72,11 @@ Each one keeps its rows from rendering at all, which is why Android is not build
 
 | Feature | What turns it on |
 |---|---|
-| `study` (+ `study.*`) | `pushTo` honouring the schedule. Then the 4 rows, 6 extra keys and the status/schedule custom rows |
-| `identities` | real Google/Apple sign-in server-side — `GET /me/identities` returns `[]` and POST throws `not_allowed` |
+| `study` (+ `study.*`) | **Done 2 Nov**: the server holds pushes (`pushAllowedBySettings`) and lists `study`; Android draws the status and schedule rows (`SettingsV2Study.kt`) |
+| `identities` | **Done 2 Nov**: `GET /me/identities`, `POST /me/identities/google`, `DELETE /me/identities/:provider`; Android lists, disconnects, and connects Google when built with `GOOGLE_WEB_CLIENT_ID` |
 | `lists.restricted` | a definition of what restricting *does*. The endpoint already accepts the list |
 | `contacts` / `ai.contacts_sync` | contact upload and matching. Android also has no upload flow, so A6.22 keeps the rows hidden regardless |
-| `passkeys` | `PASSKEYS_ENABLED`, plus `androidx.credentials` + Digital Asset Links on Android |
+| `passkeys` | `PASSKEYS_ENABLED`, plus `androidx.credentials` (in) + Digital Asset Links on lokips.com (`assetlinks.json`, `delegate_permission/common.get_login_creds`, one entry per signing cert) and the server accepting `android:apk-key-hash:<hash>` as an origin. The login screen's "Log in with a passkey" is built (2 Nov) |
 | `grievance` | `GRIEVANCE_OFFICER_NAME` and `_EMAIL` being configured. The screen must then read `GET /legal/grievance-officer`, never hard-code the officer |
 | `content.default_feed` | the key, **and** a For You / Following split on Android — there is one feed stream today, so the row would have nothing to switch |
 | `a11y.alt_text_reminder`, `a11y.transcripts` | the keys, plus an alt-text field in the composer and a transcript endpoint the client consumes |

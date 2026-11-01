@@ -64,7 +64,6 @@ import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ReplyContent
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Reply
-import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.LokipsIcons
@@ -170,7 +169,7 @@ internal fun ReplyRow(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         NameWithBadges(
-                            reply.authorName, reply.authorIsVerified, SubscriptionTier.FREE,
+                            reply.authorName, reply.authorIsVerified, reply.authorPlan,
                             style = LokipsType.sans(14, FontWeight.SemiBold),
                             color = colors.ink,
                             modifier = Modifier.weight(1f, fill = false).clickable(

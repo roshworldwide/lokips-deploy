@@ -77,6 +77,7 @@ import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsPillButton
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
@@ -554,7 +555,13 @@ private fun OwnedToolCard(
                 ) {
                     UserAvatar(c.userName, c.userAvatar, size = 32.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(c.userName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        NameWithBadges(
+                            text = c.userName,
+                            isVerified = c.userIsVerified,
+                            tier = c.userPlan,
+                            style = LokipsType.sans(14, FontWeight.SemiBold),
+                            color = colors.ink,
+                        )
                         Text("@${c.userHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                     }
                     Row(
@@ -614,7 +621,14 @@ private fun RequestRow(req: IncomingCollabRequest, onOpenProject: () -> Unit, on
             UserAvatar(req.requester.name, req.requester.avatar, size = 36.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(req.requester.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    NameWithBadges(
+                        text = req.requester.name,
+                        isVerified = req.requester.isVerified,
+                        tier = req.requester.plan,
+                        style = LokipsType.sans(15, FontWeight.SemiBold),
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     // Request date badge.
                     Row(
                         modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
@@ -661,7 +675,17 @@ private fun VersionRow(v: ToolVersion, showActions: Boolean, onApprove: () -> Un
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             UserAvatar(v.uploaderName ?: "User", v.uploaderAvatar, size = 32.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("${v.uploaderName ?: "Someone"} · v${v.version}", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NameWithBadges(
+                        text = v.uploaderName ?: "Someone",
+                        isVerified = v.uploaderIsVerified,
+                        tier = v.uploaderPlan,
+                        style = LokipsType.sans(14, FontWeight.SemiBold),
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(" · v${v.version}", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                }
                 Text(RelativeTime.short(v.createdAt), style = LokipsType.sans(12), color = colors.muted)
             }
             if (!showActions) StatusBadge(v.status)

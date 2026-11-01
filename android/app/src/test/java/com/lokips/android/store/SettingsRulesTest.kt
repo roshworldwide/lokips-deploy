@@ -76,8 +76,8 @@ class SettingsRulesTest {
     @Test
     fun `a screen this build does not draw never shows a row that opens it`() {
         val r = rules()
-        // Licences, Storage and View profile as have pages now; Passkeys and Grievance Officer wait for the
-        // server to list them, and Linked sign-ins has no page because the server has no Google/Apple sign-in.
+        // Licences, Storage and View profile as have pages now; Passkeys, Grievance Officer and Linked
+        // sign-ins have pages too, but wait for the server to list them.
         assertTrue(visible(r, "go_licences"))
         assertTrue(visible(r, "go_storage"))
         assertTrue(visible(r, "view_as"))
@@ -87,7 +87,7 @@ class SettingsRulesTest {
         val listed = rules(supported = server + setOf("passkeys", "grievance", "identities"))
         assertTrue(visible(listed, "passkeys"))
         assertTrue(visible(listed, "go_grievance"))
-        assertFalse(visible(listed, "identities"))
+        assertTrue(visible(listed, "identities"))
         // Today's flows, the lists, the checkup and the two combined pages do show.
         assertTrue(visible(r, "password"))
         assertTrue(visible(r, "go_muted_words"))
@@ -141,8 +141,8 @@ class SettingsRulesTest {
         assertTrue(visible(r, "media.data_saver"))
         assertTrue(visible(r, "media.upload_quality"))
         assertTrue(visible(r, "a11y.reduce_motion"))
-        // ...but nothing here decides whether a chat attachment downloads by itself.
-        for (kind in listOf("photos", "voice", "videos", "files")) assertFalse(visible(r, "media.download.$kind"))
+        // ...and the four chat auto-download choices, which the message bubbles read (store/AutoDownload.kt).
+        for (kind in listOf("photos", "voice", "videos", "files")) assertTrue(visible(r, "media.download.$kind"))
         assertTrue(r.sections(schema.page("feed")!!).any { it.title == "Media and data" })
     }
 
@@ -247,5 +247,24 @@ class SettingsRulesTest {
         val ids = rules().search("privacy checkup").map { it.row.id }
         assertFalse("checkup_card" in ids)
         assertFalse("profile_card" in ids)
+    }
+
+    @Test
+    fun `study mode shows once the server lists it, and its times only while the schedule is on`() {
+        val study = server + setOf(
+            "study", "study.schedule_on", "study.allow_close_friends", "study.manual_until",
+            "study.skip_until", "study.days", "study.from", "study.to",
+        )
+        val listed = rules(supported = study)
+        assertTrue(visible(listed, "study_status"))
+        assertTrue(visible(listed, "study.schedule_on"))
+        assertTrue(visible(listed, "study.allow_close_friends"))
+        // "Use a schedule" is off by default, so the days and times stay out of its group.
+        assertFalse(visible(listed, "study_schedule"))
+        val scheduled = rules(supported = study, values = mapOf("study.schedule_on" to JsonPrimitive(true)))
+        assertTrue(visible(scheduled, "study_schedule"))
+        // It is a section of Notifications, with the schema's line under its title.
+        val section = listed.sections(schema.page("notifications")!!).first { it.title == "Study mode" }
+        assertEquals("Focus on classes and exams without notifications.", section.intro)
     }
 }

@@ -1,6 +1,7 @@
 package com.lokips.android.store
 
 import android.content.Context
+import com.lokips.android.data.model.SubscriptionTier
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -15,6 +16,9 @@ data class BlockedAccount(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Badges after the name (item 6). Entries saved before they existed decode to none until the next sync. */
+    val isVerified: Boolean = false,
+    val tier: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 /**

@@ -78,7 +78,7 @@ internal fun MediaPreviewScreen(
 
     DropsDialog(onDismiss) {
         Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onDismiss).semantics { contentDescription = "Close" },
                     contentAlignment = Alignment.Center,
@@ -115,7 +115,7 @@ internal fun MediaPreviewScreen(
             }
             LazyRow(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(list, key = { _, picked -> picked.uri.toString() }) { index, item ->
@@ -124,8 +124,8 @@ internal fun MediaPreviewScreen(
                         Box(
                             Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(2.dp, if (selected) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(2.dp, if (selected) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
                                 .clickable { scope.launch { pager.animateScrollToPage(index) } },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -159,7 +159,7 @@ internal fun MediaPreviewScreen(
 @Composable
 internal fun CaptionBar(caption: String, onCaption: (String) -> Unit, recipientFirstName: String, onSend: () -> Unit) {
     val style = cssText(15, 20f)
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier
                 .weight(1f)

@@ -443,7 +443,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     onClick = {
                         open = false
                         actionsVm?.muteUser(post.userId)
-                        blockStore.mute(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
+                        blockStore.mute(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar, post.authorIsVerified, post.authorSubscriptionTier))
                         store.remove(post.id)
                         toast.show("You won't see posts from @${post.authorHandle}")
                     },
@@ -453,7 +453,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     onClick = {
                         open = false
                         actionsVm?.blockUser(post.userId)
-                        blockStore.block(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
+                        blockStore.block(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar, post.authorIsVerified, post.authorSubscriptionTier))
                         store.remove(post.id)
                         toast.show("Blocked @${post.authorHandle}")
                     },

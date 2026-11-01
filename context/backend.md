@@ -164,8 +164,24 @@ since 2026-11-01, old Android builds: `X-App-Platform: android` + `X-App-Build` 
 `ANDROID_MIN_VERSION_CODE` (env, default `0` = off). See `docs/mandatory-updates.md`.
 Drops segments also carry `authorFollowState` (`none|following|requested`, omitted on your own
 drops) and `authorAvatarUrl`; `GET /drops/mention-suggestions` takes `offset` and returns
-`nextOffset` while more remain. `GET /search` takes `sort=latest|top` and `offset` for posts and hashtag posts; `GET /drops/:id/viewers` carries `isVerified` and `plan`. The settings analytics events (`settings_opened`, `setting_changed`, ...) are in the event catalogue. Not built: dominant colour / video poster for drops (no
-image or video decoder on the server), message voice transcripts (no speech-to-text).
+`nextOffset` while more remain. `GET /search` takes `sort=latest|top` and `offset` for posts and hashtag posts; `GET /drops/:id/viewers` carries `isVerified` and `plan`. The settings analytics events (`settings_opened`, `setting_changed`, ...) are in the event catalogue. Drops colour and poster are computed on the phone and sent (see Android handoff additions). Not built: message voice
+transcripts (no speech-to-text on the server).
+
+### Android handoff additions (1 Nov 2026)
+
+- `POST /me/two-step/setup` also returns `qrModules` (rows of `0`/`1`) and `qrSvg` (npm `qrcode`).
+- Passkeys accept Android: `APP_ANDROID_APK_KEY_HASHES` (comma-separated base64url SHA-256 of each signing
+  certificate: upload key and Play app-signing key) becomes `android:apk-key-hash:<hash>` origins next to
+  `APP_WEBAUTHN_ORIGIN`. The same fingerprints (colon-hex) must be published at
+  `https://lokips.com/.well-known/assetlinks.json` (`delegate_permission/common.get_login_creds`) or Credential
+  Manager refuses before reaching the server. Not in the repo: the fingerprints are the owner's.
+- Study mode is enforced: `lib/settings.ts studyActive()` is checked by `pushAllowedBySettings` (push held; a
+  close friend's message gets through when `study.allow_close_friends`; security pushes always go).
+- Linked sign-ins: migration 067 `user_identities`; `lib/identities.ts` verifies Google/Apple ID tokens against
+  the provider's JWKS. Off (`identities` not in `supported`) until `GOOGLE_CLIENT_IDS` / `APPLE_CLIENT_IDS` is set.
+- Drops: migration 067 adds `drops.color` and `drops.poster_url`; `POST /drops` takes text fields `color`
+  (`#RRGGBB`) and `poster` (base64 JPEG, 300 KB max, videos only) before the file; segments carry `color` and
+  `posterUrl`. Computed on the phone: the server still has no image or video decoder.
 
 ## Routes
 
@@ -203,6 +219,25 @@ pending: false, followers }`. `followers` is the target's count after the call,
 counted exactly as the profile counts it (`lib/follows.ts`, active accounts
 only) — clients show it instead of adding one locally, which is what
 double-counted after a refresh.
+
+**Badges on person objects (handoff 27 Oct 2026, "Badges after every name", C1).**
+`publicUser` exposes `isVerified` and `subscriptionTier`; every *other* place that
+returns a person now carries the same two columns via `personBadges(row)` in
+`lib/serializers.ts` → `{ isVerified: boolean, plan: 'free'|'portfolio'|'bureaucrat' }`
+(`users.is_verified`, `users.subscription_tier ?? 'free'` — the no-badge plan is
+`free`, not `basic`, as on share-recipients, Drops and the notification actor; the
+old iOS app decodes the tier strictly). `stubBadges(row)` adds `subscriptionTier`
+for objects the apps decode as a user stub. Covered (2026-11-01, additive): idea
+`author` (`/innovation/ideas`), tool `publisherIsVerified/publisherPlan`
+(`decorateTool`), `GET /tools/collaborations/me` (`requester`, `owner`, and
+`collaboratorsByTool[].userIsVerified/userPlan`), `GET /tools/:id/collaborators`,
+tool comment `author`, tool version `uploaderIsVerified/uploaderPlan`,
+`GET /posts/:id/replies` (`authorPlan` beside `authorIsVerified`, `free` for an
+anonymised author), `GET /users/:id/profile-views` `viewer`, `GET /blocks` and
+`/mutes`, and poll voters (`.../poll/votes`). Still without: club members, the
+Drops mention suggestions, `/feed/new` authors (avatars only). Nothing here
+checks that `subscription_tier` was reset when a plan expired — it relies on the
+billing code doing that.
 
 **Error bodies.** Fastify binds a route's error handler when the route is
 registered, so the root `app.setErrorHandler` in `server.ts` (registered after
@@ -741,9 +776,17 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
   anonymous id or avatar -- `test/analyticsCatalogue.test.ts` asserts both
   across the whole catalogue. Unknown props are stripped before storage, so
   text cannot ride in on an undeclared key.
-- **Drops is catalogued but unwired.** It does not exist in this backend; all
-  22 of its events carry an `unwired` reason, and a test asserts nothing else
-  does. Wire them when Drops ships.
+- **Drops events: the server ones are wired in `drops.routes.ts`, the client
+  ones by the Android app** (`ui/feature/drops/DropsTracking.kt`, 2026-11-01:
+  tab, rings, viewer, composer, event search, the ... sheet, reporting, reshare,
+  the profile chip). The catalogue gained the item 3 / item 9 events
+  (`drop_options_*`, `drop_report_*`, `drop_reshare_*`, `drop_tag_chip_shown`,
+  `profile_photo_viewed`, plus `drop_reported` / `drop_reshared` /
+  `drop_mention_card_opened`). Still carrying an `unwired` reason, asserted
+  exactly by `test/analyticsCatalogue.test.ts`: `drop_event_ended`,
+  `drop_expired`, `drop_reported`, `drop_reshared` (server, nothing emits them)
+  and `drop_mention_card_opened` (the Android Messages card). iOS has no Drops,
+  so these are Android-only today.
 - **`users.is_bot` comes from `bots/schema.ts`, not a migration.** `db.ts:280`
   applies `BOT_SCHEMA_SQL` unconditionally after `runMigrations`, so the column
   always exists -- but a search of `migrations/` alone will not find it, and

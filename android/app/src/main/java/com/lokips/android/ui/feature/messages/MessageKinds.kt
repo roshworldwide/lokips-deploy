@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Poll
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -71,8 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.lokips.android.data.model.Message
 import com.lokips.android.data.model.voiceClock
+import com.lokips.android.store.ChatDownloads
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.feature.search.cssText
 import com.lokips.android.ui.theme.LokipsTheme
@@ -258,7 +262,10 @@ internal fun PollVotesSheet(
                     ) {
                         UserAvatar(name = v.name.ifEmpty { v.handle }, imageUrl = v.avatarUrl, size = 36.dp)
                         Column {
-                            Text(v.name.ifEmpty { v.handle }, style = cssText(14, 19f, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            com.lokips.android.ui.components.NameWithBadges(
+                                v.name.ifEmpty { v.handle }, v.isVerified, v.plan,
+                                style = cssText(14, 19f, FontWeight.SemiBold), color = colors.ink,
+                            )
                             Text("@${v.handle}", style = cssText(13, 16f), color = colors.muted, maxLines = 1)
                         }
                     }
@@ -348,11 +355,19 @@ internal object VoicePrefs {
     private fun Set<String>.takeLastSafe(n: Int): Set<String> = if (size <= n) this else toList().takeLast(n).toSet()
 }
 
+/** About what a voice note weighs, from its length: the app records 64 kbps AAC, 8 000 bytes a second. */
+internal fun voiceSizeEstimate(durationSec: Double): Long = (durationSec.coerceAtLeast(0.0) * 8_000).toLong()
+
 @Composable
 internal fun VoiceBubble(
     message: Message,
     voice: Message.VoiceBlock,
     isMine: Boolean,
+    /**
+     * Settings > Auto-download in chats says not to fetch this one by itself: the play button is a
+     * download button, and one tap fetches the note and plays it.
+     */
+    held: Boolean = false,
     /** Downloads (once) and returns the local file, or null when it can't. */
     fetch: suspend () -> File?,
 ) {
@@ -397,7 +412,8 @@ internal fun VoiceBubble(
             .background(if (isMine) colors.blue else colors.hover)
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "Voice message, ${voice.durationSec.toInt()} seconds" + if (played) "" else ", unplayed"
+                contentDescription = "Voice message, ${voice.durationSec.toInt()} seconds" +
+                    if (held) ", tap to download" else if (played) "" else ", unplayed"
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -407,13 +423,21 @@ internal fun VoiceBubble(
                 .size(36.dp)
                 .clip(CircleShape)
                 .background(if (isMine) colors.onBrand.copy(alpha = 0.2f) else colors.background)
-                .clickable(role = Role.Button, onClickLabel = if (playing) "Pause" else "Play") {
-                    if (playing) VoicePlayer.stop() else start = true
+                .clickable(role = Role.Button, onClickLabel = if (held) "Download" else if (playing) "Pause" else "Play") {
+                    if (playing) {
+                        VoicePlayer.stop()
+                    } else {
+                        // A tap on a held note is the person asking for it: it stays downloaded, and plays.
+                        if (held) ChatDownloads.mark(context, message.id)
+                        start = true
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
             if (loading) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = content)
+            } else if (held) {
+                Icon(Icons.Outlined.Download, null, tint = content, modifier = Modifier.size(22.dp))
             } else {
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = content, modifier = Modifier.size(22.dp))
             }
@@ -441,8 +465,12 @@ internal fun VoiceBubble(
                     },
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(voiceClock(remaining), style = cssText(12, 16f), color = content.copy(alpha = 0.8f))
-                if (!played) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.blue))
+                Text(
+                    if (held) "${voiceClock(remaining)} · ~${fileSizeLabel(voiceSizeEstimate(voice.durationSec))}" else voiceClock(remaining),
+                    style = cssText(12, 16f),
+                    color = content.copy(alpha = 0.8f),
+                )
+                if (!played && !held) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.blue))
             }
         }
         Text(
@@ -504,6 +532,11 @@ internal fun FileBubble(
     caption: String,
     isMine: Boolean,
     downloading: Boolean,
+    /**
+     * Settings > Auto-download in chats says not to fetch this file by itself: the tile shows a
+     * download glyph (the size is already on the second line) and a tap fetches and opens it.
+     */
+    held: Boolean = false,
     onOpen: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
@@ -516,7 +549,7 @@ internal fun FileBubble(
             .widthIn(max = 280.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(if (isMine) colors.blue else colors.hover)
-            .clickable(enabled = !removed && !pending && !downloading, role = Role.Button, onClickLabel = "Open file", onClick = onOpen)
+            .clickable(enabled = !removed && !pending && !downloading, role = Role.Button, onClickLabel = if (held) "Download file" else "Open file", onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -529,6 +562,8 @@ internal fun FileBubble(
             ) {
                 if (downloading) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = content)
+                } else if (held && !removed && !pending) {
+                    Icon(Icons.Outlined.Download, null, tint = content, modifier = Modifier.size(24.dp))
                 } else {
                     Text(ext.take(4), style = cssText(11, 14f, FontWeight.Bold), color = content)
                 }
@@ -570,9 +605,45 @@ internal fun openInViewer(context: Context, file: File, mimeType: String): Boole
 
 // ── Video and unknown types ──────────────────────────────────────────────────
 
-/** A video message: chat has no inline player, so it opens in the system player. */
+/**
+ * What a received photo, GIF or video shows until it is downloaded (Settings > Auto-download in
+ * chats): a download glyph and what it is, and a tap fetches it. The server sends no size for
+ * these, so the label is the kind. The app's own tokens, not media colours.
+ */
 @Composable
-internal fun VideoTile(url: String, caption: String, isMine: Boolean, progress: Float? = null) {
+internal fun DownloadTile(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(colors.background)
+            .border(1.dp, colors.border, shape)
+            .clickable(role = Role.Button, onClickLabel = "Download $label", onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(colors.hover),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Outlined.Download, null, tint = colors.ink, modifier = Modifier.size(24.dp)) }
+        Text(label, style = cssText(13, 18f, FontWeight.Medium), color = colors.muted, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/**
+ * A video message: chat has no inline player, so it opens in the system player. When this phone may
+ * fetch it, the tile shows the video's first frame; when Settings says not to ([held]), a download tile.
+ */
+@Composable
+internal fun VideoTile(
+    url: String,
+    caption: String,
+    isMine: Boolean,
+    progress: Float? = null,
+    held: Boolean = false,
+    onDownload: () -> Unit = {},
+) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     Column(
@@ -582,7 +653,9 @@ internal fun VideoTile(url: String, caption: String, isMine: Boolean, progress: 
             .background(if (isMine) colors.blue else colors.hover)
             .padding(4.dp),
     ) {
-        Box(
+        if (held) {
+            DownloadTile(label = "Video", modifier = Modifier.fillMaxWidth().height(160.dp), onClick = onDownload)
+        } else Box(
             Modifier
                 .fillMaxWidth()
                 .height(160.dp)
@@ -602,6 +675,8 @@ internal fun VideoTile(url: String, caption: String, isMine: Boolean, progress: 
                     modifier = Modifier.size(44.dp),
                 )
             } else {
+                // The first frame (coil-video is registered in LokipsApplication), under the play glyph.
+                AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 Icon(Icons.Filled.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size(44.dp))
             }
         }

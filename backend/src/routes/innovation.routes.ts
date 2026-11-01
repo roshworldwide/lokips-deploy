@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { personBadges } from '../lib/serializers.js';
 
 const CreateIdeaBody = z
   .object({
@@ -27,8 +28,8 @@ type IdeaRow = {
 
 async function decorate(row: IdeaRow, viewerId: string | null) {
   const db = getDb();
-  const author = (await db.prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(row.author_id)) as
-    | { id: string; name: string; username: string; avatar_url: string | null }
+  const author = (await db.prepare('SELECT id, name, username, avatar_url, is_verified, subscription_tier FROM users WHERE id = ?').get(row.author_id)) as
+    | { id: string; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null }
     | undefined;
   const savesCount = ((await db.prepare('SELECT COUNT(*) AS c FROM innovation_saves WHERE idea_id = ?').get(row.id)) as { c: number }).c;
   const isSaved = viewerId
@@ -41,7 +42,7 @@ async function decorate(row: IdeaRow, viewerId: string | null) {
     tags: JSON.parse(row.tags_json) as string[],
     createdAt: row.created_at,
     author: author
-      ? { id: author.id, name: author.name, username: author.username, avatar: author.avatar_url }
+      ? { id: author.id, name: author.name, username: author.username, avatar: author.avatar_url, ...personBadges(author) }
       : null,
     savesCount,
     isSaved,

@@ -293,8 +293,8 @@ private fun RowGroup(rows: List<SheetRow>, onPick: (DropOption) -> Unit) {
 sealed interface DropReportOutcome {
     data class Sent(val alreadyReported: Boolean, val hiddenSegmentIds: List<String>) : DropReportOutcome
     data object Gone : DropReportOutcome
-    /** A4.3's copy for the failure, shown above the button. */
-    data class Failed(val message: String) : DropReportOutcome
+    /** A4.3's copy for the failure, shown above the button. [kind] is `offline`, `rate_limited` or `server` (`drop_report_failed.error`). */
+    data class Failed(val message: String, val kind: String = "server") : DropReportOutcome
 }
 
 /**
@@ -303,6 +303,8 @@ sealed interface DropReportOutcome {
  */
 @Composable
 internal fun DropReportFlow(
+    /** The segment being reported, for the `drop_report_*` events (ids only, never the details text). */
+    dropId: String,
     send: suspend (clientReportId: String, reason: DropReportReason, details: String?) -> DropReportOutcome,
     onFinish: (DropReportOutcome?) -> Unit,
 ) {
@@ -317,12 +319,18 @@ internal fun DropReportFlow(
     val picked = reason
     val typed = picked != null && details.isNotBlank() && done == null
 
+    /** Closed with nothing sent: say how far it got (step, and whether anything was typed), never what. */
+    fun abandon() {
+        DropsTracking.reportAbandoned(dropId, atDetails = picked != null, hadDetails = details.isNotBlank())
+        onFinish(null)
+    }
+
     fun close() {
         when {
             done != null -> onFinish(done)
             sending -> Unit
             typed -> confirmDiscard = true
-            else -> onFinish(null)
+            else -> abandon()
         }
     }
 
@@ -346,7 +354,10 @@ internal fun DropReportFlow(
         val outcome = done
         when {
             outcome != null -> DoneStep(outcome, picked) { onFinish(outcome) }
-            picked == null -> ReasonStep { reason = it }
+            picked == null -> ReasonStep {
+                reason = it
+                DropsTracking.reportReasonSelected(dropId, it)
+            }
             else -> DetailsStep(
                 reason = picked,
                 details = details,
@@ -359,7 +370,12 @@ internal fun DropReportFlow(
                     scope.launch {
                         val result = send(clientReportId, picked, details.trim().ifEmpty { null })
                         sending = false
-                        if (result is DropReportOutcome.Failed) error = result.message else done = result
+                        if (result is DropReportOutcome.Failed) {
+                            error = result.message
+                            DropsTracking.reportFailed(dropId, result.kind)
+                        } else {
+                            done = result
+                        }
                     }
                 },
             )
@@ -370,7 +386,7 @@ internal fun DropReportFlow(
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             text = { Text("Discard this report?") },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onFinish(null) }) { Text("Discard", color = DropSheetPalette.Danger) } },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; abandon() }) { Text("Discard", color = DropSheetPalette.Danger) } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
         )
     }

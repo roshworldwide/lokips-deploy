@@ -49,6 +49,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = "2.0.31"
+        // Linked sign-ins (Settings): the WEB OAuth client id Google ID tokens are minted for; empty hides Connect Google.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: ""}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -166,6 +168,7 @@ dependencies {
     // Passkeys (Settings > Passkeys): Credential Manager
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     // Video playback (Videos screen)
     implementation(libs.media3.exoplayer)
@@ -187,6 +190,9 @@ dependencies {
 
     // In-app updates — Play Core app-update (the launch prompt in core/update)
     implementation(libs.play.app.update)
+
+    // WorkManager — chat media uploads (work/MessageUploadWorker)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Desugaring
     coreLibraryDesugaring(libs.desugar.jdk.libs)

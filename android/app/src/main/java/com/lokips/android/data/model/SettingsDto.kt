@@ -3,6 +3,9 @@ package com.lokips.android.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Settings v2's wire types (handoff item 1, Part C), against `/me/...` and the
@@ -40,8 +43,12 @@ data class SettingsSummariesDto(
     @SerialName("two_step") val twoStep: String = "off",
     val passkeys: Int = 0,
     val sessions: Int = 0,
-    /** Always empty today — there is no Google/Apple sign-in on the server. */
-    val identities: List<String> = emptyList(),
+    /**
+     * The linked providers: strings ("google") today. Kept as raw JSON, read by
+     * [identityProviders], so a server that sends `{ provider, … }` objects later
+     * cannot make the whole settings document fail to decode.
+     */
+    val identities: List<JsonElement> = emptyList(),
     /** "free" | "portfolio" | "bureaucrat". */
     val plan: String = "free",
     /** "verified" | "not_verified" | "in_review". */
@@ -90,15 +97,18 @@ data class TwoStepStateDto(
 )
 
 /**
- * `POST /me/two-step/setup`. **No `qrSvg`** — the server sends only the secret
- * and the otpauth URL (`lib/twoStep.ts`), which is why Android offers "Add to
- * your authenticator app" on the `otpauth://` link instead of drawing a code it
- * has no library for.
+ * `POST /me/two-step/setup`. [qrModules] is the QR code as a square grid, one string
+ * per row of `'0'`/`'1'` characters with no quiet zone, so the app draws it itself
+ * (`SettingsV2Qr.kt`) and needs no QR library. It is absent from an older server,
+ * and the screen then shows only the key and the `otpauth://` link. [qrSvg] is the
+ * same code as SVG for the web; Android does not use it.
  */
 @Serializable
 data class TwoStepSetupDto(
     val secret: String = "",
     val otpauthUrl: String = "",
+    val qrModules: List<String>? = null,
+    val qrSvg: String? = null,
 )
 
 /** `POST /me/two-step/confirm` and `/backup-codes`. The field is `backupCodes`. */
@@ -333,6 +343,29 @@ data class PasskeyDto(
     val createdAt: String? = null,
     val lastUsedAt: String? = null,
 )
+
+/**
+ * `GET /me/identities` (a bare array): the Google or Apple sign-in linked to the account.
+ * [provider] is "google" or "apple"; [email] is the provider's address, when it gave one.
+ */
+@Serializable
+data class IdentityDto(
+    val provider: String = "",
+    val email: String? = null,
+    val linkedAt: String? = null,
+)
+
+/** `POST /me/identities/google`: the ID token Credential Manager returned. */
+@Serializable data class GoogleLinkBody(val idToken: String)
+
+/** The provider names in `summaries.identities`, whether the server sends strings or objects. */
+fun SettingsSummariesDto.identityProviders(): List<String> = identities.mapNotNull { item ->
+    when (item) {
+        is JsonPrimitive -> item.contentOrNull
+        is JsonObject -> (item["provider"] as? JsonPrimitive)?.contentOrNull
+        else -> null
+    }
+}
 
 /**
  * `GET /legal/grievance-officer`: from the server's config, so legal can change it

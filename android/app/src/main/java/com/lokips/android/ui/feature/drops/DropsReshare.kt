@@ -101,8 +101,18 @@ private fun ReshareContent(store: DropsStore, dropId: String, onClose: () -> Uni
 
     // Nothing changed yet = close at once; otherwise ask (A2.4).
     val dirty = moved || stickers.isNotEmpty()
-    val tryClose = { if (dirty) askDiscard = true else onClose() }
+    val tryClose: () -> Unit = {
+        if (dirty) {
+            askDiscard = true
+        } else {
+            DropsTracking.reshareDiscarded(dropId, edited = false)
+            onClose()
+        }
+    }
     BackHandler(onBack = tryClose)
+
+    // "Add to your drop" was tapped: this composer opening is that tap.
+    LaunchedEffect(dropId) { DropsTracking.reshareStarted(dropId) }
 
     LaunchedEffect(dropId) {
         val found = store.ensureDrop(dropId)
@@ -112,7 +122,7 @@ private fun ReshareContent(store: DropsStore, dropId: String, onClose: () -> Uni
         }
         lookup = found
         val segment = found.segment
-        media = loadSoftBitmap(context, segment.posterUri ?: segment.mediaUri.toString())
+        media = loadSoftBitmap(context, segment.thumbUri.toString())
         avatar = found.person?.avatarUri?.toString()?.let { loadSoftBitmap(context, it) }
     }
 
@@ -135,7 +145,8 @@ private fun ReshareContent(store: DropsStore, dropId: String, onClose: () -> Uni
         return
     }
 
-    val dominant = remember(photo) { DropReshareRender.averageColor(photo) }
+    // The uploader's device measured the colour; a drop from before that (or a refused value) falls back to the thumbnail's mean.
+    val dominant = remember(photo) { parseDropColor(found.segment.color) ?: DropReshareRender.averageColor(photo) }
     val segment = found.segment
     val handle = found.person?.handle ?: segment.authorHandle
 
@@ -275,7 +286,11 @@ private fun ReshareContent(store: DropsStore, dropId: String, onClose: () -> Uni
             onDismissRequest = { askDiscard = false },
             title = { Text("Discard this drop?") },
             confirmButton = {
-                TextButton(onClick = { askDiscard = false; onClose() }) { Text("Discard") }
+                TextButton(onClick = {
+                    askDiscard = false
+                    DropsTracking.reshareDiscarded(dropId, edited = true)
+                    onClose()
+                }) { Text("Discard") }
             },
             dismissButton = {
                 TextButton(onClick = { askDiscard = false }) { Text("Keep editing") }

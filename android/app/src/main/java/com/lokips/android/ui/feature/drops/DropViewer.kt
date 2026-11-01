@@ -59,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -122,10 +123,18 @@ fun DropViewer(
      * [queue] already has no next ring, so the last segment dismisses.
      */
     startDropId: String? = null,
+    /** Where it was opened from, for `drop_ring_opened`: `tray` (the Drops page), `profile` (a profile's ring) or `message_card`. */
+    source: String = "tray",
 ) {
     DropsDialog(onDismiss = onClose) {
-        ViewerContent(store, queue, onClose, onOpenProfile, onDropIn, startDropId)
+        ViewerContent(store, queue, onClose, onOpenProfile, onDropIn, startDropId, source)
     }
+}
+
+/** What one shown drop adds up to, for `drop_viewed`: the clock fills it in, the effect that ends it reports it. */
+private class ShownRun {
+    var watchMs = 0L
+    var completed = false
 }
 
 private enum class Hop { NEXT, PREV }
@@ -158,6 +167,7 @@ private fun ViewerContent(
     onOpenProfile: (String) -> Unit,
     onDropIn: (String) -> Unit,
     startDropId: String? = null,
+    source: String = "tray",
 ) {
     val people by store.people.collectAsState()
     val events by store.events.collectAsState()
@@ -180,6 +190,9 @@ private fun ViewerContent(
         var index by remember { mutableIntStateOf(0) }
         var seg by remember { mutableIntStateOf(0) }
         val savedSeg = remember { HashMap<String, Int>() }
+        // Tracking only: why the drop on screen is about to go (`drop_viewed.exit`), and where the next ring was opened from.
+        val exitReason = remember { arrayOf("other") }
+        val ringSource = remember { arrayOf(source) }
         var hop by remember { mutableStateOf<Hop?>(null) }
         var progress by remember { mutableFloatStateOf(0f) }
         var holding by remember { mutableStateOf(false) }
@@ -237,6 +250,15 @@ private fun ViewerContent(
         // the drop that was showing when it opened.
         LaunchedEffect(route.ringId, segment?.id) { chip = null }
 
+        // Tracking: the ... sheet opening, and the profile chip appearing over a mention or a reshared card.
+        LaunchedEffect(menuOpen) {
+            if (menuOpen) segment?.let { DropsTracking.optionsOpened(it, it.eventId != null) }
+        }
+        LaunchedEffect(chip) {
+            val shown = chip ?: return@LaunchedEffect
+            segment?.let { DropsTracking.tagChipShown(it.id, shown.reshare) }
+        }
+
         val imeBottom = WindowInsets.ime.getBottom(density)
         val navBottom = WindowInsets.navigationBars.getBottom(density)
         val keyboardUp = imeBottom > navBottom
@@ -250,6 +272,7 @@ private fun ViewerContent(
         fun dismiss() {
             if (animating) return
             animating = true
+            if (exitReason[0] != "report") exitReason[0] = "close"
             focusManager.clearFocus()
             scope.launch {
                 lift.snapTo(lift.value + dragY)
@@ -326,6 +349,7 @@ private fun ViewerContent(
          * viewer goes on as if it had finished — the next segment, the next person, or closed.
          */
         fun afterReport(hidden: List<String>) {
+            exitReason[0] = "report"
             val gone = hidden.toSet()
             store.hide(gone)
             hop = null
@@ -358,11 +382,37 @@ private fun ViewerContent(
         // Back or the hide key closes the keyboard but keeps focus; drop it too so the drop resumes.
         LaunchedEffect(keyboardUp) { if (!keyboardUp && replying) focusManager.clearFocus() }
 
-        LaunchedEffect(route.ringId) { store.markSeen(route.ringId) }
+        // One drop_ring_opened per ring shown (and drop_event_opened for an event). The first says where the
+        // viewer was opened from; a ring reached by swiping says so. Read before markSeen, which clears "unseen".
+        LaunchedEffect(route.ringId) {
+            val wasUnseen = when (route) {
+                ViewerRoute.Mine -> mine.any { it.postedAtEpochMs > store.mineSeenAt.value }
+                is ViewerRoute.Person -> people.firstOrNull { it.id == route.id }?.unseen == true
+                is ViewerRoute.Event -> routeEvent?.let { store.eventFresh(it, store.viewed.value) } == true
+            }
+            DropsTracking.ringOpened(route, store.meId, wasUnseen, segments.size, ringSource[0])
+            routeEvent?.let { DropsTracking.eventOpened(it, it.ownerId == store.meId, ringSource[0]) }
+            ringSource[0] = "swipe"
+            store.markSeen(route.ringId)
+        }
 
         // A deleted event, or a ring with nothing left, closes. An event with no drops shows its empty state.
         LaunchedEffect(route, segments.isEmpty(), routeEvent == null) {
             if ((route is ViewerRoute.Event && routeEvent == null) || (route !is ViewerRoute.Event && segments.isEmpty())) close()
+        }
+
+        // drop_viewed: the clock below fills `shownRun`; leaving the drop (a step, a swipe, a close) reports it.
+        val shownRun = remember(route.ringId, segment?.id) { ShownRun() }
+        DisposableEffect(route.ringId, segment?.id) {
+            val shown = segment
+            val shownRoute = route
+            val position = segIndex
+            onDispose {
+                if (shown != null && shownRun.watchMs > 0) {
+                    DropsTracking.viewed(shown, shownRoute, position, shownRun.watchMs, shownRun.completed, if (shownRun.completed) "completed" else exitReason[0])
+                }
+                exitReason[0] = "other"
+            }
         }
 
         // The clock: a new drop starts fresh (reply cleared, keyboard closed, timer at zero),
@@ -394,7 +444,9 @@ private fun ViewerContent(
                     lastFrame = now
                 }
                 progress = (clockMs.toFloat() / lengthMs).coerceIn(0f, 1f)
+                shownRun.watchMs = clockMs
                 if (clockMs >= lengthMs || videoEnded) {
+                    shownRun.completed = true
                     goNext()
                     break
                 }
@@ -470,8 +522,14 @@ private fun ViewerContent(
                                     chip = null
                                 } else {
                                     when {
-                                        start.x > widthPx * 0.7f -> goNext()
-                                        start.x < widthPx * 0.3f -> goPrev()
+                                        start.x > widthPx * 0.7f -> {
+                                            exitReason[0] = "tap_next"
+                                            goNext()
+                                        }
+                                        start.x < widthPx * 0.3f -> {
+                                            exitReason[0] = "tap_back"
+                                            goPrev()
+                                        }
                                     }
                                 }
                             }
@@ -488,8 +546,14 @@ private fun ViewerContent(
                                 val canNext = n.seg < n.count - 1 || (!n.mine && n.hasNext)
                                 val canPrev = n.seg > 0 || (!n.mine && n.canBack)
                                 when {
-                                    (dx < -widthPx * 0.18f || (dx < -flickPx && dt < 280)) && canNext -> goNext()
-                                    (dx > widthPx * 0.18f || (dx > flickPx && dt < 280)) && canPrev -> goPrev()
+                                    (dx < -widthPx * 0.18f || (dx < -flickPx && dt < 280)) && canNext -> {
+                                        exitReason[0] = "swipe"
+                                        goNext()
+                                    }
+                                    (dx > widthPx * 0.18f || (dx > flickPx && dt < 280)) && canPrev -> {
+                                        exitReason[0] = "swipe"
+                                        goPrev()
+                                    }
                                     else -> goSpring()
                                 }
                             }
@@ -502,7 +566,10 @@ private fun ViewerContent(
                     event = routeEvent,
                     owned = ownedEvent != null,
                     onMenu = { menuOpen = true },
-                    onDropIn = { onDropIn(routeEvent.id) },
+                    onDropIn = {
+                        DropsTracking.dropInTapped(routeEvent.id, "empty_state")
+                        onDropIn(routeEvent.id)
+                    },
                     onClose = ::dismiss,
                 )
             } else if (segment != null) {
@@ -564,6 +631,7 @@ private fun ViewerContent(
                         target = target,
                         onOpenProfile = { handle ->
                             chip = null
+                            if (target.userId.isNotEmpty()) DropsTracking.profileViewed(target.userId, target.userId == store.meId, "drop_tag")
                             onOpenProfile(handle)
                         },
                         modifier = Modifier.matchParentSize(),
@@ -580,7 +648,12 @@ private fun ViewerContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (routeEvent != null) DropInPill { onDropIn(routeEvent.id) }
+                    if (routeEvent != null) {
+                        DropInPill {
+                            DropsTracking.dropInTapped(routeEvent.id, "header")
+                            onDropIn(routeEvent.id)
+                        }
+                    }
                     if (segment.kind == DropMediaKind.VIDEO) {
                         RoundIcon(
                             if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
@@ -619,6 +692,7 @@ private fun ViewerContent(
                                 .padding(top = 96.dp, end = 12.dp),
                         ) {
                             savedSeg.clear()
+                            ringSource[0] = "event_chip"
                             rings = listOf(ViewerRoute.Event(event.id))
                             index = 0
                             seg = 0
@@ -704,13 +778,20 @@ private fun ViewerContent(
                 canDeleteEvent = ownedEvent != null,
                 onPick = { option ->
                     menuOpen = false
+                    segment?.let { DropsTracking.optionsAction(it.id, option, other?.let { s -> store.followState(s.authorId) }) }
                     when (option) {
                         // Exactly what "by @handle" does.
-                        DropOption.VIEW_PROFILE -> segment?.let { onOpenProfile(it.authorHandle) }
+                        DropOption.VIEW_PROFILE -> segment?.let {
+                            DropsTracking.profileViewed(it.authorId, it.authorId == store.meId, "drop_options")
+                            onOpenProfile(it.authorHandle)
+                        }
                         DropOption.FOLLOW -> other?.let { s ->
                             store.followState(s.authorId)?.let { from -> store.setFollowing(s.authorId, s.authorHandle, from) }
                         }
-                        DropOption.REPORT -> reporting = other
+                        DropOption.REPORT -> {
+                            reporting = other
+                            other?.let { DropsTracking.reportStarted(it.id, it.eventId != null) }
+                        }
                         DropOption.DELETE_DROP -> segment?.let { pendingDelete = PendingDelete.Drop(it) }
                         DropOption.DELETE_EVENT -> ownedEvent?.let { pendingDelete = PendingDelete.Event(it.id) }
                     }
@@ -720,6 +801,7 @@ private fun ViewerContent(
         }
         reporting?.let { target ->
             DropReportFlow(
+                dropId = target.id,
                 send = { clientReportId, reason, details -> store.report(target.id, clientReportId, reason.code, details, target.eventId) },
                 onFinish = { outcome ->
                     reporting = null
@@ -828,11 +910,13 @@ private fun Pane(
                         onReady = { player -> onVideoReady(segment.id, player) },
                         onEnded = onVideoEnded,
                         modifier = Modifier.fillMaxSize(),
+                        // The poster is the file's first frame, so it only stands in for the first 59 s window.
+                        poster = if (segment.startSec == 0.0) segment.posterUri?.let(Uri::parse) else null,
                     )
                 } else {
-                    // Photos, and a neighbour's video as its first frame.
+                    // Photos, and a neighbour's video as its poster (else its first frame).
                     DropPhoto(
-                        uri = segment.mediaUri,
+                        uri = segment.thumbUri,
                         contentDescription = if (live) "Drop by ${segment.authorName}" else null,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -898,7 +982,7 @@ private fun Pane(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 DropAvatar(
-                    image = avatar ?: segment.mediaUri.takeIf { segment.kind == DropMediaKind.PHOTO },
+                    image = avatar ?: segment.thumbUri.takeIf { segment.kind == DropMediaKind.PHOTO || segment.posterUri != null },
                     name = title,
                     modifier = Modifier
                         .size(44.dp)
@@ -1315,7 +1399,11 @@ private fun ViewersSheet(store: DropsStore, segment: DropSegment, onClose: () ->
                         ) {
                             DropAvatar(viewer.avatarUri, viewer.name, Modifier.size(40.dp).clip(CircleShape), fontSize = 14.sp)
                             Column(Modifier.weight(1f)) {
-                                Text(viewer.name, color = DropsPalette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                com.lokips.android.ui.components.NameWithBadges(
+                                    viewer.name, viewer.isVerified, viewer.tier,
+                                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                                    color = DropsPalette.Ink,
+                                )
                                 Text("@${viewer.handle}", color = DropsPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (viewer.liked) {

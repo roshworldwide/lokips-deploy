@@ -337,7 +337,7 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
         Column {
             // The seal, not a "✔" character (handoff "Verified badge": no tick glyphs as badges).
             com.lokips.android.ui.components.NameWithBadges(
-                ui.name, ui.isVerified, com.lokips.android.data.model.SubscriptionTier.FREE,
+                ui.name, ui.isVerified, ui.subscriptionTier,
                 style = LokipsType.sans(18, FontWeight.Black), color = colors.ink,
             )
             Text("@${ui.username}", style = LokipsType.sans(13), color = colors.muted)
@@ -678,6 +678,7 @@ class AnalyticsProViewModel @Inject constructor(
         val username: String = "",
         val avatar: String? = null,
         val isVerified: Boolean = false,
+        val subscriptionTier: com.lokips.android.data.model.SubscriptionTier = com.lokips.android.data.model.SubscriptionTier.FREE,
         // Engagement totals come only from /analytics/dashboard, which leaves
         // bot activity out. Null (shown as a dash) when it couldn't be loaded:
         // summing the posts' visible counters would count bots back in.
@@ -788,6 +789,7 @@ class AnalyticsProViewModel @Inject constructor(
                     username = user.username,
                     avatar = user.avatar,
                     isVerified = user.isVerified,
+                    subscriptionTier = user.subscriptionTier,
                     totalImpressions = overview?.totalImpressions,
                     totalLikes = overview?.totalLikes,
                     totalReposts = overview?.totalReposts,

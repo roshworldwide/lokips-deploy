@@ -94,5 +94,7 @@ internal fun DropsOpenHost(
         onOpenProfile = onOpenProfile,
         onDropIn = onDropIn,
         startDropId = startDropId,
+        // drop_ring_opened.source: a profile's ring ("View drop"), or the drop_mention card in a chat.
+        source = if (request is DropsOpenRequest.Person) "profile" else "message_card",
     )
 }

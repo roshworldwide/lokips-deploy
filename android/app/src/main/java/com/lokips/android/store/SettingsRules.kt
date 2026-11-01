@@ -23,14 +23,14 @@ object SettingsBuild {
         "edit_display_name", "phone", "change_password", "deactivate", "delete",
         "list_blocked", "list_muted", "muted_words", "interests",
         "list_close_friends", "list_drops_hidden", "checkup",
-        // Security and data (one page): email, two-step, sessions, download your data.
-        "change_email", "two_step", "sessions", "data_export",
+        // Security and data (one page): email, two-step, sessions, linked sign-ins, download your data.
+        "change_email", "two_step", "sessions", "identities", "data_export",
         // Plan and status (one page): plan, verification, account status, your reports.
         "plan", "verification", "account_status", "reports",
         // Help & support (one screen).
         "contact_support", "report_problem",
-        // Own pages (SettingsV2Extras.kt). Passkeys and Grievance Officer still need the server to
-        // list them; Linked sign-ins has no page because the server has no Google/Apple sign-in.
+        // Own pages (SettingsV2Extras.kt). Passkeys, Grievance Officer and Linked sign-ins still
+        // need the server to list them.
         "storage", "licences", "view_as", "grievance", "passkeys",
     )
 
@@ -53,8 +53,8 @@ object SettingsBuild {
         "accessibility" to "feed",
     )
 
-    /** Custom rows (A6) with a composable. `study_*` and the rest have none. */
-    val COMPONENTS = setOf("profile_card", "checkup_card")
+    /** Custom rows (A6) with a composable (`SettingsV2Rows.kt`, `SettingsV2Study.kt`). */
+    val COMPONENTS = setOf("profile_card", "checkup_card", "study_status", "study_schedule")
 
     /** Action rows that do something. */
     val ACTIONS = setOf("open_os_notification_settings")
@@ -62,11 +62,12 @@ object SettingsBuild {
     /**
      * Device-only keys something reads: the theme (`ThemeMode`) and the four
      * `DeviceSettings` keys the players, the image loader, the uploads and the
-     * animations read (B8). `media.download.*` stays hidden: nothing here decides
-     * whether a chat attachment downloads by itself.
+     * animations read (B8), and `media.download.*`, which the chat bubbles read through
+     * `DeviceSettings.autoDownload` (`store/AutoDownload.kt`).
      */
     val DEVICE_KEYS = setOf(
         "display.theme", "media.autoplay", "media.data_saver", "media.upload_quality", "a11y.reduce_motion",
+        "media.download.photos", "media.download.voice", "media.download.videos", "media.download.files",
     )
 }
 
@@ -104,8 +105,12 @@ class SettingsRules(
         hasVisibleRow(page) ||
             merged.any { (child, host) -> host == page.id && schema.page(child)?.let { hasVisibleRow(it) } == true }
 
-    /** One run of groups on a page: the page's own (no title), then each hosted page under its title. */
-    class Section(val title: String?, val groups: List<SettingsGroup>)
+    /**
+     * One run of groups on a page: the page's own (no title), then each hosted page under its
+     * title, with the line the schema puts under that page's title ([intro]: Study mode's
+     * "Focus on classes and exams without notifications.").
+     */
+    class Section(val title: String?, val groups: List<SettingsGroup>, val intro: String? = null)
 
     fun sections(page: SettingsPage): List<Section> {
         val out = mutableListOf<Section>()
@@ -116,7 +121,7 @@ class SettingsRules(
             val child = schema.page(childId) ?: continue
             if (platform !in child.platforms) continue
             val groups = child.groups.filter { visibleRows(it).isNotEmpty() }
-            if (groups.isNotEmpty()) out += Section(child.title, groups)
+            if (groups.isNotEmpty()) out += Section(child.title, groups, child.intro)
         }
         return out
     }
@@ -139,13 +144,17 @@ class SettingsRules(
         return true
     }
 
-    /** The checkup card goes away once it is done or dismissed (A3.3). */
-    private fun stateVisible(row: SettingsRow): Boolean =
-        if (row.component == "checkup_card") {
+    /**
+     * The checkup card goes away once it is done or dismissed (A3.3); the study
+     * times show only while "Use a schedule" is on (A5.11), so there is no empty
+     * row or stray divider.
+     */
+    private fun stateVisible(row: SettingsRow): Boolean = when (row.component) {
+        "checkup_card" ->
             valueOf("checkup.completed_at").isJsonNull && valueOf("checkup.card_dismissed").boolOrNull != true
-        } else {
-            true
-        }
+        "study_schedule" -> valueOf("study.schedule_on").boolOrNull == true
+        else -> true
+    }
 
     /** True when every key in [condition] currently holds the given value. */
     fun matches(condition: Map<String, JsonElement>?): Boolean =

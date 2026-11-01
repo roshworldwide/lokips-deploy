@@ -245,6 +245,8 @@ internal fun SegmentVideo(
     modifier: Modifier = Modifier,
     loop: Boolean = false,
     muted: Boolean = false,
+    /** The server's poster, shown through the player's transparent shutter until the first frame is decoded. */
+    poster: Uri? = null,
 ) {
     val context = LocalContext.current
     val ended by rememberUpdatedState(onEnded)
@@ -281,12 +283,15 @@ internal fun SegmentVideo(
     LaunchedEffect(playing, started) { player.playWhenReady = playing && started }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     val fill = MediaAspect.shouldFill(shape, MediaAspect.Frame.VERTICAL)
-    AndroidView(
-        factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.drops_player, null) as PlayerView).also { it.player = player } },
-        // Here, not in `factory`: the shape is only known once the decoder reports the size.
-        update = { it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
-        modifier = modifier,
-    )
+    Box(modifier) {
+        if (poster != null) DropPhoto(poster, contentDescription = null, modifier = Modifier.fillMaxSize())
+        AndroidView(
+            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.drops_player, null) as PlayerView).also { it.player = player } },
+            // Here, not in `factory`: the shape is only known once the decoder reports the size.
+            update = { it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 /** Drops' dark full-screen layers (viewer, media page, events): a dialog window laid out edge to edge, light bar icons. */

@@ -45,6 +45,7 @@ All under `app/src/main/java/com/lokips/android/`:
 | `core/` | `auth`, `common`, `di` (Hilt modules), `navigation`, `network`, `payments`, `push` |
 | `data/` | `model`, `remote` (Retrofit services), `repository` |
 | `store/` | 12 in-memory/persisted stores — the state layer |
+| `work/` | WorkManager jobs: `MessageUploadWorker` + `MessageOutbox` (chat media uploads, see Messages v2) |
 | `ui/` | `app`, `components`, `feature` (screens), `theme` |
 | `LokipsApplication.kt`, `MainActivity.kt` | Entry points |
 
@@ -163,9 +164,18 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   - The composer's edit screen uses a frosted `ComposerToolPanel` (Music is
     dimmed with a note) over `ComposerEdgeShades`. There is **no "Your media" page**
     (31 Oct): opening the composer launches the system picker; one pick opens it, several
-    open the first as a multi drop; cancelling with nothing picked closes it. The in-app
-    camera tile, access card and persisted library were dropped with the page
-    (`DropsStore.mediaAccess`/`library` are now unused).
+    open the first as a multi drop. The access card and persisted library were dropped with
+    the page (`DropsStore.mediaAccess`/`library` are now unused). **The camera is back
+    (1 Nov)**: backing out of the picker with nothing picked lands on a start state
+    (`ComposerStart`: Camera, Photos, Close) instead of closing the composer. Camera opens
+    `DropCamera` (`DropsCamera.kt`, CameraX, inline in the composer's dialog): tap the
+    shutter for a photo, hold for a video (one 59 s segment), flash, flip, pinch zoom, then
+    Retake / Use. It asks CAMERA the first time (RECORD_AUDIO on the first hold; silent
+    without). **Use** hands back a `content://` Uri on the `.drops` FileProvider
+    (`cache/drops-camera/drop-*`, swept after 24 h) and that goes down the same `add()` path
+    as a picker pick. The code is copied from `MessageCamera.kt` (which has a caption bar and
+    recipient built in), not shared; fold both onto a `ui/components/camera/` when chat's file
+    is free to edit.
   - The viewer is a rounded card above a 72dp black reply band. Taps step only
     above the band.
   - `···` on every drop opens `DropOptionsSheet` (`DropOptionsAndReport.kt`):
@@ -174,9 +184,8 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   - Report (`DropReportFlow`, 12 reasons, `POST /drops/:id/reports`) is
     behind `drops_report_v1`. Afterwards `DropsStore.hide` drops that drop's
     segments from the rings for the session.
-  - Not built: the seconds chooser. Settled 30 Oct — photos stay at 15 s
-    (`DropRules.PHOTO_SECONDS`, locked by `PRODUCT.md`), so spec A4/B5 is
-    deliberately not built, not pending.
+  - Seconds chooser (A4/B5): built 1 Nov (`DropDurationChooser.kt`, 15/30/45/60 s, photos only; sent as
+    `duration`, the server already stored it). 15 s stays the default (`DropRules.PHOTO_SECONDS`).
 - **Item 3 finished 30 Oct.** Mentions now travel as `meta.mentions`
   (`DropDraft.postMeta` is the one place a sticker's percent/degrees becomes
   C1's 0..1/radians) and **mention stickers no longer go in the `stickers`
@@ -254,11 +263,36 @@ contract). Gated by `BuildConfig.DROPS_ENABLED` —
   `SegmentVideo` fill only a vertical file, and fit anything wider — in the
   viewer and in the composer's preview, so a drop looks the same before and
   after upload. Thumbnails (rings, the media grid) still crop.
-- Media comes from the system photo picker — no storage or CAMERA permission
-  (the in-composer camera shot via the `${applicationId}.drops` FileProvider was
-  dropped with the media page; `cameraFileUri` is unused). The
-  composer opens the system photo picker itself (no access card, no persisted
-  library since 31 Oct; `DropsStore.mediaAccess`/`library` remain but are unused).
+- Media comes from the system photo picker (no storage permission) or the in-app camera
+  (CAMERA, asked on first use; see above). The composer opens the system photo picker itself
+  (no access card, no persisted library since 31 Oct; `DropsStore.mediaAccess`/`library`
+  remain but are unused). Nothing uses `ACTION_IMAGE_CAPTURE` any more.
+- **Dominant colour and video poster are measured on the uploader's device** (the server
+  cannot decode media), 1 Nov. `DropsMediaProbe.kt` (`probeDropMedia`, off the main thread,
+  best effort): the colour is the mean of the photo, or the video's first frame, shrunk to
+  about 32 px, sent as the text part `color` (`#RRGGBB`); for a video the first frame at
+  360 px wide, JPEG q70 (at most 300 KB), goes as the **text** part `poster` — base64 NO_WRAP,
+  not a file part, the server reads one file part — both before the file, from
+  `ApiDropsRepository.postDrop`. Responses carry `color` and `posterUrl` on every segment:
+  `DropDto` -> `DropSegment.color` / `posterUri` (resolved against `API_BASE_URL`). Readers:
+  the reshare background (`parseDropColor(color)`, else the thumbnail's mean) and
+  `DropSegment.thumbUri` (poster, else the media) — the "Your drop" ring, a neighbour video in
+  the viewer, the reshare card — plus `SegmentVideo(poster=)` under the live video until its
+  first frame. A 360 px poster is soft as a full-size reshare card; raise the width in
+  `POSTER_WIDTH` and the server cap together if that shows.
+- **Drops tracking** (1 Nov): `DropsTracking.kt` is the one place that calls
+  `Analytics.track` for Drops, against `backend/src/lib/analytics/catalogue.ts`: the tab
+  (`drops_tab_opened`, `drops_closed`, `drops_people_expanded`), rings (`drop_ring_opened` with
+  `source` tray / profile / message_card / swipe / event_chip, `drop_event_opened`),
+  `drop_viewed` (once per drop shown, with watch time, completion and why it ended), the
+  composer (`drop_composer_opened`, `drop_media_selected` / `_rejected`, `drop_upload_failed`),
+  event search and create failures, the `···` sheet (`drop_options_opened` / `_action`), the
+  report flow (`drop_report_started` / `_reason_selected` / `_abandoned` / `_failed`), the profile
+  chip (`drop_tag_chip_shown`, `profile_viewed` with source `drop_options` / `drop_tag`),
+  reshare (`drop_reshare_started` / `_discarded`) and `profile_photo_viewed` (profile
+  header). Never the report details, a name or a handle. Not sent: `drop_mention_card_opened`
+  (the chat card, `ui/feature/messages`) and the server events (`drop_reported`,
+  `drop_reshared`).
 - Ring colour: people use the server's `unseen`; an event is blue while it has
   an unwatched drop by someone else, or (with none yet) until opened this
   session (`DropsStore.eventFresh`). **"Your drop" is blue while you have a
@@ -367,8 +401,8 @@ deliberately non-defaulted — a `= {}` default is how the card shipped dead.
 `Dialog`; black, image fit, pinch 1-3x, double tap 2x, pan when zoomed, swipe down /
 close button / back closes): DM photos and the profile avatar (only when there is a
 photo) use it. The drop viewer header's text carries the A2 shadow and a person's
-name there uses `NameWithBadges`; tracking events for item 9 are not wired (no Analytics
-interface yet).
+name there uses `NameWithBadges`; the item 9 tracking events are wired (see "Drops
+tracking" above).
 
 **Messages v2 (27 Oct handoff, items 2–4; status and deviations in
 `android/docs/handoff-2026-10-27.md`).**
@@ -390,25 +424,81 @@ interface yet).
   preview pager + `CaptionBar`) and `MessagePhotos.kt` (upright, 2160 px, JPEG
   80). Uploads use `MessageRepository.uploadAttachment`: a ticket from
   `POST /messages/uploads`, then a PUT to the signed URL, wrapped by
-  `RequestBody.reporting` for the progress rings. **Every send** (text too) goes
-  through `ConversationViewModel.sendV2` -> `dispatch` on `MessageOutboxScope`
-  (process-wide, so leaving the chat does not stop it; not WorkManager). A
-  `PendingSend` per temp id lets a failed bubble ("Not sent. Tap to retry.")
-  `retry` with the same `clientId` and an already-uploaded `mediaId`;
-  `cancelSend` (long-press Cancel, or the link) stops and removes it. Sends are
-  serialised by `sendLock`. Camera shots live in `cache/drops-camera/` (already
-  a FileProvider path).
+  `RequestBody.reporting` (now in `work/MessageOutbox.kt`) for the progress rings.
+  **Every send** (text too) goes through `ConversationViewModel.sendV2` ->
+  `dispatch`. A `PendingSend` per temp id lets a failed bubble ("Not sent. Tap to
+  retry.") `retry` with the same `clientId`; `cancelSend` (long-press Cancel, or
+  the link) stops and removes it. Camera shots live in `cache/drops-camera/`
+  (already a FileProvider path).
+- **Uploads run in WorkManager** (`work/`, 1 Nov; `androidx.work:work-runtime-ktx`
+  2.9.1, no hilt-work: the worker reaches Hilt through the `OutboxEntryPoint`
+  EntryPoint, so the default initializer stays and there is no
+  `Configuration.Provider`). Text, poll and GIF are still sent in-process
+  (`deliverHere`); anything with a file (photo, video, voice, document) is
+  **staged** into `cache/outgoing/` (a photo picker's URI dies with the process;
+  voice is already in `cache/voice-out/`) and queued with `MessageOutbox.enqueue`
+  -> `MessageUploadWorker` (`CoroutineWorker`, expedited, `NetworkType.CONNECTED`,
+  exponential back-off from 10 s, 5 starts). The worker does the whole send:
+  ticket, streaming PUT, then `POST .../messages` with the bubble's `clientId` and
+  the `mediaId`. Both are kept (`OutboxStore`, prefs `lokips_outbox`; the
+  `mediaId` for 12 h), so a retry never double-sends and never uploads twice. It
+  runs as a **data-sync foreground service** ("Sending media…" with progress), so
+  it survives the screen going off and the process being killed. The manifest has
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` and the
+  `SystemForegroundService` type; Play Console needs the foreground-service
+  declaration. The chat only **watches** the job by its work id
+  (`MessageOutbox.states` -> `OutboxState`): the ring is the worker's progress;
+  `Retrying` (queued again after an attempt, e.g. airplane mode) shows "Not sent.
+  Tap to retry." while WorkManager keeps trying, and a tap re-queues at once;
+  `Sent` loads the thread and drops the draft. A text typed behind media still on
+  its way waits for it (`mediaStates`), so messages land in the order sent. After a
+  process kill the bubble is gone but the message still arrives. A different
+  active account never runs a job (it retries, then fails). The order of two
+  workers in one chat is best effort (a fair per-chat `Mutex`).
+- **"typing…" and "{name} is recording…"** (1 Nov). The backend already had it
+  (`POST /conversations/:id/activity` `{state: typing|recording|idle}`, 3 s beat,
+  8 s TTL; the thread GET carries `activity: [{userId, state}]`).
+  `ConversationViewModel` posts `typing` while the field has non-blank text and a
+  key landed in the last 5 s, `recording` while the mic is held or locked
+  (`ComposerV2.onRecordingChange`; paused is not recording), and `idle` on send, on
+  clearing the text, on `ON_STOP` and on leaving; a 3 s beat repeats the state.
+  Posts are ordered by `activityLock`. The poll reads `activity` into
+  `UiState.otherActivity` and the header shows "typing…" or "{first name} is
+  recording…" in the `@handle`'s place. Pure rules: `MessageActivity.kt`
+  (`MessageActivityTest`). It honours **`messages.typing_indicator`**: the VM reads
+  `SettingsStore.values` (and calls `SettingsStore.load()` once if Settings has not
+  been opened this run; until loaded it counts as on); off sends nothing and shows
+  nothing. Nothing is sent during a message request either (the server shares
+  none). **The thread poll is now 3 s** (was 6 s) so "typing…" shows within about
+  three seconds; that doubles the polling load of an open chat (no lighter
+  activity-only endpoint exists).
+- **Chat auto-download** (`media.download.photos|voice|videos|files`, this device,
+  1 Nov). `store/AutoDownload.kt`: `shouldAutoDownload(kind, mode, onWifi)` is the
+  pure rule (`all` / `wifi` / `never`; an unknown value reads as the kind's default:
+  photos and voice `all`, videos `wifi`, files `never`);
+  `DeviceSettings.autoDownload(context, kind)` applies it; `ChatDownloads` remembers
+  the messages a person tapped to download (prefs `lokips_chat_downloads`, 500
+  newest). In `BubbleStack` a **received** photo, GIF, video, voice note or file the
+  phone may not fetch by itself shows a tap-to-download state (`DownloadTile` for
+  photo / GIF / video; the voice note's play button becomes a download glyph; the
+  file tile shows one); a tap fetches it (a file or voice note also opens / plays) and
+  it stays shown. Mine are never held. Sizes: a file's real size, a voice note's
+  estimate (~8 KB/s); the server sends no size for photos and videos, so their tile
+  says "Photo" / "Video". An allowed video's tile now shows its first frame
+  (coil-video) under the play glyph. The four rows are in `SettingsBuild.DEVICE_KEYS`.
+  Nothing prefetches: "allowed" just means there is no download step.
 - The long-press overlay is `MessageActions.kt` (`MessageActionsOverlay`;
   `layoutActions` is pure and unit-tested), behind `messages_actions_v2`.
   Its reaction bar is behind `messages_reactions`. Bubble bounds come from
   `onGloballyPositioned` coordinates, looked up when the overlay opens.
 - The manifest declares **`RECORD_AUDIO`** (voice; mic feature `required=false`)
   and, since 1 Nov, **`CAMERA`** (camera feature `required=false`) for the
-  in-app camera, asked when the camera first opens. Still no `READ_MEDIA_*`.
-  **Side effect:** with CAMERA declared, any `ACTION_IMAGE_CAPTURE` intent (the
-  Drops composer's) throws until the permission is granted.
+  in-app cameras (chat's and the Drops composer's), asked when a camera first opens. Still
+  no `READ_MEDIA_*`. **Side effect:** with CAMERA declared, any `ACTION_IMAGE_CAPTURE`
+  intent throws until the permission is granted — nothing sends one today; keep it that
+  way or ask for CAMERA first.
 
-`ConversationScreen` polls every 6s. Its auto-scroll must target the LAST LIST
+`ConversationScreen` polls every 3s (6s before 1 Nov). Its auto-scroll must target the LAST LIST
 ITEM (messages + date separators + "load older"), not `messages.size - 1` — that
 stopped short, so a polled-in message sat below the fold until you left and
 returned (fixed 2026-10-06).
@@ -426,6 +516,24 @@ sheet — reopens the wizard on the password step with every field kept; a 409
 migration 051) reopens it on step 2 with that message. System back inside the
 wizard steps back (`BackHandler`), and `SignupViewModel.clearOutcome` runs
 first because the sheet's VM is Activity-scoped and outlives it.
+
+**Login: two-step and passkey (2 Nov).** `POST /auth/login` answers `{ token, user }` **or**
+`{ challenge: "two_step", challengeId }` when the account has two-step on (`LoginAnswerDto`;
+decoding that into `AuthResponse` used to fail, so an account that turned two-step on in
+Settings could not log in on Android at all). `SessionManager.signIn` returns the
+`challengeId`; `LoginViewModel` keeps it in `LoginUiState.twoStepChallengeId` and
+`LoginScreen` shows the code step (step 3: authenticator code, "Use a backup code" toggle,
+`POST /auth/login/two-step`; wrong code, five tries and lockout copy as iOS). **"Log in with a
+passkey"** sits between the Google and Apple buttons and is drawn only when
+`GET /auth/config` says `passkeys: true` (the server's `PASSKEYS_ENABLED`) and the screen has an
+activity; otherwise nothing, silently. It runs `POST /auth/passkey/options`, then Credential
+Manager's `GetPublicKeyCredentialOption` (`Passkeys.get`, in `SettingsPasskeys.kt`), then
+`POST /auth/passkey`, which is a whole login (it never asks for the code). The server must
+accept the origin `android:apk-key-hash:<base64url sha256 of the signing cert>` next to
+`https://lokips.com`, and lokips.com needs `/.well-known/assetlinks.json` listing `com.lokips.app`
+with `delegate_permission/common.get_login_creds` for **each** signing cert (upload and Play
+app signing); without them Credential Manager refuses before reaching the server.
+`CREDENTIAL_PATH` now includes `/auth/passkey`, so a wrong passkey is not a dead session.
 
 JWT in `core/auth/TokenStore.kt`, attached as `Authorization: Bearer` by an
 OkHttp interceptor. There's an auth event bus so a 401 anywhere propagates to a
@@ -523,6 +631,26 @@ Status of all 14 items, the deviations and the backend todos:
   `SubscriptionTier`, both optional and defaulting to not verified and FREE.
   Edit profile refuses names with check marks or badge symbols
   (`nameRuleError`).
+  - **1 Nov: the sites that had no data now have it** (backend `personBadges` /
+    `stubBadges`, see [backend.md](backend.md) "Badges on person objects"). New
+    optional fields, all defaulting to no badge: `InnovationAuthor.isVerified/plan`
+    (Innovation + Saved ideas, via `InnovationIdea.authorIsVerified/authorPlan`),
+    `CollabUser` (collaboration requester), `ToolCollaborator.userIsVerified/userPlan`,
+    `ToolCollaboratorPublic`, `ToolVersion.uploaderIsVerified/uploaderPlan`,
+    `Tool.publisherIsVerified/publisherPlan` (tool cards, tool page, "Owner" stat),
+    `Reply.authorPlan` (replies used to pass `FREE`), `DropViewerDto` /
+    `DropViewerEntry` (the "Viewed by" sheet), `Message.Voter` (the poll votes sheet),
+    `BlockedAccount` (Settings blocked/muted rows) and the ads wizard's "Promote my
+    profile" preview + Analytics Pro header (your own tier, from the session).
+    A flat server key is `<prefix>IsVerified` / `<prefix>Plan`; a nested person is
+    `{ isVerified, plan }`. Tool comments, profile views and blocked/muted rows
+    decode as `UserStub`, which reads the plan as `subscriptionTier`, so the server
+    sends both keys there.
+  - **Still without badges (no data in the model):** the Drops mention picker
+    (`DropMentionCandidateDto`; the endpoint is the Drops owner's), `DropMentionDto` /
+    reshare headers, the poll bubble's three voter faces (no names drawn), club members
+    (iOS only), and company pages (a company is not an account). Not drawn on purpose:
+    A2 "not shown" (previews, "Replying to @x", mentions in text).
 - **Drawer (item 8):** the Services row is now **Developer Consult**, a Custom
   Tab to `developerhelp.lokips.com` (`DEVELOPER_CONSULT_URL`).
   `ServicesListRoute` still exists in MainScaffold.
@@ -568,14 +696,44 @@ Status of all 14 items, the deviations and the backend todos:
     (`AccountListSection`, `MutedWordsSection`, `InterestsSection`) so what they
     store is unchanged. Nothing sends the user to the old tabbed screen any more.
   - **Two combined account pages** (`SettingsV2Hubs.kt`): **Security and data**
-    (Email, Two-step, Where you're logged in, Download your data) and **Plan and
-    status** (Plan, Verification, Account status, Your reports). A row that would have
-    opened one of them opens its page scrolled to that section. "Confirm it's you"
-    (`ReauthDialog`) is shared: any call that answers `reauth_required` asks for the
-    password (then a code if two-step is on) and runs again — a wrong password never
-    signs anyone out (`ApiError.ReauthRequired`). Two-step shows the key in groups of
-    four plus "Open authenticator app" on the `otpauth://` link, because the server
-    sends no QR image.
+    (Email, Two-step, Where you're logged in, Linked sign-ins, Download your data) and
+    **Plan and status** (Plan, Verification, Account status, Your reports). A row that
+    would have opened one of them opens its page scrolled to that section. "Confirm
+    it's you" (`ReauthDialog`) is shared: any call that answers `reauth_required` asks
+    for the password (then a code if two-step is on) and runs again — a wrong password
+    never signs anyone out (`ApiError.ReauthRequired`).
+  - **Two-step QR (2 Nov).** `POST /me/two-step/setup` also answers `qrModules` (a
+    square grid, one string of `0`/`1` per row, no quiet zone) and `qrSvg`.
+    `SettingsV2Qr.kt` draws the modules on a `Canvas` — black on white **always, even in
+    dark mode**, with a 4-module white quiet zone — and the key in groups of four, Copy
+    and "Open authenticator app" stay under it. `QrGrid.parse` returns null for anything
+    that is not a square of `0`/`1` (or is over 177 a side), and the screen then shows
+    only the key, as it did before the server sent modules. No QR library.
+  - **Linked sign-ins (2 Nov).** The `identities` row opens a section of Security and
+    data (`IdentitiesSection`): `GET /me/identities` (bare array of provider, email,
+    linkedAt), `POST /me/identities/google` with `{ idToken }`, and `DELETE
+    /me/identities/:provider`. The last two are reauth-gated through `Guard`, and the
+    server refuses to remove the last way to log in (its message is shown). **Google** is
+    linked with Credential Manager's `GetGoogleIdOption` (`SettingsGoogleId.kt`,
+    `com.google.android.libraries.identity.googleid:googleid:1.1.1`), and only when the
+    build has a web client id: the Gradle property **`GOOGLE_WEB_CLIENT_ID`** becomes
+    `BuildConfig.GOOGLE_WEB_CLIENT_ID` (empty by default, which hides Connect). The
+    Google sheet opens once; if the password is then asked for, the same token is reused.
+    **Apple cannot be linked from Android**, so it is listed only when already linked,
+    with Disconnect. `summaries.identities` is read as raw JSON (`identityProviders`) so
+    a server that sends objects instead of strings cannot break the settings document.
+  - **Study mode (2 Nov).** The server holds pushes (`study.*` in `supported`); Android
+    draws `study_status` and `study_schedule` (`SettingsV2Study.kt`) in the **Study mode
+    section of Notifications** (still merged — delete the `study` line in
+    `SettingsBuild.MERGED` for a page of its own with a root row). The rules are
+    `store/SettingsStudy.kt` (`StudyMode`), a port of the server's `studyActive`, so the
+    card says On exactly when pushes are held: Start now (1 h, 2 h, or until turned off;
+    `study.manual_until`, ISO **whole seconds** — the server rejects more than 3 fraction
+    digits), End now (clears a Start now; inside a scheduled period it also sets
+    `study.skip_until` to that period's end), seven day chips (at least one), From and To
+    with Material3 `TimeInput` (`HH:mm` up, the phone's 12/24 h shown). To earlier than
+    From runs past midnight; From equal to To is no period. `study.summary` is computed on
+    the phone (`SettingsStore.studySummary`).
   - **Contact support, Report a problem and Help Centre are one screen** (see
     "Help & support" below).
   - **Own pages** (`SettingsV2Extras.kt`, stack entries `screen:storage|licences|
@@ -597,18 +755,17 @@ Status of all 14 items, the deviations and the backend todos:
     `LokipsApplication`) halves decode size on mobile data; `ImageUpload` and the post
     composer use `uploadMaxEdge/uploadJpegQuality` (High on Wi-Fi = 4096 px, q90);
     `DropViewer` and the search highlight skip animations under reduce motion (also on
-    when the phone's animator scale is 0). **Not read:** `media.download.*` (rows stay
-    hidden; no chat auto-download decision exists), video transcoding for upload quality,
-    the NavHost's own transitions.
+    when the phone's animator scale is 0). `media.download.*` is read by the chat bubbles
+    (`store/AutoDownload.kt`, see "Chat auto-download" under Messages v2). **Not read:**
+    video transcoding for upload quality, the NavHost's own transitions.
   - **Analytics** (`core/analytics/Analytics.kt`): `Analytics.track(event, props)` with an
     `AnalyticsSink` seam; the D1 settings events are emitted but the sink only logs in debug
     builds, because `POST /events` rejects names missing from
     `backend/src/lib/analytics/catalogue.ts` (`unknown_event`) and none of the settings
     events are catalogued. Install a batching sink once they are.
-  - **Still hidden:** Linked sign-ins (the server has no Google/Apple sign-in and lists
-    no `identities`; no page), Study mode (server withholds `study`),
-    `media.download.*`, and the rows the server withholds. Passkeys and Grievance Officer
-    exist but show only when the server lists them. `display.theme` is
+  - **Still hidden:** the rows the server withholds. Passkeys,
+    Grievance Officer, Linked sign-ins and Study mode exist but show only when the server
+    lists them (`passkeys`, `grievance`, `identities`, `study`). `display.theme` is
     applied: it reads and writes `ThemeMode` (`System` is `ThemeMode.clear`), so the
     drawer toggle and Settings agree. At font scale >= 1.3 a row's value moves under its title.
   - `privacy.private_account` and `messages.who` also live in `PATCH /users/me`'s
@@ -629,7 +786,7 @@ Status of all 14 items, the deviations and the backend todos:
     29 keys + 19 features, not 4, and every supported screen has a live
     endpoint, so item 1 needs no backend work. The shapes that differ from
     Part C — bare arrays, ISO-string timestamps, `status` not `state`,
-    `/me/lists` refusing `muted`/`blocked`, no `qrSvg` — are tabled in
+    `/me/lists` refusing `muted`/`blocked` — are tabled in
     `android/docs/settings-backend-todo.md`.
   - Today's notification, Discoverability, location and sensitive-content
     switches are still **device-only and read by nothing**. The inventory is

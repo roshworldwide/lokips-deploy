@@ -105,4 +105,4 @@ internal fun isCredentialPath(path: String): Boolean =
 // or `wrong_code` about what was just typed, never the session. Without it, one
 // typo in the confirm sheet signs the viewer out of the whole app — the same bug
 // the deactivate paths above were added for.
-private val CREDENTIAL_PATH = Regex("/auth/(login|signup|email-verify|forgot|reset|reauth)|/users/me/(deactivate|schedule-deletion)")
+private val CREDENTIAL_PATH = Regex("/auth/(login|signup|email-verify|forgot|reset|reauth|passkey)|/users/me/(deactivate|schedule-deletion)")

@@ -117,7 +117,23 @@ interface LokipsApi {
     suspend fun authExists(@Query("identifier") identifier: String): com.lokips.android.data.model.ExistsResponse
 
     @POST("auth/login")
-    suspend fun signIn(@Body body: com.lokips.android.data.model.SignInPayload): AuthResponse
+    suspend fun signIn(@Body body: com.lokips.android.data.model.SignInPayload): com.lokips.android.data.model.LoginAnswerDto
+
+    /** The code step of a two-step login; [signIn] answered a `challengeId` instead of a session. */
+    @POST("auth/login/two-step")
+    suspend fun signInTwoStep(@Body body: com.lokips.android.data.model.TwoStepLoginBody): AuthResponse
+
+    /** Public. `{ passkeys: Boolean }` — whether the login screen offers "Log in with a passkey". */
+    @GET("auth/config")
+    suspend fun authConfig(): com.lokips.android.data.model.AuthConfigDto
+
+    /** Public. WebAuthn request options (a discoverable credential: no username needed). */
+    @POST("auth/passkey/options")
+    suspend fun passkeyLoginOptions(): kotlinx.serialization.json.JsonElement
+
+    /** Public. The body is Credential Manager's `authenticationResponseJson`, passed through untouched. */
+    @POST("auth/passkey")
+    suspend fun passkeySignIn(@Body body: kotlinx.serialization.json.JsonElement): AuthResponse
 
     @POST("auth/logout")
     suspend fun signOut(): Response<Unit>
@@ -664,6 +680,13 @@ interface LokipsApi {
         @Path("conversationId") conversationId: String,
     ): Response<Unit>
 
+    /** Typing / recording heartbeat (backend messageExtras.routes.ts): `state` typing | recording | idle. */
+    @POST("conversations/{conversationId}/activity")
+    suspend fun postActivity(
+        @Path("conversationId") conversationId: String,
+        @Body body: com.lokips.android.data.model.ActivityPayload,
+    ): Response<Unit>
+
     // Messages v2 (backend messageExtras.routes.ts; handoff 27 Oct 2026, items 2 and 4).
 
     @POST("messages/uploads")
@@ -873,6 +896,16 @@ interface LokipsApi {
 
     @DELETE("me/passkeys/{id}")
     suspend fun removePasskey(@Path("id") id: String): OkResponse
+
+    // Linked sign-ins (A6.8): a bare array. Linking and unlinking are reauth-gated.
+    @GET("me/identities")
+    suspend fun myIdentities(): List<com.lokips.android.data.model.IdentityDto>
+
+    @POST("me/identities/google")
+    suspend fun linkGoogle(@Body body: com.lokips.android.data.model.GoogleLinkBody): kotlinx.serialization.json.JsonElement
+
+    @DELETE("me/identities/{provider}")
+    suspend fun unlinkIdentity(@Path("provider") provider: String): kotlinx.serialization.json.JsonElement
 
     @GET("legal/grievance-officer")
     suspend fun grievanceOfficer(): com.lokips.android.data.model.GrievanceOfficerDto

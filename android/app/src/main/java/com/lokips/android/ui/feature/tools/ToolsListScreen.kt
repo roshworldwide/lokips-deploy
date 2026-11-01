@@ -110,6 +110,7 @@ import com.lokips.android.data.repository.MediaAnalysisRepository
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.shimmer
@@ -1047,10 +1048,12 @@ internal fun AIToolCard(
         ) {
             UserAvatar(tool.publisherName ?: tool.name, tool.publisherAvatar, size = 32.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    tool.publisherName ?: "Unknown",
+                NameWithBadges(
+                    text = tool.publisherName ?: "Unknown",
+                    isVerified = tool.publisherIsVerified,
+                    tier = tool.publisherPlan,
                     style = LokipsType.sans(11, FontWeight.SemiBold),
-                    color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = colors.ink,
                 )
                 Text(
                     "@${tool.publisherHandle ?: ""}",

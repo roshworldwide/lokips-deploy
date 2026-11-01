@@ -35,6 +35,7 @@ import {
 import { createTicket, forbidDuringRequest, mediaRow, receiveUpload, verifyUploadSignature } from '../lib/messageMedia.js';
 import { verifyReceipt } from '../lib/deliveryReceipt.js';
 import { getSetting, settingForUsers } from '../lib/settings.js';
+import { personBadges } from '../lib/serializers.js';
 import { openPrivateObject } from '../lib/storage.js';
 import { apiOrigin, ensureParticipant, loadOneMessage, MessageParams } from './messages.routes.js';
 
@@ -301,18 +302,18 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const rows = (await getDb()
       .prepare(
-        `SELECT v.user_id, v.voted_at, u.name, u.username, u.avatar_url
+        `SELECT v.user_id, v.voted_at, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
            FROM message_poll_votes v JOIN users u ON u.id = v.user_id
           WHERE v.message_id = ? AND v.option_id = ?${keyset}
           ORDER BY v.voted_at DESC, v.user_id DESC
           LIMIT ?`,
       )
-      .all(...params, VOTERS_PAGE)) as { user_id: string; voted_at: number; name: string; username: string; avatar_url: string | null }[];
+      .all(...params, VOTERS_PAGE)) as { user_id: string; voted_at: number; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null }[];
     const origin = apiOrigin(req);
     const last = rows[rows.length - 1];
     return {
       items: rows.map((r) => ({
-        user: { id: r.user_id, name: r.name || r.username, handle: r.username, avatarUrl: absUrl(r.avatar_url, origin) },
+        user: { id: r.user_id, name: r.name || r.username, handle: r.username, avatarUrl: absUrl(r.avatar_url, origin), ...personBadges(r) },
         votedAt: new Date(Number(r.voted_at)).toISOString(),
       })),
       nextCursor: last && rows.length === VOTERS_PAGE ? encodeCursor(Number(last.voted_at), last.user_id) : null,

@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -92,6 +93,12 @@ fun DropsScreen(
     var viewer by remember { mutableStateOf<List<ViewerRoute>?>(null) }
 
     LaunchedEffect(store) { store.refresh() }
+    // drops_tab_opened / drops_closed (the admin's "Left Drops" trigger): once per visit to the tab.
+    DisposableEffect(Unit) {
+        val openedAt = System.currentTimeMillis()
+        DropsTracking.tabOpened()
+        onDispose { DropsTracking.tabClosed(openedAt) }
+    }
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(2_800)
@@ -138,7 +145,7 @@ fun DropsScreen(
                 item(key = "me") {
                     if (latest != null) {
                         Tile("Your drop", "Open your drop", Modifier.width(CircleSize), onClick = { viewer = listOf(ViewerRoute.Mine) }) {
-                            DropRing(fresh = mineFresh, gap = colors.background) { RingPicture(latest.mediaUri) }
+                            DropRing(fresh = mineFresh, gap = colors.background) { RingPicture(latest.thumbUri) }
                         }
                     } else {
                         Tile("Your drop", "Your drop. Add a photo or video.", Modifier.width(CircleSize), onClick = { composer = ComposerTarget(null) }) {
@@ -206,7 +213,10 @@ fun DropsScreen(
                         .height(36.dp)
                         .clip(CircleShape)
                         .background(colors.hover)
-                        .clickable(role = Role.Button) { showMore = !showMore }
+                        .clickable(role = Role.Button) {
+                            if (!showMore) DropsTracking.peopleExpanded(ordered.size - DropRules.PEOPLE_PAGE)
+                            showMore = !showMore
+                        }
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

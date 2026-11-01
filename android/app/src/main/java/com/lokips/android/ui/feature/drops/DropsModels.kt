@@ -41,11 +41,17 @@ data class DropSegment(
     val mentions: List<DropMention> = emptyList(),
     /** Set when this drop is someone else's drop added to the author's (A2.4). */
     val reshare: DropReshare? = null,
-    /** The media's dominant colour, for the reshare background. Optional. */
+    /** The media's dominant colour as `#RRGGBB`, measured on the uploader's device; the reshare background reads it. Optional. */
     val color: String? = null,
-    /** A video segment's frame at [startSec], for thumbnails. Optional. */
+    /** A video's poster (its first frame, absolute URL), for thumbnails; see [thumbUri]. Optional. */
     val posterUri: String? = null,
 ) {
+    /**
+     * What a ring, a still preview or a loading video shows: a video's poster when the server sent one,
+     * else the media itself (a photo, or an older video whose first frame Coil's video decoder reads).
+     */
+    val thumbUri: Uri get() = posterUri?.let(Uri::parse) ?: mediaUri
+
     /** How long it stays up. The server stores a photo as 0–0, so a photo gets [DropRules.PHOTO_SECONDS]. */
     val lengthMs: Long
         get() = when {
@@ -222,7 +228,15 @@ data class DropLookup(
 )
 
 /** A row of your drop's "Viewed by" sheet. */
-data class DropViewerEntry(val id: String, val name: String, val handle: String, val avatarUri: Uri?, val liked: Boolean)
+data class DropViewerEntry(
+    val id: String,
+    val name: String,
+    val handle: String,
+    val avatarUri: Uri?,
+    val liked: Boolean,
+    val isVerified: Boolean = false,
+    val tier: SubscriptionTier = SubscriptionTier.FREE,
+)
 
 val EVENT_HOURS = listOf(12, 18, 24, 36, 48)
 

@@ -12,6 +12,7 @@ import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.SettingsAnswerDto
 import com.lokips.android.data.model.SettingsSummariesDto
 import com.lokips.android.data.model.User
+import com.lokips.android.data.model.identityProviders
 import com.lokips.android.data.repository.SettingsRepository
 import com.lokips.android.ui.theme.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,13 +24,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Date
 import java.util.TimeZone
 import javax.inject.Inject
@@ -300,7 +304,8 @@ class SettingsStore @Inject constructor(
         "passkeys.count" -> count(summaries.passkeys)
         "sessions.count" -> summaries.sessions.toString()
         "identities.summary" ->
-            summaries.identities.joinToString(", ") { name -> name.replaceFirstChar { it.uppercase() } }.ifEmpty { "None" }
+            summaries.identityProviders().joinToString(", ") { name -> name.replaceFirstChar { it.uppercase() } }.ifEmpty { "None" }
+        "study.summary" -> studySummary()
         "plan.name" -> when (summaries.plan) {
             "portfolio" -> "Portfolio"
             "bureaucrat" -> "Bureaucrat"
@@ -337,10 +342,60 @@ class SettingsStore @Inject constructor(
     private fun pauseSummary(): String {
         val until = runCatching { Instant.parse(str("notifications.paused_until").orEmpty()) }.getOrNull()
         if (until == null || !until.isAfter(Instant.now())) return "Off"
-        val time = DateFormat.getTimeFormat(context).format(Date(until.toEpochMilli()))
+        return "Until ${untilText(until)}"
+    }
+
+    private fun timeText(ms: Long): String = DateFormat.getTimeFormat(context).format(Date(ms))
+
+    /** "14:30", or "8:00 tomorrow" when [until] is not today, in the phone's 12 or 24 hour setting. */
+    internal fun untilText(until: Instant): String {
+        val time = timeText(until.toEpochMilli())
         val zone = ZoneId.systemDefault()
         val later = until.atZone(zone).toLocalDate() != LocalDate.now(zone)
-        return if (later) "Until $time tomorrow" else "Until $time"
+        return if (later) "$time tomorrow" else time
+    }
+
+    /** A time of day ("09:00", or "9:00 AM") in the phone's 12 or 24 hour setting. */
+    fun clockText(t: LocalTime): String =
+        timeText(t.atDate(LocalDate.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+
+    // ── Study mode (A6.9) ───────────────────────────────────────────────────
+
+    /** The study days, 1 (Monday) to 7; the schedule's default Monday to Friday when none is stored. */
+    internal fun studyDays(): Set<Int> =
+        (value("study.days") as? JsonArray)
+            ?.mapNotNull { it.intValueOrNull }
+            ?.filter { it in 1..7 }
+            ?.toSet()
+            ?.takeIf { it.isNotEmpty() }
+            ?: setOf(1, 2, 3, 4, 5)
+
+    /** The study keys as one [StudyMode.Plan]; a key that is missing or unreadable reads as the schema's default. */
+    internal fun studyPlan(): StudyMode.Plan {
+        val manual = str("study.manual_until")
+        return StudyMode.Plan(
+            scheduleOn = bool("study.schedule_on"),
+            days = studyDays(),
+            from = StudyMode.parseHhmm(str("study.from")) ?: LocalTime.of(9, 0),
+            to = StudyMode.parseHhmm(str("study.to")) ?: LocalTime.of(17, 0),
+            manualForever = manual == "forever",
+            manualUntil = manual?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            skipUntil = str("study.skip_until")?.let { runCatching { Instant.parse(it) }.getOrNull() },
+        )
+    }
+
+    /** "Weekdays 09:00–17:00". */
+    internal fun studyScheduleText(plan: StudyMode.Plan): String =
+        "${StudyMode.daysLabel(plan.days)} ${clockText(plan.from)}–${clockText(plan.to)}"
+
+    /** `study.summary` (A2.3): "Off", "On until 18:30", or "Weekdays 09:00–17:00". */
+    private fun studySummary(): String {
+        val plan = studyPlan()
+        return when (val status = StudyMode.status(plan, ZonedDateTime.now())) {
+            is StudyMode.Status.On -> status.until?.let { "On until ${untilText(it)}" } ?: "On"
+            StudyMode.Status.Scheduled -> studyScheduleText(plan)
+            StudyMode.Status.Off -> "Off"
+        }
     }
 
     // ── Cache ───────────────────────────────────────────────────────────────

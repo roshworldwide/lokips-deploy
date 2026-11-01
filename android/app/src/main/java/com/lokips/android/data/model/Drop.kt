@@ -116,6 +116,9 @@ data class DropViewerDto(
     val name: String = "",
     val handle: String = "",
     val avatar: String? = null,
+    /** Badges after the name (item 6). Missing, null or an unknown plan decodes to no badge. */
+    val isVerified: Boolean = false,
+    val plan: SubscriptionTier = SubscriptionTier.FREE,
     val liked: Boolean = false,
     val viewedAt: Long = 0,
 )

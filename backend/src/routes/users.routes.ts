@@ -4,7 +4,7 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { AppError, NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
-import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
+import { publicUser, selfUser, stubBadges, type UserRow } from '../lib/serializers.js';
 import { botBadge } from '../bots/badge.js';
 import { isCvPublished } from '../lib/cvPublished.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
@@ -461,15 +461,15 @@ const routes: FastifyPluginAsync = async (app) => {
     if (id !== me) throw Forbidden('cannot view others’ profile views');
     const rows = (await getDb()
       .prepare(
-        `SELECT pv.ts, u.id, u.name, u.username, u.avatar_url
+        `SELECT pv.ts, u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
          FROM profile_views pv LEFT JOIN users u ON u.id = pv.viewer_id
          WHERE pv.viewed_id = ? ORDER BY pv.ts DESC LIMIT 100`,
       )
-      .all(id)) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null }[];
+      .all(id)) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null; is_verified: number | null; subscription_tier: string | null }[];
     return {
       views: rows.map((r) => ({
         ts: r.ts,
-        viewer: r.id ? { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url } : null,
+        viewer: r.id ? { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url, ...stubBadges(r) } : null,
       })),
     };
   });

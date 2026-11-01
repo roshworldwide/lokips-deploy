@@ -90,6 +90,9 @@ internal fun DropMentionCard(
                     .background(Color.Black)
                     .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                     .clickable(role = Role.Button, onClickLabel = "Open the drop") {
+                        com.lokips.android.core.analytics.Analytics.track(
+                            "drop_mention_card_opened", "drop_id" to block.dropId, "available" to block.available,
+                        )
                         onOpenDrop(block.dropId)
                     },
             ) {

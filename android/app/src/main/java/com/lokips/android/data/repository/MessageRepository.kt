@@ -1,6 +1,7 @@
 package com.lokips.android.data.repository
 
 import com.lokips.android.core.network.apiCall
+import com.lokips.android.data.model.ActivityPayload
 import com.lokips.android.data.model.Conversation
 import com.lokips.android.data.model.DeleteMessageBody
 import com.lokips.android.data.model.FindOrCreateConversationBody
@@ -47,8 +48,13 @@ class MessageRepository @Inject constructor(
     suspend fun messages(conversationId: String, cursor: String?, limit: Int = 50): MessageThreadPage =
         apiCall(json) {
             val env = api.messages(conversationId, limit, cursor)
-            MessageThreadPage(env.messages, env.nextCursor, env.participants, env.pendingRequest || env.incomingRequest)
+            MessageThreadPage(env.messages, env.nextCursor, env.participants, env.pendingRequest || env.incomingRequest, env.activity)
         }
+
+    /** Tells the server what this person is doing in the thread: `typing`, `recording` or `idle` (3 s heartbeat, 8 s TTL). */
+    suspend fun activity(conversationId: String, state: String) {
+        apiCall(json) { api.postActivity(conversationId, ActivityPayload(state)) }
+    }
 
     suspend fun send(conversationId: String, payload: SendMessagePayload): Message =
         apiCall(json) { api.sendMessage(conversationId, payload).message }

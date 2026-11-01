@@ -420,7 +420,8 @@ internal fun PasskeysPage(onBack: () -> Unit, vm: SettingsHubViewModel = hiltVie
                                 vm.store.load()
                             }
                             Passkeys.Outcome.Cancelled -> Unit
-                            Passkeys.Outcome.Failed -> vm.store.showNotice("Couldn't add a passkey.")
+                            Passkeys.Outcome.Failed, Passkeys.Outcome.NoCredential ->
+                                vm.store.showNotice("Couldn't add a passkey.")
                         }
                     }
                 }

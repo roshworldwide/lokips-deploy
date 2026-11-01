@@ -18,20 +18,25 @@
     <!-- Voice messages (messages_composer_v2), asked on the first hold of the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Chat media uploads (work/MessageUploadWorker): WorkManager runs a big upload as a data-sync
+         foreground service, with a "Sending media" notification, so it carries on with the screen
+         off. Android 14+ needs both permissions and the type on the service (below). Play Console:
+         App content > Foreground service permissions > Data sync. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!--
-      NO camera / microphone / READ_MEDIA_* permissions are declared, on purpose:
+      NO READ_MEDIA_* / READ_EXTERNAL_STORAGE permissions are declared, on purpose:
       all media selection (compose, avatars, banners, DM attachments) uses the
       permissionless Android Photo Picker (`ActivityResultContracts.PickVisualMedia`,
       Google's recommended API), which grants a scoped read to only the picked URI.
-      The app has no voice/mic feature — matching iOS, whose media flow is the
-      equally permissionless SwiftUI `PhotosPicker`. Declaring unused permissions
-      would only hurt Play review + the Data Safety form.
+      CAMERA and RECORD_AUDIO above are for the in-app cameras (chat and the Drops
+      composer) and voice notes only, asked when first used. Declaring unused
+      permissions would only hurt Play review + the Data Safety form.
 
-      The Drops media page's camera cell hands off to the system camera app
-      (ACTION_IMAGE_CAPTURE via ActivityResultContracts.TakePicture), which needs
-      no CAMERA permission as long as the app doesn't declare it — so don't. The
-      shot is written through the `.drops` FileProvider below.
+      The Drops composer's camera is CameraX too (DropsCamera.kt) and asks CAMERA
+      when first opened. Its shots are written to cache/drops-camera/ and shared
+      through the `.drops` FileProvider below.
     -->
 
     <application
@@ -100,6 +105,13 @@
             </intent-filter>
         </service>
 
+        <!-- WorkManager's own foreground service, given the type Android 14+ requires (merged with the
+             library's declaration). Used by work/MessageUploadWorker. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="@string/default_notification_channel_id" />
@@ -111,7 +123,7 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/ic_launcher_background" />
 
-        <!-- Drops camera: the system camera writes into cache/drops-camera/ (DropsComposer.cameraFileUri). -->
+        <!-- In-app cameras (Drops DropsCamera.kt, chat MessageCamera.kt) write into cache/drops-camera/; this shares the shot. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.drops"

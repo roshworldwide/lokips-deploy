@@ -131,7 +131,15 @@ data class Message(
     }
 
     @Serializable
-    data class Voter(val id: String, val name: String = "", val handle: String = "", val avatarUrl: String? = null)
+    data class Voter(
+        val id: String,
+        val name: String = "",
+        val handle: String = "",
+        val avatarUrl: String? = null,
+        /** Badges after the name (item 6); only the voters list sends them, so the bubble's three faces carry none. */
+        val isVerified: Boolean = false,
+        val plan: SubscriptionTier = SubscriptionTier.FREE,
+    )
 
     @Serializable
     data class ReactionSummary(val emoji: String, val count: Int = 1, val mine: Boolean = false)
@@ -245,7 +253,21 @@ data class MessageListEnvelope(
     /** Messages v2: a message request either way (only text until accepted). */
     val pendingRequest: Boolean = false,
     val incomingRequest: Boolean = false,
+    /**
+     * Who else is typing or recording right now (backend `activityFor`: never the viewer, empty
+     * during a request, across a block, or when the viewer turned their own indicator off).
+     * Additive: an older server omits it.
+     */
+    val activity: List<ActivityEntry> = emptyList(),
 )
+
+/** One person's live state in a thread: `state` is `typing` or `recording` (anything else is ignored). */
+@Serializable
+data class ActivityEntry(val userId: String = "", val state: String = "")
+
+/** Body for `POST /conversations/:id/activity` — `state` is `typing`, `recording` or `idle`. */
+@Serializable
+data class ActivityPayload(val state: String)
 
 /**
  * One page of a thread plus that conversation's participants — the domain shape
@@ -257,6 +279,7 @@ data class MessageThreadPage(
     val nextCursor: String?,
     val participants: List<UserStub>,
     val isRequest: Boolean = false,
+    val activity: List<ActivityEntry> = emptyList(),
 )
 
 @Serializable

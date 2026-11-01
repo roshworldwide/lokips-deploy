@@ -68,6 +68,10 @@ internal data class DropChipTarget(
     val name: String?,
     val avatarUrl: String?,
     val at: Offset,
+    /** The account the chip opens. Only for tracking (`profile_viewed.viewed_user_id`); blank when unknown. */
+    val userId: String = "",
+    /** True for the reshared card's chip, false for a mention pill (`drop_tag_chip_shown.target`). */
+    val reshare: Boolean = false,
 )
 
 /** Radians (the wire format, item 3 C1) → degrees (what `graphicsLayer` takes). */
@@ -154,7 +158,7 @@ internal fun DropMentionLayer(
                         .semantics {
                             contentDescription = "@${mention.handle}, mentioned"
                             onClick {
-                                onTap(DropChipTarget(mention.handle, mention.name, mention.avatarUri, Offset(cx, cy)))
+                                onTap(DropChipTarget(mention.handle, mention.name, mention.avatarUri, Offset(cx, cy), userId = mention.userId))
                                 true
                             }
                         }
@@ -171,6 +175,7 @@ internal fun DropMentionLayer(
                                             cx - size.width / 2f + local.x,
                                             cy - size.height / 2f + local.y,
                                         ),
+                                        userId = mention.userId,
                                     ),
                                 )
                             }
@@ -217,6 +222,8 @@ internal fun DropReshareTarget(
                                     left + stageW * reshare.rect.w / 2f,
                                     top + stageH * reshare.rect.h / 2f,
                                 ),
+                                userId = reshare.authorId,
+                                reshare = true,
                             ),
                         )
                         true
@@ -230,6 +237,8 @@ internal fun DropReshareTarget(
                                 name = reshare.name,
                                 avatarUrl = reshare.avatarUri,
                                 at = Offset(left + local.x, top + local.y),
+                                userId = reshare.authorId,
+                                reshare = true,
                             ),
                         )
                     }

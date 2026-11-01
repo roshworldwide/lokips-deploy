@@ -65,9 +65,10 @@ internal object DropReshareRender {
      * A2.4's background: the media's dominant colour at the top to the same
      * colour 35 % darker at the bottom.
      *
-     * [color] is the server's `color` field when it sent one. It does not today,
-     * so the usual path is [averageColor] over the thumbnail — and failing that,
-     * the stage colours, which is what the prototype used.
+     * [color] is the drop's `color` field (measured on the uploader's device, see
+     * `DropsMediaProbe.kt`) when it has one; older drops fall back to
+     * [averageColor] over the thumbnail — and failing that, the stage colours,
+     * which is what the prototype used.
      */
     @ColorInt
     fun backgroundTop(@ColorInt color: Int?): Int = color ?: STAGE_TOP

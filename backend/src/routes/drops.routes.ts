@@ -134,6 +134,24 @@ async function filePart(req: FastifyRequest, maxBytes: number): Promise<Multipar
   return file;
 }
 
+/** '#RRGGBB' from the phone, else null. A bad value is dropped, never an error. */
+function colorField(v: string | undefined): string | null {
+  return v && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : null;
+}
+
+const POSTER_MAX_BYTES = 300 * 1024;
+
+/**
+ * A video's first frame, sent by the phone as base64 text (`poster`, before the file part).
+ * Only a real JPEG under 300 KB is stored; anything else is ignored.
+ */
+async function storePoster(v: string | undefined): Promise<string | null> {
+  if (!v || v.length > Math.ceil((POSTER_MAX_BYTES * 4) / 3) + 8) return null;
+  const body = Buffer.from(v, 'base64');
+  if (body.length < 4 || body.length > POSTER_MAX_BYTES || !(body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff)) return null;
+  return putObject(`${makeId('dposter')}.jpg`, body, 'image/jpeg');
+}
+
 /** Checks the bytes against the extension and stores them as public media. */
 async function storeMedia(file: MultipartFile, maxBytes: number) {
   const ext = extname(sanitizeFilename(file.filename)).toLowerCase();
@@ -172,6 +190,8 @@ interface DropRow {
   reshare_json: string | null;
   is_verified: number;
   subscription_tier: string | null;
+  color: string | null;
+  poster_url: string | null;
 }
 
 interface EventRow {
@@ -188,7 +208,7 @@ interface EventRow {
 // Params, in order: viewer ×5.
 const DROP_SELECT = `
   SELECT d.id, d.user_id, d.event_id, d.media_url, d.kind, d.start_sec, d.end_sec, d.created_at,
-         d.stickers_json, d.replies_off, d.mentions_json, d.reshare_json,
+         d.stickers_json, d.replies_off, d.mentions_json, d.reshare_json, d.color, d.poster_url,
          u.name, u.username, u.avatar_url, u.is_private, u.is_verified, u.subscription_tier,
          EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = d.user_id) AS follows_author,
          EXISTS (SELECT 1 FROM drop_likes l WHERE l.drop_id = d.id AND l.user_id = ?) AS is_liked,
@@ -271,6 +291,9 @@ function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
     ...(r.user_id === me
       ? {}
       : { authorFollowState: r.follows_author ? 'following' : ctx.requested.has(r.user_id) ? 'requested' : 'none' }),
+    // Computed by the sending phone (migration 067); absent on older drops.
+    ...(r.color ? { color: r.color } : {}),
+    ...(r.poster_url ? { posterUrl: r.poster_url } : {}),
     mentions: meta?.mentions ?? [],
     ...(meta?.reshare ? { reshare: meta.reshare } : {}),
   };
@@ -596,6 +619,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const mentionsJson = mentions.length > 0 ? JSON.stringify(mentions) : null;
       const reshareJson = reshare ? JSON.stringify(reshare) : null;
       const upload = await storeMedia(file, DROP_MAX_BYTES);
+      const color = colorField(field(file.fields, 'color'));
+      const posterUrl = upload.kind === 'video' ? await storePoster(field(file.fields, 'poster')) : null;
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
       // length degrades to "one window, play to the end" (a photo: 0–0).
@@ -614,8 +639,8 @@ const routes: FastifyPluginAsync = async (app) => {
           await db
             .prepare(
               `INSERT INTO drops (id, user_id, event_id, media_url, kind, start_sec, end_sec, created_at, expires_at,
-                                  stickers_json, replies_off, mentions_json, reshare_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                  stickers_json, replies_off, mentions_json, reshare_json, color, poster_url)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               ids[i],
@@ -631,6 +656,8 @@ const routes: FastifyPluginAsync = async (app) => {
               repliesOff,
               mentionsJson,
               reshareJson,
+              color,
+              posterUrl,
             );
         }
       })();

@@ -92,6 +92,7 @@ import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -469,7 +470,13 @@ private fun CollaboratorsTab(
                 ) {
                     UserAvatar(name = c.name, imageUrl = c.avatar, size = 36.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(c.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        NameWithBadges(
+                            text = c.name,
+                            isVerified = c.isVerified,
+                            tier = c.plan,
+                            style = LokipsType.sans(14, FontWeight.SemiBold),
+                            color = colors.ink,
+                        )
                         Text("@${c.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                     }
                     Text(
@@ -516,7 +523,14 @@ private fun CollaboratorsTab(
                     UserAvatar(v.uploaderName ?: "?", v.uploaderAvatar, size = 36.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(v.uploaderName ?: "Contributor", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                            NameWithBadges(
+                                text = v.uploaderName ?: "Contributor",
+                                isVerified = v.uploaderIsVerified,
+                                tier = v.uploaderPlan,
+                                style = LokipsType.sans(14, FontWeight.SemiBold),
+                                color = colors.ink,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                             Text("v${v.version}", style = LokipsType.sans(12), color = colors.muted)
                             VersionStatusBadge(v.status)
                         }
@@ -706,7 +720,13 @@ private fun PublisherCard(
             ) {
                 UserAvatar(tool.publisherName ?: "?", tool.publisherAvatar, size = 44.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(tool.publisherName ?: "Unknown", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    NameWithBadges(
+                        text = tool.publisherName ?: "Unknown",
+                        isVerified = tool.publisherIsVerified,
+                        tier = tool.publisherPlan,
+                        style = LokipsType.sans(15, FontWeight.SemiBold),
+                        color = colors.ink,
+                    )
                     tool.publisherHandle?.let { Text("@$it", style = LokipsType.sans(13), color = colors.muted) }
                 }
             }
@@ -1112,6 +1132,8 @@ class ToolDetailViewModel @Inject constructor(
                 name = me?.name ?: "You",
                 username = me?.username ?: "you",
                 avatar = me?.avatar,
+                isVerified = me?.isVerified ?: false,
+                subscriptionTier = me?.subscriptionTier ?: com.lokips.android.data.model.SubscriptionTier.FREE,
             ),
         )
         // Clear the field now — the comment is already on screen.
