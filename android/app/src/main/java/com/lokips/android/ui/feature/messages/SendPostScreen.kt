@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.messages
 
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.iconClickable
 import com.lokips.android.ui.components.LokipsIcons
 import androidx.activity.compose.BackHandler
@@ -466,11 +467,12 @@ private fun RecipientRow(
         )
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
+            NameWithBadges(
                 recipient.name,
+                isVerified = recipient.isVerified,
+                tier = recipient.plan,
                 style = LokipsType.sans(15, FontWeight.SemiBold),
                 color = colors.ink,
-                maxLines = 1,
             )
             Text(
                 "@${recipient.username}",

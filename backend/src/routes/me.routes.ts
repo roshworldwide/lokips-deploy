@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 /**
  * Settings v2 and account self-service — `/me/*`, called by the iOS Settings
  * screen (builds 51+, `SettingsAPI.swift`).
@@ -31,6 +32,7 @@ import {
   validTimeZone,
 } from '../lib/settings.js';
 import { requireReauth } from '../lib/reauth.js';
+import { isProvider, linkIdentity, listIdentities, providerEnabled, unlinkIdentity, verifyIdToken } from '../lib/identities.js';
 import * as twoStep from '../lib/twoStep.js';
 import { listPasskeys, registrationOptions, verifyRegistration } from '../lib/appPasskeys.js';
 import { describeDevice } from '../lib/userAgent.js';
@@ -99,7 +101,7 @@ async function summaries(userId: string, now = Date.now()) {
       userId,
       now - SESSION_LIFETIME_MS,
     ),
-    identities: [] as string[],
+    identities: (await listIdentities(userId)).map((i) => i.provider),
     plan: u?.subscription_tier ?? 'free',
     verification: u?.is_verified === 1 ? 'verified' : 'not_verified',
     lists: {
@@ -238,7 +240,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     await requireReauth(req);
     const u = (await getDb().prepare('SELECT username FROM users WHERE id = ?').get(me)) as { username: string };
-    return twoStep.beginSetup(me, u.username);
+    const setup = await twoStep.beginSetup(me, u.username);
+    // The app draws the code itself from `qrModules` (rows of 0/1); `qrSvg` is for web.
+    const qr = QRCode.create(setup.otpauthUrl, { errorCorrectionLevel: 'M' });
+    const size = qr.modules.size;
+    const qrModules = Array.from({ length: size }, (_, y) =>
+      Array.from({ length: size }, (_, x) => (qr.modules.get(y, x) ? '1' : '0')).join(''),
+    );
+    const qrSvg = await QRCode.toString(setup.otpauthUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 4 });
+    return { ...setup, qrModules, qrSvg };
   });
 
   // Not gated: the reauth from setup covers the time to type the code.
@@ -433,15 +443,24 @@ const routes: FastifyPluginAsync = async (app) => {
 
   // ── Linked sign-ins (none exist on the server yet) ────────────────────────
 
-  app.get('/identities', { preHandler: requireUser }, async () => []);
+  app.get('/identities', { preHandler: requireUser }, async (req) => listIdentities(currentUserId(req)));
   app.post('/identities/:provider', { preHandler: requireUser }, async (req) => {
-    parseParams(req, ProviderParam);
-    throw notAllowed('Linking sign-ins is not available yet.');
+    const { provider } = parseParams(req, ProviderParam);
+    if (!isProvider(provider) || !providerEnabled(provider)) throw notAllowed('Linking this sign-in is not available.');
+    const { idToken } = parseBody(req, z.object({ idToken: z.string().min(20).max(4096) }).strict());
+    const verified = await verifyIdToken(provider, idToken);
+    if (!verified) throw new AppError(400, 'invalid_token', 'That sign-in could not be verified. Try again.');
+    const result = await linkIdentity(currentUserId(req), provider, verified);
+    if (result === 'taken') throw new AppError(409, 'identity_taken', 'That account is already linked to another Lokips account.');
+    return { ok: true, identities: await listIdentities(currentUserId(req)) };
   });
   app.delete('/identities/:provider', { preHandler: requireUser }, async (req) => {
     await requireReauth(req);
-    parseParams(req, ProviderParam);
-    throw new AppError(404, 'not_found', 'That sign-in is not linked.');
+    const { provider } = parseParams(req, ProviderParam);
+    if (!isProvider(provider) || !(await unlinkIdentity(currentUserId(req), provider))) {
+      throw new AppError(404, 'not_found', 'That sign-in is not linked.');
+    }
+    return { ok: true };
   });
 
   // ── Account status ────────────────────────────────────────────────────────

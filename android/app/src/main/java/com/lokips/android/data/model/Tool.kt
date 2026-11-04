@@ -32,6 +32,9 @@ data class Tool(
     val publisherName: String? = null,
     val publisherHandle: String? = null,
     val publisherAvatar: String? = null,
+    /** Badges after the publisher's name (item 6). A seed tool's publisher has none. */
+    val publisherIsVerified: Boolean = false,
+    val publisherPlan: SubscriptionTier = SubscriptionTier.FREE,
 
     // Viewer-aware counts + state. decorateTool sends likesCount/savesCount but
     // not the viewer's like/save state, so those default to false.

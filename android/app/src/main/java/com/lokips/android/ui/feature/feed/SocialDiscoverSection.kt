@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.data.model.User
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -98,7 +99,13 @@ private fun SuggestionRow(
         ) {
             UserAvatar(user.name, user.avatar, size = 40.dp)
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(user.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                NameWithBadges(
+                    user.name,
+                    isVerified = user.isVerified,
+                    tier = user.subscriptionTier,
+                    style = LokipsType.sans(14, FontWeight.SemiBold),
+                    color = colors.ink,
+                )
                 Text("@${user.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             }
         }

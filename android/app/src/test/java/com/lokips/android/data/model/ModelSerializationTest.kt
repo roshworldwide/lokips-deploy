@@ -174,4 +174,44 @@ class ModelSerializationTest {
         assertEquals(1, profile.user.followers)
         assertFalse(profile.hasBlockedYou)
     }
+
+    /**
+     * Handoff 27 Oct 2026, "Badges after every name": the people on ideas, tool
+     * pages and collaboration requests carry a seal and a plan. An older server
+     * sends neither, and a plan this build has never heard of is no badge.
+     */
+    @Test fun people_on_ideas_and_tools_decode_their_badges() {
+        val idea = json.decodeFromString<InnovationIdea>(
+            """{"id":"i1","title":"t","body":"","tags":[],"createdAt":1,"isSaved":false,
+               "author":{"id":"u1","name":"Bapu","username":"bapu","avatar":null,"isVerified":true,"plan":"bureaucrat"}}""",
+        )
+        assertTrue(idea.authorIsVerified)
+        assertEquals(SubscriptionTier.BUREAUCRAT, idea.authorPlan)
+
+        val bare = json.decodeFromString<InnovationAuthor>("""{"id":"u2","name":"A","username":"a"}""")
+        assertFalse(bare.isVerified)
+        assertEquals(SubscriptionTier.FREE, bare.plan)
+
+        val unknown = json.decodeFromString<CollabUser>(
+            """{"id":"u3","name":"B","username":"b","isVerified":true,"plan":"gold","somethingNew":1}""",
+        )
+        assertTrue(unknown.isVerified)
+        assertEquals(SubscriptionTier.FREE, unknown.plan)
+
+        val collaborator = json.decodeFromString<ToolCollaborator>(
+            """{"requestId":"r1","userId":"u4","userName":"C","userHandle":"c","userAvatar":null,"userIsVerified":true,"userPlan":"portfolio"}""",
+        )
+        assertTrue(collaborator.userIsVerified)
+        assertEquals(SubscriptionTier.PORTFOLIO, collaborator.userPlan)
+
+        val viewer = json.decodeFromString<DropViewerDto>("""{"id":"u5","name":"D","handle":"d","liked":true,"isVerified":true,"plan":"portfolio"}""")
+        assertTrue(viewer.isVerified)
+        assertEquals(SubscriptionTier.PORTFOLIO, viewer.plan)
+
+        val reply = json.decodeFromString<Reply>(
+            """{"id":"r","postId":"p","userId":"u","authorName":"E","authorHandle":"e","content":"hi","mentionedUsers":[],
+               "timestamp":"2026-01-01T00:00:00Z","createdAt":1,"likes":0,"reposts":0,"authorIsVerified":true,"authorPlan":"bureaucrat"}""",
+        )
+        assertEquals(SubscriptionTier.BUREAUCRAT, reply.authorPlan)
+    }
 }

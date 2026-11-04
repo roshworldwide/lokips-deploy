@@ -1,6 +1,7 @@
 package com.lokips.android.store
 
 import android.content.Context
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.User
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.Serializable
@@ -17,6 +18,9 @@ data class SavedAccount(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Last-known badges for the switcher; refreshed whenever this account is the active one. */
+    val isVerified: Boolean = false,
+    val tier: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 /**
@@ -44,7 +48,7 @@ class MultiAccountStore @Inject constructor(
     /** Add or refresh an account, floating it to the top (most recent first). */
     fun upsert(token: String, user: User) {
         val list = buildList {
-            add(SavedAccount(user.id, token, user.name, user.username, user.avatar))
+            add(SavedAccount(user.id, token, user.name, user.username, user.avatar, user.isVerified, user.subscriptionTier))
             addAll(accounts.filter { it.id != user.id })
         }
         write(list)

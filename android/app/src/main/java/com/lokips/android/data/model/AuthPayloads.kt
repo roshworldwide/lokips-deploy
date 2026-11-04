@@ -35,6 +35,32 @@ data class AuthResponse(
 )
 
 /**
+ * What `POST /auth/login` answers: `{ token, user }`, or — when the account has
+ * two-step verification on — `{ challenge: "two_step", challengeId }` and no
+ * session yet. Decoding that into [AuthResponse] fails, which is how an account
+ * with two-step on could not log in at all.
+ */
+@Serializable
+data class LoginAnswerDto(
+    val token: String? = null,
+    val user: User? = null,
+    val challenge: String? = null,
+    val challengeId: String? = null,
+)
+
+/** Body for `POST /auth/login/two-step`: a 6-digit [code] or one [backupCode]. */
+@Serializable
+data class TwoStepLoginBody(
+    val challengeId: String,
+    val code: String? = null,
+    val backupCode: String? = null,
+)
+
+/** `GET /auth/config` (public): what the login screen may offer. */
+@Serializable
+data class AuthConfigDto(val passkeys: Boolean = false)
+
+/**
  * `201` from `POST /auth/signup`. The account is NOT created yet — the backend
  * only reserves the name/email for 24h and emails a 6-digit code. There is no
  * token and no user until `email-verify/confirm` succeeds, which is what stops an

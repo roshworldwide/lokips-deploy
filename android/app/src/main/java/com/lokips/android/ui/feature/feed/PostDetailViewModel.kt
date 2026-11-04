@@ -11,6 +11,7 @@ import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.CreateReplyPayload
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ReplyRepository
 import com.lokips.android.data.repository.UploadRepository
@@ -307,6 +308,8 @@ class PostDetailViewModel @Inject constructor(
             authorName = me?.name ?: "You",
             authorHandle = me?.username ?: "you",
             authorAvatar = me?.avatar,
+            authorIsVerified = me?.isVerified ?: false,
+            authorPlan = me?.subscriptionTier ?: SubscriptionTier.FREE,
             content = trimmed,
             mentionedUsers = emptyList(),
             timestamp = "",

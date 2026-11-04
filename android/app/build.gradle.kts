@@ -49,6 +49,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = "2.0.31"
+        // Linked sign-ins (Settings): the WEB OAuth client id Google ID tokens are minted for; empty hides Connect Google.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${project.findProperty("GOOGLE_WEB_CLIENT_ID") ?: ""}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -76,7 +78,8 @@ android {
             )
             buildConfigField("String", "API_BASE_URL", "\"https://api.lokips.com/api/v1\"")
             buildConfigField("boolean", "PURCHASES_ENABLED", "true")
-            // Drops (experimental): on by default, as in debug.
+            // Drops ships on, as in debug. The backend's own DROPS_ENABLED
+            // (default on) must be on too, or every load 404s into an empty screen.
             buildConfigField("boolean", "DROPS_ENABLED", "true")
             if (keystorePropsFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -159,10 +162,24 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     // Video first-frame posters (feed video cards)
     implementation(libs.coil.video)
+    // Animated GIFs (the message GIF picker and the bubbles it sends)
+    implementation(libs.coil.gif)
+
+    // Passkeys (Settings > Passkeys): Credential Manager
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 
     // Video playback (Videos screen)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+
+    // In-app camera for chat (messages_composer_v2)
+    implementation(libs.camerax.core)
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.video)
+    implementation(libs.camerax.view)
 
     // Push (guarded — works only when google-services.json is present)
     implementation(platform(libs.firebase.bom))
@@ -170,6 +187,12 @@ dependencies {
 
     // Payments — Razorpay native checkout (subscriptions + Work credits)
     implementation(libs.razorpay.checkout)
+
+    // In-app updates — Play Core app-update (the launch prompt in core/update)
+    implementation(libs.play.app.update)
+
+    // WorkManager — chat media uploads (work/MessageUploadWorker)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Desugaring
     coreLibraryDesugaring(libs.desugar.jdk.libs)

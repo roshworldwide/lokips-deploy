@@ -36,6 +36,7 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsShapes
@@ -282,7 +283,13 @@ private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit
     ) {
         UserAvatar(name = user.name, imageUrl = user.avatar, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
-            Text(user.name, style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink, maxLines = 1)
+            NameWithBadges(
+                user.name,
+                isVerified = user.isVerified,
+                tier = user.subscriptionTier,
+                style = LokipsType.sans(14, FontWeight.Bold),
+                color = colors.ink,
+            )
             Text("@${user.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             if (user.bio.isNotEmpty()) {
                 Text(user.bio, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)

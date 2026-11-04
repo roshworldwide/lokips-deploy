@@ -13,6 +13,9 @@ const SearchQuery = z
     q: z.string().trim().min(1).max(120),
     type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clips', 'clubs', 'jobs']).default('all'),
     limit: z.coerce.number().int().min(1).max(50).default(20),
+    // Posts and hashtag posts only: the server sorts and pages (Android handoff, item 11).
+    sort: z.enum(['latest', 'top']).default('latest'),
+    offset: z.coerce.number().int().min(0).max(1000).default(0),
   })
   .strict();
 
@@ -29,6 +32,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const found = q.type === 'hashtags' ? hashtagQueryTags(term) : extractHashtags(term);
     const tags = found.length ? found : [term.replace(/^#+/, '').toLowerCase()];
     const db = getDb();
+    // Top = most liked and replied to, newest breaking ties; Latest = newest. `id` keeps paging stable.
+    const order = (a: string) =>
+      q.sort === 'top'
+        ? `ORDER BY (${a}likes_count + ${a}replies_count) DESC, ${a}created_at DESC, ${a}id DESC`
+        : `ORDER BY ${a}created_at DESC, ${a}id DESC`;
     const viewer = tryCurrentUserId(req);
     const out: Record<string, unknown> = {};
 
@@ -58,9 +66,9 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.type === 'all' || q.type === 'posts') {
       const rows = (await db
         .prepare(
-          `SELECT * FROM posts p WHERE deleted_at IS NULL AND ${publishedSql()} AND ${authorActiveSql()} AND ${MEDIA_LIVE_SQL} AND content ILIKE ? ORDER BY created_at DESC LIMIT ?`,
+          `SELECT * FROM posts p WHERE deleted_at IS NULL AND ${publishedSql()} AND ${authorActiveSql()} AND ${MEDIA_LIVE_SQL} AND content ILIKE ? ${order('')} LIMIT ? OFFSET ?`,
         )
-        .all(like, q.limit)) as PostRow[];
+        .all(like, q.limit, q.offset)) as PostRow[];
       out.posts = await decoratePosts(rows, viewer);
     }
     if (q.type === 'all' || q.type === 'hashtags') {
@@ -69,9 +77,9 @@ const routes: FastifyPluginAsync = async (app) => {
           `SELECT p.* FROM posts p
             WHERE EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))
               AND p.deleted_at IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')} AND ${MEDIA_LIVE_SQL}
-            ORDER BY p.created_at DESC LIMIT ?`,
+            ${order('p.')} LIMIT ? OFFSET ?`,
         )
-        .all(tags, q.limit)) as PostRow[];
+        .all(tags, q.limit, q.offset)) as PostRow[];
       out.hashtagPosts = await decoratePosts(rows, viewer);
       out.hashtag = tags.join(' #');
     }

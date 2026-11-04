@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.core.update.AppUpdateEffect
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
 import com.lokips.android.store.AuthPhase
@@ -77,6 +78,10 @@ fun LokipsApp() {
                 }
             }
             ToastHost(rootViewModel.toastController, Modifier.align(Alignment.TopCenter))
+            // "Update Lokips" whenever the app is opened and Play has a newer
+            // version. Here rather than in the gate above because it is a dialog
+            // over whatever screen is up, and it must run whatever the auth phase.
+            AppUpdateEffect()
         }
     }
 }

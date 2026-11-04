@@ -62,9 +62,13 @@ import kotlinx.serialization.Serializable
  * post's video — a feed video or a Search clip tile — with the stream after it.
  */
 @Serializable data class VideosRoute(val startPostId: String? = null)
-@Serializable data object FileTicketRoute
-@Serializable data object RequestCallbackRoute
-@Serializable data object HelpCentreRoute
+/**
+ * Help & support, one screen: the Help Centre's answers, then writing to the team
+ * and asking for a call. It replaced the Support hub, New ticket and Request a
+ * callback screens. [contact] opens it scrolled to that last section; [bug]
+ * preselects "Report a Bug" as the ticket's category.
+ */
+@Serializable data class HelpCentreRoute(val contact: Boolean = false, val bug: Boolean = false)
 @Serializable data object AnalyticsProRoute
 @Serializable data class CompanyProfileRoute(val companyId: String)
 @Serializable data object CreateCompanyRoute
@@ -91,4 +95,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object SavedRoute
 @Serializable data object ScheduledPostsRoute
 @Serializable data class SettingsRoute(val section: String? = null)
-@Serializable data object SupportRoute
+/**
+ * Settings & Privacy v2 (handoff item 1). [page] opens straight on a sub-page
+ * ("notifications", "blocked"…); every page after it is a stack inside the one
+ * route, so the next page never needs a destination of its own.
+ */
+@Serializable data class SettingsV2Route(val page: String? = null)

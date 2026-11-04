@@ -49,6 +49,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.BuildConfig
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.store.BlockedAccount
 import com.lokips.android.ui.components.LocalToastController
@@ -638,7 +639,13 @@ private fun AboutTab(
         ) {
             BrandLogo(size = 64.dp)
             Text("Lokips", style = LokipsType.sans(28, FontWeight.Bold), color = colors.ink)
-            Text("Version 1.0.0 (Beta)", style = LokipsType.sans(14), color = colors.muted)
+            // Read the build, don't retype it: this row said "1.0.0 (Beta)"
+            // while the app shipped 2.0.31.
+            Text(
+                "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = LokipsType.sans(14),
+                color = colors.muted,
+            )
         }
         SettingsDivider()
 

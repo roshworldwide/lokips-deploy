@@ -27,4 +27,10 @@ object ThemeMode {
         dark = value
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DARK, value).apply()
     }
+
+    /** Back to following the system — Settings' "System" theme (the drawer toggle only sets light or dark). */
+    fun clear(context: Context) {
+        dark = null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_DARK).apply()
+    }
 }

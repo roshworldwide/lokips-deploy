@@ -11,6 +11,7 @@ import { generateSearchAnswer } from '../lib/searchAnswer.js';
 import { planSearchInsight, tiersFor, type AiInsightMeta } from '../lib/searchInsight.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { hiddenUserIds } from '../lib/blocks.js';
+import { personBadges, stubBadges } from '../lib/serializers.js';
 import { inactiveOwnerIds } from '../lib/accountStatus.js';
 import { isPrivateRef, privateRefId, readPrivateObject, signPrivateUrl } from '../lib/storage.js';
 
@@ -153,9 +154,10 @@ export function dedupeText(input: string | null | undefined): string {
 
 export async function decorateTool(row: ToolRow, viewerId: string | null) {
   const db = getDb();
-  const owner = (await db.prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(row.owner_id)) as
-    | { id: string; name: string; username: string; avatar_url: string | null }
+  const owner = (await db.prepare('SELECT id, name, username, avatar_url, is_verified, subscription_tier FROM users WHERE id = ?').get(row.owner_id)) as
+    | { id: string; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null }
     | undefined;
+  const ownerBadges = personBadges(owner ?? {});
   const tags = ((await db.prepare('SELECT tag FROM tool_tags WHERE tool_id = ?').all(row.id)) as { tag: string }[]).map((r) => r.tag);
   const likes = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_likes WHERE tool_id = ?').get(row.id)) as { c: number }).c;
   const saves = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_saves WHERE tool_id = ?').get(row.id)) as { c: number }).c;
@@ -206,6 +208,10 @@ export async function decorateTool(row: ToolRow, viewerId: string | null) {
     publisherName: owner?.name ?? row.publisher_name ?? null,
     publisherHandle: owner?.username ?? row.publisher_handle ?? null,
     publisherAvatar: owner?.avatar_url ?? null,
+    // Badges after the publisher's name (handoff 27 Oct 2026, item 6). A seed
+    // row's publisher has no account behind it, so it carries none.
+    publisherIsVerified: ownerBadges.isVerified,
+    publisherPlan: ownerBadges.plan,
     likesCount: likes,
     savesCount: saves,
     commentsCount: comments,
@@ -667,7 +673,8 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT cr.id AS "requestId", cr.tool_id AS "toolId", cr.message, cr.created_at AS "createdAt",
                 t.name AS "toolName",
-                u.id AS "requesterId", u.name AS "requesterName", u.username AS "requesterHandle", u.avatar_url AS "requesterAvatar"
+                u.id AS "requesterId", u.name AS "requesterName", u.username AS "requesterHandle", u.avatar_url AS "requesterAvatar",
+                u.is_verified, u.subscription_tier
            FROM tool_collaboration_requests cr
            JOIN tools t ON t.id = cr.tool_id
            JOIN users u ON u.id = cr.requester_id
@@ -677,6 +684,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .all(userId)) as {
       requestId: string; toolId: string; message: string | null; createdAt: number; toolName: string;
       requesterId: string; requesterName: string; requesterHandle: string; requesterAvatar: string | null;
+      is_verified: number; subscription_tier: string | null;
     }[];
 
     // Invitations waiting on ME to answer — the other direction, which had no
@@ -685,7 +693,8 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT cr.id AS "requestId", cr.tool_id AS "toolId", cr.message, cr.created_at AS "createdAt",
                 t.name AS "toolName",
-                u.id AS "ownerId", u.name AS "ownerName", u.username AS "ownerHandle", u.avatar_url AS "ownerAvatar"
+                u.id AS "ownerId", u.name AS "ownerName", u.username AS "ownerHandle", u.avatar_url AS "ownerAvatar",
+                u.is_verified, u.subscription_tier
            FROM tool_collaboration_requests cr
            JOIN tools t ON t.id = cr.tool_id
            JOIN users u ON u.id = cr.invited_by
@@ -695,6 +704,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .all(userId)) as {
       requestId: string; toolId: string; message: string | null; createdAt: number; toolName: string;
       ownerId: string; ownerName: string; ownerHandle: string; ownerAvatar: string | null;
+      is_verified: number; subscription_tier: string | null;
     }[];
 
     const collaboratingRows = (await db
@@ -709,7 +719,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const acceptedRows = (await db
       .prepare(
         `SELECT cr.id AS "requestId", cr.tool_id AS "toolId",
-                u.id AS "userId", u.name AS "userName", u.username AS "userHandle", u.avatar_url AS "userAvatar"
+                u.id AS "userId", u.name AS "userName", u.username AS "userHandle", u.avatar_url AS "userAvatar",
+                u.is_verified, u.subscription_tier
            FROM tool_collaboration_requests cr
            JOIN tools t ON t.id = cr.tool_id
            JOIN users u ON u.id = cr.requester_id
@@ -718,16 +729,20 @@ const routes: FastifyPluginAsync = async (app) => {
       )
       .all(userId)) as {
       requestId: string; toolId: string; userId: string; userName: string; userHandle: string; userAvatar: string | null;
+      is_verified: number; subscription_tier: string | null;
     }[];
 
     const collaboratorsByTool: Record<string, unknown[]> = {};
     for (const a of acceptedRows) {
+      const badges = personBadges(a);
       (collaboratorsByTool[a.toolId] ??= []).push({
         requestId: a.requestId,
         userId: a.userId,
         userName: a.userName,
         userHandle: a.userHandle,
         userAvatar: a.userAvatar,
+        userIsVerified: badges.isVerified,
+        userPlan: badges.plan,
       });
     }
 
@@ -738,7 +753,7 @@ const routes: FastifyPluginAsync = async (app) => {
         toolName: r.toolName,
         message: r.message,
         createdAt: r.createdAt,
-        requester: { id: r.requesterId, name: r.requesterName, username: r.requesterHandle, avatar: r.requesterAvatar },
+        requester: { id: r.requesterId, name: r.requesterName, username: r.requesterHandle, avatar: r.requesterAvatar, ...personBadges(r) },
       })),
       /** Invites the OWNER sent to me, waiting on my accept/decline. */
       invitations: invitationRows.map((r) => ({
@@ -747,7 +762,7 @@ const routes: FastifyPluginAsync = async (app) => {
         toolName: r.toolName,
         message: r.message,
         createdAt: r.createdAt,
-        owner: { id: r.ownerId, name: r.ownerName, username: r.ownerHandle, avatar: r.ownerAvatar },
+        owner: { id: r.ownerId, name: r.ownerName, username: r.ownerHandle, avatar: r.ownerAvatar, ...personBadges(r) },
       })),
       collaborating: await Promise.all(collaboratingRows.map((t) => decorateTool(t, userId))),
       collaboratorsByTool,
@@ -862,7 +877,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
     const rows = (await db
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, r.responded_at, r.created_at
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier, r.responded_at, r.created_at
            FROM tool_collaboration_requests r
            JOIN users u ON u.id = r.requester_id
           WHERE r.tool_id = ? AND r.status = 'accepted'
@@ -873,6 +888,8 @@ const routes: FastifyPluginAsync = async (app) => {
       name: string;
       username: string;
       avatar_url: string | null;
+      is_verified: number;
+      subscription_tier: string | null;
       responded_at: number | null;
       created_at: number;
     }[];
@@ -882,6 +899,7 @@ const routes: FastifyPluginAsync = async (app) => {
         name: r.name,
         username: r.username,
         avatar: r.avatar_url,
+        ...personBadges(r),
         acceptedAt: r.responded_at ?? r.created_at,
       })),
     };
@@ -952,17 +970,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const rows = (await getDb()
       .prepare(
-        `SELECT c.id, c.content, c.created_at, u.id AS uid, u.name, u.username, u.avatar_url
+        `SELECT c.id, c.content, c.created_at, u.id AS uid, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
          FROM tool_comments c JOIN users u ON u.id = c.user_id WHERE c.tool_id = ?
          ORDER BY c.created_at ASC LIMIT 200`,
       )
-      .all(id)) as { id: string; content: string; created_at: number; uid: string; name: string; username: string; avatar_url: string | null }[];
+      .all(id)) as { id: string; content: string; created_at: number; uid: string; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null }[];
     return {
       comments: rows.map((r) => ({
         id: r.id,
         content: r.content,
         createdAt: r.created_at,
-        author: { id: r.uid, name: r.name, username: r.username, avatar: r.avatar_url },
+        author: { id: r.uid, name: r.name, username: r.username, avatar: r.avatar_url, ...stubBadges(r) },
       })),
     };
   });
@@ -1221,8 +1239,9 @@ const routes: FastifyPluginAsync = async (app) => {
     id: string; tool_id: string; uploader_id: string; version: string; notes: string | null;
     file_url: string | null; status: string; created_at: number; responded_at: number | null;
   }) {
-    const u = (await getDb().prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(v.uploader_id)) as
-      | { name: string; username: string; avatar_url: string | null } | undefined;
+    const u = (await getDb().prepare('SELECT name, username, avatar_url, is_verified, subscription_tier FROM users WHERE id = ?').get(v.uploader_id)) as
+      | { name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null } | undefined;
+    const uploaderBadges = personBadges(u ?? {});
     // A private object's storage reference is never serialised. Clients get the
     // gated endpoint instead, which re-checks permission and then issues a
     // short-lived signed URL (checklist 4.4). Files uploaded before private
@@ -1235,6 +1254,7 @@ const routes: FastifyPluginAsync = async (app) => {
       fileUrl, isPrivateFile: isPrivateRef(v.file_url),
       status: v.status, createdAt: v.created_at, respondedAt: v.responded_at,
       uploaderName: u?.name ?? null, uploaderHandle: u?.username ?? null, uploaderAvatar: u?.avatar_url ?? null,
+      uploaderIsVerified: uploaderBadges.isVerified, uploaderPlan: uploaderBadges.plan,
     };
   }
 

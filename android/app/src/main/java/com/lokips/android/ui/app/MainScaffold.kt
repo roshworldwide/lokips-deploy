@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -48,8 +51,6 @@ import com.lokips.android.core.navigation.DropsRoute
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.BankingDetailsRoute
-import com.lokips.android.core.navigation.FileTicketRoute
-import com.lokips.android.core.navigation.RequestCallbackRoute
 import com.lokips.android.core.navigation.HelpCentreRoute
 import com.lokips.android.core.navigation.AnalyticsProRoute
 import com.lokips.android.core.navigation.ServiceDetailRoute
@@ -88,12 +89,15 @@ import com.lokips.android.core.navigation.SearchRoute
 import com.lokips.android.core.navigation.SendPostRoute
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.navigation.SettingsRoute
+import com.lokips.android.core.navigation.SettingsV2Route
 import com.lokips.android.core.navigation.SocialRoute
-import com.lokips.android.core.navigation.SupportRoute
 import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.data.model.User
 import com.lokips.android.ui.components.DrawerUser
 import com.lokips.android.ui.components.LocalDrawerUser
+import com.lokips.android.ui.feature.drops.DropReshareComposer
+import com.lokips.android.ui.feature.drops.DropsOpenHost
+import com.lokips.android.ui.feature.drops.DropsOpenRequest
 import com.lokips.android.ui.feature.drops.DropsScreen
 import com.lokips.android.ui.feature.drops.DropsViewModel
 import com.lokips.android.ui.feature.drops.UploadBanner
@@ -128,10 +132,10 @@ import com.lokips.android.ui.feature.saved.SavedScreen
 import com.lokips.android.ui.feature.services.ServiceDetailScreen
 import com.lokips.android.ui.feature.services.ServicesListScreen
 import com.lokips.android.ui.feature.settings.SettingsScreen
-import com.lokips.android.ui.feature.support.FileTicketScreen
-import com.lokips.android.ui.feature.support.RequestCallbackScreen
-import com.lokips.android.ui.feature.support.SupportScreen
+import com.lokips.android.ui.feature.settings.SettingsV2Screen
+import com.lokips.android.ui.feature.settings.settingsDestination
 import com.lokips.android.ui.feature.support.HelpCentreScreen
+import com.lokips.android.data.model.SupportTicketType
 import com.lokips.android.ui.feature.videos.VideosScreen
 import com.lokips.android.ui.feature.payouts.BankingDetailsScreen
 import com.lokips.android.ui.feature.payouts.PayoutsScreen
@@ -147,6 +151,7 @@ import com.lokips.android.ui.feature.tools.CollaborationScreen
 import com.lokips.android.ui.feature.tools.ToolDetailScreen
 import com.lokips.android.ui.feature.tools.ToolsListScreen
 import com.lokips.android.ui.theme.LokipsTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -173,16 +178,32 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
 
     // The Inbox (and Drops) keep the Social lower nav bar. Taps hop between
     // the sections without stacking them: each pops back to Social first.
+    // Search tapped while Search is current: the screen clears results, scrolls
+    // to the top or focuses its field (handoff 27 Oct 2026, item 12, A3).
+    val searchReselect = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+
+    // Item 3: a profile's drop ring (A3) or a `drop_mention` card (A2.3) opens
+    // the viewer from outside the Drops tab. Hosted here, with the upload
+    // banner, because the store lives here and the viewer must cover whatever
+    // screen asked for it.
+    var dropsOpen by remember { mutableStateOf<DropsOpenRequest?>(null) }
+    // Item 3, A2.4: the drop being added to one of yours ("Add to your drop").
+    var dropsReshare by remember { mutableStateOf<String?>(null) }
+
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     fun WithSocialBar(selected: SocialTab, content: @Composable () -> Unit) {
         fun hop(route: Any) = nav.navigate(route) { popUpTo<SocialRoute>(); launchSingleTop = true }
+        // On Search the bar hides while the keyboard is up, so it never floats on it.
+        val hideForIme = selected == SocialTab.Search && WindowInsets.isImeVisible
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { content() }
-            SocialBottomBar(
+            if (!hideForIme) SocialBottomBar(
                 selected = selected,
                 onHome = { nav.popBackStack<SocialRoute>(inclusive = false) },
                 onVideos = { hop(VideosRoute()) },
                 onMessages = { hop(MessagesRoute) },
+                onSearch = { if (selected == SocialTab.Search) searchReselect.tryEmit(Unit) else hop(SearchRoute()) },
                 onDrops = drops?.let { { hop(DropsRoute) } },
             )
         }
@@ -237,6 +258,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         drawerContent = {
             NavDrawer(
                 userName = user.name, userHandle = user.username, userAvatar = user.avatar,
+                userIsVerified = user.isVerified, userTier = user.subscriptionTier,
                 onNavigate = ::fromDrawer,
                 onSignOut = { scope.launch { drawer.close() }; onSignOut() },
                 onClose = { scope.launch { drawer.close() } },
@@ -352,8 +374,15 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             // ── Profile (Phase 2) ──
             // Own profile is always pushed (from the drawer), so it has a real
             // back-stack entry — give it a back arrow as well as the drawer avatar.
-            composable<ProfileSelfRoute> { profileDestination(user.username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = { openDrawer() }) }
-            composable<ProfileRoute> { e -> profileDestination(e.toRoute<ProfileRoute>().username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = null) }
+            // Item 3, A3: null when the build has Drops off, which also hides the ring.
+            val openUserDrops: ((String) -> Unit)? =
+                if (drops != null) { { userId -> dropsOpen = DropsOpenRequest.Person(userId) } } else null
+            composable<ProfileSelfRoute> {
+                profileDestination(user.username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = { openDrawer() }, onOpenUserDrops = openUserDrops)
+            }
+            composable<ProfileRoute> { e ->
+                profileDestination(e.toRoute<ProfileRoute>().username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = null, onOpenUserDrops = openUserDrops)
+            }
             composable<EditProfileRoute> { EditProfileScreen(onClose = { nav.popBackStack() }) }
             composable<FollowersRoute> { e ->
                 val r = e.toRoute<FollowersRoute>()
@@ -392,6 +421,10 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     // route as a Search clip tile), any other post opens its page.
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenClip = { nav.navigate(VideosRoute(startPostId = it)) },
+                    // Item 3, A2.3 / A2.4: the viewer opens over the chat and
+                    // closes back to it; reshare opens the Drops composer.
+                    onOpenDrop = { dropId -> dropsOpen = DropsOpenRequest.Drop(dropId) },
+                    onAddToYourDrop = { dropId -> dropsReshare = dropId },
                 )
             }
             composable<NewMessageRoute> {
@@ -404,28 +437,38 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
             composable<ActivityRoute> {
+                val settingsContext = LocalContext.current
                 NotificationsScreen(
                     onOpenDrawer = { openDrawer() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
                     // A drop mention opens Drops (when this build has it), where the author's ring is.
-                    onOpenDrops = { if (drops != null) nav.navigate(DropsRoute) { launchSingleTop = true } },
-                    onOpenSettings = { nav.navigate(SettingsRoute(section = "notifications")) },
+                    onOpenDrops = {
+                        if (drops != null) {
+                            com.lokips.android.ui.feature.drops.DropsEntry.markNext("notification")
+                            nav.navigate(DropsRoute) { launchSingleTop = true }
+                        }
+                    },
+                    onOpenSettings = { nav.navigate(settingsDestination(settingsContext, page = "notifications")) },
                 )
             }
             composable<SearchRoute> { e ->
-                SearchScreen(
-                    initialQuery = e.toRoute<SearchRoute>().initialQuery,
-                    onOpenDrawer = { openDrawer() },
-                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                    // A hashtag opens the SAME results a typed search does.
-                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
-                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
-                    // A clip tile opens the Clips player on that clip.
-                    onOpenClip = { nav.navigate(VideosRoute(startPostId = it)) },
-                )
+                // The bar stays on Search and its results, however Search was opened.
+                WithSocialBar(SocialTab.Search) {
+                    SearchScreen(
+                        initialQuery = e.toRoute<SearchRoute>().initialQuery,
+                        onOpenDrawer = { openDrawer() },
+                        onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                        onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                        // A hashtag opens the SAME results a typed search does.
+                        onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
+                        onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
+                        // A clip tile opens the Clips player on that clip.
+                        onOpenClip = { nav.navigate(VideosRoute(startPostId = it)) },
+                        reselect = searchReselect,
+                    )
+                }
             }
 
             // ── Tools / Web Network (Phase 3) ──
@@ -595,25 +638,30 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 SettingsScreen(
                     onBack = { nav.popBackStack() },
                     onSignOut = onSignOut,
-                    onOpenHelpCentre = { nav.navigate(HelpCentreRoute) },
-                    onOpenContactSupport = { nav.navigate(SupportRoute) },
+                    onOpenHelpCentre = { nav.navigate(HelpCentreRoute()) },
+                    onOpenContactSupport = { nav.navigate(HelpCentreRoute(contact = true)) },
                     initialSection = e.toRoute<SettingsRoute>().section,
                 )
             }
-            composable<SupportRoute> {
-                SupportScreen(
+            composable<SettingsV2Route> { e ->
+                SettingsV2Screen(
+                    openPage = e.toRoute<SettingsV2Route>().page,
                     onBack = { nav.popBackStack() },
-                    onFileTicket = { nav.navigate(FileTicketRoute) },
-                    onRequestCallback = { nav.navigate(RequestCallbackRoute) },
+                    // The server has no settings endpoint yet: swap in today's screen (A3.4).
+                    onFallback = {
+                        nav.navigate(SettingsRoute()) { popUpTo<SettingsV2Route> { inclusive = true } }
+                    },
+                    onSignOut = onSignOut,
+                    onOpenHelp = { contact, bug -> nav.navigate(HelpCentreRoute(contact = contact, bug = bug)) },
+                    onOpenPremium = { nav.navigate(PremiumRoute) },
                 )
             }
-            composable<FileTicketRoute> { FileTicketScreen(onBack = { nav.popBackStack() }) }
-            composable<RequestCallbackRoute> { RequestCallbackScreen(onBack = { nav.popBackStack() }) }
-            composable<HelpCentreRoute> {
+            composable<HelpCentreRoute> { e ->
+                val help = e.toRoute<HelpCentreRoute>()
                 HelpCentreScreen(
                     onBack = { nav.popBackStack() },
-                    onContactSupport = { nav.navigate(SupportRoute) },
-                    onReportBug = { nav.navigate(FileTicketRoute) },
+                    toContact = help.contact || help.bug,
+                    type = if (help.bug) SupportTicketType.BUG else SupportTicketType.GENERAL,
                 )
             }
         }
@@ -624,6 +672,38 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         val onDrops = nav.currentBackStackEntryAsState().value?.destination?.hasRoute<DropsRoute>() == true
         if (uploading != null && !onDrops) {
             UploadBanner(uploading, Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        }
+
+        // Item 3, A2.4: "Add to your drop". Hosted here for the same reason as
+        // the viewer — the store lives here, and it must cover the chat.
+        dropsReshare?.let { dropId ->
+            if (drops == null) {
+                dropsReshare = null
+            } else {
+                DropReshareComposer(store = drops, dropId = dropId, onClose = { dropsReshare = null })
+            }
+        }
+
+        // Item 3: the viewer opened from a profile ring or a chat card. It
+        // closes back to that screen, never to the Drops page.
+        dropsOpen?.let { request ->
+            if (drops == null) {
+                dropsOpen = null
+            } else {
+                DropsOpenHost(
+                    store = drops,
+                    request = request,
+                    onClose = { dropsOpen = null },
+                    onOpenProfile = { handle ->
+                        dropsOpen = null
+                        nav.navigate(ProfileRoute(handle))
+                    },
+                    onDropIn = { eventId ->
+                        dropsOpen = null
+                        nav.navigate(DropsRoute) { popUpTo<SocialRoute>(); launchSingleTop = true }
+                    },
+                )
+            }
         }
 
         // Add / create another account without signing out. Rendered above the
@@ -654,6 +734,8 @@ private fun profileDestination(
     nav: NavHostController,
     onBack: (() -> Unit)?,
     onOpenDrawer: (() -> Unit)?,
+    /** Item 3, A3: the avatar's drop ring was tapped. Null when Drops is off. */
+    onOpenUserDrops: ((String) -> Unit)? = null,
 ) {
     ProfileScreen(
         username = username,
@@ -676,6 +758,7 @@ private fun profileDestination(
         onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
+        onOpenUserDrops = onOpenUserDrops,
     )
 }
 

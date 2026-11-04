@@ -36,6 +36,22 @@ class SearchRepository @Inject constructor(
         }
 
     /**
+     * One server-sorted, server-paged slice of the Posts results. [sort] is "latest" or
+     * "top"; [offset] is how many were already loaded. A leading `#` searches hashtags.
+     */
+    suspend fun posts(query: String, sort: String, offset: Int, limit: Int = 25): List<com.lokips.android.data.model.Post> =
+        apiCall(json) {
+            val q = query.trim()
+            val isHashtag = q.startsWith("#")
+            val res = api.search(
+                q = if (isHashtag) q.removePrefix("#") else q,
+                type = (if (isHashtag) SearchScope.HASHTAGS else SearchScope.POSTS).wire,
+                limit = limit, sort = sort, offset = offset,
+            )
+            (res.posts.orEmpty() + res.hashtagPosts.orEmpty()).distinctBy { it.id }
+        }
+
+    /**
      * Search results' Clips tab: video posts whose caption has [query] as a
      * keyword or a #hashtag, most watched first (`GET /search?type=clips`). The
      * query goes as typed — the server reads a leading `#` as a hashtag.

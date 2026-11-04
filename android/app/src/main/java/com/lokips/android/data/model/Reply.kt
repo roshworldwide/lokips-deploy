@@ -15,6 +15,10 @@ data class Reply(
     val authorName: String,
     val authorHandle: String,
     val authorAvatar: String? = null,
+    /** Author's verified seal (backend `authorIsVerified`). */
+    val authorIsVerified: Boolean = false,
+    /** Author's plan badge (backend `authorPlan`, added 1 Nov 2026). Missing, null or unknown decodes to FREE. */
+    val authorPlan: SubscriptionTier = SubscriptionTier.FREE,
 
     val content: String,
     val mentionedUsers: List<String>,

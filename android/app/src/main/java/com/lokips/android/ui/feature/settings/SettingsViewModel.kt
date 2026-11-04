@@ -50,8 +50,8 @@ class SettingsViewModel @Inject constructor(
         // on open, not only blocks made through this screen's local store.
         viewModelScope.launch {
             runCatching {
-                val blocked = blockRepository.blocked().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar) }
-                val muted = blockRepository.muted().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar) }
+                val blocked = blockRepository.blocked().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar, it.isVerified, it.subscriptionTier) }
+                val muted = blockRepository.muted().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar, it.isVerified, it.subscriptionTier) }
                 accountBlockStore.replaceBlocked(blocked)
                 accountBlockStore.replaceMuted(muted)
             }

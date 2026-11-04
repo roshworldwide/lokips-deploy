@@ -51,6 +51,7 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -244,7 +245,13 @@ internal fun FollowersFollowingContent(
             title = {
                 if (owner != null) {
                     Column {
-                        Text(owner.name, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                        NameWithBadges(
+                            owner.name,
+                            isVerified = owner.isVerified,
+                            tier = owner.subscriptionTier,
+                            style = LokipsType.sans(17, FontWeight.Bold),
+                            color = colors.ink,
+                        )
                         Text("@${owner.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                     }
                 }
@@ -324,7 +331,7 @@ internal fun FollowersFollowingContent(
                                 items(ui.pendingRequests, key = { it.id }) { req ->
                                     UserRow(
                                         name = req.name, username = req.username, avatar = req.avatar,
-                                        isVerified = req.isVerified, bio = req.bio,
+                                        isVerified = req.isVerified, tier = req.subscriptionTier, bio = req.bio,
                                         onClick = { onOpenProfile(req.username) },
                                         trailing = {
                                             RequestActions(
@@ -358,7 +365,7 @@ private fun UserList(
         items(users, key = { it.id }) { user ->
             UserRow(
                 name = user.name, username = user.username, avatar = user.avatar,
-                isVerified = user.isVerified, bio = user.bio,
+                isVerified = user.isVerified, tier = user.subscriptionTier, bio = user.bio,
                 onClick = { onOpenProfile(user.username) },
                 trailing = actionLabel?.let {
                     {

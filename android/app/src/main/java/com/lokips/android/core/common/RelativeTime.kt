@@ -24,6 +24,15 @@ object RelativeTime {
         }
     }
 
+    /**
+     * The chat list's date column: [short] for the first week, then the phone's own
+     * short date ("10/31/25", "31/10/2025"). Never "Oct 31, 2025", which is wide
+     * enough to push a row's layout around; the column has a fixed width.
+     */
+    fun inbox(unixMs: Long): String =
+        if (System.currentTimeMillis() - unixMs < 604_800_000L) short(unixMs)
+        else java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(unixMs))
+
     /** "May 14" (adds ", yyyy" when not the current year). */
     fun absolute(unixMs: Long): String {
         val date = zoned(unixMs)

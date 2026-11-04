@@ -65,7 +65,9 @@ class NewMessageScreenshotTest {
                     onBack = {},
                     onQueryChange = {},
                     onClearQuery = {},
-                    onPickUser = {},
+                    onPick = {},
+                    onRetry = {},
+                    onNearEnd = {},
                 )
             }
         }

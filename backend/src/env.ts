@@ -19,6 +19,9 @@ const EnvSchema = z
     // version gets 426 UpdateRequired (lib/appUpdate.ts). On unless set to
     // off/false/0 — the kill switch if Apple's lookup ever misleads.
     APP_UPDATE_ENFORCE: boolEnv(true),
+    // Android has no public "latest version" lookup, so the floor is ours: a
+    // build (versionCode) below this gets 426 too. 0 = nobody is refused.
+    ANDROID_MIN_VERSION_CODE: z.coerce.number().int().min(0).default(0),
     // true in the admin portal's deployable only (src/admin/server.ts sets it
     // before importing anything that reads env). It makes the ADMIN_* secrets
     // mandatory there and nowhere else.
@@ -131,6 +134,14 @@ const EnvSchema = z
     PASSKEYS_ENABLED: boolEnv(false),
     APP_WEBAUTHN_RP_ID: z.string().default('lokips.com'),
     APP_WEBAUTHN_ORIGIN: z.string().default('https://lokips.com'),
+    // Android passkeys: Credential Manager puts `android:apk-key-hash:<base64url SHA-256 of the
+    // signing certificate>` in clientDataJSON. Comma-separated (upload key, Play app-signing key).
+    // Each hash is also the sha256 fingerprint to publish in /.well-known/assetlinks.json.
+    // Linked sign-ins (Settings): OAuth client ids whose ID tokens are accepted, comma-separated.
+    // Google: the WEB client id (Android Credential Manager mints tokens for it). Off while empty.
+    GOOGLE_CLIENT_IDS: z.string().default(''),
+    APPLE_CLIENT_IDS: z.string().default(''),
+    APP_ANDROID_APK_KEY_HASHES: z.string().default(''),
     // The Grievance Officer page (IT Rules 2021) is offered only once these are
     // set — the details must be the real, published ones.
     GRIEVANCE_OFFICER_NAME: z.string().optional(),

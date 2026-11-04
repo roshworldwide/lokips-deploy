@@ -126,6 +126,30 @@ export function publicUser(row: UserRow, extra: UserExtras = {}): Record<string,
   };
 }
 
+/** The two columns a person's badges are drawn from. */
+export type BadgeSource = { is_verified?: number | null; subscription_tier?: string | null };
+
+/**
+ * The badge fields every person object carries (handoff 27 Oct 2026, "Badges
+ * after every name", C1): the verified seal and the plan, read off the same two
+ * `users` columns `publicUser` uses (`subscriptionTier` there, `plan` here, as
+ * on the Drops viewers and share-recipients lists). `free` is the no-badge
+ * plan; clients fold anything they don't know to it.
+ */
+export function personBadges(row: BadgeSource): { isVerified: boolean; plan: string } {
+  return { isVerified: !!row.is_verified, plan: row.subscription_tier ?? 'free' };
+}
+
+/**
+ * [personBadges] for a person object that the Android/iOS clients decode as a
+ * user stub, which reads the plan as `subscriptionTier` (the key `publicUser`
+ * and every notification actor already use). Additive: both keys are sent.
+ */
+export function stubBadges(row: BadgeSource): { isVerified: boolean; plan: string; subscriptionTier: string } {
+  const b = personBadges(row);
+  return { ...b, subscriptionTier: b.plan };
+}
+
 /**
  * The user's own record - `publicUser` plus the contact/verification fields
  * they are entitled to see about themselves. Only for endpoints already gated

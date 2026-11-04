@@ -71,9 +71,19 @@ import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
+import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
-import { isUpdateRequired, iosClient, liveIosVersion, UPDATE_REQUIRED_MESSAGE } from './lib/appUpdate.js';
+import { sweepDropLifecycle } from './lib/dropLifecycle.js';
+import {
+  ANDROID_UPDATE_MESSAGE,
+  androidBuild,
+  isAndroidUpdateRequired,
+  isUpdateRequired,
+  iosClient,
+  liveIosVersion,
+  UPDATE_REQUIRED_MESSAGE,
+} from './lib/appUpdate.js';
 
 /** The caller's session id once auth has verified the token; null for anonymous / no-auth routes. */
 const sessionOf = (req: FastifyRequest): string | null => (req.user as { sid?: string } | null | undefined)?.sid ?? null;
@@ -406,12 +416,13 @@ export async function buildServer(): Promise<FastifyInstance> {
       // the App Store's live version gets nothing but the update answer.
       if (env.APP_UPDATE_ENFORCE) {
         api.addHook('onRequest', async (req, reply) => {
-          if (!isUpdateRequired(iosClient(req.headers), liveIosVersion())) return;
+          const android = isAndroidUpdateRequired(androidBuild(req.headers), env.ANDROID_MIN_VERSION_CODE);
+          if (!android && !isUpdateRequired(iosClient(req.headers), liveIosVersion())) return;
           return reply.code(426).send({
             statusCode: 426,
             error: 'UpdateRequired',
             code: 'UpdateRequired',
-            message: UPDATE_REQUIRED_MESSAGE,
+            message: android ? ANDROID_UPDATE_MESSAGE : UPDATE_REQUIRED_MESSAGE,
             requestId: req.id,
           });
         });
@@ -446,6 +457,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(interactionsRoutes);
       await api.register(messagesRoutes);
       await api.register(messageExtrasRoutes); // messages v2 (iOS builds 51+)
+      await api.register(gifsRoutes, { prefix: '/gifs' }); // the GIF picker, proxied to GIPHY
       await api.register(meRoutes, { prefix: '/me' }); // Settings v2 (iOS builds 51+)
       await api.register(settingsRootRoutes); // /auth/reauth, /interests, /legal/*, /support/problems
       await api.register(notificationsRoutes, { prefix: '/notifications' });
@@ -578,6 +590,8 @@ if (isMain) {
       setInterval(() => void runProfileViewsDigest(), 60 * 60 * 1000).unref();
       setInterval(() => void runMilestoneJobs(), 60 * 60 * 1000).unref();
       setInterval(() => void runNotificationCleanup(), 60 * 60 * 1000).unref();
+      // drop_expired / drop_event_ended: nothing is deleted when a drop ends, so a sweep claims them.
+      setInterval(() => void sweepDropLifecycle(), 10 * 60 * 1000).unref();
 
       /**
        * The admin portal's engine — admin spec sections 4.2, 7.6 and 8.3.

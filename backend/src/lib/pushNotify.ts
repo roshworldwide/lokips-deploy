@@ -562,7 +562,7 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
       }
       // Settings v2: a pause, or this kind of push switched off. Security and
       // account pushes (transactional) always go.
-      if (category !== 'transactional' && !(await pushAllowedBySettings(userId, payload.type, now))) {
+      if (category !== 'transactional' && !(await pushAllowedBySettings(userId, payload.type, now, payload.actorId))) {
         pushEvent('push.gated', { ...ctx, category, reason: 'user_settings' });
         return;
       }

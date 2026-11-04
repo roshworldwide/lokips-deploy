@@ -95,7 +95,33 @@ data class User(
      * from the interest-based "Recommended accounts" below them.
      */
     val suggestionReason: String? = null,
+
+    /**
+     * Whether this account has drops the viewer may see, for the ring on their
+     * profile (item 3, C5): `"none"`, `"unseen"` or `"seen"`. Computed per
+     * viewer, so it already accounts for private accounts and blocks.
+     *
+     * A **String**, not an enum, deliberately: a value this build has not seen
+     * must leave the profile decodable. [dropRing] folds anything unknown to
+     * "no ring", which is the safe reading.
+     */
+    val dropsRing: String? = null,
+    /** The largest version of the profile picture (C5). Null for the default avatar. */
+    val avatarFullUrl: String? = null,
 ) {
+    /**
+     * [dropsRing] as something the UI can switch on. Anything the server sends
+     * that this build does not know reads as [DropRingState.NONE] — no ring is
+     * always safe, where guessing "unseen" would put a blue ring on an account
+     * with nothing to show.
+     */
+    val dropRing: DropRingState
+        get() = when (dropsRing) {
+            "unseen" -> DropRingState.UNSEEN
+            "seen" -> DropRingState.SEEN
+            else -> DropRingState.NONE
+        }
+
     /** Hours since signup (used by the phone-verify 24h grace gate). */
     val hoursSinceSignup: Double
         get() {
@@ -125,6 +151,9 @@ data class UserStub(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Badges after the name; absent on older responses → no badge. */
+    val isVerified: Boolean = false,
+    val subscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
     /** Only on DM-thread participants: epoch-ms of their last inbox/thread
      *  fetch — the "delivered" watermark for messages sent TO them. */
     val lastDeliveredAt: Long? = null,

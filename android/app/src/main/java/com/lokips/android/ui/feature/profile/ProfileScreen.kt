@@ -75,6 +75,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,8 +86,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.FeatureFlags
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
+import com.lokips.android.data.model.DropRingState
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
@@ -93,10 +97,13 @@ import com.lokips.android.data.model.UserType
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.ImageViewer
 import com.lokips.android.ui.components.LocalToastController
-import com.lokips.android.ui.components.SubscriptionBadge
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.components.VerifiedBadge
+import com.lokips.android.ui.feature.drops.DropsPalette
+import com.lokips.android.ui.feature.drops.DropsTracking
+import com.lokips.android.ui.feature.drops.RingGap
+import com.lokips.android.ui.feature.drops.RingWidth
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
@@ -154,6 +161,11 @@ fun ProfileScreen(
     onOpenBlockedSettings: () -> Unit = {},
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
+    /**
+     * Item 3, A3: open this user's drops from the avatar's ring. Null when the
+     * build has Drops off, which also hides the ring.
+     */
+    onOpenUserDrops: ((String) -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
@@ -195,6 +207,7 @@ fun ProfileScreen(
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
         onOpenBlockedSettings = onOpenBlockedSettings,
         onOpenVideo = onOpenVideo,
+        onOpenUserDrops = onOpenUserDrops,
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
         onRetry = viewModel::retry,
@@ -231,6 +244,8 @@ internal fun ProfileContent(
     /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
+    /** Item 3, A3: open this user's drops from the avatar's ring. */
+    onOpenUserDrops: ((String) -> Unit)? = null,
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -248,12 +263,11 @@ internal fun ProfileContent(
         TopAppBar(
             title = {
                 Column {
-                    Text(
-                        user?.name ?: "Profile",
+                    NameWithBadges(
+                        user?.name ?: "Profile", user?.isVerified == true,
+                        user?.subscriptionTier ?: com.lokips.android.data.model.SubscriptionTier.FREE,
                         style = cssText(20, 24f, FontWeight.Bold),
                         color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (user != null && !user.hasBlockedYou) {
                         postCountLabel(user.postsCount, posts.size, ui.postsHasMore)?.let {
@@ -332,7 +346,7 @@ internal fun ProfileContent(
                         .only(WindowInsetsSides.Bottom)
                         .asPaddingValues(),
                 ) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe, onOpenUserDrops = onOpenUserDrops) }
                     item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
@@ -546,6 +560,8 @@ internal fun ProfileHeader(
     onUnblock: () -> Unit = {},
     /** True when the viewer has blocked this profile → menu shows Unblock. */
     blockedByMe: Boolean = false,
+    /** Item 3, A3: open this user's drops from the avatar's ring. */
+    onOpenUserDrops: ((String) -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -565,8 +581,20 @@ internal fun ProfileHeader(
         Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding)) {
             // Tap the photo to see it large, as instagram.com does — only
             // when there IS a photo; the initial-letter fallback stays inert.
-            val avatarUrl = user.avatar?.takeIf { it.isNotBlank() }
+            val avatarUrl = (user.avatarFullUrl ?: user.avatar)?.takeIf { it.isNotBlank() }
             var viewingAvatar by remember { mutableStateOf(false) }
+            var avatarSheet by remember { mutableStateOf(false) }
+            // profile_photo_viewed (item 3, D2): the picture opened, from the sheet's "View profile picture" or a direct tap.
+            LaunchedEffect(viewingAvatar) {
+                if (viewingAvatar) DropsTracking.profilePhotoViewed(user.id, isSelf)
+            }
+            // Item 3, A3: the ring shows only on this large avatar, only when
+            // the viewer may see a live drop, and only behind its flag. The
+            // server computes `dropsRing` per viewer, so private accounts and
+            // blocks are already accounted for.
+            val ringOn = remember { FeatureFlags.isOn(context, FeatureFlags.Flag.PROFILE_DROP_RING_V1) }
+            val ring = if (ringOn && onOpenUserDrops != null) user.dropRing else DropRingState.NONE
+            val openDrops = { onOpenUserDrops?.invoke(user.id); Unit }
             Box(
                 Modifier
                     .layout { measurable, constraints ->
@@ -575,12 +603,80 @@ internal fun ProfileHeader(
                         layout(p.width, p.height - lift) { p.place(0, -lift) }
                     }
                     .clip(CircleShape).border(4.dp, colors.background, CircleShape)
-                    .clickable(enabled = avatarUrl != null, onClickLabel = "View profile photo") { viewingAvatar = true },
+                    .clickable(
+                        // With a ring there is always something to do; without
+                        // one, only a real photo is worth a tap, as before.
+                        enabled = ring != DropRingState.NONE || avatarUrl != null,
+                        onClickLabel = when {
+                            ring == DropRingState.NONE -> "View profile photo"
+                            avatarUrl == null -> "View drop"
+                            else -> "Profile photo options"
+                        },
+                    ) {
+                        when {
+                            ring == DropRingState.NONE -> viewingAvatar = true
+                            // Nothing to show but the drop, so skip the sheet (A3).
+                            avatarUrl == null -> openDrops()
+                            else -> avatarSheet = true
+                        }
+                    }
+                    .semantics {
+                        if (ring != DropRingState.NONE) {
+                            contentDescription = "${user.name}'s profile picture. " +
+                                if (ring == DropRingState.UNSEEN) "Has a new drop." else "Has a drop."
+                        }
+                    },
             ) {
-                UserAvatar(user.name, user.avatar, size = 80.dp)
+                if (ring == DropRingState.NONE) {
+                    UserAvatar(user.name, user.avatar, size = 80.dp)
+                } else {
+                    // The outer 80 dp is unchanged, so the header does not move
+                    // (A3). The photo gives up 11 dp of diameter instead: the
+                    // 2.5 dp ring plus the 3 dp gap on each side, the same
+                    // numbers as the Drops tray.
+                    Box(
+                        Modifier
+                            .size(80.dp)
+                            .border(
+                                RingWidth,
+                                if (ring == DropRingState.UNSEEN) DropsPalette.Blue else DropsPalette.Silver,
+                                CircleShape,
+                            )
+                            .padding(RingWidth + RingGap)
+                            .clip(CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UserAvatar(user.name, user.avatar, size = 80.dp - (RingWidth + RingGap) * 2)
+                    }
+                }
             }
             if (viewingAvatar && avatarUrl != null) {
-                ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false }, circular = true)
+                ImageViewer(imageUrl = avatarUrl, onDismiss = { viewingAvatar = false })
+            }
+            if (avatarSheet) {
+                ProfileAvatarSheet(
+                    isSelf = isSelf,
+                    onViewDrop = {
+                        avatarSheet = false
+                        openDrops()
+                    },
+                    onViewPhoto = {
+                        avatarSheet = false
+                        viewingAvatar = true
+                    },
+                    // A3: nothing that works today is lost — on your own profile
+                    // the photo is changed from Edit Profile, so that is the
+                    // third row rather than a new flow.
+                    onChangePhoto = if (isSelf) {
+                        {
+                            avatarSheet = false
+                            onOpenEdit()
+                        }
+                    } else {
+                        null
+                    },
+                    onDismiss = { avatarSheet = false },
+                )
             }
 
             Spacer(Modifier.weight(1f))
@@ -633,9 +729,10 @@ internal fun ProfileHeader(
         ) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // fill = false: a long name wraps instead of pushing the badges off.
-                    Text(
-                        user.name,
+                    // name → seal → crown (handoff 27 Oct 2026); fill = false: a long
+                    // name truncates instead of pushing the badges off.
+                    NameWithBadges(
+                        user.name, user.isVerified, user.subscriptionTier,
                         style = cssText(20, 24f, FontWeight.ExtraBold),
                         color = colors.ink,
                         modifier = Modifier.weight(1f, fill = false),
@@ -643,10 +740,7 @@ internal fun ProfileHeader(
                     if (user.type == UserType.COMPANY) {
                         Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(PillShape).background(colors.hover).padding(horizontal = 8.dp, vertical = 3.dp))
                     }
-                    SubscriptionBadge(user.subscriptionTier, size = 24.dp)
-                    if (user.isVerified) {
-                        VerifiedBadge(user.type, size = 18.dp)
-                    } else if (isSelf) {
+                    if (!user.isVerified && isSelf) {
                         // Reads "Verify" (web parity) rather than "Coming Soon" — the
                         // pill names the action, and the dialog is what explains that
                         // it isn't live yet. Blue outline marks it as the one tappable
