@@ -4,6 +4,15 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
 import { humanSql } from '../lib/botFilter.js';
+import { makeId } from '../lib/paginate.js';
+import {
+  EVENTS,
+  RETIRED_EVENTS,
+  SIGNED_OUT_ALLOWED,
+  isEventName,
+  validateProps,
+} from '../lib/analytics/catalogue.js';
+import { enqueueClientEvent, platformFromRequest } from '../lib/analytics/track.js';
 
 /**
  * `days` bounds every time-bucketed series below. The dashboards offer 7 / 30 /
@@ -14,7 +23,24 @@ const RangeQuery = z.object({ days: z.coerce.number().int().min(1).max(365).defa
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Product-event ingest (migration 035 `analytics_events`).
+ * Product-event ingest for SHIPPED APP BUILDS.
+ *
+ * This is the v1/v2 envelope (`{ event, properties }`). It is kept because two
+ * mobile builds in the wild post to it and cannot be redeployed; new clients
+ * use `POST /api/v1/events` with the v3 envelope.
+ *
+ * It used to INSERT straight into `analytics_events` with the columns that
+ * table had before migration 055 rebuilt it — `event`, `properties_json`,
+ * `created_at`. None of them exist any more, so every call 500ed with
+ * `column "event" of relation "analytics_events" does not exist` and every
+ * event the iOS app sent was lost. That is why the admin portal's daily,
+ * weekly and monthly active users read zero for ios and android while web
+ * worked: the web sender posts to the v3 route, the app does not.
+ *
+ * It is now an adapter. The envelope is translated into the v3 shape and
+ * handed to `enqueueClientEvent`, the same path the v3 sink uses, so these
+ * events get the same catalogue validation, the same is_internal/is_bot
+ * stamping and the same event bus as everything else.
  *
  * Unauthenticated on purpose: signup_started, login_failed and otp_failed all
  * happen before a token exists, and dropping them would leave the signup
@@ -56,34 +82,84 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/events', { preHandler: optionalUser }, async (req) => {
     const { events } = parseBody(req, EventBatch);
     const authed = tryCurrentUserId(req);
-    const db = getDb();
     const now = Date.now();
 
-    const ins = db.prepare(
-      `INSERT INTO analytics_events (event, user_id, session_id, platform, app_version, properties_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    );
+    const rejected: { index: number; reason: string }[] = [];
+    let accepted = 0;
 
-    for (const e of events) {
+    events.forEach((e, index) => {
       const props: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(e.properties ?? {})) {
         // Strip rather than reject: one bad key must not discard a whole batch
         // of otherwise-good funnel events.
         if (!FORBIDDEN.has(k.toLowerCase())) props[k] = v;
       }
-      const userId = authed ?? (typeof props.user_id === 'string' ? props.user_id : null);
-      if (authed) props.user_id = authed;
-      await ins.run(
-        e.event,
-        userId,
-        typeof props.session_id === 'string' ? props.session_id : null,
-        typeof props.platform === 'string' ? props.platform : null,
-        typeof props.app_version === 'string' ? props.app_version : null,
-        JSON.stringify(props),
-        now,
-      );
-    }
-    return { ok: true, accepted: events.length };
+
+      // The envelope fields the old client packed into `properties`. They are
+      // columns in v3, so they come back out rather than being stored twice.
+      const sessionId = typeof props.session_id === 'string' ? props.session_id : null;
+      const appVersion = typeof props.app_version === 'string' ? props.app_version : null;
+      const claimedPlatform = typeof props.platform === 'string' ? props.platform : null;
+      delete props.session_id;
+      delete props.app_version;
+      delete props.platform;
+      // Never the client's claimed user: v3 stamps it from the token, and the
+      // old route's fallback to a body-supplied id was a claim, not a fact.
+      delete props.user_id;
+      delete props.is_internal;
+
+      const name = e.event;
+      if (RETIRED_EVENTS.has(name)) {
+        rejected.push({ index, reason: 'retired_event' });
+        return;
+      }
+      if (!isEventName(name)) {
+        rejected.push({ index, reason: 'unknown_event' });
+        return;
+      }
+      if (EVENTS[name].source === 'server') {
+        // The server already emits these itself; accepting the app's copy
+        // would double every engagement number, which is the whole reason v3
+        // separates the two sides.
+        rejected.push({ index, reason: 'server_only' });
+        return;
+      }
+      if (!authed && !SIGNED_OUT_ALLOWED.has(name)) {
+        rejected.push({ index, reason: 'auth_required' });
+        return;
+      }
+
+      const checked = validateProps(name, props);
+      if (!checked.ok) {
+        rejected.push({ index, reason: checked.reason });
+        return;
+      }
+
+      enqueueClientEvent({
+        event_id: makeId('ev'),
+        event_name: name,
+        occurred_at: now,
+        received_at: now,
+        user_id: authed,
+        // v3 wants an anonymous id on a signed-out event so the row is
+        // attributable to a device. This client never sent one, and its
+        // session id is the only stable thing it does send.
+        anonymous_id: authed ? null : sessionId,
+        session_id: sessionId,
+        platform:
+          claimedPlatform === 'ios' || claimedPlatform === 'android' || claimedPlatform === 'web'
+            ? claimedPlatform
+            : platformFromRequest(req),
+        app_version: appVersion,
+        source: 'client',
+        props: checked.props,
+      });
+      accepted++;
+    });
+
+    // `ok` and `accepted` are kept because shipped builds read them. `rejected`
+    // is additive and tells a future reader why a count does not match.
+    return { ok: true, accepted, rejected };
   });
 
   // Likes and replies here come from real accounts only (spec R3): bot

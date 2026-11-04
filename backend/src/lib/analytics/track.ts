@@ -195,7 +195,12 @@ function headerOf(req: FastifyRequest | undefined, name: string): string | null 
   return null;
 }
 
-function platformFrom(req: FastifyRequest | undefined): string {
+/**
+ * Exported as `platformFromRequest` for the legacy ingest route, which has to
+ * decide a platform for an envelope that predates the field. One heuristic,
+ * one place: if the UA matching ever changes, both routes change with it.
+ */
+export function platformFrom(req: FastifyRequest | undefined): string {
   const explicit = headerOf(req, 'X-Lokips-Platform');
   if (explicit && ['ios', 'android', 'web'].includes(explicit)) return explicit;
   const ua = (headerOf(req, 'user-agent') ?? '').toLowerCase();
@@ -298,3 +303,5 @@ export async function shutdownAnalytics(): Promise<void> {
   }
   await flush();
 }
+
+export { platformFrom as platformFromRequest };

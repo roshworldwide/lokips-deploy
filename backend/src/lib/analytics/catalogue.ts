@@ -207,6 +207,10 @@ export const EVENTS = {
   // a switched-off type would look like it was simply never triggered.
   notification_suppressed: { source: 'server', priority: 'P0', props: obj({ notification_id: id, type: s, category: s, reason: z.enum(['daily_cap', 'nudge_cap', 'reengage_cap', 'cooldown', 'quiet_hours', 'user_pref', 'muted', 'blocked', 'self_action', 'internal_or_bot', 'object_deleted', 'no_device_token', 'duplicate', 'disabled']), source_id: id.optional() }) },
   notification_received: { source: 'client', priority: 'P0', props: obj({ notification_id: id, type: s }) },
+  // In-app campaign prompts (lib/campaigns.ts), not push campaigns. Emitted
+  // when someone taps one of a prompt's actions; the answer is the signal the
+  // prompt exists to collect.
+  campaign_action: { source: 'server', priority: 'P1', props: obj({ campaign_id: id, action_id: id }) },
   notification_opened: { source: 'client', priority: 'P0', props: obj({ notification_id: id, type: s, variant: s.optional(), channel: z.enum(['push', 'in_app']) }) },
   notification_settings_changed: { source: 'server', priority: 'P0', props: obj({ setting: s, value: z.union([bool, s]) }) },
   push_permission_prompted: { source: 'client', priority: 'P0', props: obj({}) },

@@ -94,6 +94,35 @@ emits them yet. Each is a straightforward addition at its write path.
   search-to-click rate joins the two on that id, not on same-day proximity.)
 - Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
 
+### The two ingest routes, and why one was dead
+
+`POST /api/v1/events` is the v3 sink. `POST /api/v1/analytics/events` is the
+v1/v2 envelope two shipped mobile builds still post to.
+
+From migration 060 (which renamed the old table to `analytics_events_v1` and
+built a partitioned v3 one) until 2026-11-04, the legacy route was still
+INSERTing `event` / `properties_json` / `created_at`. Those columns no longer
+existed, so **every call 500ed and every event the iOS app sent was lost** --
+`column "event" of relation "analytics_events" does not exist`, thousands of
+times, in the backend log. The same stale schema broke `lib/campaigns.ts`:
+`candidates()` read `ae.event` and the campaign sweep failed every 15 minutes,
+so in-app campaign prompts never went out at all.
+
+That is the whole reason the admin portal's daily, weekly and monthly active
+users read zero for `ios` and `android` while `web` worked. The web sender
+posts to the v3 route; the app posts to the legacy one. Platform stamping was
+never the problem -- iOS and Android server events were arriving correctly the
+whole time.
+
+The legacy route is now an adapter: it translates the old envelope into the v3
+shape and hands it to `enqueueClientEvent`, the same path the v3 sink uses, so
+those events get the same catalogue validation, the same `is_internal`/`is_bot`
+stamping and the same event bus. Its response keeps `ok` and `accepted`
+because shipped builds read them, and adds `rejected`.
+
+**Android still sends no client events at all** -- it has no analytics module.
+`session_started` from Android needs one written and an app release.
+
 ### Where the web's client events come from
 
 `web/src/lib/analytics.ts` (added 2026-10-30) is the web app's only client-
