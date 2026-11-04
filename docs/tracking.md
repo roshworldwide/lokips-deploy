@@ -99,6 +99,27 @@ emits them yet. Each is a straightforward addition at its write path.
   search-to-click rate joins the two on that id, not on same-day proximity.)
 - Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
 
+### Attribution: an event with no user counts for nothing
+
+Daily, weekly and monthly active users are `COUNT(DISTINCT user_id)`. An event
+that arrives without a user is stored, is visible in the raw table, makes the
+metric "live" -- and adds nothing to it.
+
+iOS hit exactly this. Once the ingest route was fixed, 18 `session_started`
+rows arrived from real handsets within the hour, every one with `user_id`
+NULL, and iOS DAU stayed at zero. `AnalyticsIngestService` passed
+`requiresAuth: false`, so no Authorization header went out and the server had
+nothing to attribute to. The name misleads: `HTTPClient` reads it as "send the
+token if `tokenStore` has one", and the route is `optionalUser`, so a
+signed-out send still works. It is `true` now.
+
+The server never trusts a `user_id` in the body (spec 4.5) -- the legacy
+adapter deletes it. A client-supplied id is a claim; the token is the fact.
+So a client that wants its events attributed must send the token.
+
+Android does this already: its Retrofit `AuthInterceptor` attaches the bearer
+token to every call including `POST /events`.
+
 ### What each client sends, and what the server will store
 
 `test/client-events-catalogued.test.ts` reads the iOS and Android sources and
