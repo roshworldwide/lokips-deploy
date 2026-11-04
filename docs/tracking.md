@@ -94,6 +94,26 @@ emits them yet. Each is a straightforward addition at its write path.
   search-to-click rate joins the two on that id, not on same-day proximity.)
 - Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
 
+### What each client sends, and what the server will store
+
+`test/client-events-catalogued.test.ts` reads the iOS and Android sources and
+fails if either sends a name the catalogue does not have, or a `server` event.
+The sink answers `unknown_event` and drops the rest -- a counter, not an error
+anyone sees, so the first symptom is a dashboard reading zero weeks later.
+
+It found 17 on its first run: the shipped iOS app had been sending
+`camera_opened`, `message_actions_opened`, `voice_record_finished` and twelve
+more into a void since v3. Those are catalogued now, with the props their
+Swift call sites actually pass. Five others -- `corporate_view_opened`,
+`resume_uploaded`, `resume_parse_succeeded`, `resume_parse_failed`,
+`zadran_query_sent` -- are in `RETIRED_EVENTS` (Jobs/Work and Zadran are gone)
+and still have enum cases in `AnalyticsEvent.swift` that nothing fires. The
+test skips retired names for exactly that reason.
+
+It also asserts both apps send `session_started`, because daily, weekly and
+monthly active users are defined as distinct users with that event, and a
+client that never sends one is invisible to all three however much it is used.
+
 ### The two ingest routes, and why one was dead
 
 `POST /api/v1/events` is the v3 sink. `POST /api/v1/analytics/events` is the
@@ -120,8 +140,11 @@ those events get the same catalogue validation, the same `is_internal`/`is_bot`
 stamping and the same event bus. Its response keeps `ok` and `accepted`
 because shipped builds read them, and adds `rejected`.
 
-**Android still sends no client events at all** -- it has no analytics module.
-`session_started` from Android needs one written and an app release.
+**Android now has an analytics sender** (`core/analytics/EventPoster.kt`), posting
+the v3 envelope to the right route. It sends `session_started` on a cold start
+and again on resume after 30 minutes in the background, the same session rule
+the web sender and the iOS tracker use. That needs an app release to reach
+anyone; iOS needs only this backend deployed.
 
 ### Where the web's client events come from
 

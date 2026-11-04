@@ -186,6 +186,31 @@ export const EVENTS = {
   wn_collaboration_accepted: { source: 'server', priority: 'P0', props: obj({ tool_id: id }) },
   wn_library_opened: { source: 'client', priority: 'P0', props: obj({ tool_id: id }) },
 
+  // ─── 7.9 iOS surfaces ──────────────────────────────────────────────────────
+  // Added 2026-11-04. Every one of these was already being sent by the shipped
+  // iOS app and rejected here as `unknown_event`, so the data was thrown away
+  // on arrival. Props are what the Swift call sites actually pass.
+  camera_opened: { source: 'client', priority: 'P1', props: obj({ conversation_id: id }) },
+  camera_captured: { source: 'client', priority: 'P1', props: obj({ conversation_id: id, kind: z.enum(['photo', 'video']), duration_bucket: s.optional() }) },
+  media_permission_result: { source: 'client', priority: 'P1', props: obj({ permission: s, granted: bool }) },
+  composer_plus_opened: { source: 'client', priority: 'P1', props: obj({ conversation_id: id }) },
+  composer_option_tapped: { source: 'client', priority: 'P1', props: obj({ conversation_id: id, option: s, enabled: bool.optional() }) },
+  poll_composer_closed: { source: 'client', priority: 'P1', props: obj({ outcome: s, option_count: int.optional(), sent: bool.optional() }) },
+  voice_record_finished: { source: 'client', priority: 'P1', props: obj({ outcome: s, duration_bucket: s.optional(), locked: bool.optional() }) },
+  message_actions_opened: { source: 'client', priority: 'P1', props: obj({ conversation_id: id, is_mine: bool.optional(), message_type: s.optional(), source: s.optional() }) },
+  message_action_selected: { source: 'client', priority: 'P1', props: obj({ conversation_id: id, action: s }) },
+  // `reason` here is an enum-ish code from MessageBlock.swift, never anything
+  // the sender typed.
+  message_blocked_private: { source: 'client', priority: 'P1', props: obj({ reason: s, source: s.optional() }) },
+  private_list_locked_shown: { source: 'client', priority: 'P1', props: obj({ list: s }) },
+  developer_consult_opened: { source: 'client', priority: 'P1', props: obj({ source: s }) },
+
+  // NOT catalogued here on purpose: corporate_view_opened, resume_uploaded,
+  // resume_parse_succeeded, resume_parse_failed and zadran_query_sent are in
+  // RETIRED_EVENTS. iOS still declares them in AnalyticsEvent.swift, but no
+  // call site fires them, so nothing is lost. Reviving one means taking it out
+  // of RETIRED_EVENTS first.
+
   // ─── 7.8 Global search ─────────────────────────────────────────────────────
   // `work` is gone from the tab enum: Jobs/Work was removed (section 12).
   search_page_opened: { source: 'client', priority: 'P1', props: obj({}) },
