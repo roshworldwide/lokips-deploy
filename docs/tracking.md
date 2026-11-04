@@ -86,7 +86,12 @@ emits them yet. Each is a straightforward addition at its write path.
   parks a `pending_signups` row. Someone who never enters the code never
   became a user.)
 - `video_liked`, `opinion_topic_created`, `opinion_deleted`,
-  `message_request_accepted`, `profile_updated`.
+  `message_request_accepted`. (`profile_updated` and `profile_completed` were
+  wired on 2026-11-04 in `PATCH /users/me`. `profile_completed` fires once per
+  user, guarded by `users.profile_completed_at` (migration 069) rather than by
+  counting events -- the stream is kept 13 months and an account that finished
+  its profile two years ago must still read as completed. The backfill writes
+  the column only, so no automation fires for a profile completed months ago.)
 - Web Network: `wn_tool_uploaded`, `wn_collaboration_accepted`.
   (`wn_search_submitted` was wired on 2026-10-30, in the relevance-ranked
   branch of `GET /tools`. It mints a `query_id` and returns it as
@@ -157,6 +162,23 @@ whole time, so the gap looked like a reporting bug rather than a missing
 sender. Signed-out sessions carry an `anonymous_id` and no user, and
 `COUNT(DISTINCT user_id)` ignores them -- so they make the metric live without
 inflating it.
+
+### Spec section 3, as of 2026-11-04
+
+Everything the admin spec's tracking table asks for is now in place except one
+line, and that one is not a backend change:
+
+| item | state |
+|---|---|
+| `profile_edit_closed`, `drops_closed` | catalogued; client events, the apps send them |
+| `profile_completed` | wired (`PATCH /users/me`, migration 069) |
+| `profile_updated.photo_added` | wired |
+| `post_created.is_first_post` | wired -- asked before the insert, or it is never true |
+| `wn_search_submitted.top_category` | wired |
+| `notification_sent.is_test` | wired (`admin/testPush.ts`) |
+| `notification_created`/`_sent`/`_suppressed`.`source_id` | wired -- `notify()` takes `sourceId`, the automation engine passes the campaign or automation id |
+| `notification_suppressed` reason `disabled` | in the catalogue |
+| **`wn_tool_clicked.query_id`** | **outstanding** -- a client event; the apps must send it, and until they do the search-to-click rate has a numerator of zero |
 
 ## Privacy
 
