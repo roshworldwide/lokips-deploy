@@ -1,6 +1,10 @@
 import SwiftUI
 
 struct SplashView: View {
+    /// Off behind the Update alert, where nothing is loading. It keeps its
+    /// place, so the logo doesn't move when one page replaces the other.
+    var showsProgress = true
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
@@ -24,6 +28,7 @@ struct SplashView: View {
             ProgressView()
                 .tint(.lokipsBlue)
                 .padding(.top, 16)
+                .opacity(showsProgress ? 1 : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.lokipsBackground.ignoresSafeArea())

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Every update is mandatory (2026-10-29). When the App Store has a newer
 /// version than this one, or the server answers `426 UpdateRequired`, the
@@ -170,49 +171,76 @@ enum AppVersion {
     }
 }
 
-/// Shown instead of the whole app while this version is out of date. There
-/// is no way past it but updating.
+/// Shown instead of the whole app while this version is out of date: Apple's
+/// standard alert over the splash page, and nothing else. Its one button opens
+/// the App Store, and there is no way past it but updating. (iOS has no system
+/// prompt that forces an update, so this is the app asking with Apple's alert.)
 struct UpdateRequiredView: View {
     let storeURL: URL
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Circle()
-                    .fill(Color.lokipsSurface)
-                Circle()
-                    .stroke(Color.lokipsBorder, lineWidth: 1)
-                Image(systemName: "arrow.down.app")
-                    .font(.system(size: 34))
-                    .foregroundStyle(Color.lokipsBlue)
+        SplashView(showsProgress: false)
+            .background(UpdateAlertKeeper(storeURL: storeURL))
+    }
+}
+
+/// Puts the alert up and keeps it up.
+///
+/// UIKit rather than SwiftUI's `.alert`, which can't say whether its alert
+/// really came up, and one that doesn't leaves a page with no way forward:
+/// UIKit refuses to present while something else is on screen or sliding away
+/// (the sheet this page just replaced), and tapping the button closes the alert
+/// too. So this looks twice a second and shows it again whenever it's gone,
+/// which also has it waiting when someone comes back from the App Store without
+/// having updated.
+private struct UpdateAlertKeeper: UIViewControllerRepresentable {
+    let storeURL: URL
+
+    func makeUIViewController(context: Context) -> Keeper { Keeper() }
+
+    func updateUIViewController(_ keeper: Keeper, context: Context) {
+        keeper.storeURL = storeURL
+    }
+
+    final class Keeper: UIViewController {
+        var storeURL: URL?
+        private weak var alert: UIAlertController?
+        private var watching: Task<Void, Never>?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            watching?.cancel()
+            watching = Task { [weak self] in
+                while !Task.isCancelled {
+                    self?.showAlertIfGone()
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
             }
-            .frame(width: 90, height: 90)
-            .accessibilityHidden(true)
-
-            Text("Update Lokips")
-                .font(LokipsFont.sans(24, .bold))
-                .foregroundStyle(.lokipsInk)
-                .padding(.top, 20)
-                .accessibilityAddTraits(.isHeader)
-
-            Text("This version of Lokips is no longer supported. Update to the latest version to keep using the app.")
-                .font(LokipsFont.sans(15))
-                .foregroundStyle(.lokipsMuted)
-                .multilineTextAlignment(.center)
-                .padding(.top, 8)
-                .padding(.horizontal, 32)
-
-            Button("Update") { openURL(storeURL) }
-                .buttonStyle(LokipsPillButtonStyle(kind: .filled))
-                .padding(.horizontal, 32)
-                .padding(.top, 28)
-                .accessibilityIdentifier("update-required-button")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.lokipsBackground.ignoresSafeArea())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("update-required")
+
+        /// The gate lifted (Apple's lookup can briefly answer with the older
+        /// version again). The alert belongs to the root controller by now, so
+        /// it would outlive this page and block an app that's allowed to open.
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            watching?.cancel()
+            watching = nil
+            alert?.dismiss(animated: true)
+        }
+
+        private func showAlertIfGone() {
+            guard presentedViewController == nil else { return }
+            let alert = UIAlertController(
+                title: "Update Required",
+                message: "A new version of Lokips is available. Update to keep using the app.",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "Update", style: .default) { [weak self] _ in
+                if let storeURL = self?.storeURL { UIApplication.shared.open(storeURL) }
+            })
+            present(alert, animated: true)
+            self.alert = alert
+        }
     }
 }
 
