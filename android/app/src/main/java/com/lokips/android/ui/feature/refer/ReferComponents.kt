@@ -424,6 +424,16 @@ fun ReferErrorState(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * A 404 from this section is not a fault: none of `/refer*` is built yet
+ * (`docs/refer-backend-todo.md`). Same words as the Fest page, because it is
+ * the same situation — don't offer a retry for a route that does not exist.
+ */
+@Composable
+fun ReferComingSoonState(modifier: Modifier = Modifier) {
+    Text("Coming soon", style = ReferType.title, color = referColors.ink, modifier = modifier)
+}
+
 /** Three grey card shapes while the hub loads (A4). */
 @Composable
 fun ReferSkeleton(modifier: Modifier = Modifier, count: Int = 3) {

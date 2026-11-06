@@ -59,11 +59,12 @@ object FeatureFlags {
          * Refer & User Fest (pack, 4 Nov 2026, D2). Gates the side-menu row and
          * the device check.
          *
-         * **On, like the rest, by the owner's call (4 Nov) — and the section's
-         * endpoints do not exist yet.** So the row is in the menu and the hub
-         * answers "Couldn't load this." until the backend ships Part C
-         * (`android/docs/refer-backend-todo.md`). That is deliberate: the
-         * screens are wanted in the build now. It is also the one case where
+         * **On, like the rest, by the owner's call (4 Nov).** The backend's
+         * Part C shipped on 6 Nov (`android/docs/refer-backend-todo.md`), so
+         * the row is in the menu and the section loads. A 404 is still
+         * handled as `ReferViewModel.Remote.Unavailable` — "Coming soon",
+         * not "Couldn't load this." — which is what this build shows against
+         * an older deploy or with `REFER_ENABLED` off. It is also the one case where
          * this flag file's own rule — "never wire an unfinished feature to a
          * default-on flag" — is being set aside knowingly, so if a release
          * goes out before the backend does, this row goes out with it.

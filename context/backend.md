@@ -198,9 +198,9 @@ transcripts (no speech-to-text on the server).
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
 | Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `gifs` (`GET /gifs/trending`, `/gifs/search?q=&offset=` — **GIPHY proxied through `lib/messageGifs.ts` (a sibling of `lib/giphy.ts`, which serves the Drops sticker tray from GIPHY's sticker endpoints), so the key never ships in an app**; a `type: "gif"` message stores GIPHY's own media URL, and `isGiphyMediaUrl` refuses any other host; no `GIPHY_API_KEY` means `/gifs/*` answers 503 and a gif message is refused; tests in `test/gifs.test.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
-| Growth | `analytics`, `ads`, `search` |
+| Growth | `analytics`, `ads`, `search`, `refer` (mounts `/refer*` **and** the public `GET /invites/:code`, which is why it registers with no prefix) |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops"); `opinions` — only when `OPINIONS_ENABLED` (default **off**) |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops"); `refer` — only when `REFER_ENABLED`, also defaults **on** (see "Refer & User Fest"); `opinions` — only when `OPINIONS_ENABLED` (default **off**) |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -281,7 +281,7 @@ Tests: `test/staleCache.test.ts` (no DB, fake timers).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`054` and `058` in
+migrations 001–016 already baked in. Migrations `017`–`070` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -322,6 +322,16 @@ it. When a migration creates a table that might already exist, check its shape.
 65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,
 `payouts`, `banking_details`.
+
+Migration 070 adds Refer & User Fest: `refer_campaigns` (a campaign's window
+and target), `refer_gifts` (the prize pool — relative `weight`, nullable
+`stock`), `refer_claims` (**`UNIQUE (user_id, campaign)`** plus the
+`idempotency_key`, which together are the whole one-gift-per-person guarantee)
+and `refer_devices` (one Play Integrity verdict per account, indexed by
+`android_id_hash` so one handset across many accounts is visible). On `users`:
+`invite_code` (partial UNIQUE), `invited_by_user_id` (FK `ON DELETE SET NULL`),
+`invited_code` and `invited_at`; on `pending_signups`, `invite_code`. See
+"Refer & User Fest" under Routes.
 
 Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
 duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
@@ -635,6 +645,73 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   still followers-only.
 - Tests: `test/drops.test.ts`. Locally they need `S3_BUCKET=` (empty) so uploads
   go to disk, or every upload 500s on missing AWS credentials.
+
+### Refer & User Fest (migration 070, 6 Nov 2026)
+
+`routes/refer.routes.ts` + `lib/refer.ts` (the rules) + `lib/playIntegrity.ts`.
+Registered only when `REFER_ENABLED`, which **defaults on**.
+
+This API was written *after* its client. The Android section shipped on
+4 Nov 2026 against routes that did not exist, so the hub answered "Couldn't
+load this." on a live phone; the contract is therefore
+`android/.../data/model/Refer.kt` **field for field**, not ours to reshape, and
+`android/docs/refer-backend-todo.md` is the spec it was built from.
+
+    GET  /refer                   { firstName, joining, diwali, fest }
+    GET  /refer/joining           invite code + who joined / followed
+    GET  /refer/diwali            the campaign page
+    POST /refer/:campaign/claim   draw + claim; `Idempotency-Key` REQUIRED
+    POST /refer/device            204 always — the Play Integrity verdict
+    GET  /invites/:code           { inviter } — public, 20/min, 404 if unknown
+
+- **Dates are ISO-8601 strings**, not epoch millis. The app parses them with
+  `Instant.parse`, so a number renders as nothing at all — silently. `iso()`
+  in `lib/refer.ts` is the only thing that should format them.
+- **The client decides nothing.** `canClaim`, `reason`, `chanceLabel` and the
+  delivery line are all worded server-side and printed verbatim; the app has
+  no fallback copy for `reason`. `chance` is a number the app uses *only* to
+  order the cycling gift box.
+- **One gift per account per campaign**, and `Idempotency-Key` is what makes a
+  retry safe: the same key returns the saved claim, a different key is a **409**
+  ("already claimed"). The app treats any 4xx as final and 5xx / network as
+  "retry with the same key", so a claim must **never** 5xx after it has saved a
+  draw — `drawAndClaim` is one transaction for exactly that reason. A missing
+  header is a 400 rather than an unsafe draw.
+- **`chanceLabel`'s denominator is the weight still in stock**, so a sold-out
+  headline prize stops inflating the odds of what is left. Below 0.1% it reads
+  "1 in 3,000" instead of "0.0%".
+- **A referral counts when the invited account also follows you** and its
+  device was not caught failing Play Integrity — `verdict <> 'failed'`, not
+  `= 'passed'`. With `PLAY_INTEGRITY_SA_JSON` unset (the default) every device
+  records `unverified`, and demanding `passed` would mean nobody on earth could
+  ever claim. Every failure path in `lib/playIntegrity.ts` degrades to
+  `unverified`, so a bug there can only under-enforce. Set
+  `PLAY_INTEGRITY_SA_JSON` + `PLAY_INTEGRITY_PACKAGE` to start enforcing.
+- **`POST /refer/device` answers 204 either way and never says which**, by
+  design: telling the app would tell a phone farm what to defeat. It also
+  never downgrades a stored verdict back to `unverified`.
+- **The catalogue and both campaign windows are rows, not code.** `refer_gifts`
+  seeds Lokips's own rewards only (Executive Room months, `mark: 'letter'`) —
+  the pack's gift list is third-party vouchers whose logos need permission
+  first. `refer_campaigns` seeds `joining` active with target 5 and `diwali`
+  **inactive with no dates**, which the hub reads as `visible: false`: the
+  window is a product decision, and a dated campaign is an UPDATE, not a
+  deploy.
+- **Invite codes are minted lazily** on the first `GET /refer/joining`: 8
+  characters over a 31-character alphabet with no 0/O/1/I/L, because people
+  type these off a phone screen. `users.invite_code` has a partial UNIQUE
+  index; Postgres *throws* on a collision rather than reporting 0 rows, which
+  is why `inviteCodeFor` catches 23505 and retries.
+- **`POST /auth/signup` now takes an optional `inviteCode`** (C3). Additive and
+  forgiving: an unknown code adds `inviteCodeInvalid: true` to the response and
+  **sign-up still succeeds** — losing an account to a mistyped referral code
+  would be the worse bug. It parks on `pending_signups.invite_code` and is
+  resolved **again** at `/auth/email-verify/confirm`, because up to 24 hours
+  pass and the inviter may delete their account in between;
+  `users.invited_code` is kept either way and outlives `invited_by_user_id`
+  (FK `ON DELETE SET NULL`). Android sends it from `SessionManager.signUp`, not
+  from a sign-up screen, so every path that creates an account carries it.
+- Tests: `test/refer.test.ts`.
 
 ## Auth
 

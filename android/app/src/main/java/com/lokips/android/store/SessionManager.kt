@@ -47,6 +47,7 @@ class SessionManager @Inject constructor(
     private val multiAccountStore: MultiAccountStore,
     private val json: Json,
     private val pushTokenStore: PushTokenStore,
+    private val referInviteStore: com.lokips.android.core.refer.ReferInviteStore,
     @ApplicationContext context: Context,
     @ApplicationScope scope: CoroutineScope,
 ) {
@@ -177,7 +178,11 @@ class SessionManager @Inject constructor(
     ) {
         _lastError.value = null
         try {
-            val res = authRepository.signUp(name, username, email, password, type, interests)
+            // Refer & User Fest C3: the invite code goes out from HERE, not from a
+            // sign-up screen, so every path that creates an account carries it —
+            // SignupScreen and CreateCompanyScreen both come through here, and
+            // neither needs to know invite codes exist.
+            val res = authRepository.signUp(name, username, email, password, type, interests, referInviteStore.code)
             // NOTE: no token and no user come back any more — the account is only
             // created once the emailed code is confirmed. Deliberately do NOT touch
             // the token store: when a second account is being added, the current
@@ -387,6 +392,11 @@ class SessionManager @Inject constructor(
         val session = authRepository.confirmEmailVerification(target, code).session
         if (session != null) {
             pendingPreviousUser = null
+            // The account exists as of this response, so the invite has been
+            // spent. Cleared only here and not at sign-up: sign-up merely parks
+            // a pending registration, and a cancelled or restarted one must not
+            // throw away a real invite.
+            referInviteStore.clear()
             tokenStore.write(session.token)
             _phase.value = AuthPhase.SignedIn(session.user)
             saveCachedUser(session.user)

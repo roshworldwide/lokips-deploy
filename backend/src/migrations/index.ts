@@ -52,6 +52,7 @@ import { m066 } from './066_settings_security.js';
 import { m067 } from './067_drop_media_meta_identities.js';
 import { m068 } from './068_drop_lifecycle_tracking.js';
 import { m069 } from './069_profile_completed.js';
+import { m070 } from './070_refer.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -120,6 +121,7 @@ const ALL: Migration[] = [
   m067,
   m068,
   m069,
+  m070,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

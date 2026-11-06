@@ -71,6 +71,7 @@ import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
+import referRoutes from './routes/refer.routes.js';
 import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
@@ -469,6 +470,9 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(seoRoutes, { prefix: '/seo' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
       if (env.DROPS_ENABLED) await api.register(dropsRoutes, { prefix: '/drops' });
+      // Refer & User Fest (migration 070). No prefix: the module mounts /refer*
+      // and the public /invites/:code, which is not under /refer.
+      if (env.REFER_ENABLED) await api.register(referRoutes);
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });

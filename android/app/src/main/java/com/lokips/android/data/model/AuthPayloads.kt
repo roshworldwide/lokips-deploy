@@ -18,6 +18,14 @@ data class SignUpPayload(
     val password: String,
     val type: UserType = UserType.INDIVIDUAL,
     val interests: List<String> = emptyList(),
+    /**
+     * Refer & User Fest C3. The code `ReferInviteStore` is holding, or null.
+     *
+     * `explicitNulls = false` on the shared `Json` (AppModule) keeps a null
+     * out of the body entirely, which matters: `auth.routes.ts` parses with
+     * Zod `.strict()`.
+     */
+    val inviteCode: String? = null,
 )
 
 /** Body for `POST /auth/login`. The backend accepts email OR username on `identifier`. */

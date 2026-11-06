@@ -81,9 +81,10 @@ class AuthRepository @Inject constructor(
         password: String,
         type: UserType = UserType.INDIVIDUAL,
         interests: List<String> = emptyList(),
+        inviteCode: String? = null,
     ): SignUpPendingResponse =
         apiCall(json) {
-            api.signUp(SignUpPayload(name, username, email, password, type, interests))
+            api.signUp(SignUpPayload(name, username, email, password, type, interests, inviteCode))
         }
 
     suspend fun signOut() {

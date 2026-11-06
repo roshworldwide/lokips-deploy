@@ -36,6 +36,15 @@ class ReferViewModel @Inject constructor(
         data object Loading : Remote<Nothing>
         data class Ready<T>(val value: T) : Remote<T>
         data class Failed(val message: String) : Remote<Nothing>
+
+        /**
+         * The route is not there (404). Part C of the pack is unbuilt, so every
+         * GET in this section 404s in production — and "Couldn't load this."
+         * with a Try again button is a lie about a route that does not exist,
+         * which is what the section looked like on a live phone. Rendered as
+         * "Coming soon", and it heals itself the day the API answers.
+         */
+        data object Unavailable : Remote<Nothing>
     }
 
     private val _hub = MutableStateFlow<Remote<ReferHubDto>>(Remote.Loading)
@@ -72,7 +81,13 @@ class ReferViewModel @Inject constructor(
             if (into.value !is Remote.Ready) into.value = Remote.Loading
             runCatching { block() }
                 .onSuccess { into.value = Remote.Ready(it) }
-                .onFailure { into.value = Remote.Failed(it.message ?: "Couldn't load this.") }
+                .onFailure {
+                    into.value = if (it is com.lokips.android.core.network.ApiError.NotFound) {
+                        Remote.Unavailable
+                    } else {
+                        Remote.Failed(it.message ?: "Couldn't load this.")
+                    }
+                }
         }
     }
 

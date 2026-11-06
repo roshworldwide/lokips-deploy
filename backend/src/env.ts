@@ -107,6 +107,20 @@ const EnvSchema = z
     // leaves every /drops route unregistered (404). ─────────────────────────────
     DROPS_ENABLED: boolEnv(true),
 
+    // ─── Refer & User Fest (Part C, 6 Nov 2026). On by default, like Drops:
+    // the Android section shipped on 4 Nov against an API that did not exist,
+    // so every page in it read "Coming soon". REFER_ENABLED=false leaves
+    // /refer* and /invites/:code unregistered (404) and the app goes back to
+    // reading "Coming soon" — it degrades, it does not break. ────────────────
+    REFER_ENABLED: boolEnv(true),
+    // Play Integrity, for POST /refer/device. BOTH unset (the default) means
+    // every device records 'unverified', which COUNTS toward a referral — see
+    // lib/playIntegrity.ts for why under-enforcing is the only safe default.
+    // Set both to start enforcing; nothing else changes.
+    // PLAY_INTEGRITY_SA_JSON is a Google service-account key, verbatim JSON.
+    PLAY_INTEGRITY_SA_JSON: z.string().optional(),
+    PLAY_INTEGRITY_PACKAGE: z.string().optional(),
+
     // ─── Payments: Razorpay (Phase 3). Required only when PAYMENTS_ENABLED. ──────
     PAYMENTS_ENABLED: boolEnv(false),
     RAZORPAY_KEY_ID: z.string().optional(),

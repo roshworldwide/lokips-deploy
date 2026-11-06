@@ -1,5 +1,14 @@
 # Backend todos — Refer & User Fest
 
+> **Built on 6 Nov 2026.** Everything below is implemented:
+> `backend/src/routes/refer.routes.ts`, `backend/src/lib/refer.ts`,
+> `backend/src/lib/playIntegrity.ts`, migration `070_refer.ts`, behind
+> `REFER_ENABLED` (default on), with `test/refer.test.ts`. All three decisions
+> were resolved the way this document argued for — see "How each was settled"
+> at the end. What is left is **product input, not code**: the Diwali window,
+> the real gift catalogue, and the Play Integrity service-account secret.
+> Kept as written below because it is the spec the implementation followed.
+
 4 Nov 2026. Written while building the Android side of the
 `Lokips_Refer_Android_Pack` (Part B). **Nothing in Part C exists yet** — this
 is not a list of gaps around a working API, it is the whole API.
@@ -7,8 +16,14 @@ is not a list of gaps around a working API, it is the whole API.
 The Android screens are built and wired behind the `refer_v1` flag, and the
 owner has asked for that flag **on** (4 Nov) so the section is in the build
 now. The consequence is worth stating plainly: until the routes below answer,
-the drawer shows a **Refer & User Fest** row whose hub reads "Couldn't load
-this.", and that row ships with any release cut before this API does.
+the drawer shows a **Refer & User Fest** row whose pages all read "Coming
+soon", and that row ships with any release cut before this API does.
+
+A 404 from any GET here is therefore a **state, not an error**
+(`ReferViewModel.Remote.Unavailable`, 6 Nov) — before that the hub and both
+campaign pages showed "Couldn't load this." with a Try again button, which is
+what a live phone looked like. Nothing needs un-doing when the routes land:
+once they answer 200 the "Coming soon" stops appearing by itself.
 
 Nothing on the client decides anything. Who counts, whether a gift can be
 claimed, which gift is given, and the words shown for every refusal are all
@@ -113,6 +128,39 @@ lost while the backend catches up; it just isn't submitted.
   one gates a prize. `endsAt` is only used to print "Ends 12 Nov".
 - **Gift images** (`gift-images/` in the pack) need to go on the media CDN,
   and Lokips needs permission to use each brand's logo before launch.
+
+## Also in this change, and unrelated to Part C
+
+## How each was settled (6 Nov 2026)
+
+1. **Idempotency.** `refer_claims` carries `UNIQUE (user_id, campaign)` plus
+   the `idempotency_key`. The same key returns the saved claim; a different
+   key is a **409**. `drawAndClaim` is one transaction, so a claim can never
+   5xx after saving a draw — either it committed and answers 200, or nothing
+   was written. A missing header is a 400 rather than an unsafe draw.
+2. **The device check verifies the token** (`lib/playIntegrity.ts`): device
+   verdict, `PLAY_RECOGNIZED`, our package name, and the request hash against
+   the nonce. With `PLAY_INTEGRITY_SA_JSON` unset — how it deploys today —
+   every device records `unverified`, and a referral counts on
+   `verdict <> 'failed'`, not `= 'passed'`. Demanding `passed` with no way to
+   obtain it would mean nobody on earth could ever claim. Every failure path
+   degrades to `unverified`, so a bug there can only under-enforce. **To start
+   enforcing, set `PLAY_INTEGRITY_SA_JSON` (service-account JSON) and
+   `PLAY_INTEGRITY_PACKAGE`; nothing else changes.**
+3. **Sign-up takes `inviteCode`**, in the order this document set out: the
+   backend first (optional, and an unknown code only adds
+   `inviteCodeInvalid: true` — sign-up still succeeds), then Android, which
+   now sends it from `SessionManager.signUp`.
+
+Still open, and both are decisions rather than work:
+
+- **The Diwali window.** `refer_campaigns` seeds the `diwali` row
+  **inactive with no dates**, which the hub reads as `visible: false`, so the
+  card does not appear. Dating it is an UPDATE, not a deploy.
+- **The gift catalogue.** `refer_gifts` seeds Lokips's own rewards only
+  (Executive Room months, `mark: 'letter'`), because the pack's list is
+  third-party vouchers whose logos need permission first — the note above.
+  Weights, stock and wording are all rows.
 
 ## Also in this change, and unrelated to Part C
 

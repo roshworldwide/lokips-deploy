@@ -437,16 +437,16 @@ tracking" above).
   (`deliverHere`); anything with a file (photo, video, voice, document) is
   **staged** into `cache/outgoing/` (a photo picker's URI dies with the process;
   voice is already in `cache/voice-out/`) and queued with `MessageOutbox.enqueue`
-  -> `MessageUploadWorker` (`CoroutineWorker`, expedited, `NetworkType.CONNECTED`,
+  -> `MessageUploadWorker` (`CoroutineWorker`, `NetworkType.CONNECTED`,
   exponential back-off from 10 s, 5 starts). The worker does the whole send:
   ticket, streaming PUT, then `POST .../messages` with the bubble's `clientId` and
   the `mediaId`. Both are kept (`OutboxStore`, prefs `lokips_outbox`; the
   `mediaId` for 12 h), so a retry never double-sends and never uploads twice. It
-  runs as a **data-sync foreground service** ("Sending media…" with progress), so
-  it survives the screen going off and the process being killed. The manifest has
-  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` and the
-  `SystemForegroundService` type; Play Console needs the foreground-service
-  declaration. The chat only **watches** the job by its work id
+  is **ordinary deferrable work — not expedited, no foreground service** (changed
+  2026-11-06 to clear the Play release; see "Foreground service" in the release
+  notes below). It still survives the process being killed, but the OS may hold
+  the upload until the app is foregrounded again, where the old "Sending media…"
+  notification carried it on with the screen off. The chat only **watches** the job by its work id
   (`MessageOutbox.states` -> `OutboxState`): the ring is the worker's progress;
   `Retrying` (queued again after an attempt, e.g. airplane mode) shows "Not sent.
   Tap to retry." while WorkManager keeps trying, and a tap re-queues at once;
@@ -622,7 +622,7 @@ Status of all 14 items, the deviations and the backend todos:
   `messages_composer_v2`, `messages_gif_enabled` (always off),
   `messages_actions_v2`, `messages_reactions`, `drops_report_v1`,
   `drops_mentions_v1`, `drops_reshare_v1`, `profile_drop_ring_v1` and
-  `refer_v1` (on, but its endpoints do not exist — see "Refer & User Fest").
+  `refer_v1` (on; its endpoints shipped 6 Nov — see "Refer & User Fest").
   **Received data is never flagged** — a `drop_mention` card and the viewer's
   mention pills always draw, because the server already sends them to iOS.
 - **Badges (items 5, 6):** `VerifiedBadge` draws the `LokipsSeal`.
@@ -825,7 +825,7 @@ text. Report a problem goes through the ticket route (`POST /support/tickets`, t
   The date is `RelativeTime.inbox`: the app's `5m` / `3h` / `2d` for a week, then the
   phone's short date — never "Oct 31, 2025", which was what pushed the layout around.
 
-## Refer & User Fest (4 Nov 2026) — built, not live
+## Refer & User Fest (4 Nov 2026; backend shipped 6 Nov) — live
 
 `ui/feature/refer/` + `data/model/Refer.kt`, `data/repository/ReferRepository.kt`,
 `core/refer/`. Built from `Lokips_Refer_Android_Pack`. **Uncompiled when
@@ -839,11 +839,21 @@ written.**
   section is four `composable<…>` destinations behind `ReferRoute` in
   `MainScaffold`, reached from a drawer row. Part A (the design) and Part C
   (the contract) were followed exactly; Part B's structure was not.
-- **Nothing is live.** The backend has no `/refer` anything — `refer_v1` is
-  therefore the one flag that is **off by default**, or the drawer would show
-  a row that opens "Couldn't load this." The whole server side is
-  `android/docs/refer-backend-todo.md`; turn the flag on when those routes
-  answer.
+- **The API exists now.** Part C shipped 6 Nov 2026: `backend/src/routes/
+  refer.routes.ts` + `lib/refer.ts`, migration 070, behind `REFER_ENABLED`
+  (default on). Until then `GET /api/v1/refer` answered 404 on production and
+  the hub read "Couldn't load this." on a live phone. The backend was written
+  against `data/model/Refer.kt` — **this app's models are the contract**, so
+  do not reshape them to follow a server change; see
+  [backend.md](backend.md) "Refer & User Fest".
+- **`refer_v1` is on, like every flag here** (`FeatureFlags.isOn` defaults to
+  `true`; the owner asked for the row in the build, 4 Nov). This file used to
+  say the flag was "off by default" — it never was, and the drawer row ships.
+- **A 404 is a state, not an error.** `ReferViewModel.Remote.Unavailable`
+  renders `ReferComingSoonState` ("Coming soon") on the hub and both campaign
+  pages, in place of "Couldn't load this." with a Try again button. That is
+  what a shipped build shows against an older deploy or with `REFER_ENABLED`
+  off — it degrades, it does not break. Keep it.
 - **The entry point is the drawer**, above "More" (owner, 4 Nov; the pack's
   A13 said "below Developer Consult", which is the same slot). The icon is
   `LokipsIcons.ReferGift`, redrawn from the owner's artwork on the set's
@@ -864,11 +874,17 @@ written.**
   when the "Your gift" pop-up opens and reused on every retry; the app treats
   5xx and network failure as retryable and any 4xx as final. The server must
   honour the key or a timeout costs a second gift.
-- **The invite code is collected but not submitted.** `/invite/{code}` App
-  Links (`LokipsDeepLink.Invite`, manifest `pathPrefix="/invite/"`) and Play's
-  install referrer both land in `core/refer/ReferInviteStore`. Sign-up does
-  **not** send it yet: `auth.routes.ts` parses with Zod `.strict()`, so an
-  unknown `inviteCode` would 400 and break sign-up for everyone.
+- **The invite code is collected AND submitted** (6 Nov). `/invite/{code}`
+  App Links (`LokipsDeepLink.Invite`, manifest `pathPrefix="/invite/"`) and
+  Play's install referrer both land in `core/refer/ReferInviteStore`;
+  `SignUpPayload` carries an optional `inviteCode` and **`SessionManager.signUp`
+  sends it** — there and not in a sign-up screen, so SignupScreen and
+  CreateCompanyScreen both carry it without knowing invite codes exist. It is
+  cleared in `confirmEmailOtp`, not at sign-up: sign-up only parks a pending
+  registration, and a cancelled or restarted one must not throw away a real
+  invite. A null code is omitted from the body entirely (`explicitNulls =
+  false` on the shared `Json`), which is what keeps the backend's `.strict()`
+  schema happy — and why the field had to land on the backend first.
 - **The device check** (`core/refer/ReferDeviceCheck`) runs once per sign-in
   from `RootViewModel`, best effort and silent. It only forwards a Play
   Integrity token — it proves nothing until the server verifies it. New deps:
@@ -905,16 +921,32 @@ written.**
   way and was already covered. **Check the merged manifest, not the source one**
   (`app/build/intermediates/merged_manifest/release/.../AndroidManifest.xml`) —
   implied features never appear in the file you wrote.
-- **Foreground service permissions need a Play Console declaration.**
-  `work/MessageUploadWorker` calls `setForeground` with
-  `FOREGROUND_SERVICE_TYPE_DATA_SYNC` so a big chat upload survives the screen
-  going off, so the manifest carries `FOREGROUND_SERVICE` +
-  `FOREGROUND_SERVICE_DATA_SYNC`. Play blocks the release until **App content →
-  Foreground service permissions** is answered: type **Data sync**, with a video
-  demo of the "Sending media…" notification. Nothing to fix in code — but
-  dropping `setForeground` is the only way to remove the declaration, and the
-  cost is uploads pausing when the app is backgrounded.
-- **The Android app is ahead of iOS** (`2.0.30` vs `1.0.14`) and the downloads
+- **Foreground service: removed 2026-11-06, so there is no Play declaration to
+  answer.** `work/MessageUploadWorker` used to call `setForeground` with
+  `FOREGROUND_SERVICE_TYPE_DATA_SYNC`, which made Play block every release on
+  **App content → Foreground service permissions** (type *Data sync*, answered
+  with a video demo of the "Sending media…" notification). That video was the
+  last thing standing between the repo and a demo release, so the foreground
+  service went instead. Three things had to move together, and they come back
+  together or not at all:
+  - `setForeground` + `getForegroundInfo` out of the worker.
+  - **`setExpedited` out of `MessageOutbox.enqueue`.** Not optional: `minSdk` is
+    24, and below API 31 WorkManager implements expedited work *as* a foreground
+    service, so it calls `getForegroundInfo()` and `CoroutineWorker`'s default
+    throws `IllegalStateException`. Removing one without the other crashes
+    Android 7–11 only — the emulator you reach for first is API 34, and it
+    passes.
+  - **`FOREGROUND_SERVICE` needs `tools:node="remove"`, not deletion.**
+    `work-runtime` 2.9.1 declares that permission in **its own library
+    manifest**, so deleting our line leaves it in the merged manifest and Play
+    keeps asking. `FOREGROUND_SERVICE_DATA_SYNC` was only ever ours, so that one
+    just goes. This is the sharpest case of the "check the merged manifest" rule
+    above: the source manifest looked clean while the shipped one was not.
+
+  The cost paid: the OS may hold a chat upload until the app is foregrounded
+  again. Putting the notification back means undoing all three **and** answering
+  the declaration with a video.
+- **The Android app is ahead of iOS** (`2.0.31` vs `1.0.14`) and the downloads
   page advertises `1.0.19`. Three independent version lines — see
   [downloads.md](downloads.md) when shipping an APK.
 - **Response-shape changes break shipped installs.** Same constraint as iOS:

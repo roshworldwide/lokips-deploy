@@ -110,6 +110,7 @@ fun ReferHubScreen(
 
         when (val s = state) {
             is ReferViewModel.Remote.Loading -> ReferSkeleton()
+            is ReferViewModel.Remote.Unavailable -> ReferComingSoonState()
             is ReferViewModel.Remote.Failed -> ReferErrorState(onRetry = { vm.loadHub() })
             is ReferViewModel.Remote.Ready -> {
                 val hub = s.value
@@ -246,6 +247,7 @@ fun ReferJoiningScreen(
     ReferPage(onBack = onBack, onTitle = onHome, topPadding = 24) {
         when (val s = state) {
             is ReferViewModel.Remote.Loading -> ReferSkeleton(count = 2)
+            is ReferViewModel.Remote.Unavailable -> ReferComingSoonState()
             is ReferViewModel.Remote.Failed -> ReferErrorState(onRetry = { vm.loadJoining() })
             is ReferViewModel.Remote.Ready -> {
                 val d = s.value
@@ -337,6 +339,7 @@ fun ReferDiwaliScreen(
     ReferPage(onBack = onBack, onTitle = onHome, topPadding = 24) {
         when (val s = state) {
             is ReferViewModel.Remote.Loading -> ReferSkeleton(count = 2)
+            is ReferViewModel.Remote.Unavailable -> ReferComingSoonState()
             is ReferViewModel.Remote.Failed -> ReferErrorState(onRetry = { vm.loadDiwali() })
             is ReferViewModel.Remote.Ready -> {
                 val d = s.value

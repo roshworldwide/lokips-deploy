@@ -78,6 +78,20 @@ sub-projects that don't share a compiler.
   its place — no "Video failed to load" screen (web `pages/Videos.tsx`, iOS
   `VideosView.skip`, Android `VideosViewModel.dropReel`).
 
+### An invite code at sign-up
+
+`POST /auth/signup` takes an optional `inviteCode` (migration 070). The schema
+is Zod `.strict()`, so the field had to exist on the backend **before** any
+client could send one — that ordering is the whole reason Android collected
+codes for two days without submitting them. An unknown code never fails
+sign-up: the response gains `inviteCodeInvalid: true` and the account is still
+created. Android sends it from `SessionManager.signUp`, so every path that
+creates an account carries it.
+
+**The `/refer*` responses date in ISO-8601 strings, not epoch millis** — the
+Android models parse them with `Instant.parse`, and a number renders as
+nothing at all, silently. That is the opposite of every other date on this API.
+
 > **Change responses additively.** iOS and Android are shipped binaries on
 > user devices. A renamed or removed field breaks them for everyone who hasn't
 > updated, and you cannot roll them back the way you can a web deploy. Add new
@@ -186,7 +200,7 @@ applies no messaging rules. See [backend.md](backend.md).
 
 ## Feature flags
 
-All default **off** except `DROPS_ENABLED`, all live in `backend/src/env.ts`. A flag that's off means
+All default **off** except `DROPS_ENABLED` and `REFER_ENABLED`, all live in `backend/src/env.ts`. A flag that's off means
 the routes are never registered, so the endpoint 404s rather than erroring.
 
 | Flag | Effect when off |
@@ -194,6 +208,7 @@ the routes are never registered, so the endpoint 404s rather than erroring.
 | `WORK_ENABLED` | Jobs/Work is hidden — routes unregistered (`server.ts:302`), search bucket skipped, job credits disabled. **Being sunset (2026-09-12); rows retained pending sign-off.** |
 | `OPINIONS_ENABLED` | Opinions / L.Topics — every `/opinions` route unregistered (404). **Removed from Android and web on 2026-10-22; data retained**; the shipped iOS app still has the screens and gets 404s. `selfUser().opinionId` is still sent. |
 | `DROPS_ENABLED` | **Defaults on.** Drops (experimental, 2026-10-17) — when set `false`, `/drops` routes are unregistered (404). Android shows the Drops tab when `BuildConfig.DROPS_ENABLED` (on in debug and release); turn both off together. See [backend.md](backend.md) "Drops". |
+| `REFER_ENABLED` | **Defaults on.** Refer & User Fest (Part C, 6 Nov 2026) — when set `false`, `/refer*` and the public `/invites/:code` are unregistered (404) and the Android section degrades to "Coming soon" rather than an error. The Android row is gated separately by its own local `refer_v1` flag, also on. See [backend.md](backend.md) "Refer & User Fest". |
 | `PAYMENTS_ENABLED` | A dev payment provider auto-confirms every order **free**. Deploying production without Razorpay keys logs an error but does **not** block boot. |
 | `SMS_ENABLED` | Phone OTPs log to stdout instead of sending |
 | `EMAIL_ENABLED` | Verification/reset emails log to stdout instead of sending |
