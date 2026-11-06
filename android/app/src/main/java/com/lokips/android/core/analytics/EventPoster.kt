@@ -1,8 +1,12 @@
 package com.lokips.android.core.analytics
 
 import android.content.Context
+import android.os.SystemClock
 import com.lokips.android.BuildConfig
 import com.lokips.android.data.remote.LokipsApi
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,10 +48,17 @@ data class ClientEventBatch(val events: List<ClientEventPayload>)
 class EventPoster @Inject constructor(
     private val api: LokipsApi,
     @ApplicationContext private val context: Context,
-) : AnalyticsSink {
+) : AnalyticsSink, DefaultLifecycleObserver {
     private val queue = ConcurrentLinkedQueue<ClientEventPayload>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val session = UUID.randomUUID().toString()
+    /**
+     * The session this process is in. Not a `val`: a session ends after
+     * [SESSION_IDLE_MS] in the background, and coming back starts a new one —
+     * the same rule the web sender and the iOS tracker use, so "sessions" means
+     * one thing across all three clients.
+     */
+    @Volatile private var session = UUID.randomUUID().toString()
+    @Volatile private var backgroundedAt: Long? = null
     private val anonymous: String by lazy {
         val prefs = context.getSharedPreferences("lokips_analytics", Context.MODE_PRIVATE)
         prefs.getString("anonymous_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("anonymous_id", it).apply() }
@@ -56,12 +67,33 @@ class EventPoster @Inject constructor(
     /** Installs this as the app's sink and starts the flush loop. Call once, from Application. */
     fun start() {
         Analytics.sink = this
+        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+        // A process launch is a cold start by definition. Emitted here rather
+        // than from an activity so it is counted once per launch, whichever
+        // screen the app opens on.
+        Analytics.track("session_started", "source" to "cold")
         scope.launch {
             while (true) {
                 delay(FLUSH_MS)
                 flush()
             }
         }
+    }
+
+    override fun onStop(owner: LifecycleOwner) {
+        backgroundedAt = SystemClock.elapsedRealtime()
+        // Flush on the way out: an app that is killed in the background would
+        // otherwise take up to FLUSH_MS of events with it.
+        scope.launch { flush() }
+    }
+
+    override fun onStart(owner: LifecycleOwner) {
+        val since = backgroundedAt ?: return // the cold start, already counted
+        backgroundedAt = null
+        if (SystemClock.elapsedRealtime() - since < SESSION_IDLE_MS) return
+        // Away long enough to count as a new visit.
+        session = UUID.randomUUID().toString()
+        Analytics.track("session_started", "source" to "background_resume")
     }
 
     override fun track(event: String, props: Map<String, Any?>) {
@@ -100,5 +132,7 @@ class EventPoster @Inject constructor(
         const val EAGER_AT = 20
         const val MAX_BATCH = 50
         const val MAX_QUEUED = 500
+        /** 30 minutes in the background ends the session (web and iOS agree). */
+        const val SESSION_IDLE_MS = 30 * 60 * 1000L
     }
 }

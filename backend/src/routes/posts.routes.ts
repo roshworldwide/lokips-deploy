@@ -734,6 +734,18 @@ const routes: FastifyPluginAsync = async (app) => {
     // A scheduled instant that has already passed is just "post now".
     const scheduledAt = body.scheduledAt != null && body.scheduledAt > now ? body.scheduledAt : null;
 
+    /**
+     * Section 3: `post_created.is_first_post` drives the admin's "First post"
+     * trigger and the funnel step of the same name.
+     *
+     * Asked BEFORE the insert, or it is never true. A deleted first post still
+     * counts as having posted, so this looks at every row the author has ever
+     * written rather than the live ones.
+     */
+    const hasPostedBefore = await db
+      .prepare('SELECT 1 AS x FROM posts WHERE user_id = ? LIMIT 1')
+      .get(userId);
+
     await db.transaction(async () => {
       await db.prepare(
         `INSERT INTO posts (id, user_id, content, media_json, media_meta_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at, poll_json)
@@ -785,6 +797,7 @@ const routes: FastifyPluginAsync = async (app) => {
         is_thread: !!body.threadId || !!body.isThreadHead,
         hashtag_count: hashtags.length,
         mention_count: mentions.length,
+        is_first_post: !hasPostedBefore,
       },
       req,
     );

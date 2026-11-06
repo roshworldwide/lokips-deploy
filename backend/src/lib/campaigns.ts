@@ -5,6 +5,7 @@ import { pushTo, type PushCategory } from './pushNotify.js';
 import { activeUserSql } from './accountStatus.js';
 import { humanSql } from './botFilter.js';
 import { istHour } from './istTime.js';
+import { trackServer } from './analytics/track.js';
 
 /**
  * Automated campaign notifications — the lifecycle nudges that fire on their
@@ -146,8 +147,9 @@ export const CAMPAIGNS: Campaign[] = [
     // that Web Network answers questions rather than just listing software.
     where: `NOT EXISTS (SELECT 1 FROM tool_views tv WHERE tv.viewer_id = u.id AND tv.ts > {now} - ${30 * DAY_MS})
         AND NOT EXISTS (SELECT 1 FROM analytics_events ae
-                         WHERE ae.user_id = u.id AND ae.event LIKE 'search%'
-                           AND ae.created_at > {now} - ${30 * DAY_MS})`,
+                         WHERE ae.user_id = u.id
+                           AND (ae.event_name = 'wn_search_submitted' OR ae.event_name LIKE 'search%')
+                           AND ae.occurred_at > {now} - ${30 * DAY_MS})`,
     // A poll, not a CTA: the answer says which vertical to build for next, and
     // it lands in analytics as `campaign_action` either way. Each choice seeds
     // the search it names, so answering it IS the first search.
@@ -755,12 +757,10 @@ export async function recordAction(
       .prepare(`UPDATE campaign_sends SET dismissed_at = ? WHERE user_id = ? AND campaign_id = ?`)
       .run(now, userId, campaignId);
   }
-  await db
-    .prepare(
-      `INSERT INTO analytics_events (event, user_id, properties_json, created_at)
-       VALUES ('campaign_action', ?, ?, ?)`,
-    )
-    .run(userId, JSON.stringify({ user_id: userId, campaign_id: campaignId, action_id: actionId }), now);
+  // Through trackServer, not a raw INSERT: it is the only thing that knows the
+  // v3 column names, stamps is_internal/is_bot, and buffers off the request
+  // path. The raw insert here was still writing the pre-055 schema and threw.
+  trackServer('campaign_action', userId, { campaign_id: campaignId, action_id: actionId });
 
   return action;
 }

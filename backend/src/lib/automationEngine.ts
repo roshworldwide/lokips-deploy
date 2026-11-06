@@ -251,6 +251,7 @@ export async function runAutomationWorker(now = Date.now(), limit = 200): Promis
     const result = await notify({
       type: 'automation',
       recipientId: run.user_id,
+      sourceId: a.id,
       copy: { title: a.title, body: a.body },
       ids: { deepLink: `lokips://${a.deep_link}` },
     });
@@ -365,6 +366,7 @@ export async function runCampaignSender(now = Date.now(), batch = 500): Promise<
       const result = await notify({
         type: 'campaign',
         recipientId: r.user_id,
+        sourceId: c.id,
         copy: { title: c.title, body: c.body },
         ids: { deepLink: `lokips://${c.deep_link ?? 'home'}` },
       });
