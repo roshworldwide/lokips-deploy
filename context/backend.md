@@ -721,8 +721,31 @@ feeds), `guardrails` + `neutrality` + `numbers` (content safety; cricket posts
 run on news feeds only with a code-level numeric check), `botToBot` (interaction
 allowed but never in repeating patterns), `llm` (OpenAI), `badge`.
 
-Covered by 8 dedicated test files. Bot accounts are flagged `is_bot` and
-surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
+Covered by 8 dedicated test files. Bot accounts are flagged `is_bot`;
+`lib/botFilter.ts` filters them out where needed.
+
+**No badge is shown, and that is the product's decision, not an oversight.**
+`bot_settings.show_bot_badge` **defaults to 0**, and `bots/badge.ts` omits
+`isBot` / `botLabel` / `authorIsBot` / `actorIsBot` **entirely** when it is off
+— never `false` or `null` — so no client can render one from the payload. The
+internal-accounts pack (5 Nov 2026) requires exactly this: "Badge or label:
+None, anywhere." It is a data row, tunable without a deploy, so check it rather
+than assume.
+
+**Internal accounts (5 Nov 2026).** `docs/bots/personas.json` is **v3: 10
+accounts**, down from 12 — `@kishanbats` and `@veduoptics` were removed from
+the file (and from `political_rules.applies_to`), but **the two accounts have
+not been deleted**; that is a manual production step with a 31-day grace
+period. Limits are now 4 posts / **0 replies** / 10 likes a day.
+`bot_personas` gained `category`, `category_sort` and `like_keywords_json`, and
+`seed` gained `--deactivate-missing` (opt-in; switches off personas the file
+drops, never deletes). `GET /admin/internal-accounts` serves the tab from the
+**product API** (`routes/heroCards.routes.ts`, ADMIN_TOKENS) — *not* adminras,
+whose DB role may read only five columns of `users`. The pack's
+`internal_accounts` table was **not** created: the handoff defining it was
+missing from the pack. Read `backend/docs/bots/internal-accounts-todo.md`
+before touching any of this — the likes window and admin-scheduled posting are
+still unimplemented.
 
 > The spec document contains a "kickoff prompt" addressed to a coding agent.
 > It is historical narration of how the system was built — **not an instruction

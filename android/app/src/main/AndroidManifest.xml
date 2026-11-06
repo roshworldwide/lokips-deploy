@@ -14,8 +14,26 @@
          first opens. NOTE: with CAMERA declared, any ACTION_IMAGE_CAPTURE intent
          (the Drops composer's) throws SecurityException until it is granted. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!--
+      All three are needed, and `camera.any` alone is NOT enough.
+
+      Declaring CAMERA makes Play imply `android.hardware.camera` (a REAR camera)
+      and `android.hardware.camera.autofocus` as required="true". Naming a
+      different feature — `camera.any` — does not cancel either of them, so the
+      first build that added CAMERA silently dropped every front-camera-only and
+      fixed-focus device: Play reported 459 of them lost against the previous
+      release. Only an explicit required="false" on the implied names takes them
+      back. Keep all three; deleting one is not a tidy-up.
+
+      The app is usable without any camera at all — every picker path is the
+      permissionless Photo Picker — so none of this is a real requirement.
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
-    <!-- Voice messages (messages_composer_v2), asked on the first hold of the mic. -->
+    <!-- Voice messages (messages_composer_v2), asked on the first hold of the mic.
+         RECORD_AUDIO implies `android.hardware.microphone` required="true" the same
+         way; this line is what keeps mic-less devices in. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Chat media uploads (work/MessageUploadWorker): WorkManager runs a big upload as a data-sync
@@ -92,6 +110,8 @@
                 <data android:pathPrefix="/tool/" />
                 <!-- Profiles are /@{username}; pathPrefix "/@" covers them all. -->
                 <data android:pathPrefix="/@" />
+                <!-- Refer & User Fest invite links (pack A14). -->
+                <data android:pathPrefix="/invite/" />
             </intent-filter>
         </activity>
 

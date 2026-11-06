@@ -621,7 +621,8 @@ Status of all 14 items, the deviations and the backend todos:
   The flags are `settings_v2`,
   `messages_composer_v2`, `messages_gif_enabled` (always off),
   `messages_actions_v2`, `messages_reactions`, `drops_report_v1`,
-  `drops_mentions_v1`, `drops_reshare_v1` and `profile_drop_ring_v1`.
+  `drops_mentions_v1`, `drops_reshare_v1`, `profile_drop_ring_v1` and
+  `refer_v1` (on, but its endpoints do not exist — see "Refer & User Fest").
   **Received data is never flagged** — a `drop_mention` card and the viewer's
   mention pills always draw, because the server already sends them to iOS.
 - **Badges (items 5, 6):** `VerifiedBadge` draws the `LokipsSeal`.
@@ -824,8 +825,95 @@ text. Report a problem goes through the ticket route (`POST /support/tickets`, t
   The date is `RelativeTime.inbox`: the app's `5m` / `3h` / `2d` for a week, then the
   phone's short date — never "Oct 31, 2025", which was what pushed the layout around.
 
+## Refer & User Fest (4 Nov 2026) — built, not live
+
+`ui/feature/refer/` + `data/model/Refer.kt`, `data/repository/ReferRepository.kt`,
+`core/refer/`. Built from `Lokips_Refer_Android_Pack`. **Uncompiled when
+written.**
+
+- **The pack describes a different app.** It assumes this is "a Capacitor web
+  view running React shared with lokips.com, plus native Compose screens", and
+  its Part B is written around a `ReferActivity`, a `LokipsRefer` Capacitor
+  plugin, and side-menu / sign-up changes in React. **None of that exists
+  here** — this app is native Compose + Hilt + Retrofit throughout, so the
+  section is four `composable<…>` destinations behind `ReferRoute` in
+  `MainScaffold`, reached from a drawer row. Part A (the design) and Part C
+  (the contract) were followed exactly; Part B's structure was not.
+- **Nothing is live.** The backend has no `/refer` anything — `refer_v1` is
+  therefore the one flag that is **off by default**, or the drawer would show
+  a row that opens "Couldn't load this." The whole server side is
+  `android/docs/refer-backend-todo.md`; turn the flag on when those routes
+  answer.
+- **The entry point is the drawer**, above "More" (owner, 4 Nov; the pack's
+  A13 said "below Developer Consult", which is the same slot). The icon is
+  `LokipsIcons.ReferGift`, redrawn from the owner's artwork on the set's
+  24-unit grid — a PNG would have been black-on-black in dark mode.
+- **One view-model for the section**, scoped to the hub's back-stack entry
+  (`referViewModel` in `MainScaffold`). A claim on a campaign page refreshes
+  the hub behind it, so it cannot still offer a claim that has happened.
+- **The palette is the section's own** (`ReferTheme.kt`, sky blue), not
+  `LokipsTheme`. The design is a different scheme and the pack forbids
+  touching the app theme; nothing outside the package reads it, or vice versa.
+  The type is the app's Inter at the pack's sizes — not Roboto — so the
+  section does not render in a face unlike every screen around it.
+- **The gift box is drawn in code** (`GiftBox.kt`, pack A8), at two sizes
+  sharing one set of fractions. It cycles **every** gift, likeliest first:
+  cycling only the headline prizes (which the reference build did) makes the
+  rarest look like the usual outcome.
+- **Claims are idempotent from this side.** The `Idempotency-Key` is made once
+  when the "Your gift" pop-up opens and reused on every retry; the app treats
+  5xx and network failure as retryable and any 4xx as final. The server must
+  honour the key or a timeout costs a second gift.
+- **The invite code is collected but not submitted.** `/invite/{code}` App
+  Links (`LokipsDeepLink.Invite`, manifest `pathPrefix="/invite/"`) and Play's
+  install referrer both land in `core/refer/ReferInviteStore`. Sign-up does
+  **not** send it yet: `auth.routes.ts` parses with Zod `.strict()`, so an
+  unknown `inviteCode` would 400 and break sign-up for everyone.
+- **The device check** (`core/refer/ReferDeviceCheck`) runs once per sign-in
+  from `RootViewModel`, best effort and silent. It only forwards a Play
+  Integrity token — it proves nothing until the server verifies it. New deps:
+  `play-integrity`, `install-referrer`.
+
+## Verification (4 Nov 2026)
+
+- The **"Verify" pill** on your own profile used to open a hard-coded
+  "Verification is coming soon" dialog. It now opens Settings & Privacy →
+  Verification, which reads `GET /me/verification` — the one place that knows
+  the live state. The dialog could not show "in review", and would have gone
+  on saying "coming soon" after the badge opened.
+- That section shows **Apply** only when the response carries an `applyUrl`,
+  which the backend does not send today. Same contract as iOS
+  `VerificationScreen`, so adding that one field turns both apps on with no
+  release.
+- `SettingsV2Screen`'s `openPage` used to assume every name was a schema page.
+  The eight account screens are hub *sections*, so `page = "verification"`
+  rendered blank; `destinationFor` now maps those names to `hub:status:…` /
+  `hub:security:…`.
+
 ## Gotchas
 
+- **A permission can silently require hardware, and cost you devices on Play.**
+  `<uses-permission android:name="android.permission.CAMERA">` makes Play imply
+  `android.hardware.camera` (a **rear** camera) and
+  `android.hardware.camera.autofocus` as `required="true"`. The build that added
+  CAMERA for the chat/Drops cameras declared only
+  `android.hardware.camera.any required="false"` — a **different feature name**,
+  which cancels neither — and Play rejected the release with "no longer supports
+  **459 devices**". Fixed 2026-11-05 by declaring `android.hardware.camera` and
+  `android.hardware.camera.autofocus` `required="false"` explicitly; all three
+  lines must stay. `RECORD_AUDIO` → `android.hardware.microphone` works the same
+  way and was already covered. **Check the merged manifest, not the source one**
+  (`app/build/intermediates/merged_manifest/release/.../AndroidManifest.xml`) —
+  implied features never appear in the file you wrote.
+- **Foreground service permissions need a Play Console declaration.**
+  `work/MessageUploadWorker` calls `setForeground` with
+  `FOREGROUND_SERVICE_TYPE_DATA_SYNC` so a big chat upload survives the screen
+  going off, so the manifest carries `FOREGROUND_SERVICE` +
+  `FOREGROUND_SERVICE_DATA_SYNC`. Play blocks the release until **App content →
+  Foreground service permissions** is answered: type **Data sync**, with a video
+  demo of the "Sending media…" notification. Nothing to fix in code — but
+  dropping `setForeground` is the only way to remove the declaration, and the
+  cost is uploads pausing when the app is backgrounded.
 - **The Android app is ahead of iOS** (`2.0.30` vs `1.0.14`) and the downloads
   page advertises `1.0.19`. Three independent version lines — see
   [downloads.md](downloads.md) when shipping an APK.

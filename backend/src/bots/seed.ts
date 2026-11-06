@@ -41,6 +41,15 @@ const Persona = z
     persona_name: z.string().trim().min(1),
     beat: z.string().optional(),
     bio: z.string().max(300).default(''),
+    /**
+     * Internal accounts (profiles pack, 5 Nov 2026). `category` + `sort` are
+     * the order of the Internal accounts tab on admin.lokips.com; the pack
+     * calls `sort` "position in the category". `like_keywords` pick which real
+     * users' posts the account likes.
+     */
+    category: z.enum(['politics', 'news', 'business', 'markets', 'cricket', 'startups']).optional(),
+    sort: z.number().int().min(0).max(999).optional(),
+    like_keywords: z.array(z.string()).default([]),
     persona_brief: z.string().min(1),
     tone: z.string().min(1),
     topics: z.array(z.string()).min(1),
@@ -95,6 +104,8 @@ export interface SeedReport {
   unchanged: string[];
   conflicts: { handle: string; reason: string }[];
   rules: 'created' | 'updated' | 'unchanged';
+  /** Personas switched off because the file no longer lists them (--deactivate-missing). */
+  deactivated?: string[];
 }
 
 /** "@Shital0998" → "shital0998" (usernames are lowercase on this platform). */
@@ -102,7 +113,10 @@ export function usernameFromHandle(handle: string): string {
   return handle.replace(/^@/, '').trim().toLowerCase();
 }
 
-export async function seedPersonas(input: unknown, opts: { update?: boolean; now?: number } = {}): Promise<SeedReport> {
+export async function seedPersonas(
+  input: unknown,
+  opts: { update?: boolean; now?: number; deactivateMissing?: boolean } = {},
+): Promise<SeedReport> {
   const file = PersonasFile.parse(input);
   const now = opts.now ?? Date.now();
   const db = getDb();
@@ -156,6 +170,9 @@ export async function seedPersonas(input: unknown, opts: { update?: boolean; now
         persona_kind: personaKindOf(p.persona_name),
         political_rules_apply: politicalNames.has(p.persona_name.trim().toLowerCase()) ? 1 : 0,
         beat: p.beat ?? null,
+        category: p.category ?? null,
+        category_sort: p.sort ?? 0,
+        like_keywords_json: JSON.stringify(p.like_keywords),
         persona_brief: p.persona_brief,
         tone: p.tone,
         topics_json: JSON.stringify(p.topics),
@@ -216,5 +233,28 @@ export async function seedPersonas(input: unknown, opts: { update?: boolean; now
     if (r.changes) report.rules = opts.update ? 'updated' : 'created';
   }
   await db.prepare('INSERT INTO bot_settings (id) VALUES (1) ON CONFLICT DO NOTHING').run();
+
+  /**
+   * Personas the file no longer lists (internal accounts pack section 1:
+   * "stop all their activity ... bot_personas.active = false" before deleting).
+   *
+   * **Opt-in**, because the default has to stay safe: seeding a partial file —
+   * one persona, say, while testing — would otherwise silently stop every
+   * other account. It only ever deactivates; nothing here deletes a persona,
+   * a user or a post. Deleting the accounts is a separate, irreversible step
+   * run by hand (docs/bots/internal-accounts-todo.md).
+   */
+  if (opts.deactivateMissing) {
+    const keep = file.personas.map((p) => p.persona_name);
+    const rows = await db
+      .prepare(
+        `UPDATE bot_personas SET is_active = 0, updated_at = ?
+          WHERE is_active = 1 AND persona_name <> ALL(?)
+          RETURNING persona_name`,
+      )
+      .all<{ persona_name: string }>(now, keep);
+    report.deactivated = rows.map((r) => r.persona_name);
+  }
+
   return report;
 }

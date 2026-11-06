@@ -32,6 +32,7 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject lateinit var foregroundTracker: AppForegroundTracker
     @Inject lateinit var eventPoster: com.lokips.android.core.analytics.EventPoster
+    @Inject lateinit var inviteStore: com.lokips.android.core.refer.ReferInviteStore
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
@@ -50,6 +51,10 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
         // Before any activity starts, so the first ON_START is seen as a launch.
         foregroundTracker.start()
         eventPoster.start()
+        // Play only hands out the install referrer for a short window after
+        // install, so an invite code that came through the store has to be
+        // read now, not when sign-up is reached.
+        inviteStore.readInstallReferrerOnce()
     }
 
     /**

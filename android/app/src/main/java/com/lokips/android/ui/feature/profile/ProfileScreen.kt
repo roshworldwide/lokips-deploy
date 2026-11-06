@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,7 +53,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -159,6 +157,8 @@ fun ProfileScreen(
     onBack: (() -> Unit)? = null,
     /** Opens Settings & Privacy → Blocked accounts (the banner's red button). */
     onOpenBlockedSettings: () -> Unit = {},
+    /** Opens Settings & Privacy → Verification (the "Verify" pill on your own profile). */
+    onOpenVerification: () -> Unit = {},
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
     /**
@@ -206,6 +206,7 @@ fun ProfileScreen(
         },
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
         onOpenBlockedSettings = onOpenBlockedSettings,
+        onOpenVerification = onOpenVerification,
         onOpenVideo = onOpenVideo,
         onOpenUserDrops = onOpenUserDrops,
         onSelectTab = viewModel::selectTab,
@@ -243,6 +244,8 @@ internal fun ProfileContent(
     onUnblock: () -> Unit = {},
     /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
+    /** Opens Settings & Privacy → Verification. */
+    onOpenVerification: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
     /** Item 3, A3: open this user's drops from the avatar's ring. */
     onOpenUserDrops: ((String) -> Unit)? = null,
@@ -346,7 +349,7 @@ internal fun ProfileContent(
                         .only(WindowInsetsSides.Bottom)
                         .asPaddingValues(),
                 ) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe, onOpenUserDrops = onOpenUserDrops) }
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe, onOpenUserDrops = onOpenUserDrops, onOpenVerification = onOpenVerification) }
                     item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
@@ -562,6 +565,8 @@ internal fun ProfileHeader(
     blockedByMe: Boolean = false,
     /** Item 3, A3: open this user's drops from the avatar's ring. */
     onOpenUserDrops: ((String) -> Unit)? = null,
+    /** Opens Settings & Privacy → Verification, from the "Verify" pill. */
+    onOpenVerification: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -742,10 +747,12 @@ internal fun ProfileHeader(
                     }
                     if (!user.isVerified && isSelf) {
                         // Reads "Verify" (web parity) rather than "Coming Soon" — the
-                        // pill names the action, and the dialog is what explains that
-                        // it isn't live yet. Blue outline marks it as the one tappable
-                        // thing in this row; verification never hits the backend.
-                        var showVerifyComingSoon by remember { mutableStateOf(false) }
+                        // pill names the action. It opens Settings & Privacy →
+                        // Verification, which reads `GET /me/verification` and is the
+                        // one place that knows the real state: "in review" is
+                        // invisible from here, and a dialog hard-coded to "coming
+                        // soon" would have gone on saying that after the badge
+                        // opened. The server decides what that screen offers.
                         Text(
                             "Verify",
                             style = LokipsType.sans(12, FontWeight.SemiBold),
@@ -753,27 +760,9 @@ internal fun ProfileHeader(
                             modifier = Modifier
                                 .clip(PillShape)
                                 .border(1.dp, colors.blue, PillShape)
-                                .clickable { showVerifyComingSoon = true }
+                                .clickable(onClick = onOpenVerification)
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                         )
-                        if (showVerifyComingSoon) {
-                            AlertDialog(
-                                onDismissRequest = { showVerifyComingSoon = false },
-                                title = { Text("Verification is coming soon", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-                                text = {
-                                    Text(
-                                        "We're still building the verified badge, so there's nothing to apply for just yet. " +
-                                            "Keep your profile and professional details up to date — we'll let you know here the moment it opens up.",
-                                        style = LokipsType.sans(15),
-                                        color = colors.muted,
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { showVerifyComingSoon = false }) { Text("Got it", color = colors.blue) }
-                                },
-                                containerColor = colors.surface,
-                            )
-                        }
                     }
                 }
                 Text("@${user.username}", style = cssText(15, 20f), color = colors.muted)

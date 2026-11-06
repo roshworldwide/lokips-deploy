@@ -22,6 +22,15 @@ sealed interface LokipsDeepLink {
 
     /** `/@{username}` */
     data class Profile(val username: String) : LokipsDeepLink
+
+    /**
+     * `/invite/{code}` — Refer & User Fest (pack A14).
+     *
+     * Signed in, this opens the inviter's profile and counts nothing: only a
+     * brand-new account can be a referral. Signed out, the code is kept for
+     * the sign-up field.
+     */
+    data class Invite(val code: String) : LokipsDeepLink
 }
 
 object LokipsDeepLinks {
@@ -55,6 +64,12 @@ object LokipsDeepLinks {
 
             segments.size >= 2 && segments[0].equals("tool", ignoreCase = true) ->
                 segments[1].takeIf { it.isNotBlank() }?.let(LokipsDeepLink::Tool)
+
+            segments.size >= 2 && segments[0].equals("invite", ignoreCase = true) ->
+                // Codes are lowercase letters and digits (C3); anything else
+                // is not one of ours, and is better left to the web page.
+                segments[1].lowercase().takeIf { it.isNotBlank() && it.all(Char::isLetterOrDigit) }
+                    ?.let(LokipsDeepLink::Invite)
 
             else -> null
         }

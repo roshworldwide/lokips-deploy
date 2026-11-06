@@ -70,6 +70,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
@@ -883,6 +884,41 @@ interface LokipsApi {
 
     @GET("me/verification")
     suspend fun myVerification(): com.lokips.android.data.model.VerificationDto
+
+    // ── Refer & User Fest (pack Part C, 4 Nov 2026) ─────────────────────────
+    // Not built on the backend yet; `refer_v1` keeps the section out of the
+    // menu until they are. Paths are relative to /api/v1/, so the pack's
+    // "/v1/refer" is "refer" here.
+
+    @GET("refer")
+    suspend fun referHub(): com.lokips.android.data.model.ReferHubDto
+
+    @GET("refer/joining")
+    suspend fun referJoining(): com.lokips.android.data.model.ReferJoiningDto
+
+    @GET("refer/diwali")
+    suspend fun referDiwali(): com.lokips.android.data.model.ReferDiwaliDto
+
+    /**
+     * C6. The key is made once, when the "Your gift" pop-up opens, and reused
+     * for every retry of that same pop-up — so a flaky network can never draw
+     * a second gift.
+     */
+    @POST("refer/{campaign}/claim")
+    suspend fun referClaim(
+        @Path("campaign") campaign: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+    ): com.lokips.android.data.model.ReferClaimDto
+
+    /** C4. Always 204, pass or fail. */
+    @POST("refer/device")
+    suspend fun referDeviceCheck(
+        @Body body: com.lokips.android.data.model.ReferDeviceBody,
+    ): Response<Unit>
+
+    /** Public, no sign-in: who is behind an invite code. 404 when it is unknown. */
+    @GET("invites/{code}")
+    suspend fun inviteByCode(@Path("code") code: String): com.lokips.android.data.model.ReferInviteDto
 
     // Passkeys: the bodies are the standard WebAuthn JSON, passed through untouched.
     @GET("me/passkeys")

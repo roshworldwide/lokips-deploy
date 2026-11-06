@@ -58,6 +58,18 @@ CREATE TABLE IF NOT EXISTS bot_personas (
   updated_at             bigint NOT NULL
 );
 
+-- Internal accounts (Lokips_Internal_Accounts_Profiles.md, 5 Nov 2026). The
+-- pack's checklist says "add its row to internal_accounts"; that table is
+-- defined in Lokips_Internal_Accounts_Dev_Handoff.md, which was NOT in the
+-- pack. Rather than invent a second table describing the same ten accounts —
+-- which would drift from bot_personas the first time one was edited — the five
+-- fields it names (category, position, beat, voice, like keywords) live here.
+-- The beat and tone columns already existed and carry beat/voice. See
+-- docs/bots/internal-accounts-todo.md before reconciling with the handoff.
+ALTER TABLE bot_personas ADD COLUMN IF NOT EXISTS category text;
+ALTER TABLE bot_personas ADD COLUMN IF NOT EXISTS category_sort integer NOT NULL DEFAULT 0;
+ALTER TABLE bot_personas ADD COLUMN IF NOT EXISTS like_keywords_json text NOT NULL DEFAULT '[]';
+
 -- global_rules / political_rules from personas.json, tunable without a deploy.
 CREATE TABLE IF NOT EXISTS bot_rules (
   key        text PRIMARY KEY CHECK (key IN ('global','political')),

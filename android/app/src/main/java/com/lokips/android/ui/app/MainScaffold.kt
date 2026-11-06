@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -76,6 +77,10 @@ import com.lokips.android.core.navigation.PayoutsRoute
 import com.lokips.android.core.navigation.PostDetailRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.PublishToolRoute
+import com.lokips.android.core.navigation.ReferDiwaliRoute
+import com.lokips.android.core.navigation.ReferFestRoute
+import com.lokips.android.core.navigation.ReferJoiningRoute
+import com.lokips.android.core.navigation.ReferRoute
 import com.lokips.android.core.navigation.EditToolRoute
 import com.lokips.android.core.navigation.CollaborationRoute
 import com.lokips.android.core.navigation.ToolDetailRoute
@@ -133,6 +138,11 @@ import com.lokips.android.ui.feature.services.ServiceDetailScreen
 import com.lokips.android.ui.feature.services.ServicesListScreen
 import com.lokips.android.ui.feature.settings.SettingsScreen
 import com.lokips.android.ui.feature.settings.SettingsV2Screen
+import com.lokips.android.ui.feature.refer.ReferDiwaliScreen
+import com.lokips.android.ui.feature.refer.ReferFestScreen
+import com.lokips.android.ui.feature.refer.ReferHubScreen
+import com.lokips.android.ui.feature.refer.ReferJoiningScreen
+import com.lokips.android.ui.feature.refer.ReferViewModel
 import com.lokips.android.ui.feature.settings.settingsDestination
 import com.lokips.android.ui.feature.support.HelpCentreScreen
 import com.lokips.android.data.model.SupportTicketType
@@ -249,6 +259,18 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             // duplicate copies of the screen on the back stack.
             is LokipsDeepLink.Profile ->
                 nav.navigate(ProfileRoute(link.username)) { launchSingleTop = true }
+            // A14: this scaffold only exists when someone is signed in, and a
+            // signed-in tap counts for nothing — only a new account is a
+            // referral. So keep the code (it is harmless, and a second account
+            // on this phone will not be counted either) and show whoever sent
+            // it, which is the one useful thing left to do.
+            is LokipsDeepLink.Invite -> {
+                deepLink.inviteStore.code = link.code
+                val handle = runCatching { deepLink.referRepository.inviter(link.code)?.handle }.getOrNull()
+                if (!handle.isNullOrBlank()) {
+                    nav.navigate(ProfileRoute(handle)) { launchSingleTop = true }
+                }
+            }
         }
         deepLink.bus.consumeWebLink()
     }
@@ -664,6 +686,46 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     type = if (help.bug) SupportTicketType.BUG else SupportTicketType.GENERAL,
                 )
             }
+
+            // ── Refer & User Fest ──
+            // One view-model for all four destinations, scoped to the hub's
+            // back-stack entry: a claim made on the Joining page has to leave
+            // the hub behind it showing "Claimed", and two view-models could
+            // not agree on that.
+            composable<ReferRoute> { entry ->
+                val vm = referViewModel(nav, entry)
+                ReferHubScreen(
+                    vm = vm,
+                    onBack = { nav.popBackStack() },
+                    onOpenJoining = { nav.navigate(ReferJoiningRoute) { launchSingleTop = true } },
+                    onOpenDiwali = { nav.navigate(ReferDiwaliRoute) { launchSingleTop = true } },
+                    onOpenFest = { nav.navigate(ReferFestRoute) { launchSingleTop = true } },
+                )
+            }
+            composable<ReferJoiningRoute> { entry ->
+                ReferJoiningScreen(
+                    vm = referViewModel(nav, entry),
+                    onBack = { nav.popBackStack() },
+                    onHome = { nav.popBackStack(ReferRoute, inclusive = false) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                )
+            }
+            composable<ReferDiwaliRoute> { entry ->
+                ReferDiwaliScreen(
+                    vm = referViewModel(nav, entry),
+                    onBack = { nav.popBackStack() },
+                    onHome = { nav.popBackStack(ReferRoute, inclusive = false) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) { launchSingleTop = true } },
+                    onUpload = { nav.navigate(PublishToolRoute) { launchSingleTop = true } },
+                )
+            }
+            composable<ReferFestRoute> {
+                ReferFestScreen(
+                    onBack = { nav.popBackStack() },
+                    onHome = { nav.popBackStack(ReferRoute, inclusive = false) },
+                )
+            }
         }
         }
 
@@ -737,6 +799,7 @@ private fun profileDestination(
     /** Item 3, A3: the avatar's drop ring was tapped. Null when Drops is off. */
     onOpenUserDrops: ((String) -> Unit)? = null,
 ) {
+    val settingsContext = LocalContext.current
     ProfileScreen(
         username = username,
         onOpenPost = { nav.navigate(PostDetailRoute(it)) },
@@ -755,6 +818,9 @@ private fun profileDestination(
         onOpenManageProjects = { nav.navigate(ManageProjectsRoute) },
         onOpenPublishTool = { nav.navigate(PublishToolRoute) },
         onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = "blocked")) },
+        // The "Verify" pill: Settings & Privacy, opened on the Verification
+        // section, which is the only place that knows the live state.
+        onOpenVerification = { nav.navigate(settingsDestination(settingsContext, page = "verification")) },
         onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
@@ -809,4 +875,19 @@ private fun SubscriberGate(
             Text("Go back", color = colors.muted)
         }
     }
+}
+
+/**
+ * The Refer section's shared view-model, scoped to the hub's back-stack entry
+ * so all four destinations get the same one.
+ *
+ * The fallback to [entry] matters: a notification or a deep link can land on a
+ * campaign page with no hub behind it, and `getBackStackEntry` throws there.
+ * That page then owns its own view-model, which is correct — there is no hub
+ * to keep in step with.
+ */
+@Composable
+private fun referViewModel(nav: NavHostController, entry: NavBackStackEntry): ReferViewModel {
+    val owner = remember(entry) { runCatching { nav.getBackStackEntry(ReferRoute) }.getOrNull() } ?: entry
+    return hiltViewModel(owner)
 }

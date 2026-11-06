@@ -223,7 +223,7 @@ describe('seeded bots never take DMs', () => {
     const bots = await getDb()
       .prepare("SELECT id, username, allow_messages, who_can_message FROM users WHERE email LIKE '%@bots.lokips.internal'")
       .all<{ id: string; username: string; allow_messages: number; who_can_message: string }>();
-    expect(bots).toHaveLength(12);
+    expect(bots).toHaveLength(10);
     expect(bots.every((b) => b.allow_messages === 1 && b.who_can_message === 'following')).toBe(true);
 
     // Refused exactly like a person on "People you follow" — bots follow nobody.

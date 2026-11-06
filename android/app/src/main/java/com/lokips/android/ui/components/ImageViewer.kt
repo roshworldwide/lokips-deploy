@@ -1,5 +1,6 @@
 package com.lokips.android.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,6 +45,7 @@ import coil3.compose.AsyncImage
  * button top left. Pinch zooms 1x to 3x, double tap toggles 2x, one finger pans
  * while zoomed, and at 1x a downward swipe closes it.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImageViewer(imageUrl: String, onDismiss: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }

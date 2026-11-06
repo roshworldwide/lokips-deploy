@@ -191,6 +191,11 @@ dependencies {
     // In-app updates — Play Core app-update (the launch prompt in core/update)
     implementation(libs.play.app.update)
 
+    // Refer & User Fest: Play Integrity is the device check (C4), the install
+    // referrer carries an invite code through a Play install (C3).
+    implementation(libs.play.integrity)
+    implementation(libs.install.referrer)
+
     // WorkManager — chat media uploads (work/MessageUploadWorker)
     implementation(libs.androidx.work.runtime.ktx)
 

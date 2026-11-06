@@ -115,6 +115,20 @@ class SettingsV2ViewModel @Inject constructor(
     val phase: StateFlow<AuthPhase> = sessionManager.phase
 }
 
+/**
+ * The stack entry an [openPage] name asks for.
+ *
+ * Most names are schema pages. The eight account screens are not — they are
+ * sections of the two [HubPage]s, and pushing them as `page:` would render a
+ * page the schema has never heard of, which is a blank screen rather than an
+ * error. A caller that asks for "verification" means the section.
+ */
+private fun destinationFor(openPage: String): String = when (openPage) {
+    "change_email", "two_step", "sessions", "identities", "data_export" -> "hub:security:$openPage"
+    "plan", "verification", "account_status", "reports" -> "hub:status:$openPage"
+    else -> "page:${SettingsBuild.MERGED[openPage] ?: openPage}"
+}
+
 /** The page stack survives rotation and process death as a list of destination strings. */
 private val StackSaver = listSaver<SnapshotStateList<String>, String>(
     save = { it.toList() },
@@ -159,7 +173,7 @@ fun SettingsV2Screen(
 
     val stack = rememberSaveable(saver = StackSaver) {
         mutableStateListOf("root").also {
-            if (openPage != null) it.add("page:${SettingsBuild.MERGED[openPage] ?: openPage}")
+            if (openPage != null) it.add(destinationFor(openPage))
         }
     }
     var query by rememberSaveable { mutableStateOf("") }

@@ -13,18 +13,32 @@ Two directories, two deployables, confusingly both named `lokips-admin` in their
 
 ## Status
 
-**The frontend is finished; the API it calls does not exist.** The frontend
-arrived as a handoff package (`Lokips_Admin_Handoff.zip`, 2026-10-22) and is
-vendored here unmodified. It runs today on an in-memory mock.
+**The frontend arrived as a handoff package** (`Lokips_Admin_Handoff.zip`,
+2026-10-22) and is vendored here unmodified.
 
-Everything server-side is still to build —
-[`docs/admin-api.md`](../docs/admin-api.md) is the survey and the blocker list.
-Read it before starting. The short version:
+> **Corrected 2026-11-05.** This section used to say "the API it calls does not
+> exist" and "everything server-side is still to build". Both were true when
+> written and are **wrong now** — the code says otherwise, so the code wins:
+>
+> - **The admin API is built.** `backend/src/admin/` is its own deployable
+>   (`app.ts`, `server.ts`, `routes/{auth,automations,invites,metrics,
+>   notifications,team}.routes.ts`), with passkeys, TOTP, lockout and a
+>   separate DB role. It is in the production compose file as the `admin-api`
+>   service (`deploy/ec2/docker-compose.prod.yml:38`, `node dist/admin/server.js`),
+>   so it ships with the backend deploy.
+> - **Tracking v3 and Notifications v3 are merged into `main`** —
+>   `backend/src/lib/analytics/{catalogue,track}.ts` and
+>   `backend/src/lib/notifications/` are there, and
+>   `git merge-base --is-ancestor origin/feat/event-tracking-v3 main` passes.
+>   Notifications v3 is behind `NOTIF_V3` (default off) with a dry-run step, so
+>   "merged" is not "switched on".
+>
+> What remains is **deploying** it and turning the flags on, not writing it.
+> [`docs/admin-api.md`](../docs/admin-api.md) predates this and should be
+> re-read with that in mind.
 
-- **Tracking v3 and Notifications v3 are both unmerged**, on
-  `feat/event-tracking-v3`. Every analytics number and every notification
-  setting in this portal reads from them. Until that branch is merged *and*
-  deployed, there is nothing to serve.
+Still open:
+
 - **`admin.lokips.com` is already the other panel's domain**, and the spec puts
   this portal there. Unresolved; it has to be settled before passkeys are built,
   because `WEBAUTHN_RP_ID` is baked into every registered credential.

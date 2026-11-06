@@ -54,6 +54,21 @@ object FeatureFlags {
         DROPS_MENTIONS_V1("drops_mentions_v1"),
         DROPS_RESHARE_V1("drops_reshare_v1"),
         PROFILE_DROP_RING_V1("profile_drop_ring_v1"),
+
+        /**
+         * Refer & User Fest (pack, 4 Nov 2026, D2). Gates the side-menu row and
+         * the device check.
+         *
+         * **On, like the rest, by the owner's call (4 Nov) — and the section's
+         * endpoints do not exist yet.** So the row is in the menu and the hub
+         * answers "Couldn't load this." until the backend ships Part C
+         * (`android/docs/refer-backend-todo.md`). That is deliberate: the
+         * screens are wanted in the build now. It is also the one case where
+         * this flag file's own rule — "never wire an unfinished feature to a
+         * default-on flag" — is being set aside knowingly, so if a release
+         * goes out before the backend does, this row goes out with it.
+         */
+        REFER_V1("refer_v1"),
     }
 
     /**

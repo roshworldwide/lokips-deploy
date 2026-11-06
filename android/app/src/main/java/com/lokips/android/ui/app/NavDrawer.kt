@@ -64,11 +64,13 @@ import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.InnovationRoute
 import com.lokips.android.core.navigation.MessagesRoute
+import com.lokips.android.core.common.FeatureFlags
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
 import com.lokips.android.core.navigation.AnalyticsProRoute
 import com.lokips.android.core.navigation.HelpCentreRoute
 import com.lokips.android.core.navigation.RevenueAnalyticsRoute
+import com.lokips.android.core.navigation.ReferRoute
 import com.lokips.android.core.navigation.SavedRoute
 import com.lokips.android.core.navigation.ScheduledPostsRoute
 import com.lokips.android.core.navigation.SocialRoute
@@ -150,6 +152,14 @@ fun NavDrawer(
                 // Services' row was replaced by Developer Consult (handoff 27 Oct 2026, item 8);
                 // its screens stay reachable through ServicesListRoute.
                 DeveloperConsultRow(onClose)
+                // Refer & User Fest — above "More", per the owner (4 Nov 2026).
+                // The pack's A13 said "directly below Developer Consult", which
+                // is the same slot. Hidden until `refer_v1` is on, because the
+                // hub's endpoints are not built yet.
+                val referContext = androidx.compose.ui.platform.LocalContext.current
+                if (remember { FeatureFlags.isOn(referContext, FeatureFlags.Flag.REFER_V1) }) {
+                    DrawerRow(LokipsIcons.ReferGift, "Refer & User Fest") { onNavigate(ReferRoute) }
+                }
                 MoreRow(onNavigate)
             }
 

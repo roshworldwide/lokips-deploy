@@ -688,8 +688,19 @@ private fun PlanSection(h: HubEnv) {
     }
 }
 
+/**
+ * A6.14. Status from `GET /me/verification`, and the way in when there is one.
+ *
+ * **Apply only appears when the server sends an `applyUrl`.** The badge is not
+ * open to applications yet, and a button that leads nowhere is worse than no
+ * button — this is the same contract iOS's `VerificationScreen` uses, so the
+ * day the backend starts sending that field both apps light up with no
+ * release. Until then the card says so plainly rather than implying a form
+ * exists somewhere the user has not found.
+ */
 @Composable
 private fun VerificationSection(h: HubEnv) {
+    val uri = LocalUriHandler.current
     val verification = rememberRemote { h.repo.verification() }
     val v = verification.value
     HubCard {
@@ -700,8 +711,22 @@ private fun VerificationSection(h: HubEnv) {
                     "Your account is verified." + v.since?.let { " Since ${isoDate(it)}." }.orEmpty(),
                     muted = false,
                 )
-                "in_review" -> HubText("In review", muted = false)
-                else -> HubText("Not verified", muted = false)
+                "in_review" -> {
+                    HubText("In review", muted = false)
+                    HubText("We're looking at your account. You'll hear from us here.")
+                }
+                else -> {
+                    HubText("Not verified", muted = false)
+                    val apply = v.applyUrl
+                    if (!apply.isNullOrBlank()) {
+                        HubButton("Apply") { openHttps(uri, apply) }
+                    } else {
+                        HubText(
+                            "Verification isn't open for applications yet. Keep your profile and " +
+                                "professional details up to date — this is where it will appear.",
+                        )
+                    }
+                }
             }
         }
     }

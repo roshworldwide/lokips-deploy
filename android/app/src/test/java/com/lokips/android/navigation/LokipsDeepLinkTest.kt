@@ -55,4 +55,26 @@ class LokipsDeepLinkTest {
         assertNull(parse("https://notlokips.com/@christy"))
         assertNull(parse("http://lokips.com/@christy"))
     }
+
+    // ── Refer & User Fest invite links ──
+
+    @Test
+    fun `parses an invite link`() {
+        assertEquals(LokipsDeepLink.Invite("gocha7k2"), parse("https://lokips.com/invite/gocha7k2"))
+    }
+
+    @Test
+    fun `lower-cases an invite code`() {
+        // Codes are issued lowercase, but a link can be retyped or pasted from
+        // somewhere that title-cased it; the server would not match it.
+        assertEquals(LokipsDeepLink.Invite("gocha7k2"), parse("https://lokips.com/invite/GOCHA7K2"))
+    }
+
+    @Test
+    fun `leaves a non-code invite path to the browser`() {
+        // Not one of ours: lokips.com may well have /invite pages that are not
+        // a code, and swallowing them would strand the user in the app.
+        assertNull(parse("https://lokips.com/invite/"))
+        assertNull(parse("https://lokips.com/invite/how-it-works"))
+    }
 }

@@ -164,6 +164,46 @@ export function validateHeroCard(body: unknown): { ok: true; card: HeroCardInput
   };
 }
 
+// ── Internal accounts (Lokips_Internal_Accounts_Profiles.md, 5 Nov 2026) ─────
+
+/** The pack's category order (section 2), which is also the tab's order. */
+const INTERNAL_CATEGORIES = ['politics', 'news', 'business', 'markets', 'cricket', 'startups'] as const;
+type InternalCategory = (typeof INTERNAL_CATEGORIES)[number];
+
+const INTERNAL_CATEGORY_LABEL: Record<string, string> = {
+  politics: 'Politics',
+  news: 'News',
+  business: 'Business news',
+  markets: 'Markets',
+  cricket: 'Cricket',
+  startups: 'Startups & tech',
+};
+
+interface InternalAccountRow {
+  username: string;
+  name: string;
+  bio: string | null;
+  avatar_url: string | null;
+  category: string | null;
+  category_sort: number;
+  beat: string | null;
+  tone: string;
+  like_keywords_json: string;
+  posts_per_day: number;
+  replies_per_day: number;
+  likes_per_day: number;
+}
+
+/** A hand-edited row must not take the whole tab down. */
+function parseLikeKeywords(json: string): string[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Parse ADMIN_TOKENS ("token:email,…"). The email is after the LAST colon. */
 function loadTokens(warn: (msg: string) => void): Map<string, string> {
   const map = new Map<string, string>();
@@ -225,6 +265,78 @@ const routes: FastifyPluginAsync = async (app) => {
   const writeLimit = { rateLimit: { max: 60, timeWindow: '1 minute' } };
 
   app.get('/admin/me', { preHandler: requireAdmin }, async (req) => ({ email: req.adminEmail }));
+
+  /**
+   * `GET /admin/internal-accounts` — the Internal accounts tab on
+   * admin.lokips.com (`Lokips_Internal_Accounts_Profiles.md`, Bapu, 5 Nov 2026).
+   *
+   * **It lives in this file, which is otherwise about hero cards, because this
+   * is where `/admin/*` is.** `requireAdmin` closes over the ADMIN_TOKENS map
+   * built when this plugin registers, so a separate file would have to
+   * re-implement the token parsing and the constant-time compare — two copies
+   * of an auth check is a worse trade than one off-topic route.
+   *
+   * It is deliberately **not** on the adminras API (`src/admin/`): that process
+   * connects as `lokips_admin_api`, which may read exactly five columns of
+   * `users` (`id, is_bot, is_internal, status, deleted_at`) and is asserted at
+   * setup time to be unable to read more. Serving names, bios and photos from
+   * there would mean widening that grant for every user on the platform, real
+   * ones included, to show ten house accounts.
+   *
+   * Read-only. Profiles are set by seeding `docs/bots/personas.json` and by
+   * uploading photos through the normal profile-photo flow, so there is
+   * nothing here to write and no way to edit an account by accident.
+   */
+  app.get('/admin/internal-accounts', { preHandler: requireAdmin }, async () => {
+    const rows = (await getDb()
+      .prepare(
+        `SELECT u.username, u.name, u.bio, u.avatar_url,
+                p.category, p.category_sort, p.beat, p.tone,
+                p.like_keywords_json, p.posts_per_day, p.replies_per_day, p.likes_per_day
+           FROM bot_personas p
+           JOIN users u ON u.id = p.user_id
+          WHERE p.is_active = 1 AND u.deleted_at IS NULL`,
+      )
+      .all()) as InternalAccountRow[];
+
+    const accounts = rows
+      .map((r) => ({
+        handle: r.username,
+        displayName: r.name,
+        bio: r.bio ?? '',
+        // Null, never "": an empty string is not a URL and a client cannot
+        // tell it from one. @reetucartel has no photo yet.
+        avatarUrl: r.avatar_url || null,
+        category: r.category,
+        categoryLabel: r.category ? (INTERNAL_CATEGORY_LABEL[r.category] ?? r.category) : null,
+        position: r.category_sort,
+        beat: r.beat,
+        voice: r.tone,
+        likeKeywords: parseLikeKeywords(r.like_keywords_json),
+        limits: {
+          postsPerDay: r.posts_per_day,
+          repliesPerDay: r.replies_per_day,
+          likesPerDay: r.likes_per_day,
+        },
+      }))
+      .sort((a, b) => {
+        // A persona with no category sorts last rather than vanishing: that is
+        // a seeding mistake, and the tab is where it should be visible.
+        const ai = INTERNAL_CATEGORIES.indexOf(a.category as InternalCategory);
+        const bi = INTERNAL_CATEGORIES.indexOf(b.category as InternalCategory);
+        const an = ai < 0 ? INTERNAL_CATEGORIES.length : ai;
+        const bn = bi < 0 ? INTERNAL_CATEGORIES.length : bi;
+        return an - bn || a.position - b.position || a.handle.localeCompare(b.handle);
+      });
+
+    const categories = INTERNAL_CATEGORIES.filter((id) => accounts.some((a) => a.category === id)).map((id) => ({
+      id,
+      label: INTERNAL_CATEGORY_LABEL[id],
+      count: accounts.filter((a) => a.category === id).length,
+    }));
+
+    return { categories, accounts };
+  });
 
   app.post('/admin/hero-cards', { preHandler: requireAdmin, config: writeLimit }, async (req, reply) => {
     const result = validateHeroCard(req.body);

@@ -101,3 +101,13 @@ import kotlinx.serialization.Serializable
  * route, so the next page never needs a destination of its own.
  */
 @Serializable data class SettingsV2Route(val page: String? = null)
+
+// ── Refer & User Fest (Lokips_Refer_Android pack, 4 Nov 2026) ───────────────
+// The hub and its three pages. Separate destinations rather than one route
+// with a page argument, because the header's "Refer & User Fest" title pops
+// back to the hub and the system back button has to do the same.
+/** Hub: Joining gift, Diwali Gift, User Fest. */
+@Serializable data object ReferRoute
+@Serializable data object ReferJoiningRoute
+@Serializable data object ReferDiwaliRoute
+@Serializable data object ReferFestRoute
