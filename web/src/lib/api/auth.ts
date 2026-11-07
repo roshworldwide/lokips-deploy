@@ -94,6 +94,8 @@ export interface SignupPayload {
   password: string;
   type?: 'individual' | 'company' | 'club';
   interests?: string[];
+  /** Refer & User Fest: from `/invite/{code}`. An unknown one never fails sign-up. */
+  inviteCode?: string;
 }
 
 export interface LoginPayload {

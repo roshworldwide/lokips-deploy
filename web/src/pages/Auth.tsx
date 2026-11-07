@@ -509,6 +509,7 @@ export default function Auth() {
         email,
         password,
         type: 'individual',
+        inviteCode: new URLSearchParams(location.search).get('invite') ?? undefined,
       });
       setPendingEmail(pending.email || email);
       setSignupStep(4);

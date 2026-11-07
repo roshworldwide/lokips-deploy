@@ -28,6 +28,7 @@ import { isPublicPath, isAuthPath } from "@/lib/publicRoutes";
 import { trackWebLanding } from "@/seo/landing";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
+const Invite = lazy(() => import("@/pages/Invite"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
 const Profile = lazy(() => import("@/pages/Profile"));
 import { useAuth } from "@/hooks/useAuth";
@@ -288,6 +289,8 @@ const App = () => {
                     <Routes>
             {/* Public Routes - No Layout */}
             <Route path="/auth" element={<Auth />} />
+            {/* Refer & User Fest: where a friend lands without the app. */}
+            <Route path="/invite/:code" element={<Invite />} />
             {/* Sign-in and sign-up live only on /auth (its ?action= opens the
                 right step); every older address lands there. */}
             <Route path="/auth/signup" element={<Navigate to="/auth?action=signup" replace />} />

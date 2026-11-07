@@ -250,7 +250,7 @@ enum ReferRuleText {
 struct ReferGiftBadge: View {
     let gift: ReferGift
     var body: some View {
-        if gift.mark == .image {
+        if gift.drawsImage {
             ReferGiftTile(gift: gift)
                 .frame(width: 36, height: 36)
                 .frame(width: 44, height: 44)

@@ -91,7 +91,8 @@ extension LokipsNotification {
         // strings are a fallback that should never reach the screen.
         case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
             return payload?.message ?? "Lokips update"
-        case .unknown:          return "You have a new notification"
+        case .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
+             .unknown:          return "You have a new notification"
         }
     }
 
@@ -110,6 +111,7 @@ extension LokipsNotification {
         case .follow, .followRequest, .followAccepted,
              .resumeParseFailed, .subscriptionCancelled, .dropMention,
              .campaign, .postLowReach, .collabPending, .videoFollowDispatched,
+             .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
              .unknown:
             return nil
         }
@@ -135,6 +137,7 @@ extension LokipsNotification {
         case .campaign, .postLowReach,
              .collabPending,
              .videoFollowDispatched,
+             .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
              .unknown:                 return "bell.fill"
         }
     }

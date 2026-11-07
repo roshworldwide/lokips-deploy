@@ -88,7 +88,7 @@ struct PreviewReferAPI: ReferAPI {
         ReferInviter(inviter: .init(userId: "u42", firstName: "Gocha", name: "Gocha Sharma", handle: "gocha", avatarUrl: nil))
     }
 
-    func registerDevice(deviceCheckToken: String) async throws {}
+    func registerDevice(deviceHash: String) async throws {}
 }
 
 @MainActor private func previewStore(_ api: PreviewReferAPI = PreviewReferAPI()) -> ReferStore {

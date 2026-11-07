@@ -205,6 +205,18 @@ export const EVENTS = {
   private_list_locked_shown: { source: 'client', priority: 'P1', props: obj({ list: s }) },
   developer_consult_opened: { source: 'client', priority: 'P1', props: obj({ source: s }) },
 
+  // Refer & User Fest (D1 of the pack).
+  refer_hub_viewed: { source: 'client', priority: 'P1', props: obj({ joining_state: s, diwali_state: s }) },
+  refer_page_viewed: { source: 'client', priority: 'P1', props: obj({ page: s }) },
+  refer_link_shared: { source: 'client', priority: 'P1', props: obj({ page: s, method: s }) },
+  refer_gifts_viewed: { source: 'client', priority: 'P1', props: obj({ page: s }) },
+  refer_claim_started: { source: 'client', priority: 'P1', props: obj({ campaign: s }) },
+  refer_gift_revealed: { source: 'client', priority: 'P1', props: obj({ campaign: s, gift_id: s }) },
+  refer_claim_failed: { source: 'client', priority: 'P1', props: obj({ campaign: s, code: s }) },
+  refer_invite_signup: { source: 'client', priority: 'P1', props: obj({ source: s }) },
+  refer_invited_follow: { source: 'client', priority: 'P1', props: obj({}) },
+  refer_gift_drawn: { source: 'server', priority: 'P1', props: obj({ campaign: s, gift_id: s, review: z.boolean() }) },
+
   // NOT catalogued here on purpose: corporate_view_opened, resume_uploaded,
   // resume_parse_succeeded, resume_parse_failed and zadran_query_sent are in
   // RETIRED_EVENTS. iOS still declares them in AnalyticsEvent.swift, but no

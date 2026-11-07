@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
+import { getDb } from '../src/db.js';
 import { chanceLabel } from '../src/lib/refer.js';
 import { integrityVerdictOf } from '../src/lib/playIntegrity.js';
 
@@ -24,8 +25,15 @@ describe('refer', () => {
   const post = (url: string, who: TestUser, headers: Record<string, string> = {}, payload?: object) =>
     app.inject({ method: 'POST', url: `${BASE}${url}`, headers: { ...who.auth, ...headers }, ...(payload ? { payload } : {}) });
 
+  // What the app sends on opening: an account only counts once it has (C3).
+  let phones = 0;
+  const openApp = async (who: TestUser) =>
+    post('/refer/device', who, {}, { platform: 'ios', iosDeviceHash: `phone-${Date.now()}-${++phones}` });
+
   beforeAll(async () => {
     app = await makeApp();
+    // These tests are about a campaign with no window; refer-delivery.test.ts covers Diwali running.
+    await getDb().prepare(`UPDATE refer_campaigns SET active = 0, starts_at = NULL, ends_at = NULL WHERE id = 'diwali'`).run();
     host = await signup(app);
     code = (await get('/refer/joining', host)).json().inviteCode;
   });
@@ -82,6 +90,11 @@ describe('refer', () => {
   it('counts a referral only once the friend also follows', async () => {
     const friend = await signup(app, { inviteCode: code });
     let hub = (await get('/refer', host)).json();
+    // Signed up on the web, say: not until they've opened the app on a phone.
+    expect(hub.joining).toMatchObject({ joined: 0, followed: 0, canClaim: false });
+
+    await openApp(friend);
+    hub = (await get('/refer', host)).json();
     expect(hub.joining).toMatchObject({ joined: 1, followed: 0, canClaim: false });
 
     expect((await post(`/follows/${host.user.id}`, friend)).statusCode).toBeLessThan(300);
@@ -108,9 +121,16 @@ describe('refer', () => {
     // Four more friends who join AND follow: five is the target.
     for (let i = 0; i < 4; i++) {
       const f = await signup(app, { inviteCode: code });
+      await openApp(f);
       expect((await post(`/follows/${host.user.id}`, f)).statusCode).toBeLessThan(300);
     }
-    const hub = (await get('/refer', host)).json();
+    // Earned, but the claim has to come from a phone too.
+    let hub = (await get('/refer', host)).json();
+    expect(hub.joining).toMatchObject({ joined: 5, followed: 5, canClaim: false });
+    expect((await get('/refer/joining', host)).json().reason).toBe('Open Lokips on your phone once to verify it.');
+
+    await openApp(host);
+    hub = (await get('/refer', host)).json();
     expect(hub.joining).toMatchObject({ joined: 5, followed: 5, canClaim: true });
 
     const key = 'popup-key-1';

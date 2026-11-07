@@ -6,6 +6,7 @@ import { BadRequest, Conflict, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams } from '../lib/validate.js';
 import { verifyIntegrityToken } from '../lib/playIntegrity.js';
 import {
+  noteFriendProgress,
   campaign,
   campaignEnded,
   ClaimRefused,
@@ -59,6 +60,8 @@ const DeviceBody = z
     platform: z.enum(['android', 'ios']).default('android'),
     integrityToken: z.string().max(8192).nullish(),
     androidIdHash: z.string().max(128).nullish(),
+    /** SHA-256 of an id the iOS app keeps in the keychain, which outlives a reinstall. */
+    iosDeviceHash: z.string().max(128).nullish(),
   })
   .strict();
 
@@ -203,8 +206,10 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/refer/device', { preHandler: requireUser }, async (req, reply) => {
     const userId = currentUserId(req);
     const body = parseBody(req, DeviceBody);
-    const hash = body.androidIdHash ?? null;
-    const verdict = await verifyIntegrityToken(body.integrityToken, hash);
+    // One column for the phone, on either platform: `refer_devices.android_id_hash`.
+    const hash = body.androidIdHash ?? body.iosDeviceHash ?? null;
+    const verdict = await verifyIntegrityToken(body.integrityToken, body.androidIdHash ?? null);
+    const seenBefore = !!(await getDb().prepare('SELECT 1 FROM refer_devices WHERE user_id = ?').get(userId));
 
     /**
      * The CASE never downgrades a real verdict to `unverified`: a later
@@ -226,6 +231,9 @@ const routes: FastifyPluginAsync = async (app) => {
            checked_at      = EXCLUDED.checked_at`,
       )
       .run(userId, body.platform, hash, verdict, Date.now());
+
+    // The first time this account opens the app is when it starts counting (C3).
+    if (!seenBefore) void noteFriendProgress(userId, 'joined');
 
     reply.code(204);
     return null;

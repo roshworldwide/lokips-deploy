@@ -6,15 +6,13 @@ protocol ReferAPI: Sendable {
     func diwali() async throws -> DiwaliGift
     func claim(_ campaign: ReferCampaign, idempotencyKey: UUID) async throws -> ReferClaim
     func invite(code: String) async throws -> ReferInviter
-    func registerDevice(deviceCheckToken: String) async throws
+    func registerDevice(deviceHash: String) async throws
 }
 
 /// The real API, over the app's `HTTPClient`: its session, base URL (`/api/v1`) and version headers.
 ///
-/// Two things differ from the pack, because the live server does (`backend/src/routes/refer.routes.ts`):
-/// - `POST /refer/device` is `.strict()` and has no `deviceCheckToken`, so sending one is a 400 every time.
-///   It takes `platform` alone; see `docs/refer-backend-todo.md`.
-/// - An unknown invite answers `404 { code: "NotFound" }`, not `invite_not_found`, so 404 is mapped here.
+/// An unknown invite answers `404 { code: "NotFound" }`, not the pack's `invite_not_found`, so 404 is mapped here
+/// (`backend/src/routes/refer.routes.ts`).
 struct HTTPReferAPI: ReferAPI {
     var client: HTTPClient = .shared
 
@@ -61,9 +59,9 @@ struct HTTPReferAPI: ReferAPI {
         }
     }
 
-    func registerDevice(deviceCheckToken: String) async throws {
+    func registerDevice(deviceHash: String) async throws {
         _ = try await client.request(
-            Endpoint(path: "/refer/device", method: .POST, body: ["platform": "ios"]),
+            Endpoint(path: "/refer/device", method: .POST, body: ["platform": "ios", "iosDeviceHash": deviceHash]),
             as: EmptyResponse.self
         )
     }

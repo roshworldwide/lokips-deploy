@@ -6,6 +6,18 @@ A shipped native app — not a wrapper around the web SPA. Version `1.0.20`
 (`project.yml`), bundle prefix `com.lokips`, iPhone + iPad (`TARGETED_DEVICE_FAMILY
 "1,2"`), Swift 5.10 with **`SWIFT_STRICT_CONCURRENCY: complete`**.
 
+## Refer & User Fest (7 Nov 2026)
+
+`Features/Refer/`, behind `refer_v1` (`ReferFeatureFlags`, **on**: there's no remote
+flag service). The row is the last of `NavDrawer.items`, so it's directly above
+More. `docs/refer-ios.md` lists every difference from the pack and why.
+
+- **`.onOpenURL` is on `RootView`**, and links wait in `DeepLink.pending` for the
+  landing page or `MainTabView`. One that launches the app can arrive before
+  `MainTabView` exists, even with the session already signed in.
+- **`ReferDeviceCheck` sends a hash of a keychain id**, not a DeviceCheck token: the
+  server has no Apple key to verify one with.
+
 ## Build it
 
 The `.xcodeproj` is **generated and gitignored** — never commit or hand-edit it.

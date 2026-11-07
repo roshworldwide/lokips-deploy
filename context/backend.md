@@ -333,6 +333,11 @@ and `refer_devices` (one Play Integrity verdict per account, indexed by
 `invited_code` and `invited_at`; on `pending_signups`, `invite_code`. See
 "Refer & User Fest" under Routes.
 
+Migration 072 turns Diwali on (3 to 12 Nov 2026 IST) and adds delivery:
+`refer_gifts.delivery` / `plan` / `plan_days`, `refer_claims.review` /
+`device_hash` / `delivered_at` / `code_last4`, `users.gift_plan_ends_at` /
+`gift_plan_previous_tier`, plus `refer_draws` and `refer_ready_sent`.
+
 Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
 duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
 probes image dimensions from the file's own bytes (`lib/imageSize.ts`) and takes
@@ -658,6 +663,30 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   go to disk, or every upload 500s on missing AWS credentials.
 
 ### Refer & User Fest (migration 070, 6 Nov 2026)
+
+**Who counts, and delivery (migration 072, 7 Nov 2026):**
+- **An account counts once it has opened the app** (a `refer_devices` row), and
+  only the first account on a phone does, never one on the inviter's own phone.
+  `android_id_hash` is the phone on either platform, whatever its name says: iOS
+  sends `iosDeviceHash`, a hash of an id in the keychain. Neither is verified
+  against Apple or (until `PLAY_INTEGRITY_SA_JSON` is set) Google, so a modified
+  client can still lie. Likes follow the same rules, and the owner's never counts.
+- **Gifts are delivered by `delivery`:** a `plan` is on in the claim's own
+  transaction, for `plan_days`, and never replaces an equal or higher paid plan;
+  `developer_help` emails a booking link; `code_email` waits for the team.
+- **Plans had no end date.** `gift_plan_ends_at` gives a gift one, and
+  `expireGiftPlans` (hourly) restores `gift_plan_previous_tier`. Anything that
+  sets a paid tier must clear both, or the sweep takes a paid plan away:
+  `orders.ts` `fulfill`, `POST /premium/apple` and `/cancel` do.
+- **A claim is held** (`review = 1`, no plan, no booking email) when 3 of the
+  friends or likes behind it landed within 10 minutes (`looksCoordinated`).
+- **A person acts through `dist/refer/cli.js`:** `list`, `send <claimId> <code>
+  [redeem-by]`, `approve <claimId>`, `cancel <claimId>`. Each claim that needs
+  someone emails `REFER_TEAM_EMAIL` (default `support@lokips.com`). The admin
+  portal's list (C9) isn't built.
+- **Pushes only, no in-app row** (`refer_friend_joined`, `refer_friend_followed`,
+  `refer_ready`, `refer_gift_sent`): the clients' Activity lists don't know these
+  types. `route` is `refer/joining` or `refer/diwali`.
 
 `routes/refer.routes.ts` + `lib/refer.ts` (the rules) + `lib/playIntegrity.ts`.
 Registered only when `REFER_ENABLED`, which **defaults on**.

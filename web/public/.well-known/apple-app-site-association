@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["XYC7YV4WAK.com.lokips.ios"],
+        "components": [
+          { "/": "/invite/*", "comment": "Refer & User Fest invite links" }
+        ]
+      }
+    ]
+  }
+}

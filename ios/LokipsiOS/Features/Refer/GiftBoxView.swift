@@ -245,25 +245,30 @@ struct ReferGiftTile: View {
     var corner: CGFloat = 12
 
     var body: some View {
-        switch gift.mark {
-        case .letter, .letterDark:
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(gift.mark == .letter ? ReferColor.blue : ReferColor.tileInk)
-                .overlay {
-                    // The pack only had Developer Help here. The live gifts are Executive Room,
-                    // which must not read "D".
-                    Text(gift.name.prefix(1).uppercased())
-                        .referType(.smallSemibold)
-                        .foregroundStyle(gift.mark == .letter ? ReferColor.onBlue : .white)
-                }
-        case .image:
-            CachedImage(url: gift.imageUrl) { phase in
+        if let url = gift.imageUrl, gift.mark == .image {
+            CachedImage(url: url) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFit()
+                } else if case .failure = phase {
+                    letterTile
                 } else {
                     Color.clear
                 }
             }
+        } else {
+            letterTile
         }
+    }
+
+    /// The pack only had Developer Help here. A gift with no image yet draws the same way,
+    /// and the live ones must not all read "D".
+    private var letterTile: some View {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .fill(gift.mark == .letterDark ? ReferColor.tileInk : ReferColor.blue)
+            .overlay {
+                Text(gift.name.prefix(1).uppercased())
+                    .referType(.smallSemibold)
+                    .foregroundStyle(gift.mark == .letterDark ? .white : ReferColor.onBlue)
+            }
     }
 }

@@ -13,6 +13,7 @@ import { notifyEngagement } from '../lib/engagementPush.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { activeUserSql } from '../lib/accountStatus.js';
 import { followerCount } from '../lib/follows.js';
+import { noteFriendProgress } from '../lib/refer.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -79,8 +80,8 @@ const routes: FastifyPluginAsync = async (app) => {
       return { ok: true, isFollowing: true, pending: false, followers: await followerCount(userId) };
     }
 
-    const meRow = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(me)) as
-      | { name: string; username: string; avatar_url: string | null }
+    const meRow = (await db.prepare('SELECT name, username, avatar_url, invited_by_user_id FROM users WHERE id = ?').get(me)) as
+      | { name: string; username: string; avatar_url: string | null; invited_by_user_id: string | null }
       | undefined;
     const payload = JSON.stringify({ userName: meRow?.name, userHandle: meRow?.username, userAvatar: meRow?.avatar_url });
 
@@ -112,6 +113,8 @@ const routes: FastifyPluginAsync = async (app) => {
       )
       .get(me, userId, Date.now());
     if (followed) {
+      // Only a follow of the person who invited them means anything here.
+      if (meRow?.invited_by_user_id === userId) void noteFriendProgress(me, 'followed');
       const notificationId = makeId('ntf');
       await db.prepare(
         `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)

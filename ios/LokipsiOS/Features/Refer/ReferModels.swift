@@ -29,6 +29,8 @@ struct ReferGift: Decodable, Identifiable, Hashable {
     let available: Bool?
 
     var isAvailable: Bool { available ?? true }
+    /// `mark: image` with no address yet: the live gifts, until there's permission for their logos.
+    var drawsImage: Bool { mark == .image && imageUrl != nil }
 }
 
 // In an extension, so previews keep the memberwise initializer. The server's

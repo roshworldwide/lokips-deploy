@@ -401,7 +401,8 @@ struct NotificationsView: View {
                 userInfo: note.payload?.dropId.map { ["dropId": $0] }
             )
         // Never rendered (filtered by `persistsInApp`), so never tapped.
-        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
+        case .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
+             .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             break
         }
     }
@@ -509,6 +510,7 @@ struct NotificationsView: View {
         case .dropMention:           return .lokipsBlue
         case .campaign, .postLowReach, .collabPending,
              .videoFollowDispatched,
+             .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
              .unknown:               return .lokipsMuted
         }
     }

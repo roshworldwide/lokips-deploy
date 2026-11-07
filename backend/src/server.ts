@@ -72,6 +72,7 @@ import webNetworkRoutes from './routes/webNetwork.routes.js';
 import heroCardsRoutes from './routes/heroCards.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
 import referRoutes from './routes/refer.routes.js';
+import { expireGiftPlans } from './lib/refer.js';
 import gifsRoutes from './routes/gifs.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
 import { refreshBotBadge } from './bots/badge.js';
@@ -567,6 +568,8 @@ if (isMain) {
       setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
       // Data downloads (Settings v2) are deleted once their 7 days are up.
       setInterval(() => void sweepExpiredExports(), 60 * 60 * 1000).unref();
+      // A gift plan's 30 days (Refer & User Fest, lib/refer.ts).
+      if (env.REFER_ENABLED) setInterval(() => void expireGiftPlans(), 60 * 60 * 1000).unref();
 
       // Cache mode's health check (lib/staleCache.ts): every 10 minutes while
       // live, with exponential backoff while the database is unreachable.

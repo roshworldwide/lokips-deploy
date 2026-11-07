@@ -31,10 +31,10 @@ Per the owner's instruction: **Refer & User Fest**, icon `IMG_5099.png`, directl
 Part B is in `Features/Refer/` as written, apart from these.
 
 **The server differs from Part C:**
-- `registerDevice` sends `{ "platform": "ios" }` only. `POST /refer/device` is `.strict()` and has no `deviceCheckToken`, so the pack's body is a 400 every time. Don't send the token as `integrityToken` either: that field goes to Google, and once Play Integrity is configured a 400 from Google records `failed`, so iOS friends would stop counting.
+- `registerDevice` sends `iosDeviceHash`, a hash of an id kept in the keychain, which outlives deleting the app. The pack's DeviceCheck token can't be verified: the server has no Apple key for it. It stops ordinary repeat sign-ups on one phone, not someone who alters the app.
 - An unknown invite answers `404 { code: "NotFound" }`, not `invite_not_found`. `HTTPReferAPI.invite` maps it, or a wrong code would never show "This invite code isn't valid."
 - A gift's `detail`, a claim's `gift` and a Diwali page's `endsAt` can be null on the server. They have defaults, so one null can't blank a screen. A page with no end date leaves out its "Ends" line.
-- `mark: "letter"` draws the gift's first letter, not always "D". The live gifts are Executive Room.
+- A gift with no image draws its first letter, not always "D", and not a blank. The live gifts are `mark: "image"` with no address until there's permission for the logos.
 - `refer_v1` defaults **on**, not off (D2). The app has no remote flags, the server is live, and the owner asked for it. There's no way to turn it off for people without a release, though the server's `REFER_ENABLED=false` makes the pages read "Couldn't load this."
 
 **Bugs in the pack:**
@@ -52,7 +52,7 @@ Part B is in `Features/Refer/` as written, apart from these.
 
 ## Not covered by iOS
 
-See [refer-backend-todo.md](refer-backend-todo.md). In short: invite links don't open the app yet, nothing delivers the gifts, and Diwali is off on the server.
+See [refer-backend-todo.md](refer-backend-todo.md).
 
 ## Status
 

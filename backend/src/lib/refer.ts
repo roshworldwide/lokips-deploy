@@ -1,5 +1,9 @@
+import { randomInt } from 'node:crypto';
 import { getDb } from '../db.js';
 import { env } from '../env.js';
+import { emailProvider, developerHelpEmail, giftCodeEmail } from '../providers/email.js';
+import { trackServer } from './analytics/track.js';
+import { pushTo } from './pushNotify.js';
 import { activeUserSql } from './accountStatus.js';
 import { maskEmail } from './dataExport.js';
 import { makeId } from './paginate.js';
@@ -33,7 +37,7 @@ const CODE_LENGTH = 8;
 
 function randomCode(): string {
   let out = '';
-  for (let i = 0; i < CODE_LENGTH; i++) out += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  for (let i = 0; i < CODE_LENGTH; i++) out += ALPHABET[randomInt(ALPHABET.length)];
   return out;
 }
 
@@ -126,6 +130,10 @@ export type GiftRow = {
   active: number;
   /** The pack's per-gift delivery line (migration 071), with `{email}` / `{plan}` / `{date}`. */
   delivery_template: string | null;
+  /** How it reaches the person (migration 072). */
+  delivery: 'plan' | 'developer_help' | 'code_email';
+  plan: string | null;
+  plan_days: number | null;
 };
 
 const inStock = (g: GiftRow): boolean => g.stock === null || g.claimed_count < g.stock;
@@ -180,6 +188,10 @@ export type ClaimRow = {
   status: string;
   delivery_note: string | null;
   claimed_at: number;
+  review: number;
+  device_hash: string | null;
+  delivered_at: number | null;
+  code_last4: string | null;
 };
 
 export async function claimFor(userId: string, campaign: string): Promise<ClaimRow | null> {
@@ -230,29 +242,68 @@ export const campaignEnded = (c: CampaignRow, now: number) => c.ends_at !== null
 
 /**
  * A referred account counts when it signed up with this user's code, is still
- * a live account, and its device was not caught failing Play Integrity.
+ * a live account, has opened the app on a phone (C3: a web sign-up counts from
+ * then on), and that phone wasn't caught failing Play Integrity.
  *
  * `verdict <> 'failed'` rather than `= 'passed'`: with Play Integrity
  * unconfigured every row reads `unverified`, and demanding `passed` would mean
  * nobody on earth could ever claim — see `lib/playIntegrity.ts` for the whole
  * argument. A handset Google actively rejected still does not count.
  */
-const COUNTS = `COALESCE(d.verdict, 'unverified') <> 'failed'`;
+const COUNTS = `d.verdict <> 'failed'`;
+
+type DeviceRow = { hash: string | null; verdict: string };
+
+export async function deviceOf(userId: string): Promise<DeviceRow | null> {
+  const row = (await getDb()
+    .prepare('SELECT android_id_hash AS hash, verdict FROM refer_devices WHERE user_id = ?')
+    .get(userId)) as DeviceRow | undefined;
+  return row ?? null;
+}
+
+/**
+ * The first account on each phone (C2): "Extra accounts made on the same phone
+ * don't count", which the app tells people. `android_id_hash` is the phone on
+ * either platform: SHA-256 of ANDROID_ID, or of the iOS app's keychain id.
+ */
+async function firstAccountOnPhones(hashes: string[]): Promise<Map<string, string>> {
+  if (hashes.length === 0) return new Map();
+  const rows = (await getDb()
+    .prepare(
+      `SELECT DISTINCT ON (d.android_id_hash) d.android_id_hash AS hash, d.user_id AS user_id
+         FROM refer_devices d
+         JOIN users u ON u.id = d.user_id
+        WHERE d.android_id_hash IN (${hashes.map(() => '?').join(', ')})
+        ORDER BY d.android_id_hash, u.created_at, u.id`,
+    )
+    .all(...hashes)) as { hash: string; user_id: string }[];
+  return new Map(rows.map((r) => [r.hash, r.user_id]));
+}
+
+type CountedRow = PersonRow & { device_hash: string | null; at: number };
 
 export async function joiningProgress(userId: string) {
   const db = getDb();
-  const joined = (await db
+  const rows = (await db
     .prepare(
-      `SELECT u.id, u.name, u.username, u.avatar_url
+      `SELECT u.id, u.name, u.username, u.avatar_url, d.android_id_hash AS device_hash, u.created_at AS at
          FROM users u
-         LEFT JOIN refer_devices d ON d.user_id = u.id
+         JOIN refer_devices d ON d.user_id = u.id
         WHERE u.invited_by_user_id = ?
           AND u.deleted_at IS NULL
           AND ${activeUserSql('u')}
           AND ${COUNTS}
         ORDER BY u.invited_at NULLS LAST, u.created_at`,
     )
-    .all(userId)) as PersonRow[];
+    .all(userId)) as CountedRow[];
+
+  // Not the inviter's own phone, and only the first account on anyone else's.
+  // A phone that sent no hash can't be told apart, and isn't held against them.
+  const mine = (await deviceOf(userId))?.hash ?? null;
+  const first = await firstAccountOnPhones([...new Set(rows.flatMap((r) => r.device_hash ?? []))]);
+  const joined = rows.filter(
+    (r) => !r.device_hash || (r.device_hash !== mine && first.get(r.device_hash) === r.id),
+  );
 
   // Of those, the ones who also follow this user. Done in SQL rather than by
   // filtering `joined` in JS so the two lists cannot drift apart.
@@ -262,7 +313,7 @@ export async function joiningProgress(userId: string) {
         `SELECT f.follower_id AS id
            FROM follows f
            JOIN users u ON u.id = f.follower_id
-           LEFT JOIN refer_devices d ON d.user_id = u.id
+           JOIN refer_devices d ON d.user_id = u.id
           WHERE f.followed_id = ?
             AND u.invited_by_user_id = ?
             AND u.deleted_at IS NULL
@@ -275,7 +326,11 @@ export async function joiningProgress(userId: string) {
   return { joined, followed: joined.filter((p) => followedIds.has(p.id)) };
 }
 
-/** The user's most recent published Web Network item, and who liked it. */
+/**
+ * The user's most recent published Web Network item, and the likes that count
+ * (C2): made during the campaign, by someone else, each from a phone that hasn't
+ * already given one, and not the owner's own phone.
+ */
 export async function diwaliUpload(userId: string) {
   const db = getDb();
   const tool = (await db
@@ -286,19 +341,34 @@ export async function diwaliUpload(userId: string) {
         LIMIT 1`,
     )
     .get(userId)) as { id: string; name: string; slug: string } | undefined;
-  if (!tool) return { upload: null, likes: [] as PersonRow[] };
+  if (!tool) return { upload: null, likes: [] as CountedRow[] };
 
-  const likes = (await db
+  const c = await campaign('diwali');
+  const rows = (await db
     .prepare(
-      `SELECT u.id, u.name, u.username, u.avatar_url
+      `SELECT u.id, u.name, u.username, u.avatar_url, d.android_id_hash AS device_hash, tl.created_at AS at
          FROM tool_likes tl
          JOIN users u ON u.id = tl.user_id
+         JOIN refer_devices d ON d.user_id = u.id
         WHERE tl.tool_id = ?
+          AND tl.user_id <> ?
+          AND tl.created_at >= ?
+          AND tl.created_at <= ?
           AND u.deleted_at IS NULL
           AND ${activeUserSql('u')}
+          AND ${COUNTS}
         ORDER BY tl.created_at`,
     )
-    .all(tool.id)) as PersonRow[];
+    .all(tool.id, userId, c?.starts_at ?? 0, c?.ends_at ?? Number.MAX_SAFE_INTEGER)) as CountedRow[];
+
+  const mine = (await deviceOf(userId))?.hash ?? null;
+  const seen = new Set<string>(mine ? [mine] : []);
+  const likes = rows.filter((r) => {
+    if (!r.device_hash) return true;
+    if (seen.has(r.device_hash)) return false;
+    seen.add(r.device_hash);
+    return true;
+  });
 
   return {
     upload: {
@@ -359,6 +429,18 @@ export async function eligibility(
     }
   }
 
+  // The phone (C2, C7): only reached once the person has otherwise earned it, so
+  // these aren't what someone sees while they're still inviting friends.
+  const device = await deviceOf(userId);
+  if (!device) return no('Open Lokips on your phone once to verify it.');
+  if (device.verdict === 'failed') return no("This gift can't be claimed on this phone.");
+  if (device.hash) {
+    const taken = await getDb()
+      .prepare('SELECT 1 FROM refer_claims WHERE campaign = ? AND device_hash = ? LIMIT 1')
+      .get(campaignId, device.hash);
+    if (taken) return no('This phone has already claimed this gift.');
+  }
+
   // Nothing left to object to. An empty pool is still a no — the box must
   // never open on nothing.
   const pool = (await giftsFor(campaignId)).filter(inStock);
@@ -409,6 +491,7 @@ export async function drawAndClaim(
   // `db.transaction(fn)()` resolves to void (see db.ts), so the row comes back
   // through a binding rather than a return value.
   let claimed: ClaimRow | null = null;
+  let drawn = false;
   await db.transaction(async () => {
     // Re-read inside the transaction: between the check above and here
     // someone else's claim may have taken the last of a gift.
@@ -423,11 +506,12 @@ export async function drawAndClaim(
     let giftId: string | null = null;
     while (candidates.length > 0) {
       const total = candidates.reduce((s, g) => s + Math.max(1, g.weight), 0);
-      let roll = Math.random() * total;
+      // Not Math.random(): prizes hang on this (C6).
+      let roll = randomInt(total);
       let picked = candidates[candidates.length - 1];
       for (const g of candidates) {
         roll -= Math.max(1, g.weight);
-        if (roll <= 0) {
+        if (roll < 0) {
           picked = g;
           break;
         }
@@ -453,13 +537,25 @@ export async function drawAndClaim(
     const who = (await db.prepare('SELECT email FROM users WHERE id = ?').get(userId)) as
       | { email: string | null }
       | undefined;
+    const review = await looksCoordinated(userId, campaignId);
     await db
       .prepare(
-        `INSERT INTO refer_claims (id, user_id, campaign, gift_id, idempotency_key, status, delivery_note, claimed_at)
-         VALUES (?, ?, ?, ?, ?, 'sending', ?, ?)
+        `INSERT INTO refer_claims
+           (id, user_id, campaign, gift_id, idempotency_key, status, delivery_note, claimed_at, review, device_hash)
+         VALUES (?, ?, ?, ?, ?, 'sending', ?, ?, ?, ?)
          ON CONFLICT (user_id, campaign) DO NOTHING`,
       )
-      .run(id, userId, campaignId, giftId, key, deliveryNote(won, who?.email ?? null), now);
+      .run(
+        id,
+        userId,
+        campaignId,
+        giftId,
+        key,
+        review ? REVIEW_NOTE : deliveryNote(won, who?.email ?? null),
+        now,
+        review ? 1 : 0,
+        (await deviceOf(userId))?.hash ?? null,
+      );
 
     const saved = await claimFor(userId, campaignId);
     if (!saved) throw new Error('claim vanished after insert');
@@ -468,12 +564,36 @@ export async function drawAndClaim(
       // gift we just took back, and answer about theirs.
       await db.prepare('UPDATE refer_gifts SET claimed_count = claimed_count - 1 WHERE id = ?').run(giftId);
       if (saved.idempotency_key !== key) throw new ClaimRefused("You've already claimed this gift.");
+      claimed = saved;
+      return;
     }
-    claimed = saved;
+    await db
+      .prepare('INSERT INTO refer_draws (id, user_id, campaign, pool_json, gift_id, drawn_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(
+        makeId('rdw'),
+        userId,
+        campaignId,
+        JSON.stringify(pool.map((g) => ({ id: g.id, weight: g.weight }))),
+        giftId,
+        now,
+      );
+    // In this transaction, so "Your plan is on" can't be saved without the plan.
+    if (!review && won.delivery === 'plan') await applyPlan(saved, won, who?.email ?? null);
+    drawn = true;
+    claimed = (await claimFor(userId, campaignId)) as ClaimRow;
   })();
   if (!claimed) throw new Error('claim transaction committed nothing');
-  return claimed;
+  const done = claimed as ClaimRow;
+  if (drawn) {
+    trackServer('refer_gift_drawn', userId, { campaign: campaignId, gift_id: done.gift_id, review: !!done.review });
+    // After the commit and never awaited: a slow mail provider must not hold the
+    // answer back, and a claim must never 5xx once its draw is saved (C6).
+    void deliverClaim(done).catch((err) => console.error('[refer] delivery failed', done.id, err));
+  }
+  return done;
 }
+
+const REVIEW_NOTE = "We're checking this gift, and we'll email you within 2 working days.";
 
 /**
  * A12's delivery line, worded by the server because it is the side that knows
@@ -487,14 +607,287 @@ export async function drawAndClaim(
  * their own address, and a full one here would be read out by a screen reader
  * and sit in a screenshot for no gain.
  */
-function deliveryNote(gift: GiftRow, email: string | null): string {
+function deliveryNote(gift: GiftRow, email: string | null, until?: number): string {
   const template = gift.delivery_template ?? 'We will email you about this gift.';
-  const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   return template
     .replace('{email}', maskEmail(email) ?? 'your email')
     .replace('{plan}', gift.name)
     .replace(
       '{date}',
-      until.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+      new Date(until ?? Date.now()).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Kolkata',
+      }),
     );
+}
+
+// ─── Fraud review (C6 step 6) ───────────────────────────────────────────────
+
+const REVIEW_WINDOW_MS = 10 * 60 * 1000;
+const REVIEW_CLUSTER = 3;
+
+/**
+ * Friends who all signed up within minutes of each other, or likes that all
+ * landed together, look arranged. It only holds the gift for a person to look
+ * at: a group chat of real friends can do this too.
+ */
+async function looksCoordinated(userId: string, campaignId: 'joining' | 'diwali'): Promise<boolean> {
+  const rows =
+    campaignId === 'joining' ? (await joiningProgress(userId)).followed : (await diwaliUpload(userId)).likes;
+  const times = rows.map((r) => Number(r.at)).sort((a, b) => a - b);
+  return times.some((t, i) => i + REVIEW_CLUSTER - 1 < times.length && times[i + REVIEW_CLUSTER - 1] - t <= REVIEW_WINDOW_MS);
+}
+
+// ─── Delivery (C9) ──────────────────────────────────────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TIER_RANK: Record<string, number> = { free: 0, portfolio: 1, bureaucrat: 2 };
+const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * Turns a plan gift on (C9), and says what happened. A plan someone pays for has
+ * no end date to add days after, so it's left alone: nothing here may ever take
+ * a paid plan away.
+ *
+ * Only a higher plan changes the tier, and the tier it replaced is kept for
+ * `expireGiftPlans`. Days stack if they already have a gift running.
+ */
+export async function grantGiftPlan(
+  userId: string,
+  plan: string,
+  days: number,
+  now = Date.now(),
+): Promise<{ until: number } | { alreadyHas: string }> {
+  const db = getDb();
+  const u = (await db
+    .prepare('SELECT subscription_tier, gift_plan_ends_at FROM users WHERE id = ?')
+    .get(userId)) as { subscription_tier: string; gift_plan_ends_at: number | null } | undefined;
+  if (!u) throw new Error(`no user ${userId}`);
+  const onGift = u.gift_plan_ends_at != null;
+  const higher = (TIER_RANK[plan] ?? 0) > (TIER_RANK[u.subscription_tier] ?? 0);
+  if (!onGift && !higher) return { alreadyHas: u.subscription_tier };
+
+  const until = Math.max(now, Number(u.gift_plan_ends_at ?? 0)) + days * DAY_MS;
+  await db
+    .prepare(
+      `UPDATE users
+          SET subscription_tier = ?,
+              subscription_started_at = COALESCE(subscription_started_at, ?),
+              gift_plan_previous_tier = CASE WHEN gift_plan_ends_at IS NULL THEN subscription_tier ELSE gift_plan_previous_tier END,
+              gift_plan_ends_at = ?,
+              updated_at = ?
+        WHERE id = ?`,
+    )
+    .run(higher ? plan : u.subscription_tier, now, until, now, userId);
+  return { until };
+}
+
+/** A gift plan's time is up: back to what they had. Hourly, from server.ts. */
+export async function expireGiftPlans(now = Date.now()): Promise<number> {
+  try {
+    const res = await getDb()
+      .prepare(
+        `UPDATE users
+            SET subscription_tier = COALESCE(gift_plan_previous_tier, 'free'),
+                gift_plan_ends_at = NULL,
+                gift_plan_previous_tier = NULL,
+                updated_at = ?
+          WHERE gift_plan_ends_at IS NOT NULL AND gift_plan_ends_at < ?`,
+      )
+      .run(now, now);
+    return res.changes;
+  } catch (err) {
+    console.error('[refer] expireGiftPlans failed', err);
+    return 0;
+  }
+}
+
+async function applyPlan(claim: ClaimRow, gift: GiftRow, email: string | null): Promise<void> {
+  const now = Date.now();
+  const result = await grantGiftPlan(claim.user_id, gift.plan ?? 'portfolio', gift.plan_days ?? 30, now);
+  const note =
+    'until' in result
+      ? deliveryNote(gift, email, result.until)
+      : `You already have the ${titleCase(result.alreadyHas)} plan, so there's nothing more to turn on.`;
+  await getDb()
+    .prepare(`UPDATE refer_claims SET status = 'active', delivery_note = ?, delivered_at = ?, review = 0 WHERE id = ?`)
+    .run(note, now, claim.id);
+}
+
+async function giftAndPerson(claim: ClaimRow) {
+  const db = getDb();
+  const gift = claim.gift_id
+    ? ((await db.prepare('SELECT * FROM refer_gifts WHERE id = ?').get(claim.gift_id)) as GiftRow | undefined)
+    : undefined;
+  const who = (await db.prepare('SELECT name, username, email FROM users WHERE id = ?').get(claim.user_id)) as
+    | { name: string; username: string; email: string | null }
+    | undefined;
+  return { gift, who };
+}
+
+/** Someone has to act: a code to send, a claim to check, a session to book. */
+async function tellTeam(claim: ClaimRow, gift: GiftRow | undefined, who: { username: string } | undefined, what: string) {
+  await emailProvider().send({
+    to: env.REFER_TEAM_EMAIL,
+    subject: `Refer: ${what}`,
+    text: `${what}\n\nClaim ${claim.id}\nUser @${who?.username ?? claim.user_id}\nGift ${gift?.name ?? 'unknown'} · ${gift?.detail ?? ''}\nCampaign ${claim.campaign}\n\nOn the server: node dist/refer/cli.js list`,
+  });
+}
+
+/** What happens once a claim is saved, or approved. A plan is already on by now. */
+export async function deliverClaim(claim: ClaimRow): Promise<void> {
+  const { gift, who } = await giftAndPerson(claim);
+  if (claim.review) return tellTeam(claim, gift, who, 'a claim is waiting for a review');
+  if (gift?.delivery === 'developer_help') {
+    if (who?.email) await emailProvider().send({ ...developerHelpEmail(who.name, gift.detail ?? ''), to: who.email });
+    await getDb()
+      .prepare(`UPDATE refer_claims SET status = 'sent', delivered_at = ? WHERE id = ?`)
+      .run(Date.now(), claim.id);
+    await tellTeam(claim, gift, who, 'a Developer Help session to book');
+  } else if (gift?.delivery !== 'plan') {
+    await tellTeam(claim, gift, who, 'a gift code to send');
+  }
+}
+
+/** The claims a person has to do something about. */
+export async function claimsWaiting() {
+  return (await getDb()
+    .prepare(
+      `SELECT c.id, c.campaign, c.claimed_at, c.review, c.status, g.name AS gift, g.detail, g.delivery,
+              u.username, u.email
+         FROM refer_claims c
+         LEFT JOIN refer_gifts g ON g.id = c.gift_id
+         JOIN users u ON u.id = c.user_id
+        WHERE c.status = 'sending'
+        ORDER BY c.claimed_at`,
+    )
+    .all()) as {
+    id: string;
+    campaign: string;
+    claimed_at: number;
+    review: number;
+    status: string;
+    gift: string | null;
+    detail: string | null;
+    delivery: string | null;
+    username: string;
+    email: string | null;
+  }[];
+}
+
+async function claimById(id: string): Promise<ClaimRow> {
+  const claim = (await getDb().prepare('SELECT * FROM refer_claims WHERE id = ?').get(id)) as ClaimRow | undefined;
+  if (!claim) throw new Error(`no claim ${id}`);
+  return claim;
+}
+
+/** A person looked, and it's real: deliver it as if nothing had held it. */
+export async function approveClaim(id: string): Promise<void> {
+  const db = getDb();
+  const claim = await claimById(id);
+  if (!claim.review) throw new Error(`claim ${id} isn't waiting for a review`);
+  const { gift, who } = await giftAndPerson(claim);
+  if (!gift) throw new Error(`claim ${id} has no gift`);
+  if (gift.delivery === 'plan') {
+    await applyPlan(claim, gift, who?.email ?? null);
+  } else {
+    await db
+      .prepare('UPDATE refer_claims SET review = 0, delivery_note = ? WHERE id = ?')
+      .run(deliveryNote(gift, who?.email ?? null), id);
+    await deliverClaim(await claimById(id));
+  }
+}
+
+/** The rules' "Lokips can cancel a gift if the signups aren't real". */
+export async function cancelClaim(id: string): Promise<void> {
+  await claimById(id);
+  await getDb()
+    .prepare(
+      `UPDATE refer_claims SET status = 'cancelled', review = 0, delivery_note = 'This gift was cancelled because the signups or likes behind it could not be confirmed.' WHERE id = ?`,
+    )
+    .run(id);
+}
+
+/** The team bought a code: email it, keep only its last four characters (C9). */
+export async function sendGiftCode(id: string, code: string, redeemBy?: string): Promise<void> {
+  const claim = await claimById(id);
+  if (claim.review) throw new Error(`claim ${id} is waiting for a review: approve it first`);
+  if (claim.status !== 'sending') throw new Error(`claim ${id} is already ${claim.status}`);
+  const { gift, who } = await giftAndPerson(claim);
+  if (!who?.email) throw new Error(`claim ${id}: the account has no email`);
+  await emailProvider().send({ ...giftCodeEmail(who.name, gift?.name ?? 'gift', code, redeemBy), to: who.email });
+  await getDb()
+    .prepare(`UPDATE refer_claims SET status = 'sent', delivered_at = ?, code_last4 = ? WHERE id = ?`)
+    .run(Date.now(), code.slice(-4), id);
+  await pushTo(claim.user_id, {
+    title: 'Lokips',
+    body: `Your ${gift?.name ?? 'gift'} is on its way. Check your email.`,
+    type: 'refer_gift_sent',
+    route: claim.campaign === 'diwali' ? 'refer/diwali' : 'refer/joining',
+    category: 'transactional',
+  });
+}
+
+// ─── Notifications (C10) ────────────────────────────────────────────────────
+
+/**
+ * A friend started counting, or followed: tell the inviter, and once only that
+ * the gift is ready. Pushes only, with no in-app row, because the clients'
+ * Activity lists don't know these types. Never throws: it runs after the thing
+ * that triggered it has already happened.
+ */
+export async function noteFriendProgress(friendId: string, what: 'joined' | 'followed'): Promise<void> {
+  try {
+    const db = getDb();
+    const friend = (await db.prepare('SELECT name, invited_by_user_id FROM users WHERE id = ?').get(friendId)) as
+      | { name: string; invited_by_user_id: string | null }
+      | undefined;
+    const inviter = friend?.invited_by_user_id;
+    if (!inviter) return;
+    const { joined, followed } = await joiningProgress(inviter);
+    if (!joined.some((p) => p.id === friendId)) return;
+    const target = (await campaign('joining'))?.target ?? 5;
+    await pushTo(inviter, {
+      title: 'Lokips',
+      body:
+        what === 'joined'
+          ? `${friend.name} joined Lokips with your invite. ${joined.length} of ${target}.`
+          : `${friend.name} followed you. ${followed.length} of ${target} for your joining gift.`,
+      type: what === 'joined' ? 'refer_friend_joined' : 'refer_friend_followed',
+      route: 'refer/joining',
+      category: 'follows',
+    });
+    await noteIfReady(inviter, 'joining');
+  } catch (err) {
+    console.error('[refer] noteFriendProgress failed', err);
+  }
+}
+
+/** A like landed on what may be someone's Diwali upload. Likes themselves stay quiet (C10). */
+export async function noteDiwaliLike(ownerId: string): Promise<void> {
+  try {
+    await noteIfReady(ownerId, 'diwali');
+  } catch (err) {
+    console.error('[refer] noteDiwaliLike failed', err);
+  }
+}
+
+async function noteIfReady(userId: string, campaignId: 'joining' | 'diwali'): Promise<void> {
+  if (!(await eligibility(userId, campaignId)).canClaim) return;
+  const first = await getDb()
+    .prepare(
+      `INSERT INTO refer_ready_sent (user_id, campaign, sent_at) VALUES (?, ?, ?)
+       ON CONFLICT DO NOTHING RETURNING 1 AS ok`,
+    )
+    .get(userId, campaignId, Date.now());
+  if (!first) return;
+  await pushTo(userId, {
+    title: 'Lokips',
+    body: campaignId === 'joining' ? 'Your joining gift is ready. Open it now.' : 'Your Diwali Gift is ready. Open it now.',
+    type: 'refer_ready',
+    route: `refer/${campaignId}`,
+    category: 'transactional',
+  });
 }

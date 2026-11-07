@@ -51,15 +51,17 @@ bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](.
 
 - `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
   routes a path it does not know, because the renderer 404s anything unlisted.
-- **`/invite/:code` is listed (6 Nov 2026) but has no page yet.** It was in
-  neither list, so the renderer answered **404** for every invite link — the
-  one URL people paste into WhatsApp, where a 404 means no preview at all. It
-  is now an `APP_ONLY_ROUTES` entry (`noindex, follow`) and the first route to
-  use that type's optional `title` / `description`, so the unfurl says
-  something: `INVITE_TITLE` / `INVITE_DESCRIPTION` in `seo/home.ts`, passed to
-  `genericMeta`, which otherwise answers a bare "Lokips". **A human opening
-  the link still lands on the SPA's 404** — the web app has no invite page;
-  `/invite/*` is an Android App Link today (Refer & User Fest C3).
+- **`/invite/:code` is listed, and has a page** (`pages/Invite.tsx`, Refer & User
+  Fest C8, 7 Nov 2026). It was in neither list, so the renderer answered **404**
+  for every invite link. It's `noindex, follow` with a head of its own, so a pasted
+  link unfurls: `INVITE_TITLE` / `INVITE_DESCRIPTION` in `seo/home.ts`, passed to
+  the route. "Sign up on the web" carries the code as `/auth?action=signup&invite=`,
+  which `Auth.tsx` sends as `inviteCode`.
+- **`public/.well-known/apple-app-site-association`** is what lets iPhones open
+  `/invite/*` in the app (`netlify.toml` sets its JSON type; the renderer excludes
+  `/.well-known/*`). Only `/invite/*`, though `DeepLink.parse` handles more.
+  There's no `assetlinks.json` yet: `android/deploy/assetlinks.json` names
+  `com.lokips.android`, but the app's id is `com.lokips.app`.
 - **The home title dropped "in India"** (6 Nov 2026, owner): it is
   "Microblogging, Clips & AI tools marketplace | Lokips" in `seo/home.ts`,
   `index.html` (three places) and `pages/Social.tsx`, and "india" is out of

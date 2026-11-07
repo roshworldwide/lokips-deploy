@@ -127,7 +127,8 @@ const routes: FastifyPluginAsync = async (app) => {
     await db
       .prepare(
         `UPDATE users SET subscription_tier = ?, subscription_started_at = ?,
-                apple_original_transaction_id = ?, apple_expires_at = ?, updated_at = ?
+                apple_original_transaction_id = ?, apple_expires_at = ?, updated_at = ?,
+                gift_plan_ends_at = NULL, gift_plan_previous_tier = NULL
          WHERE id = ?`,
       )
       .run(product.tier, purchaseDate, originalTransactionId, expiresDate, Date.now(), userId);
@@ -167,7 +168,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     await getDb()
       .prepare(
-        "UPDATE users SET subscription_tier = 'free', subscription_started_at = NULL, subscription_cancelled_at = ?, updated_at = ? WHERE id = ?",
+        "UPDATE users SET gift_plan_ends_at = NULL, gift_plan_previous_tier = NULL, subscription_tier = 'free', subscription_started_at = NULL, subscription_cancelled_at = ?, updated_at = ? WHERE id = ?",
       )
       .run(now, now, userId);
     trackServer('subscription_cancelled', userId, { plan: 'premium' }, req);

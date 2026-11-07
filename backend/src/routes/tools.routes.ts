@@ -13,6 +13,7 @@ import { pushTo } from '../lib/pushNotify.js';
 import { hiddenUserIds } from '../lib/blocks.js';
 import { personBadges, stubBadges } from '../lib/serializers.js';
 import { inactiveOwnerIds } from '../lib/accountStatus.js';
+import { noteDiwaliLike } from '../lib/refer.js';
 import { isPrivateRef, privateRefId, readPrivateObject, signPrivateUrl } from '../lib/storage.js';
 
 const slugify = (s: string) =>
@@ -917,6 +918,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare('INSERT INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
       .run(id, userId, Date.now());
     if (res.changes > 0 && tool.owner_id !== userId) {
+      void noteDiwaliLike(tool.owner_id);
       const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
         | { name: string; username: string; avatar_url: string | null }
         | undefined;

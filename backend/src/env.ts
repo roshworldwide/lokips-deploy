@@ -113,6 +113,8 @@ const EnvSchema = z
     // /refer* and /invites/:code unregistered (404) and the app goes back to
     // reading "Coming soon" — it degrades, it does not break. ────────────────
     REFER_ENABLED: boolEnv(true),
+    // Who hears that a Refer gift needs a person: a code to send, a claim to check.
+    REFER_TEAM_EMAIL: z.string().default('support@lokips.com'),
     // Play Integrity, for POST /refer/device. BOTH unset (the default) means
     // every device records 'unverified', which COUNTS toward a referral — see
     // lib/playIntegrity.ts for why under-enforcing is the only safe default.

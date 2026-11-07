@@ -62,11 +62,15 @@ final class ReferTour: XCTestCase {
          gift("helpfree", "Developer Help", "1 month, free", 0.9993, "99.9%", mark: "letter_dark")]
     }
 
-    /// What migration 070 seeded, and so what's live today.
+    /// What migrations 071 and 072 seeded: the pack's list, with no logos until there's permission.
     private var liveGifts: [[String: Any]] {
-        [gift("gift_joining_premium_12", "Executive Room", "12 months", 0.01, "1.0%", mark: "letter"),
-         gift("gift_joining_premium_3", "Executive Room", "3 months", 0.12, "12.0%", mark: "letter"),
-         gift("gift_joining_premium_1", "Executive Room", "1 month", 0.87, "87.0%", mark: "letter")]
+        [gift("gift_joining_netflix", "Netflix", "1 month", 0.007, "0.7%"),
+         gift("gift_joining_prime", "Amazon Prime", "1 month", 0.01, "1.0%"),
+         gift("gift_joining_grok", "Grok Basic", "1 month", 0.007, "0.7%"),
+         gift("gift_joining_devhelp_40", "Developer Help", "40% off for 1 month", 0.244, "24.4%"),
+         gift("gift_joining_devhelp_free", "Developer Help", "1 month, free", 0.244, "24.4%"),
+         gift("gift_joining_portfolio", "Portfolio", "1 month free", 0.244, "24.4%"),
+         gift("gift_joining_bureaucrat", "Bureaucrat", "1 month free", 0.244, "24.4%")]
     }
 
     private func people(_ names: [String]) -> [[String: Any]] {
@@ -116,10 +120,10 @@ final class ReferTour: XCTestCase {
 
     private var claimAnswer: [String: Any] {
         route("/refer/joining/claim",
-              ["id": "rcl_1", "gift": gift("gift_joining_premium_1", "Executive Room", "1 month", 0, nil, mark: "letter"),
+              ["id": "rcl_1", "gift": gift("gift_joining_portfolio", "Portfolio", "1 month free", 0, nil),
                "claimedAt": "2026-11-07T05:30:00.000Z",
-               "deliveryNote": "Applied to your account within 24 hours. We will email you when it is live.",
-               "status": "sending"], method: "POST")
+               "deliveryNote": "Your Portfolio plan is on until 7 Dec 2026.",
+               "status": "active"], method: "POST")
     }
 
     private func refusal(_ path: String, _ message: String) -> [String: Any] {
@@ -304,8 +308,8 @@ final class ReferTour: XCTestCase {
         sleep(1)
         shot("09-ceremony")
         app.buttons["Tap to open"].tap()
-        XCTAssertTrue(text(app, "Executive Room").firstMatch.waitForExistence(timeout: 8), "the box didn't open on the gift")
-        XCTAssertTrue(text(app, "Applied to your account within 24 hours. We will email you when it is live.").exists)
+        XCTAssertTrue(text(app, "Portfolio").firstMatch.waitForExistence(timeout: 8), "the box didn't open on the gift")
+        XCTAssertTrue(text(app, "Your Portfolio plan is on until 7 Dec 2026.").exists)
         sleep(1)
         shot("10-opened")
         app.buttons["Close"].tap()
@@ -412,22 +416,21 @@ final class ReferTour: XCTestCase {
 
     // MARK: Against the live server's shapes
 
-    /// What's on the server today: Diwali off, Executive Room only, all `mark: letter`.
+    /// What's on the server: the pack's gifts, `mark: image` with no address yet. Each tile must draw its letter.
     func test_13_whatTheServerSendsToday() {
         let app = launch([hub(joined: 0, followed: 0, gifts: liveGifts),
                           joiningPage(joined: 0, followed: 0, gifts: liveGifts,
                                       reason: "Share your invite link — 5 friends need to join and follow you.")])
         openHub(app)
         XCTAssertTrue(button(app, containing: "Hey Gocha!").waitForExistence(timeout: 10))
-        XCTAssertFalse(text(app, "Diwali Gift").exists, "Diwali is off on the server")
         sleep(1)
         shot("20-live-hub")
         openJoining(app)
         app.buttons["See all gifts"].tap()
-        XCTAssertTrue(text(app, "87.0%").waitForExistence(timeout: 5))
-        XCTAssertTrue(text(app, "Executive Room").firstMatch.exists)
-        XCTAssertFalse(text(app, "D").exists, "Executive Room's tile must not read D")
-        XCTAssertTrue(text(app, "E").firstMatch.exists, "Executive Room's tile should read E")
+        XCTAssertTrue(text(app, "1.0%").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, "Netflix").exists)
+        XCTAssertTrue(text(app, "N").exists, "Netflix's tile should read N, not a blank")
+        XCTAssertTrue(text(app, "D").firstMatch.exists, "Developer Help's tile")
         shot("21-live-gifts")
     }
 

@@ -216,7 +216,8 @@ async function fulfill(db: Db, order: OrderRow): Promise<void> {
   if (order.kind === 'premium') {
     await db
       .prepare(
-        'UPDATE users SET subscription_tier = ?, subscription_started_at = ?, updated_at = ? WHERE id = ?',
+        // A plan they paid for outranks a gift: the gift's end date must not take it back.
+        'UPDATE users SET subscription_tier = ?, subscription_started_at = ?, updated_at = ?, gift_plan_ends_at = NULL, gift_plan_previous_tier = NULL WHERE id = ?',
       )
       .run(ref.tier, now, now, order.user_id);
     // Transactional (copy deck v2 §15) — bypasses quiet hours/caps.

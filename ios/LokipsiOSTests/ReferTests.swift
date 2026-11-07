@@ -86,6 +86,14 @@ final class ReferDecodingTests: XCTestCase {
         XCTAssertEqual(gift.detail, "")
     }
 
+    /// Migration 071's catalogue: `mark: image` with no address until there's permission for the logos.
+    func test_aGiftWithNoImageYetDrawsItsLetter() throws {
+        let noLogo = try decode(ReferGift.self, #"{"id":"a","name":"Netflix","detail":"1 month","mark":"image","imageUrl":null}"#)
+        XCTAssertFalse(noLogo.drawsImage)
+        let logo = try decode(ReferGift.self, #"{"id":"a","name":"Netflix","detail":"1 month","mark":"image","imageUrl":"https://media.lokips.com/n.png"}"#)
+        XCTAssertTrue(logo.drawsImage)
+    }
+
     /// `gift_id` is `ON DELETE SET NULL`, so `serializeClaim` can send `gift: null`. The claim still stands.
     func test_aClaimWhoseGiftWasDeletedStillReads() throws {
         let claim = try decode(ReferClaim.self, #"{"id":"rcl_1","gift":null,"claimedAt":null,"deliveryNote":null,"status":"sending"}"#)
@@ -247,19 +255,28 @@ final class ReferAPITests: XCTestCase {
         XCTAssertEqual(sent.request.value(forHTTPHeaderField: "Idempotency-Key"), key.uuidString)
     }
 
-    /// The route's `DeviceBody` is `.strict()` and has no `deviceCheckToken`: sending one is a 400 every time.
+    /// The same phone must give the same answer, and the id itself must not leave it.
+    func test_theDeviceHashIsStableAndHidesTheId() {
+        let a = ReferDeviceCheck.hash("A-UUID")
+        XCTAssertEqual(a, ReferDeviceCheck.hash("A-UUID"))
+        XCTAssertNotEqual(a, ReferDeviceCheck.hash("B-UUID"))
+        XCTAssertEqual(a.count, 64, "the server takes at most 128")
+        XCTAssertFalse(a.contains("A-UUID"))
+    }
+
+    /// The route's `DeviceBody` is `.strict()`: these two names, or a 400 every time.
     func test_theDeviceCallSendsOnlyWhatTheServerAccepts() async throws {
         let client = api(status: 204, body: "")
-        try await client.registerDevice(deviceCheckToken: "abc")
+        try await client.registerDevice(deviceHash: "abc")
         let sent = try XCTUnwrap(Stub.seen.first)
         XCTAssertEqual(sent.request.url?.path, "/api/v1/refer/device")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
-        XCTAssertEqual(json as? [String: String], ["platform": "ios"])
+        XCTAssertEqual(json as? [String: String], ["platform": "ios", "iosDeviceHash": "abc"])
     }
 
     func test_aFailedDeviceCallThrowsSoItIsTriedAgain() async {
         let client = api(status: 500, body: "")
-        do { try await client.registerDevice(deviceCheckToken: "abc"); XCTFail("should throw") } catch {}
+        do { try await client.registerDevice(deviceHash: "abc"); XCTFail("should throw") } catch {}
     }
 
     /// Every refusal from `POST /refer/:campaign/claim` is a 409 with the words to show.
@@ -337,7 +354,7 @@ final class ReferStoreTests: XCTestCase {
             return try answers.removeFirst().get()
         }
         func invite(code: String) async throws -> ReferInviter { throw URLError(.notConnectedToInternet) }
-        func registerDevice(deviceCheckToken: String) async throws {}
+        func registerDevice(deviceHash: String) async throws {}
     }
 
     private let claim = ReferClaim(

@@ -83,6 +83,11 @@ enum NotificationType: String, Codable, Sendable {
     /// Server-internal bookkeeping row, never meant for a human.
     case videoFollowDispatched = "video_follow_dispatched"
 
+    // Refer & User Fest: pushes only (C10), so no row in Activity.
+    case referFriendJoined = "refer_friend_joined"
+    case referFriendFollowed = "refer_friend_followed"
+    case referReady = "refer_ready"
+    case referGiftSent = "refer_gift_sent"
     case unknown
 
     init(from decoder: Decoder) throws {
@@ -110,7 +115,8 @@ enum NotificationType: String, Codable, Sendable {
              .toolLike, .toolVersion, .toolVersionApproved, .toolVersionRejected,
              .resumeParseFailed, .subscriptionCancelled, .dropMention:
             return true
-        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
+        case .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent,
+             .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             return false
         }
     }

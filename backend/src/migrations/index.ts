@@ -54,6 +54,7 @@ import { m068 } from './068_drop_lifecycle_tracking.js';
 import { m069 } from './069_profile_completed.js';
 import { m070 } from './070_refer.js';
 import { m071 } from './071_refer_gift_catalogue.js';
+import { m072 } from './072_refer_delivery.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -124,6 +125,7 @@ const ALL: Migration[] = [
   m069,
   m070,
   m071,
+  m072,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

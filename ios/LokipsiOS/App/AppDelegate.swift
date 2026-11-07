@@ -105,6 +105,8 @@ struct LokipsPushPayload {
     let postId: String?
     let conversationId: String?
     let actorId: String?
+    /// Where a tap lands, for a push about a screen: `refer/joining`.
+    let route: String?
 
     init?(userInfo: [AnyHashable: Any]) {
         guard
@@ -115,6 +117,7 @@ struct LokipsPushPayload {
         self.postId = userInfo["postId"] as? String
         self.conversationId = userInfo["conversationId"] as? String
         self.actorId = userInfo["actorId"] as? String
+        self.route = userInfo["route"] as? String
     }
 }
 

@@ -149,6 +149,44 @@ function longDate(epochMs: number): string {
   });
 }
 
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+/** Refer & User Fest C9: the code the team bought for someone's gift. */
+export function giftCodeEmail(name: string, gift: string, code: string, redeemBy?: string): EmailMessage & { to: string } {
+  const redeem = redeemBy ? ` Redeem it by ${redeemBy}.` : '';
+  return {
+    to: '',
+    subject: `Your ${gift} code from Lokips`,
+    html: shell(
+      `Your ${escapeHtml(gift)} code`,
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${escapeHtml(name)},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 12px">Your ${escapeHtml(gift)} code from Lokips:</p>
+       <p style="font-size:22px;font-weight:800;color:#1d9bf0;margin:0 0 16px">${escapeHtml(code)}</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Please don't share it with anyone.${escapeHtml(redeem)}</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},\n\nYour ${gift} code from Lokips: ${code}\n\nPlease don't share it with anyone.${redeem}\n\nThank you,\nTeam Lokips`,
+  };
+}
+
+/** Refer & User Fest C9: a Developer Help gift, to be booked. */
+export function developerHelpEmail(name: string, detail: string): EmailMessage & { to: string } {
+  const url = 'https://developerhelp.lokips.com/?utm_source=lokips_app&utm_medium=refer&utm_campaign=gift';
+  return {
+    to: '',
+    subject: 'Book your Developer Help session',
+    html: shell(
+      'Book your Developer Help session',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${escapeHtml(name)},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">You've got Developer Help from Lokips (${escapeHtml(detail)}): a team of experienced engineers to consult and help you.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px"><a href="${url}" style="color:#1d9bf0">Book your session</a>, or reply to this email, and mention this gift.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},\n\nYou've got Developer Help from Lokips (${detail}): a team of experienced engineers to consult and help you.\n\nBook your session at ${url}, or reply to this email, and mention this gift.\n\nThank you,\nTeam Lokips`,
+  };
+}
+
 export function accountDeactivatedEmail(name: string): EmailMessage & { to: string } {
   return {
     to: '',

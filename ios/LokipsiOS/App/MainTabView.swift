@@ -460,6 +460,8 @@ struct MainTabView: View {
         // Someone mentioned you in their drop: Drops, where their ring is.
         case .dropMention:
             showDrops()
+        case .referFriendJoined, .referFriendFollowed, .referReady, .referGiftSent:
+            if let url = URL(string: "lokips://\(payload.route ?? "refer")") { _ = openReferLink(url) }
         }
     }
 }
