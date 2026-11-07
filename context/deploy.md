@@ -7,7 +7,7 @@ describes.
 
 | Component | Where it runs | How |
 |---|---|---|
-| Web SPA | **Netlify** (config written 2026-10-14; **not yet cut over** — production is still the Vercel project `lokips-official`) | Netlify site with Base directory `web/`; `web/netlify.toml` (build, SPA fallback, CSP/headers, `VITE_API_URL`) |
+| Web SPA | **Netlify** (config written 2026-10-14; **cut over — DNS-verified 2026-11-06**: `www.lokips.com` → `lokips.netlify.app`, apex → Netlify's `75.2.60.5`) | Netlify site with Base directory `web/`; `web/netlify.toml` (build, SPA fallback, CSP/headers, `VITE_API_URL`) |
 | Web edge layer (`web/middleware.ts`, `web/api/og/*`) | **Nothing yet** | Vercel-only code; Netlify ignores it. Link previews + phone→store redirect are off until ported — see [edge.md](edge.md) |
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
 | Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
@@ -21,6 +21,14 @@ describes.
 > upload) no longer applies. `stanhartley.com/` has no toml: it is plain static,
 > publish dir = the folder. Netlify has no ignore file, so `downloads.lokips.com/*.md`
 > are now publicly served.
+>
+> **Cutover confirmed 2026-11-06, by DNS rather than by the Netlify UI:** `www`
+> and `about` are CNAMEs onto `*.netlify.app` and the apex is Netlify's load
+> balancer, so Vercel no longer serves these hosts. The open question DNS cannot
+> answer is whether each Netlify site is still **linked to the repo**: a
+> repository ownership transfer invalidates the Netlify GitHub App installation,
+> which stops push-triggered builds while the last successful deploy keeps
+> serving. A site that looks "static and not updating" is that, not DNS.
 >
 > **`packageManager` decides the installer.** Netlify obeys a `packageManager`
 > field in `package.json` through corepack, even if the folder has no lockfile for

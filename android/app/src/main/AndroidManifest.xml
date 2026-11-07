@@ -36,12 +36,22 @@
          way; this line is what keeps mic-less devices in. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- Chat media uploads (work/MessageUploadWorker): WorkManager runs a big upload as a data-sync
-         foreground service, with a "Sending media" notification, so it carries on with the screen
-         off. Android 14+ needs both permissions and the type on the service (below). Play Console:
-         App content > Foreground service permissions > Data sync. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!--
+      NO foreground service (2026-11-06). work/MessageUploadWorker used to upload chat media as a
+      data-sync foreground service ("Sending media", survives the screen going off), which made Play
+      block every release on App content > Foreground service permissions > Data sync, answered with
+      a demo video. The worker is now ordinary deferrable work, so there is nothing to declare.
+
+      `tools:node="remove"` is NOT redundant: work-runtime 2.9.1 declares FOREGROUND_SERVICE in its
+      OWN library manifest, so simply deleting a line here leaves the permission in the MERGED
+      manifest and Play still asks. FOREGROUND_SERVICE_DATA_SYNC was only ever ours, so it is just
+      gone. Always check the merged manifest, never this file.
+
+      Restoring the notification means: this permission back (drop the tools:node), the _DATA_SYNC
+      line back, the SystemForegroundService type block back, setForeground + getForegroundInfo back
+      in the worker, setExpedited back in MessageOutbox — AND the Play declaration with a video.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <!--
       NO READ_MEDIA_* / READ_EXTERNAL_STORAGE permissions are declared, on purpose:
@@ -125,12 +135,10 @@
             </intent-filter>
         </service>
 
-        <!-- WorkManager's own foreground service, given the type Android 14+ requires (merged with the
-             library's declaration). Used by work/MessageUploadWorker. -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
+        <!-- No SystemForegroundService type block any more: nothing calls setForeground, so
+             WorkManager never starts that service. The library still declares the service itself
+             (untyped, and disabled by default) — harmless, and not something to re-type here. See
+             the FOREGROUND_SERVICE note at the top. -->
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

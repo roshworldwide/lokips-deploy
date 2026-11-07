@@ -1,17 +1,9 @@
 package com.lokips.android.work
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
-import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.lokips.android.R
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.store.InboxStore
@@ -52,23 +44,24 @@ private val locks = ConcurrentHashMap<String, Mutex>()
 // would make Cancel on one bubble cancel the ones queued after it, which is why it is not used.
 private fun lockFor(conversationId: String): Mutex = locks.getOrPut(conversationId) { Mutex() }
 
-private const val CHANNEL_ID = "message_uploads"
-
-/** Notification and progress updates at most this often (a fraction of the file). */
+/** Progress updates at most this often (a fraction of the file). */
 private const val REPORT_STEP = 0.02f
 
 /**
  * Uploads one chat attachment and sends its message (spec B2): ticket, streaming PUT from the staged
  * file, then `POST .../messages` with the bubble's own `clientId` and the finished upload's `mediaId`.
- * Both are kept, so a retry never double-sends and never uploads twice. Expedited, with a foreground
- * notification ("Sending media…", progress) so a big upload carries on with the screen off or the
- * app in the background; needs a connection; backs off exponentially; gives up after
- * [MessageOutbox.MAX_ATTEMPTS] starts, when the bubble shows "Not sent. Tap to retry.".
+ * Both are kept, so a retry never double-sends and never uploads twice. Needs a connection; backs
+ * off exponentially; gives up after [MessageOutbox.MAX_ATTEMPTS] starts, when the bubble shows
+ * "Not sent. Tap to retry.".
+ *
+ * **Ordinary deferrable work — deliberately not expedited and not a foreground service** (2026-11-06,
+ * to ship without Play's "Foreground service permissions" declaration and its demo video). The cost:
+ * the OS may hold the upload until the app is foregrounded again, where the old `setForeground`
+ * ("Sending media…", progress) carried it on with the screen off. Progress still reaches the chat
+ * through [setProgress]. Putting it back means restoring the two manifest permissions AND answering
+ * the Play declaration — see `context/android.md`.
  */
 class MessageUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-
-    /** Expedited work on Android 11 and below runs as a foreground service and asks for this up front. */
-    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(OutboxJob.from(inputData), 0f)
 
     override suspend fun doWork(): Result {
         val job = OutboxJob.from(inputData)
@@ -97,7 +90,6 @@ class MessageUploadWorker(context: Context, params: WorkerParameters) : Coroutin
                         if (last < 0f || f - last >= REPORT_STEP || (f >= 1f && last < 1f)) {
                             last = f
                             setProgress(workDataOf(MessageOutbox.KEY_PROGRESS to f))
-                            foreground(foregroundInfo(job, f))
                         }
                     }
                 }
@@ -141,38 +133,4 @@ class MessageUploadWorker(context: Context, params: WorkerParameters) : Coroutin
     /** Final: the staged file and payload stay, so "Tap to retry" can send once more from the chat. */
     private fun failed(reason: String?): Result =
         Result.failure(workDataOf(MessageOutbox.KEY_ERROR to (reason ?: "Send failed")))
-
-    /** Promoting to a foreground service can be refused (the app is in the background and not exempt); then it is a plain job. */
-    private suspend fun foreground(info: ForegroundInfo) {
-        try {
-            setForeground(info)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Carry on without the notification.
-        }
-    }
-
-    private fun foregroundInfo(job: OutboxJob?, fraction: Float): ForegroundInfo {
-        val ctx = applicationContext
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ctx.getSystemService(NotificationManager::class.java)
-                ?.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Sending media", NotificationManager.IMPORTANCE_LOW))
-        }
-        val open = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.let {
-            PendingIntent.getActivity(ctx, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
-        val notification = NotificationCompat.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_notify)
-            .setContentTitle("Sending media…")
-            .setContentText(job?.recipient?.let { "To $it" })
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setProgress(100, (fraction * 100).toInt().coerceIn(0, 100), false)
-            .setContentIntent(open)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-        val id = ((job?.clientId ?: "").hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
-        return ForegroundInfo(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-    }
 }

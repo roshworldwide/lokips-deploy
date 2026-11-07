@@ -7,7 +7,6 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.lokips.android.core.network.ApiError
@@ -27,7 +26,8 @@ import java.util.concurrent.TimeUnit
 
 /*
  * Chat media uploads that survive the process (messages, spec B2: "OkHttp streaming from the file,
- * in a WorkManager job (expedited; foreground ...)").
+ * in a WorkManager job (expedited; foreground ...)"). **The expedited/foreground half of that spec
+ * line is deliberately not implemented** — see [MessageUploadWorker].
  *
  * The chat stages the bytes in cache/outgoing/ (a photo picker's content URI is only good while the
  * process lives), hands a job to WorkManager and watches it. The worker does the whole send:
@@ -202,8 +202,13 @@ internal object MessageOutbox {
 
     /**
      * Queues the upload and send and returns the work's id, which [states] watches. Network-
-     * constrained, expedited (so it starts at once, with a foreground notification), with
-     * exponential back-off. Replaces a job of the same clientId, which is what "Tap to retry" does.
+     * constrained, with exponential back-off. Replaces a job of the same clientId, which is what
+     * "Tap to retry" does.
+     *
+     * **Not `setExpedited`** (dropped 2026-11-06 with the foreground service). On `minSdk 24`
+     * expedited work runs as a foreground service below API 31, so WorkManager demands a
+     * `getForegroundInfo()` override and throws `IllegalStateException` without one — the two go
+     * together, and neither comes back without the Play declaration. See [MessageUploadWorker].
      */
     fun enqueue(context: Context, job: OutboxJob): UUID {
         OutboxStore.putPayload(context, job.clientId, job.payloadJson)
@@ -211,7 +216,6 @@ internal object MessageOutbox {
             .setInputData(job.toData())
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag(TAG)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(uniqueName(job.clientId), ExistingWorkPolicy.REPLACE, request)
