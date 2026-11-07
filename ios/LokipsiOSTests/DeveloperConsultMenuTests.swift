@@ -6,13 +6,11 @@ import XCTest
 @MainActor
 final class DeveloperConsultMenuTests: XCTestCase {
 
-    /// 1 and 2: Services is gone and the new row is between Executive Room
-    /// and More. `moreRow` is drawn after `items`, so being last in `items`
-    /// is being directly above More.
+    /// 1 and 2: Services is gone and the new row follows Executive Room.
+    /// Refer & User Fest now sits between it and More (`ReferTests`).
     func test_theMenuOffersDeveloperConsultWhereServicesWas() throws {
         let labels = try drawerLabels()
         XCTAssertFalse(labels.contains("Services"))
-        XCTAssertEqual(labels.last, "Developer Consult")
         let executive = try XCTUnwrap(labels.firstIndex(of: "Executive Room"))
         let consult = try XCTUnwrap(labels.firstIndex(of: "Developer Consult"))
         XCTAssertEqual(consult, executive + 1)
@@ -23,6 +21,7 @@ final class DeveloperConsultMenuTests: XCTestCase {
         XCTAssertEqual(try drawerLabels(), [
             "Social", "Clips", "Web Network", "Messages", "Profile",
             "Saved", "Notifications", "Executive Room", "Developer Consult",
+            "Refer & User Fest",
         ])
     }
 

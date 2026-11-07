@@ -7,6 +7,11 @@ enum DeepLink: Equatable {
 
     static let hosts: Set<String> = ["lokips.com", "www.lokips.com"]
 
+    /// A link waiting for the screen that can open it. One that launches the app can arrive before `MainTabView`
+    /// exists, even with the session already signed in, so posting it to whoever's listening would lose it.
+    /// In memory only: it belongs to this launch.
+    @MainActor static var pending: URL?
+
     static func parse(_ url: URL) -> DeepLink? {
         guard let host = url.host?.lowercased(), hosts.contains(host) else { return nil }
         let parts = url.path.split(separator: "/").map(String.init).filter { !$0.isEmpty }

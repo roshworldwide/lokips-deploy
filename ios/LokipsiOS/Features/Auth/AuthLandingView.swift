@@ -119,12 +119,37 @@ struct AuthLandingView: View {
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
+        // An invite link, signed out: sign-up opens with the code filled in (A14).
+        .onAppear {
+            guard let url = DeepLink.pending else { return }
+            DeepLink.pending = nil
+            guard ReferFeatureFlags.isOn, let code = ReferInviteLink.code(from: url) else { return }
+            ReferInviteLink.pendingCode = code
+            openSignupForInvite()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ReferInviteLink.pendingCodeChanged)) { _ in
+            guard ReferFeatureFlags.isOn, ReferInviteLink.pendingCode != nil else { return }
+            openSignupForInvite()
+        }
         .fullScreenCover(isPresented: $showCreateCompany) {
             NavigationStack { CreateCompanyView() }
         }
         .socialComingSoonAlert(provider: socialProvider,
                                isPresented: $showSocialMessage,
                                onCreateAccount: { showSignup = true })
+    }
+
+    /// Over the login sheet, which has to go first, as its own "Sign up" link does.
+    private func openSignupForInvite() {
+        guard showLogin else {
+            showSignup = true
+            return
+        }
+        showLogin = false
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            showSignup = true
+        }
     }
 
     private func socialButton(_ title: String, @ViewBuilder icon: () -> some View) -> some View {

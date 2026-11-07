@@ -42,6 +42,13 @@ struct SignupView: View {
     @State private var verified = false
     @State private var didTrackStart = false
 
+    // Refer & User Fest (B10): the optional invite code on the password step.
+    @State private var inviteCode = ReferInviteLink.pendingCode ?? ""
+    @State private var codeFromLink = ReferInviteLink.pendingCode
+    @State private var inviteError: String?
+    /// The code the pending account went in with, for when its email is verified.
+    @State private var submittedInviteCode = ""
+
     enum UsernameStatus { case idle, checking, available, taken, invalid, unknown }
 
     private let months = ["January", "February", "March", "April", "May", "June",
@@ -88,6 +95,11 @@ struct SignupView: View {
         // The steps aren't pushed screens, so iOS gives them no swipe from the
         // left edge; this gesture goes one step back, as a pushed screen's would.
         .simultaneousGesture(edgeSwipeBack)
+        // A link arrived while this screen was open, on whichever step. Here and not on the
+        // field, which only exists on the password step.
+        .onReceive(NotificationCenter.default.publisher(for: ReferInviteLink.pendingCodeChanged)) { _ in
+            if let code = ReferInviteLink.pendingCode { inviteCode = code; codeFromLink = code; inviteError = nil }
+        }
         .onAppear { authStore.holdAuthFlow() }
         .onDisappear {
             cooldownTask?.cancel()
@@ -217,6 +229,13 @@ struct SignupView: View {
                         Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(.lokipsMuted)
                     }.accessibilityIdentifier("revealPassword")))
 
+            if ReferFeatureFlags.isOn {
+                LokipsFloatingField(label: "Invite code (optional)", text: $inviteCode, error: inviteError)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("signup-invite-code")
+                    .onChange(of: inviteCode) { _, _ in inviteError = nil }
+            }
+
             if let stepError { Text(stepError).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError) }
 
             Button { Task { await createAccount() } } label: {
@@ -343,9 +362,24 @@ struct SignupView: View {
         stepError = nil
         if let policyError = PasswordPolicy.validate(password) { stepError = policyError; return }
         isLoading = true
+        let referCode = ReferFeatureFlags.isOn ? ReferInviteLink.code(fromTyped: inviteCode) : ""
+        if !referCode.isEmpty {
+            do {
+                _ = try await HTTPReferAPI().invite(code: referCode)
+                inviteError = nil
+            } catch let error as ReferAPIError where error.code == "invite_not_found" {
+                inviteError = "This invite code isn't valid."
+                isLoading = false
+                return                                       // wait for them to fix or clear it
+            } catch {
+                // Can't check right now: send it anyway; the server ignores unknown codes.
+            }
+        }
+        submittedInviteCode = referCode
         let submitted = email.lowercased()
         await authStore.signUp(name: name, username: username.lowercased(), email: submitted,
-                               password: password, type: .individual)
+                               password: password, type: .individual,
+                               inviteCode: referCode.isEmpty ? nil : referCode)
         isLoading = false
         if authStore.lastError == nil,
            authStore.pendingEmail?.caseInsensitiveCompare(submitted) == .orderedSame {
@@ -396,6 +430,14 @@ struct SignupView: View {
             return
         }
         verified = true
+        // The account exists now, so the "invited you" pop-up is due (B10).
+        if !submittedInviteCode.isEmpty {
+            ReferInviteLink.invitedByToShow = submittedInviteCode
+            ReferInviteLink.invitedByOwner = me.id
+            let source = codeFromLink == submittedInviteCode ? "link" : "typed"
+            Task { await Analytics.shared.track(.referInviteSignup, ["source": .string(source)]) }
+        }
+        ReferInviteLink.pendingCode = nil
         cooldownTask?.cancel()
         dismiss()
         authStore.releaseAuthFlow()

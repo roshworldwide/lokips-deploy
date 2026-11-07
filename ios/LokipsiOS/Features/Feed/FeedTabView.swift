@@ -26,6 +26,8 @@ struct FeedTabView: View {
     private let feedKind: PostService.FeedKind = .forYou
 
     @Binding var path: NavigationPath
+    /// The Refer & User Fest screens are registered on this stack, the one the side menu pushes onto.
+    let referStore: ReferStore
     @State private var showCompose: Bool = false
 
     @State private var videoController = FeedVideoPlayerController()
@@ -104,6 +106,7 @@ struct FeedTabView: View {
             .navigationDestination(for: MoreRoute.self) { route in
                 MoreRouteView(route: route, path: $path)
             }
+            .referDestinations(store: referStore)
             .sheet(isPresented: $showCompose) {
                 NavigationStack { ComposePostView() }
             }
@@ -548,7 +551,7 @@ private struct CaughtUpSection: View {
 }
 
 #Preview {
-    FeedTabView(path: .constant(NavigationPath()))
+    FeedTabView(path: .constant(NavigationPath()), referStore: ReferSession().store)
         .environment(\.authStore, AuthStore())
         .environment(\.feedStore, FeedStore())
 }

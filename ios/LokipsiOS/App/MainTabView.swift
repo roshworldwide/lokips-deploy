@@ -20,6 +20,11 @@ struct MainTabView: View {
     // reason: a card or reply row that owned it took it along when rebuilt.
     @State private var replyPresenter = ReplyComposerPresenter.shared
 
+    // Refer & User Fest: one store per session (`ReferSession`), and the one-time
+    // "invited you" pop-up after signing up with a code.
+    @State private var refer = ReferSession()
+    @State private var invited: ReferInvitedItem?
+
     // Drops (Features/LokipsDrops, the handoff as delivered — read its
     // CLAUDE.md before changing it), the lower nav bar's middle item. It lies
     // over the tabs rather than being a sixth TabView tab: on iPhone a sixth
@@ -90,7 +95,31 @@ struct MainTabView: View {
                     .zIndex(1)
             }
         }
-        .onOpenURL { url in open(url) }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenLink)) { _ in openPendingLink() }
+        .onAppear {
+            refer.navigate = { destination in
+                switch destination {
+                case .profile(let handle): homePath.append(FeedTabView.Route.profile(handle))
+                case .tool(let id):        homePath.append(MoreRoute.tool(id))
+                case .publishTool:         homePath.append(MoreRoute.publishTool)
+                }
+            }
+        }
+        .task { await startRefer() }
+        .fullScreenCover(item: $invited) { item in
+            ReferInvitedPopup(
+                inviter: item.inviter,
+                follow: { inviter in
+                    guard let userId = inviter.userId else { return }
+                    let result = try await FollowService().follow(userId)
+                    authStore.setFollowing(userId: userId, following: result.isFollowing,
+                                           requested: result.pending, followers: result.followers)
+                },
+                track: { event, properties in refer.store.links.track(event, properties) },
+                done: { invited = nil }
+            )
+            .presentationBackground(.clear)
+        }
         .sheet(item: $sendPresenter.request, onDismiss: { sendPresenter.didDismiss() }) { request in
             SendPostView(request: request)
                 .onAppear { sendPresenter.didShow(request) }
@@ -100,7 +129,14 @@ struct MainTabView: View {
         }
     }
 
+    private func openPendingLink() {
+        guard let url = DeepLink.pending else { return }
+        DeepLink.pending = nil
+        open(url)
+    }
+
     private func open(_ url: URL) {
+        if openReferLink(url) { return }
         guard let link = DeepLink.parse(url) else { return }
         Task {
             await Analytics.shared.track(.appOpenedFromDeepLink, ["path": .string(url.path)])
@@ -117,6 +153,61 @@ struct MainTabView: View {
         }
     }
 
+    // MARK: Refer & User Fest
+
+    /// Invite links and `lokips://refer/...`. With `refer_v1` off these open nothing.
+    private func openReferLink(_ url: URL) -> Bool {
+        guard ReferFeatureFlags.isOn else { return false }
+        if let code = ReferInviteLink.code(from: url) {
+            openInvite(code)
+            return true
+        }
+        guard let routes = ReferRoute.routes(from: url) else { return false }
+        closeDrawer()
+        dropsShown = false
+        selection = .social
+        homePath = NavigationPath()
+        routes.forEach { homePath.append($0) }
+        return true
+    }
+
+    /// An invite link opened by someone who already has an account: the inviter's
+    /// profile. Nothing is counted, only new accounts count (A14).
+    private func openInvite(_ code: String) {
+        Task {
+            guard let found = try? await refer.store.api.invite(code: code) else { return }
+            closeDrawer()
+            dropsShown = false
+            selection = .social
+            homePath = NavigationPath()
+            homePath.append(FeedTabView.Route.profile(found.inviter.handle))
+        }
+    }
+
+    private func startRefer() async {
+        // A link that launched the app arrives before this view is here to hear about it.
+        openPendingLink()
+        guard ReferFeatureFlags.isOn else { return }
+        // Someone who followed a link and then signed in instead: it mustn't sit there to credit a later account.
+        if ReferInviteLink.pendingCode != nil { ReferInviteLink.pendingCode = nil }
+        // Read here, not when the screen is made, so a code saved just before is seen (B10).
+        let owner = ReferInviteLink.invitedByOwner
+        if let code = ReferInviteLink.invitedByToShow, owner == nil || owner == authStore.user?.id {
+            do {
+                let found = try await refer.store.api.invite(code: code)
+                referWithoutSlide { invited = ReferInvitedItem(code: code, inviter: found.inviter) }
+            } catch let error as ReferAPIError where error.code == "invite_not_found" {
+                ReferInviteLink.invitedByToShow = nil        // the code no longer resolves: skip it for good
+                ReferInviteLink.invitedByOwner = nil
+            } catch {
+                // No connection: keep it, and try again the next time this screen appears.
+            }
+        }
+        if let userId = authStore.user?.id {
+            await ReferDeviceCheck.registerIfNeeded(userId: userId, api: refer.store.api)
+        }
+    }
+
     private var tabShell: some View {
         TabView(selection: $selection) {
             FeedTabView(
@@ -129,7 +220,8 @@ struct MainTabView: View {
                 openMessages: { selection = .messages },
                 behindDrawer: drawerOpen,
                 covered: dropsShown,
-                path: $homePath
+                path: $homePath,
+                referStore: refer.store
             )
             .toolbar(tabBarVisibility, for: .tabBar)
             .tabItem { Label("Social", systemImage: "house.fill") }
@@ -257,6 +349,11 @@ struct MainTabView: View {
             selection = .social
             homePath = NavigationPath()
             homePath.append(route)
+        case .refer:
+            dropsShown = false
+            selection = .social
+            homePath = NavigationPath()
+            homePath.append(ReferRoute.hub)
         case .comingSoon(let name):
             ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")
         case .developerConsult:
@@ -370,6 +467,8 @@ struct MainTabView: View {
 extension Notification.Name {
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
     static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
+    /// `DeepLink.pending` has a link for the signed-in app, from `RootView`'s `.onOpenURL`.
+    static let lokipsOpenLink = Notification.Name("LokipsOpenLink")
     static let lokipsOpenDrops = Notification.Name("LokipsOpenDrops")
 }
 

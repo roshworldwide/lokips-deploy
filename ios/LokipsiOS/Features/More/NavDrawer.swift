@@ -7,6 +7,8 @@ enum DrawerAction: Equatable {
     /// Leaves the app for the sister site, in a Safari sheet. The only row
     /// that doesn't push a screen.
     case developerConsult
+    /// Refer & User Fest. Pushed on Social's stack, as the `.more` rows are.
+    case refer
 }
 
 struct NavDrawer: View {
@@ -26,7 +28,7 @@ struct NavDrawer: View {
     }
 
     private var items: [(icon: String, label: String, action: DrawerAction)] {
-        [
+        var rows: [(icon: String, label: String, action: DrawerAction)] = [
             ("person.2",                 "Social",            .section(.social)),
             ("asset:NavVideos",          "Clips",             .more(.videos)),
             ("globe",                    "Web Network",       .more(.tools)),
@@ -40,6 +42,12 @@ struct NavDrawer: View {
             // says — see `docs/developer-consult-menu.md`.
             ("asset:DeveloperConsult",   "Developer Consult", .developerConsult),
         ]
+        // Directly above More, where the boss asked for it: `moreRow` is drawn
+        // right after `items`, so last here is that spot. See `docs/refer-ios.md`.
+        if ReferFeatureFlags.isOn {
+            rows.append(("asset:ReferUserFest", "Refer & User Fest", .refer))
+        }
+        return rows
     }
 
     /// The menu's labels, in order — read by `DeveloperConsultMenuTests` so

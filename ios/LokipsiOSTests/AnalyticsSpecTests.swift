@@ -38,6 +38,10 @@ final class AnalyticsSpecTests: XCTestCase {
         // Messages composer v2 (D1).
         // The side menu's Developer Consult row.
         "developer_consult_opened",
+        // Refer & User Fest (D1).
+        "refer_hub_viewed", "refer_page_viewed", "refer_link_shared", "refer_gifts_viewed",
+        "refer_claim_started", "refer_gift_revealed", "refer_claim_failed",
+        "refer_invite_signup", "refer_invited_follow",
         // The message actions overlay (D1).
         "message_actions_opened", "message_action_selected",
         // The Drops viewer's options and report flow (D1).
@@ -92,8 +96,8 @@ final class AnalyticsSpecTests: XCTestCase {
     func test_eventCountMatchesTheSpec() {
         XCTAssertEqual(specP0.count, 47)
         XCTAssertEqual(specP1.count, 15)
-        XCTAssertEqual(specP2.count, 38)
-        XCTAssertEqual(AnalyticsEvent.allCases.count, 100)
+        XCTAssertEqual(specP2.count, 47)
+        XCTAssertEqual(AnalyticsEvent.allCases.count, 109)
         XCTAssertEqual(specP0.count + specP1.count + specP2.count,
                        AnalyticsEvent.allCases.count,
                        "every event belongs to exactly one priority list")

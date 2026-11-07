@@ -49,10 +49,27 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) { ToastHost() }
+        .onOpenURL { url in openLink(url) }
         .animation(.easeInOut(duration: 0.18), value: authStore.phase)
         .animation(.easeInOut(duration: 0.18), value: authStore.isMaintenance)
         .animation(.easeInOut(duration: 0.18), value: updateGate.isRequired)
         .task(id: companyGateKey) { await resolveCompanySetup() }
+    }
+
+    /// The app's `.onOpenURL`, up here because this view is always on screen, even under
+    /// the splash when a link launches the app. The link waits in `DeepLink.pending` until
+    /// the landing page or `MainTabView` takes it.
+    private func openLink(_ url: URL) {
+        switch authStore.phase {
+        case .bootstrapping, .signedIn:
+            DeepLink.pending = url
+            NotificationCenter.default.post(name: .lokipsOpenLink, object: nil)
+        case .signedOut, .pendingEmailVerification:
+            // Only an invite means anything signed out (A14).
+            if ReferFeatureFlags.isOn, let code = ReferInviteLink.code(from: url) {
+                ReferInviteLink.pendingCode = code
+            }
+        }
     }
 
     private var companyGateKey: String {

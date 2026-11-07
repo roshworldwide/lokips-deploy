@@ -227,6 +227,8 @@ struct SignUpPayload: Encodable {
     let password: String
     var type: UserType = .individual
     var interests: [String] = []
+    /// Refer & User Fest (A14). Left out of the JSON when nil.
+    var inviteCode: String? = nil
 }
 
 /// `GET /auth/username-available`: `reason` is "taken", "invalid" (the format

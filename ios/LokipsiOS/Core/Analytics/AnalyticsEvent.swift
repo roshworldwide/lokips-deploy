@@ -130,6 +130,17 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     /// The side menu's Developer Consult row, which opens the sister site.
     case developerConsultOpened         = "developer_consult_opened"
 
+    // Refer & User Fest (D1 of the pack).
+    case referHubViewed                 = "refer_hub_viewed"
+    case referPageViewed                = "refer_page_viewed"
+    case referLinkShared                = "refer_link_shared"
+    case referGiftsViewed               = "refer_gifts_viewed"
+    case referClaimStarted              = "refer_claim_started"
+    case referGiftRevealed              = "refer_gift_revealed"
+    case referClaimFailed               = "refer_claim_failed"
+    case referInviteSignup              = "refer_invite_signup"
+    case referInvitedFollow             = "refer_invited_follow"
+
     case reportSubmitted                = "report_submitted"
     case userBlocked                    = "user_blocked"
     case shareExternal                  = "share_external"
@@ -171,6 +182,9 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
              .privacyCheckupCompleted, .privacyCheckupCardDismissed,
              .privateListLockedShown, .messageBlockedPrivate,
              .developerConsultOpened,
+             .referHubViewed, .referPageViewed, .referLinkShared, .referGiftsViewed,
+             .referClaimStarted, .referGiftRevealed, .referClaimFailed,
+             .referInviteSignup, .referInvitedFollow,
              .messageActionsOpened, .messageActionSelected,
              .dropOptionsOpened, .dropOptionsAction, .dropReportStarted,
              .dropReportReasonSelected, .dropReportAbandoned, .dropReportFailed,

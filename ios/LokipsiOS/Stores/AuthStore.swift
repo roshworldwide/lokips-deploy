@@ -243,7 +243,8 @@ final class AuthStore {
         email: String,
         password: String,
         type: UserType = .individual,
-        interests: [String] = []
+        interests: [String] = [],
+        inviteCode: String? = nil
     ) async {
         lastError = nil
         do {
@@ -253,7 +254,8 @@ final class AuthStore {
                 email: email,
                 password: password,
                 type: type,
-                interests: interests
+                interests: interests,
+                inviteCode: inviteCode
             ))
             // Signing up again while a pending signup is in force (a screen
             // that went back without abandoning it) must not overwrite what the
