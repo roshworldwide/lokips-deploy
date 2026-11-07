@@ -56,11 +56,11 @@ See [refer-backend-todo.md](refer-backend-todo.md).
 
 ## Status
 
-Done: the row, all of Part B, the device call, invite links, the sign-up field, the pop-up, previews and tracking.
+Done: the row, all of Part B, the phone call, invite links, the sign-up field, the pop-up, previews and tracking. Submitted as 1.0.23 (build 69) on 7 Nov 2026.
 
-Tested on simulators (iOS 27 and iOS 26.4, light, dark, the largest text and a smaller phone) with `LokipsiOSUITests/ReferTour` and `LokipsiOSTests/ReferTests`, against fixtures shaped like the server's answers. After touching links, run `test_18`, `test_19` and `test_31` with `-test-iterations 10`: on iOS 27 `app.open` relaunches the app, so they exercise a cold launch.
+Tested on simulators (iOS 27 and iOS 26.4, light, dark, the largest text and a smaller phone) with `LokipsiOSUITests/ReferTour` and `LokipsiOSTests/ReferTests`. `LokipsiOSUITests/ReferLiveTour` drives the real app against the real server code on a local database: a real code, sign-up with it, onboarding, the pop-up, follow, and a real draw. Seed with `ios/tools/seed_refer_tour.sh`. After touching links, run `ReferTour`'s `test_18`, `test_19` and `test_31` with `-test-iterations 10`: on iOS 27 `app.open` relaunches the app, so they exercise a cold launch.
 
-Not tested yet, and needed before relying on it (Part E, 23):
-- against the live API with a signed-in account: claims, the real counts, a real invite code;
-- on a real iPhone, including the device call, which does nothing on a simulator;
+Not tested yet (Part E, 23):
+- production with a signed-in account: the server is deployed, but no real claim has been made;
+- on a real iPhone, including the phone call, which does nothing on a simulator, and Universal Links, which also need the website deployed;
 - below iOS 26.4, because no older simulator can be installed.

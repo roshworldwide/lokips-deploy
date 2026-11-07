@@ -30,6 +30,13 @@ describes.
 > which stops push-triggered builds while the last successful deploy keeps
 > serving. A site that looks "static and not updating" is that, not DNS.
 >
+> **Checked 7 Nov 2026: pushes to `main` are not reaching the web site.** Hours after
+> `9c01f6c` changed the home title, lokips.com still served the old one and the same
+> `index-*.js`, and commits carry no Netlify status. Re-link the repo in Netlify.
+>
+> **The EC2 box's `origin` is `lokipsmail-bot/lokips-official`** (`git@github-official:…`),
+> as of 7 Nov 2026. `Deploy backend` still fails for want of secrets, so deploys are by hand.
+>
 > **`packageManager` decides the installer.** Netlify obeys a `packageManager`
 > field in `package.json` through corepack, even if the folder has no lockfile for
 > that tool. `web/` is npm (`package-lock.json`), so it has no such field. A stray
