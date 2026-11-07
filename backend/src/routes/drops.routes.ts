@@ -225,9 +225,17 @@ interface DropCtx {
   authorFollowsMe: Set<string>;
   /** Authors the viewer has a pending follow request to. */
   requested: Set<string>;
+  /**
+   * This request's origin, for [absUrl].
+   *
+   * It rides on the context rather than being threaded through
+   * `serializeDrop`, `serializePerson` and `serializeEvent` separately,
+   * because every one of them already receives the context and they nest.
+   */
+  origin: string;
 }
 
-async function dropCtx(me: string, rows: DropRow[]): Promise<DropCtx> {
+async function dropCtx(me: string, rows: DropRow[], origin: string): Promise<DropCtx> {
   const authors = [...new Set(rows.map((r) => r.user_id))];
   const inAuthors = authors.map(() => '?').join(',');
   const [meta, replyRule, followers, pending] = await Promise.all([
@@ -249,16 +257,28 @@ async function dropCtx(me: string, rows: DropRow[]): Promise<DropCtx> {
     replyRule,
     authorFollowsMe: new Set(followers.map((f) => f.follower_id)),
     requested: new Set(pending.map((p) => p.target_id)),
+    origin,
   };
 }
 
+/**
+ * **Every URL out of here is absolute.** `S3_PUBLIC_BASE_URL` is set to the
+ * media proxy's own path in production, so `putObject` stores a RELATIVE
+ * `/api/v1/media/<key>` — which is why every other serializer in this codebase
+ * runs its URLs through `absUrl` (see `serializePerson` below, and
+ * `lib/serializers.ts`). This one did not, and three fields went out relative:
+ * `mediaUrl`, `posterUrl` and `authorAvatarUrl`. Android happens to survive it
+ * (`DropsViewModel.mediaUri` resolves against `API_BASE_URL`), but it resolves
+ * only the first two, and nothing on iOS or the web resolves any of them.
+ * Making them absolute is a no-op for a client that was already resolving.
+ */
 function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
   const rule = ctx.replyRule.get(r.user_id);
   const meta = ctx.meta.get(r.id);
   return {
     id: r.id,
     kind: r.kind,
-    mediaUrl: r.media_url,
+    mediaUrl: absUrl(r.media_url, ctx.origin),
     startSec: r.start_sec,
     endSec: r.end_sec,
     postedAt: r.created_at,
@@ -287,13 +307,13 @@ function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
     authorPlan: r.subscription_tier ?? 'free',
     // Android handoff (drops viewer menu): the viewer's follow state for the author,
     // omitted on their own drops, plus the avatar the menu shows.
-    authorAvatarUrl: r.avatar_url,
+    authorAvatarUrl: absUrl(r.avatar_url, ctx.origin),
     ...(r.user_id === me
       ? {}
       : { authorFollowState: r.follows_author ? 'following' : ctx.requested.has(r.user_id) ? 'requested' : 'none' }),
     // Computed by the sending phone (migration 067); absent on older drops.
     ...(r.color ? { color: r.color } : {}),
-    ...(r.poster_url ? { posterUrl: r.poster_url } : {}),
+    ...(r.poster_url ? { posterUrl: absUrl(r.poster_url, ctx.origin) } : {}),
     mentions: meta?.mentions ?? [],
     ...(meta?.reshare ? { reshare: meta.reshare } : {}),
   };
@@ -540,7 +560,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.expires_at > ? ${ORDER}`)
       .all(me, me, me, me, me, me, Date.now())) as DropRow[];
-    const ctx = await dropCtx(me, rows);
+    const ctx = await dropCtx(me, rows, apiOrigin(req));
     return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
   });
 
@@ -564,7 +584,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (hidden.has(r.user_id) || !allowed.has(r.user_id) || reported.has(r.media_url)) continue;
       byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
     }
-    const ctx = await dropCtx(me, [...byUser.values()].flat());
+    const ctx = await dropCtx(me, [...byUser.values()].flat(), apiOrigin(req));
     // Most recent drop first; the client then puts unseen rings in front.
     const people = [...byUser.values()]
       .sort((a, b) => b[b.length - 1].created_at - a[a.length - 1].created_at)
@@ -591,7 +611,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (hidden.has(r.user_id) || reported.has(r.media_url)) continue;
       byEvent.set(r.event_id!, [...(byEvent.get(r.event_id!) ?? []), r]);
     }
-    const ctx = await dropCtx(me, [...byEvent.values()].flat());
+    const ctx = await dropCtx(me, [...byEvent.values()].flat(), apiOrigin(req));
     return { events: events.map((e) => serializeEvent(e, byEvent.get(e.id) ?? [], me, ctx)) };
   });
 
@@ -701,7 +721,7 @@ const routes: FastifyPluginAsync = async (app) => {
         req,
       );
 
-      const ctx = await dropCtx(me, rows);
+      const ctx = await dropCtx(me, rows, apiOrigin(req));
       reply.code(201);
       return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
     },
@@ -791,7 +811,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.event_id IS NULL AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
       .all(me, me, me, me, me, userId, Date.now())) as DropRow[]).filter((r) => !reported.has(r.media_url));
     if (rows.length === 0) throw NotFound('No drops to show.');
-    return { person: serializePerson(rows, me, await dropCtx(me, rows)) };
+    return { person: serializePerson(rows, me, await dropCtx(me, rows, apiOrigin(req))) };
   });
 
   /**
@@ -837,7 +857,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     const one = (await db.prepare(`${DROP_SELECT} WHERE d.id = ?`).all(me, me, me, me, me, id)) as DropRow[];
     if (Number(base.expires_at) <= now) {
-      return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+      return { drop: serializeDrop(one[0], me, await dropCtx(me, one, apiOrigin(req))), available: false, canReshare: false };
     }
 
     if (base.event_id) {
@@ -845,13 +865,13 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(`SELECT * FROM drop_events e WHERE e.id = ? AND e.expires_at > ? AND ${authorActiveSql('e')}`)
         .get(base.event_id, now)) as EventRow | undefined;
       if (!event || (!mine && (await isBlockedEitherWay(me, event.user_id)))) {
-        return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+        return { drop: serializeDrop(one[0], me, await dropCtx(me, one, apiOrigin(req))), available: false, canReshare: false };
       }
       const [hidden, reported] = await Promise.all([hiddenUserIds(me), reportedMedia(me)]);
       const rows = ((await db
         .prepare(`${DROP_SELECT} WHERE d.event_id = ? AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
         .all(me, me, me, me, me, event.id, now)) as DropRow[]).filter((r) => !hidden.has(r.user_id) && !reported.has(r.media_url));
-      const ctx = await dropCtx(me, [...one, ...rows]);
+      const ctx = await dropCtx(me, [...one, ...rows], apiOrigin(req));
       return { drop: serializeDrop(one[0], me, ctx), event: serializeEvent(event, rows, me, ctx), available: true, canReshare: false };
     }
 
@@ -863,7 +883,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .all(me, me, me, me, me, base.user_id, now, ...(seesAuthor ? [] : [base.media_url]))) as DropRow[]).filter(
       (r) => !reported.has(r.media_url),
     );
-    const ctx = await dropCtx(me, rows);
+    const ctx = await dropCtx(me, rows, apiOrigin(req));
     return {
       drop: serializeDrop(one[0], me, ctx),
       person: serializePerson(rows, me, ctx),
@@ -1205,7 +1225,7 @@ const routes: FastifyPluginAsync = async (app) => {
         req,
       );
       reply.code(201);
-      return { event: serializeEvent(event, [], me, await dropCtx(me, [])) };
+      return { event: serializeEvent(event, [], me, await dropCtx(me, [], apiOrigin(req))) };
     },
   );
 

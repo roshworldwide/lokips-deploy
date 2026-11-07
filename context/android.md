@@ -890,6 +890,55 @@ written.**
   Integrity token — it proves nothing until the server verifies it. New deps:
   `play-integrity`, `install-referrer`.
 
+## Drops: palette and quick reactions (6 Nov 2026)
+
+**Uncompiled**, like the rest of the Drops work — no Gradle run, by the
+owner's standing instruction.
+
+- **`DropsPalette` was a different brand.** Five of its tokens were the
+  handoff spec's *fallback* literals — blue `#1565F0`, ink `#122033`, muted
+  `#5C6B80`, line `#E3EAF3`, wash `#F4F7FB` — taken even though A0's rule is
+  "use the app's existing tokens. **Where one is missing**, use these", and the
+  app is missing none of them. So the Drops tab drew in a blue no other screen
+  uses. They are now `LokipsLightColors`' values (`ui/theme/Color.kt`).
+  `Paper`, `Silver`, `Stage`, `StageFg` and `StageDim` stay fixed on purpose:
+  that chrome sits on someone's photo, not on a surface of ours, which is the
+  same reason the camera and the image viewer are fixed black-and-white.
+- **Dark mode, done file by file** — and it was far narrower than the raw
+  count implied: 62 uses of the five surface tokens, not the 237 you get by
+  counting every token. **`DropsStickerSheets.kt` is themed** (reads
+  `LokipsTheme.colors` inline — no wrapper and no local `val`, so there is no
+  scope to get wrong): it is the one opaque panel system in the package that
+  behaves like an app sheet, and in dark mode it was a white flashbang.
+  `DropsScreen.kt` needed **nothing** — the tray never used those five.
+  **Everything else stays fixed on purpose**: DropsEvents, DropsTextEditor,
+  DropsStickers, DropViewer, DropsComposer, DropsMedia, DropDurationChooser
+  and DropMentionTargets draw over someone's photo, and several use
+  `.background(DropsPalette.Ink)` as *dark* chrome — theming that turns it
+  near-white in dark mode. A poll sticker is a white card on a photo in both
+  themes, exactly as on Instagram.
+- **The trap, written down once:** a scrim must darken in both themes, so
+  `DropsPalette.Scrim` (new) is plain black at 50%. Mapping a scrim onto an
+  ink token is the one change here that looks right and is catastrophic —
+  `colors.ink` is near-white in dark mode, so the sheet's backdrop becomes a
+  flashbang.
+- **One-tap reactions in the viewer** (`QuickReactionRow` in `DropViewer.kt`),
+  the thing the viewer was missing next to Instagram. It **sends a reply whose
+  body is the emoji** — a drop reply already goes privately to the author,
+  which is what a story reaction is, so this needed no migration, no route and
+  nothing of the two shipped mobile builds. The set is `QUICK_REACTIONS` from
+  `ui/feature/messages/MessageKinds.kt` (`internal`, same module): the five
+  item 4 chose, and as that file puts it "the only emoji in the app's UI".
+  Instagram shows eight; copying the count would add two emoji for decoration
+  and break the one place that rule is written down. The row hides while the
+  keyboard is up. The typed reply and the tap now share **one** send path, so
+  the draft reset and the "Replying" / "Reply sent" flash cannot drift.
+- Not built, and what "like Instagram" still means after this: highlights /
+  archive, a question sticker, music, and a close-friends mark on a drop. The
+  rings, seen-first ordering, tap zones, swipe between people, hold-to-pause,
+  swipe-down close, swipe-up viewers, polls, location, mention and link
+  stickers, reshare and the report flow are all already there.
+
 ## Verification (4 Nov 2026)
 
 - The **"Verify" pill** on your own profile used to open a hard-coded

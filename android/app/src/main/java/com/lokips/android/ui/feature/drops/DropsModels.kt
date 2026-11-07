@@ -264,19 +264,68 @@ object DropRules {
 
 /** The prototype's palette (`styles.css`). The home screen swaps paper/ink/muted for the app theme's. */
 object DropsPalette {
-    val Blue = Color(0xFF1565F0)
+    // ─── On the app's own surfaces: the app's tokens ───────────────────────
+    // These five were the spec's fallback literals (#1565F0, #122033, #5C6B80,
+    // #E3EAF3, #F4F7FB), and taking them was a misreading of its own rule: A0
+    // says "use the app's existing tokens. Where one is missing, use these" —
+    // and the app is missing none of them. The result was a Drops tab in a
+    // different brand blue from every screen around it.
+    // They are now `LokipsLightColors`' values (ui/theme/Color.kt), so the
+    // tray, the sheets and the chips read as part of the app.
+    val Blue = Color(0xFF1D9BF0)
+    val Ink = Color(0xFF0F1419)
+    val Muted = Color(0xFF536471)
+    val Line = Color(0xFFCFD9DE)
+    val Wash = Color(0xFFEFF3F4)
+
+    /** A blue tint for a chip's fill. No app token for it; kept as the spec had it. */
     val BlueSoft = Color(0xFFE8F0FE)
+
+    /** The like/prize accent. Near the app's `like` (#F91880) but not it: a ring is not a heart. */
     val Pink = Color(0xFFE23B8A)
-    val Ink = Color(0xFF122033)
-    val Muted = Color(0xFF5C6B80)
-    val Line = Color(0xFFE3EAF3)
-    val Wash = Color(0xFFF4F7FB)
+
+    // ─── Over media: deliberately fixed, in both themes ───────────────────
+    // A drop fills the screen, so this chrome sits on someone's photo, not on
+    // a surface of ours — the same reason the camera, the picked-media review
+    // and the image viewer are fixed black-and-white. Theming these to follow
+    // light mode would put dark text on a night photo.
     val Paper = Color(0xFFFFFFFF)
     val Silver = Color(0xFFA8B2BF)
-    val Stage = Color(0xFF0C1424)
+    /**
+     * Behind a sheet. **Black, not `Ink`** — a scrim's job is to darken what is
+     * under it, and `LokipsTheme.colors.ink` is near-WHITE in dark mode, so
+     * mapping a scrim onto an ink token turns it into a flashbang. The one
+     * trap in theming this package.
+     */
+    val Scrim = Color(0x80000000)
+    val Stage = Color(0xFF0C1424)
     val StageFg = Color(0xFFF5F8FF)
     val StageDim = Color(0xFFB7C3D6)
 }
+
+// The dark-mode pass (6 Nov 2026) went file by file, and the answer was much
+// narrower than the raw count suggested — 62 uses of the five surface tokens,
+// not the 237 that counting every token gives:
+//
+//   DropsStickerSheets.kt  THEMED. The composer's sheets are the one opaque
+//                          panel system here that behaves like an app sheet,
+//                          and in dark mode it was a white flashbang. It now
+//                          reads LokipsTheme.colors directly — no wrapper, no
+//                          local, so there is no scope to get wrong.
+//   DropsScreen.kt         Nothing to do: the tray never used these five. It
+//                          was already on LokipsTheme.colors plus Blue, which
+//                          is one value in both themes.
+//   everything else        LEFT FIXED ON PURPOSE. DropsEvents, DropsTextEditor,
+//                          DropsStickers, DropViewer, DropsComposer,
+//                          DropsMedia, DropDurationChooser and
+//                          DropMentionTargets draw over someone's photo, and
+//                          several use `.background(DropsPalette.Ink)` as dark
+//                          chrome — theming that makes it near-WHITE in dark
+//                          mode. A poll sticker is a white card on a photo in
+//                          both themes, exactly as it is on Instagram.
+//
+// So: if you add a surface here, ask which of those two it is before reaching
+// for a token. Never a find-and-replace.
 
 /** Locked copy: the plural stays even for one — "1 results for “x”". */
 fun dropsResultsLabel(count: Int, query: String): String = "$count results for “$query”"

@@ -181,9 +181,17 @@ function ogImage(url: string | null | undefined): string {
  * 5.2): a generic canonical would be a claim we cannot support, and that is
  * exactly the bug this whole project started from.
  */
-export function genericMeta(robots: string | null): PageMeta {
-  const title = 'Lokips';
-  const description = HOME_DESCRIPTION;
+export function genericMeta(
+  robots: string | null,
+  /**
+   * A head of the route's own. Only `/invite/:code` passes one today: it is
+   * the one app-only URL people paste somewhere that unfurls it, and "Lokips"
+   * with the home description is not what that preview should say.
+   */
+  over?: { title?: string; description?: string },
+): PageMeta {
+  const title = over?.title ?? 'Lokips';
+  const description = over?.description ?? HOME_DESCRIPTION;
   return {
     title,
     description,

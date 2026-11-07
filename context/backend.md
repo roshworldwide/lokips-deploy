@@ -635,6 +635,17 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   everyone with a `drop_views` row plus anyone who liked without one, newest
   first; blocked and inactive accounts are left out. A view row is written per
   **ring** open (`/drops/seen`), so "viewed" means "opened that ring".
+- **Every URL out of `serializeDrop` is absolute as of 6 Nov 2026.**
+  `S3_PUBLIC_BASE_URL` points at the media proxy's own path in production, so
+  `putObject` stores a **relative** `/api/v1/media/<key>`; every other
+  serializer runs its URLs through `absUrl`, and this one did not. `mediaUrl`,
+  `posterUrl` and `authorAvatarUrl` all went out relative. Android survived it
+  (`DropsViewModel.mediaUri` resolves against `API_BASE_URL`) but only for the
+  first two, and nothing on iOS or the web resolved any of them. The origin
+  now rides on `DropCtx` rather than being threaded through `serializeDrop`,
+  `serializePerson` and `serializeEvent` separately, since all three already
+  take the context and they nest. `absUrl` leaves an already-absolute URL
+  alone, so this is a no-op for a client that was resolving.
 - **Mention stickers notify** (2026-10-20): after `POST /drops` stores the
   rows, every distinct `mention` handle (case-insensitive, `@` stripped) that
   is a live account other than the author and not blocked either way gets one
@@ -711,6 +722,22 @@ load this." on a live phone; the contract is therefore
   `users.invited_code` is kept either way and outlives `invited_by_user_id`
   (FK `ON DELETE SET NULL`). Android sends it from `SessionManager.signUp`, not
   from a sign-up screen, so every path that creates an account carries it.
+- **The gift catalogue is the pack's** (migration 071). Names, details and
+  chances come from `Lokips_Refer_Android.md` A11, and **the weights are those
+  chances × 10** because `chanceLabel` divides by the sum of the in-stock
+  weights — joining totals 1000 (0.7 / 1.0 / 0.7 / 24.4 ×4), diwali 3000
+  (two at "1 in 3,000", one at 99.9%). Every row is `mark: 'image'` with a
+  **null `image_url`**, which `GiftTile` draws as the blue "D" tile: the seven
+  logos in the pack's `gift-images/` need each brand's permission before they
+  go on the media CDN, and when they do it is an UPDATE of `image_url` with no
+  app release. `stock` is NULL (unlimited) everywhere — capping the paid rows
+  is a business decision, also an UPDATE. 070's placeholder gifts are set
+  `active = 0`, not deleted, because a claim may already point at one and that
+  person's card must keep naming what they were given.
+- **Delivery lines are per gift** (`refer_gifts.delivery_template`, A12): a
+  code gets emailed, a plan is simply on, a consult gets booked. `{email}`
+  (masked, `lib/dataExport.ts`), `{plan}` and `{date}` are filled in when the
+  gift is given, and the resolved sentence is stored on the claim.
 - Tests: `test/refer.test.ts`.
 
 ## Auth

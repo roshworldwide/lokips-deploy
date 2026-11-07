@@ -29,6 +29,7 @@
  */
 
 import { ROUTE_PATHS } from '@/lib/index';
+import { INVITE_DESCRIPTION, INVITE_TITLE } from '@/seo/home';
 
 const enc = encodeURIComponent;
 
@@ -144,7 +145,18 @@ export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   },
 ] as const;
 
-export type AppOnlyRoute = { path: string; re: RegExp; robots: string };
+export type AppOnlyRoute = {
+  path: string;
+  re: RegExp;
+  robots: string;
+  /**
+   * A head of this route's own, instead of the bare "Lokips" every other
+   * app-only route gets. Only worth setting where the URL is one people PASTE
+   * somewhere that unfurls it — today that is just `/invite/:code`.
+   */
+  title?: string;
+  description?: string;
+};
 
 /**
  * Reachable routes that must not be indexed, with the robots value from
@@ -185,6 +197,25 @@ export const APP_ONLY_ROUTES: readonly AppOnlyRoute[] = [
    * and the person adding a page is not the person thinking about crawlers.
    */
   { path: '/drops/*', re: /^\/drops(\/.*)?$/, robots: 'noindex, nofollow' },
+
+  /**
+   * An invite link (`lokips.com/invite/CODE`, Refer & User Fest C3).
+   *
+   * It was in NO list, so the renderer answered 404 for it: every invite
+   * pasted into WhatsApp or X previewed as nothing, which is the one place
+   * these links are ever used. `noindex` because a code is not ours to
+   * publish, `follow` because the links out of it are the app's own.
+   *
+   * Eight alphanumerics — the backend mints 8 characters over a 31-character
+   * alphabet and matches them case-insensitively (`lib/refer.ts`).
+   */
+  {
+    path: '/invite/:code',
+    re: /^\/invite\/[A-Za-z0-9]{8}$/,
+    robots: 'noindex, follow',
+    title: INVITE_TITLE,
+    description: INVITE_DESCRIPTION,
+  },
 
   // Auth and onboarding.
   { path: '/auth', re: /^\/auth$/, robots: 'noindex, follow' },

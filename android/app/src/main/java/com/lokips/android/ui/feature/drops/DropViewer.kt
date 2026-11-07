@@ -2,6 +2,9 @@ package com.lokips.android.ui.feature.drops
 
 import com.lokips.android.core.common.FeatureFlags
 import com.lokips.android.store.DeviceSettings
+// The app's five reactions live with the message ones (`internal`, same module)
+// rather than being restated here: one set, one place it can change.
+import com.lokips.android.ui.feature.messages.QUICK_REACTIONS
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -717,6 +720,27 @@ private fun ViewerContent(
                         )
                     }
                 } else {
+                    // ONE send path for the typed reply and the one-tap
+                    // reaction. The draft reset, the focus drop and the
+                    // "Replying" / "Reply sent" flash have to behave the same
+                    // whichever one sent it, and a second copy of this is how
+                    // they would stop.
+                    val send: (String) -> Unit = { body ->
+                        val text = body.trim()
+                        if (text.isNotEmpty()) {
+                            store.sendReply(segment.id, text)
+                            draft = ""
+                            focusManager.clearFocus()
+                            val run = ++flashRun
+                            flash = "Replying"
+                            scope.launch {
+                                delay(160)
+                                if (flashRun == run) flash = "Reply sent"
+                                delay(1_000)
+                                if (flashRun == run) flash = null
+                            }
+                        }
+                    }
                     ReplyBar(
                         segment = segment,
                         replyTo = segment.authorName.ifBlank { titleOf(route, people, events) },
@@ -726,22 +750,11 @@ private fun ViewerContent(
                         liked = segment.isLiked,
                         onLike = { store.setLiked(segment.id, !segment.isLiked) },
                         onFocus = { replying = it },
-                        onSend = {
-                            val text = draft.trim()
-                            if (text.isNotEmpty()) {
-                                store.sendReply(segment.id, text)
-                                draft = ""
-                                focusManager.clearFocus()
-                                val run = ++flashRun
-                                flash = "Replying"
-                                scope.launch {
-                                    delay(160)
-                                    if (flashRun == run) flash = "Reply sent"
-                                    delay(1_000)
-                                    if (flashRun == run) flash = null
-                                }
-                            }
-                        },
+                        onSend = { send(draft) },
+                        onReact = send,
+                        // Typing needs the room, and the row is back the moment
+                        // the keyboard goes.
+                        showReactions = !keyboardUp,
                         modifier = bottomPad,
                     )
                 }
@@ -1132,69 +1145,115 @@ private fun ReplyBar(
     onLike: () -> Unit,
     onFocus: (Boolean) -> Unit,
     onSend: () -> Unit,
+    onReact: (String) -> Unit,
+    showReactions: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val canSend = draft.isNotBlank()
-    Row(
-        modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .clickable(onClickLabel = if (liked) "Unlike drop" else "Like drop", role = Role.Button, onClick = onLike),
-            contentAlignment = Alignment.Center,
+    Column(modifier) {
+        if (segment.canReply && showReactions) QuickReactionRow(onReact)
+        Row(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (liked) "Unlike drop" else "Like drop",
-                tint = if (liked) DropsPalette.Blue else DropsPalette.StageFg,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        if (segment.canReply) {
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraft,
-                singleLine = true,
-                textStyle = TextStyle(color = DropsPalette.StageFg, fontSize = 16.sp),
-                cursorBrush = SolidColor(DropsPalette.StageFg),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .background(DropsPalette.StageFg.copy(alpha = 0.14f), CircleShape)
-                    .border(1.dp, DropsPalette.StageFg.copy(alpha = 0.28f), CircleShape)
-                    .onFocusChanged { onFocus(it.isFocused) },
-                decorationBox = { field ->
-                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                        if (draft.isEmpty()) {
-                            Text("Reply to $replyTo", color = DropsPalette.StageDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        field()
-                    }
-                },
-            )
             Box(
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(if (canSend) DropsPalette.Blue else DropsPalette.Silver)
-                    .clickable(enabled = canSend, onClickLabel = "Send reply", role = Role.Button, onClick = onSend),
+                    .clickable(onClickLabel = if (liked) "Unlike drop" else "Like drop", role = Role.Button, onClick = onLike),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.ArrowUpward, contentDescription = "Send reply", tint = DropsPalette.Paper, modifier = Modifier.size(20.dp))
+                Icon(
+                    if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = if (liked) "Unlike drop" else "Like drop",
+                    tint = if (liked) DropsPalette.Blue else DropsPalette.StageFg,
+                    modifier = Modifier.size(24.dp),
+                )
             }
-        } else {
-            Text(
-                if (segment.repliesOff) "Replies are off" else "Only followers can reply",
-                color = DropsPalette.StageFg,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            if (segment.canReply) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = onDraft,
+                    singleLine = true,
+                    textStyle = TextStyle(color = DropsPalette.StageFg, fontSize = 16.sp),
+                    cursorBrush = SolidColor(DropsPalette.StageFg),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .background(DropsPalette.StageFg.copy(alpha = 0.14f), CircleShape)
+                        .border(1.dp, DropsPalette.StageFg.copy(alpha = 0.28f), CircleShape)
+                        .onFocusChanged { onFocus(it.isFocused) },
+                    decorationBox = { field ->
+                        Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                            if (draft.isEmpty()) {
+                                Text("Reply to $replyTo", color = DropsPalette.StageDim, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            field()
+                        }
+                    },
+                )
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (canSend) DropsPalette.Blue else DropsPalette.Silver)
+                        .clickable(enabled = canSend, onClickLabel = "Send reply", role = Role.Button, onClick = onSend),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.ArrowUpward, contentDescription = "Send reply", tint = DropsPalette.Paper, modifier = Modifier.size(20.dp))
+                }
+            } else {
+                Text(
+                    if (segment.repliesOff) "Replies are off" else "Only followers can reply",
+                    color = DropsPalette.StageFg,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The one-tap reaction row, above the reply field — the thing a drop viewer
+ * was missing next to Instagram, where it is the most-used interaction after
+ * simply watching.
+ *
+ * **It sends a reply whose body is the emoji.** There is no separate reaction
+ * endpoint for drops and there does not need to be: a drop reply already goes
+ * to the author privately, which is exactly what a story reaction is. So this
+ * needed no migration, no new route, and nothing from the two shipped mobile
+ * builds' point of view.
+ *
+ * The five are [QUICK_REACTIONS] — the set item 4 picked for message
+ * reactions, and, as that file puts it, "the only emoji in the app's UI".
+ * Instagram shows eight; copying that number would put a sixth and seventh
+ * emoji into the product for decoration and break the one place that rule is
+ * written down. Five that already mean something here beats eight that don't.
+ *
+ * It hides while the keyboard is up: the field needs the room, and someone who
+ * is typing has already chosen not to tap one of these.
+ */
+@Composable
+private fun QuickReactionRow(onReact: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QUICK_REACTIONS.forEach { (emoji, name) ->
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "React with $name", role = Role.Button) { onReact(emoji) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(emoji, fontSize = 26.sp)
+            }
         }
     }
 }

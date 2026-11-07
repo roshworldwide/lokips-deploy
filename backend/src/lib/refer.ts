@@ -1,6 +1,7 @@
 import { getDb } from '../db.js';
 import { env } from '../env.js';
 import { activeUserSql } from './accountStatus.js';
+import { maskEmail } from './dataExport.js';
 import { makeId } from './paginate.js';
 
 /**
@@ -123,6 +124,8 @@ export type GiftRow = {
   claimed_count: number;
   sort: number;
   active: number;
+  /** The pack's per-gift delivery line (migration 071), with `{email}` / `{plan}` / `{date}`. */
+  delivery_template: string | null;
 };
 
 const inStock = (g: GiftRow): boolean => g.stock === null || g.claimed_count < g.stock;
@@ -445,13 +448,18 @@ export async function drawAndClaim(
 
     const id = makeId('rcl');
     const now = Date.now();
+    // The row, not the pool copy: `claimed_count` moved under us above.
+    const won = (await db.prepare('SELECT * FROM refer_gifts WHERE id = ?').get(giftId)) as GiftRow;
+    const who = (await db.prepare('SELECT email FROM users WHERE id = ?').get(userId)) as
+      | { email: string | null }
+      | undefined;
     await db
       .prepare(
         `INSERT INTO refer_claims (id, user_id, campaign, gift_id, idempotency_key, status, delivery_note, claimed_at)
          VALUES (?, ?, ?, ?, ?, 'sending', ?, ?)
          ON CONFLICT (user_id, campaign) DO NOTHING`,
       )
-      .run(id, userId, campaignId, giftId, key, deliveryNote(), now);
+      .run(id, userId, campaignId, giftId, key, deliveryNote(won, who?.email ?? null), now);
 
     const saved = await claimFor(userId, campaignId);
     if (!saved) throw new Error('claim vanished after insert');
@@ -468,7 +476,25 @@ export async function drawAndClaim(
 }
 
 /**
- * A12's delivery line. The server words it because it is the side that knows
- * how a reward is actually handed over; the app prints it as given.
+ * A12's delivery line, worded by the server because it is the side that knows
+ * how a reward is actually handed over — the app prints it as given and has no
+ * copy of its own for it.
+ *
+ * The text is the gift's own (`refer_gifts.delivery_template`, migration 071:
+ * a code gets emailed, a plan is simply on, a consult gets booked), with the
+ * two things only this request knows substituted in. The email is **masked**
+ * (`lib/dataExport.ts`): the line is shown to the account's owner, who knows
+ * their own address, and a full one here would be read out by a screen reader
+ * and sit in a screenshot for no gain.
  */
-const deliveryNote = () => 'Applied to your account within 24 hours. We will email you when it is live.';
+function deliveryNote(gift: GiftRow, email: string | null): string {
+  const template = gift.delivery_template ?? 'We will email you about this gift.';
+  const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  return template
+    .replace('{email}', maskEmail(email) ?? 'your email')
+    .replace('{plan}', gift.name)
+    .replace(
+      '{date}',
+      until.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    );
+}

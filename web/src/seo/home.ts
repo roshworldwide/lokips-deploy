@@ -11,12 +11,27 @@
 
 export const SITE = 'https://lokips.com';
 
-export const HOME_TITLE = 'Microblogging, Clips & AI Tools in India | Lokips';
+export const HOME_TITLE = 'Microblogging, Clips & AI tools marketplace | Lokips';
 
 export const HOME_DESCRIPTION =
   "Lokips is a microblogging and AI platform. Post, watch clips, connect and discuss what's happening around us, plus Web Network, an AI tools marketplace. Join today.";
 
 export const OG_IMAGE = `${SITE}/lokips-logo.jpg`;
+
+/**
+ * `/invite/:code`'s head.
+ *
+ * An invite link is the one URL people paste into WhatsApp, and until now the
+ * path was not in `routes.ts` at all — so the renderer answered 404 and every
+ * shared invite previewed as nothing. It is `noindex` (a code is not ours to
+ * publish), but a crawler fetching it for a preview still needs a title and a
+ * description, so they live here beside the home ones rather than falling back
+ * to the bare "Lokips" every app-only route gets.
+ */
+export const INVITE_TITLE = HOME_TITLE;
+
+export const INVITE_DESCRIPTION =
+  "You have been invited to Lokips. Post, watch clips, connect and discuss what's happening around us, plus Web Network, an AI tools marketplace. Open the link to join.";
 
 /** `og:locale`. Lokips is an India-first product (spec section 6). */
 export const OG_LOCALE = 'en_IN';
