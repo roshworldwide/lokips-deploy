@@ -158,7 +158,7 @@ const routes: FastifyPluginAsync = async (app) => {
       endsAt: iso(c?.ends_at ?? null),
       // The app never decides this from the phone's clock — it is
       // user-settable and this one gates a prize.
-      ended: c ? campaignEnded(c, now) : true,
+      ended: c ? !c.active || campaignEnded(c, now) : true,
       upload,
       likes: likes.map(person),
       target: elig.target,

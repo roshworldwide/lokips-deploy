@@ -19,7 +19,9 @@ const open = () =>
   );
 
 describe('Invite', () => {
-  beforeEach(() => vi.mocked(apiGet).mockReset());
+  beforeEach(() => {
+    vi.mocked(apiGet).mockReset();
+  });
 
   it('names the inviter and offers the code and sign-up', async () => {
     vi.mocked(apiGet).mockResolvedValue({
