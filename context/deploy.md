@@ -7,7 +7,7 @@ describes.
 
 | Component | Where it runs | How |
 |---|---|---|
-| Web SPA | **Netlify** (config written 2026-10-14; **not yet cut over** — production is still the Vercel project `lokips-official`) | Netlify site with Base directory `web/`; `web/netlify.toml` (build, SPA fallback, CSP/headers, `VITE_API_URL`) |
+| Web SPA | **Netlify** (config written 2026-10-14; **cut over — DNS-verified 2026-11-06**: `www.lokips.com` → `lokips.netlify.app`, apex → Netlify's `75.2.60.5`) | Netlify site with Base directory `web/`; `web/netlify.toml` (build, SPA fallback, CSP/headers, `VITE_API_URL`) |
 | Web edge layer (`web/middleware.ts`, `web/api/og/*`) | **Nothing yet** | Vercel-only code; Netlify ignores it. Link previews + phone→store redirect are off until ported — see [edge.md](edge.md) |
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
 | Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
@@ -21,6 +21,14 @@ describes.
 > upload) no longer applies. `stanhartley.com/` has no toml: it is plain static,
 > publish dir = the folder. Netlify has no ignore file, so `downloads.lokips.com/*.md`
 > are now publicly served.
+>
+> **Cutover confirmed 2026-11-06, by DNS rather than by the Netlify UI:** `www`
+> and `about` are CNAMEs onto `*.netlify.app` and the apex is Netlify's load
+> balancer, so Vercel no longer serves these hosts. The open question DNS cannot
+> answer is whether each Netlify site is still **linked to the repo**: a
+> repository ownership transfer invalidates the Netlify GitHub App installation,
+> which stops push-triggered builds while the last successful deploy keeps
+> serving. A site that looks "static and not updating" is that, not DNS.
 >
 > **`packageManager` decides the installer.** Netlify obeys a `packageManager`
 > field in `package.json` through corepack, even if the folder has no lockfile for
@@ -82,7 +90,7 @@ as the seeded `alex_johnson`.
 | `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web typecheck + build (which runs `check-seo-template`) + **tests** + **assert `dist/` < 15 MB** (fonts excluded) |
 | `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | Preflight the config, SSH to EC2, git reset to `origin/main`, run `01-deploy.sh`, then verify read-only. **Was broken 2026-10-14 → 2026-10-21** (`missing server host`); fixed — see "The backend deploy" below. Still needs `EC2_SSH_KEY` set by hand. |
 | `ios.yml` | push/PR touching `ios/**` | Build + unit tests on Xcode 27; backend stress test against a live seeded server. No store upload. |
-| `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, unit tests, lint, upload reports |
+| `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, **upload the debug APK** (`lokips-debug-apk`), unit tests, lint, upload reports. **Was broken 2026-10-10 → 2026-10-22**: `android-actions/setup-android@v3` died on `sdkmanager --licenses` before Gradle ran; now uses the runner's SDK — see [android.md](android.md) "CI". |
 
 ### The web job did not run its tests
 
@@ -163,7 +171,9 @@ in production). The Search admin panel needs `ADMIN_TOKENS` (one
 `openssl rand -hex 32` per admin, `token:email`, kept in Secrets Manager) and
 `ADMIN_ALLOWED_ORIGINS=https://admin.lokips.com` on the backend; both default
 empty, which just refuses `/admin/*`. The Trending category labels reuse
-`GROK_API_KEY` (optional; unset = keyword rules only).
+`GROK_API_KEY` (optional; unset = keyword rules only). Message GIFs and the Drops sticker tray need
+`GIPHY_API_KEY` as a secret on the deploy target (optional; unset = GIFs off, the
+picker answers 503 "GIFs are not available") — the key lives only on the server.
 `MAINTENANCE_MODE=true` is a kill switch that 503s everything but
 `/health` — it takes a restart, not a redeploy.
 

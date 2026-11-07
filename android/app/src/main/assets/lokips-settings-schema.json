@@ -1,0 +1,3063 @@
+{
+  "version": 1,
+  "comment": "Lokips Settings v2. Bundled in the apps. Rows render only on their platforms, and only when every name in `requires` is in the server's `supported` list (C1.1).",
+  "pages": [
+    {
+      "id": "root",
+      "title": "Settings & Privacy",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "custom",
+              "id": "profile_card",
+              "component": "profile_card",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "account",
+                "profile",
+                "plan",
+                "badge"
+              ],
+              "requires": []
+            },
+            {
+              "type": "custom",
+              "id": "checkup_card",
+              "component": "checkup_card",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [],
+              "requires": [
+                "checkup"
+              ],
+              "note": "Hidden once the checkup is done or the card is dismissed (`checkup.completed_at`, `checkup.card_dismissed`)."
+            }
+          ],
+          "id": "top"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "go_privacy",
+              "title": "Privacy",
+              "to": "page:privacy",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "private",
+                "find",
+                "search engines",
+                "activity",
+                "online",
+                "location"
+              ],
+              "requires": [],
+              "icon": "lock"
+            },
+            {
+              "type": "link",
+              "id": "go_drops",
+              "title": "Drops",
+              "to": "page:drops",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "stories",
+                "close friends",
+                "hide",
+                "reshare",
+                "ring"
+              ],
+              "requires": [],
+              "icon": "drops"
+            },
+            {
+              "type": "link",
+              "id": "go_messages",
+              "title": "Messages",
+              "to": "page:messages",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "dm",
+                "chat",
+                "read receipts",
+                "typing",
+                "requests"
+              ],
+              "requires": [],
+              "icon": "message"
+            },
+            {
+              "type": "link",
+              "id": "go_mentions",
+              "title": "Mentions",
+              "to": "page:mentions",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "tag",
+                "mention"
+              ],
+              "requires": [],
+              "icon": "at"
+            },
+            {
+              "type": "link",
+              "id": "go_posts",
+              "title": "Posts and replies",
+              "to": "page:posts",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "comments",
+                "replies",
+                "counts",
+                "likes"
+              ],
+              "requires": [],
+              "icon": "reply"
+            },
+            {
+              "type": "link",
+              "id": "go_blocked",
+              "title": "Blocked and muted",
+              "to": "page:blocked",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "block",
+                "mute",
+                "restrict"
+              ],
+              "requires": [],
+              "icon": "hand"
+            },
+            {
+              "type": "link",
+              "id": "go_ai",
+              "title": "AI and data",
+              "to": "page:ai_data",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "ai",
+                "training",
+                "personalise",
+                "contacts",
+                "data"
+              ],
+              "requires": [],
+              "icon": "sparkles"
+            }
+          ],
+          "id": "privacy",
+          "header": "Privacy"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "go_notifications",
+              "title": "Notifications",
+              "to": "page:notifications",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "email",
+                "pause",
+                "alerts"
+              ],
+              "requires": [],
+              "icon": "bell"
+            },
+            {
+              "type": "link",
+              "id": "go_study",
+              "title": "Study mode",
+              "to": "page:study",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "focus",
+                "quiet",
+                "exam",
+                "do not disturb",
+                "schedule"
+              ],
+              "requires": [],
+              "icon": "book",
+              "value": "study.summary"
+            }
+          ],
+          "id": "notifications",
+          "header": "Notifications"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "go_feed",
+              "title": "Feed and interests",
+              "to": "page:feed",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "for you",
+                "following",
+                "topics",
+                "sensitive"
+              ],
+              "requires": [],
+              "icon": "layers"
+            },
+            {
+              "type": "link",
+              "id": "go_muted_words",
+              "title": "Muted words",
+              "to": "screen:muted_words",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "hide words",
+                "filter"
+              ],
+              "requires": [],
+              "icon": "volume_x",
+              "value": "muted_words.count",
+              "note": "Moves here from the Content tab. Duration and \"Mute in\" need `muted_words.v2`; without it the screen works as today.",
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "go_media",
+              "title": "Media and data",
+              "to": "page:media",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "autoplay",
+                "data saver",
+                "download",
+                "quality",
+                "wifi"
+              ],
+              "requires": [],
+              "icon": "play"
+            },
+            {
+              "type": "link",
+              "id": "go_storage",
+              "title": "Storage",
+              "to": "screen:storage",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "cache",
+                "clear",
+                "space"
+              ],
+              "requires": [],
+              "icon": "drive",
+              "value": "storage.size"
+            },
+            {
+              "type": "link",
+              "id": "go_display",
+              "title": "Display",
+              "to": "page:display",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "theme",
+                "dark",
+                "light",
+                "dark mode"
+              ],
+              "requires": [],
+              "icon": "contrast",
+              "value": "display.theme"
+            },
+            {
+              "type": "link",
+              "id": "go_a11y",
+              "title": "Accessibility",
+              "to": "page:accessibility",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "captions",
+                "transcripts",
+                "motion",
+                "alt text"
+              ],
+              "requires": [],
+              "icon": "accessibility"
+            }
+          ],
+          "id": "content",
+          "header": "Content and media"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "go_checkup",
+              "title": "Privacy Checkup",
+              "to": "screen:checkup",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "review",
+                "privacy"
+              ],
+              "requires": [
+                "checkup"
+              ],
+              "icon": "shield",
+              "value": "checkup.state"
+            },
+            {
+              "type": "link",
+              "id": "go_reports",
+              "title": "Your reports",
+              "to": "screen:reports",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "report",
+                "status"
+              ],
+              "requires": [
+                "reports"
+              ],
+              "icon": "flag"
+            },
+            {
+              "type": "link",
+              "id": "go_account_status",
+              "title": "Account status",
+              "to": "screen:account_status",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "warnings",
+                "removed",
+                "appeal",
+                "strikes"
+              ],
+              "requires": [
+                "account_status"
+              ],
+              "icon": "shield_alert",
+              "value": "account_status.standing"
+            },
+            {
+              "type": "link",
+              "id": "go_help",
+              "title": "Help Centre",
+              "to": "url:help_centre",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "faq",
+                "help"
+              ],
+              "requires": [],
+              "icon": "help",
+              "external": true,
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "go_support",
+              "title": "Contact support",
+              "to": "screen:contact_support",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "support",
+                "contact"
+              ],
+              "requires": [],
+              "icon": "support",
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "go_problem",
+              "title": "Report a problem",
+              "to": "screen:report_problem",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "bug",
+                "broken",
+                "feedback"
+              ],
+              "requires": [
+                "report_problem"
+              ],
+              "icon": "bug"
+            },
+            {
+              "type": "link",
+              "id": "go_guidelines",
+              "title": "Community Guidelines",
+              "to": "url:community_guidelines",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "rules"
+              ],
+              "requires": [],
+              "icon": "book_text",
+              "external": true
+            },
+            {
+              "type": "link",
+              "id": "go_grievance",
+              "title": "Grievance Officer",
+              "to": "screen:grievance",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "complaint",
+                "legal",
+                "grievance"
+              ],
+              "requires": [
+                "grievance"
+              ],
+              "icon": "landmark"
+            }
+          ],
+          "id": "safety",
+          "header": "Safety and support"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "go_terms",
+              "title": "Terms of Service",
+              "to": "url:terms",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "terms"
+              ],
+              "requires": [],
+              "icon": "doc",
+              "external": true,
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "go_privacy_policy",
+              "title": "Privacy Policy",
+              "to": "url:privacy_policy",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "policy"
+              ],
+              "requires": [],
+              "icon": "doc",
+              "external": true,
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "go_cookies",
+              "title": "Cookie Policy",
+              "to": "url:cookie_policy",
+              "platforms": [
+                "web"
+              ],
+              "keywords": [
+                "cookies"
+              ],
+              "requires": [],
+              "icon": "doc",
+              "external": true
+            },
+            {
+              "type": "link",
+              "id": "go_licences",
+              "title": "Open-source licences",
+              "to": "screen:licences",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "licenses",
+                "open source",
+                "credits"
+              ],
+              "requires": [],
+              "icon": "code"
+            },
+            {
+              "type": "info",
+              "id": "version",
+              "title": "Version",
+              "value": "app.version",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "build",
+                "version"
+              ],
+              "requires": []
+            }
+          ],
+          "id": "about",
+          "header": "About",
+          "footer": "Lokips · Lenn Chartered Private Limited"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "account",
+      "title": "Account",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "info",
+              "id": "username",
+              "title": "Username",
+              "value": "me.handle",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "handle",
+                "@"
+              ],
+              "requires": [],
+              "subtitle": "Your username can't be changed."
+            },
+            {
+              "type": "link",
+              "id": "display_name",
+              "title": "Display name",
+              "to": "screen:edit_display_name",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "name"
+              ],
+              "requires": [],
+              "value": "me.name",
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "email",
+              "title": "Email",
+              "to": "screen:change_email",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "email",
+                "change email"
+              ],
+              "requires": [
+                "email_change"
+              ],
+              "value": "me.email"
+            },
+            {
+              "type": "info",
+              "id": "email_info",
+              "title": "Email",
+              "value": "me.email",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "email"
+              ],
+              "requires": [],
+              "unlessSupported": [
+                "email_change"
+              ],
+              "subtitle": "Email cannot be changed once linked."
+            },
+            {
+              "type": "link",
+              "id": "phone",
+              "title": "Phone",
+              "to": "screen:phone",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "phone",
+                "verify",
+                "number"
+              ],
+              "requires": [],
+              "value": "me.phone",
+              "existing": true
+            }
+          ],
+          "header": "Profile"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "password",
+              "title": "Password",
+              "to": "screen:change_password",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "password",
+                "change password"
+              ],
+              "requires": [],
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "two_step",
+              "title": "Two-step verification",
+              "to": "screen:two_step",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "2fa",
+                "two factor",
+                "authenticator",
+                "otp",
+                "backup codes"
+              ],
+              "requires": [
+                "two_step"
+              ],
+              "value": "two_step.state"
+            },
+            {
+              "type": "link",
+              "id": "passkeys",
+              "title": "Passkeys",
+              "to": "screen:passkeys",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "passkey",
+                "face id",
+                "fingerprint"
+              ],
+              "requires": [
+                "passkeys"
+              ],
+              "value": "passkeys.count"
+            },
+            {
+              "type": "link",
+              "id": "sessions",
+              "title": "Where you're logged in",
+              "to": "screen:sessions",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "devices",
+                "sessions",
+                "log out"
+              ],
+              "requires": [
+                "sessions"
+              ],
+              "value": "sessions.count"
+            },
+            {
+              "type": "toggle",
+              "id": "security.login_alerts",
+              "key": "security.login_alerts",
+              "title": "Login alerts",
+              "subtitle": "Email you when someone logs in to your account from a new device.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "alert",
+                "new device"
+              ],
+              "requires": [
+                "security.login_alerts"
+              ]
+            },
+            {
+              "type": "link",
+              "id": "identities",
+              "title": "Linked sign-ins",
+              "to": "screen:identities",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "google",
+                "apple",
+                "sign in"
+              ],
+              "requires": [
+                "identities"
+              ],
+              "value": "identities.summary"
+            }
+          ],
+          "header": "Security"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "plan",
+              "title": "Plan and billing",
+              "to": "screen:plan",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "subscription",
+                "portfolio",
+                "bureaucrat",
+                "billing",
+                "receipts",
+                "cancel"
+              ],
+              "requires": [
+                "plan"
+              ],
+              "value": "plan.name"
+            },
+            {
+              "type": "link",
+              "id": "verification",
+              "title": "Verification",
+              "to": "screen:verification",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "verified",
+                "blue tick",
+                "badge"
+              ],
+              "requires": [
+                "verification"
+              ],
+              "value": "verification.state"
+            }
+          ],
+          "header": "Plan"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "data_export",
+              "title": "Download your data",
+              "to": "screen:data_export",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "export",
+                "download",
+                "copy of data"
+              ],
+              "requires": [
+                "data_export"
+              ]
+            }
+          ],
+          "header": "Your data"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "deactivate",
+              "title": "Deactivate account",
+              "to": "screen:deactivate",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "deactivate",
+                "pause account"
+              ],
+              "requires": [],
+              "subtitle": "Temporarily hide your account. Reactivate any time.",
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "delete",
+              "title": "Delete account",
+              "to": "screen:delete",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "delete",
+                "remove account"
+              ],
+              "requires": [],
+              "style": "destructive",
+              "subtitle": "Permanently delete after a 31-day grace period.",
+              "existing": true
+            }
+          ],
+          "header": "Deactivate or delete"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "privacy.private_account",
+              "key": "privacy.private_account",
+              "title": "Private account",
+              "subtitle": "Only approved followers can see your posts, drops and lists. New follows become requests.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "private",
+                "followers",
+                "requests"
+              ],
+              "requires": [
+                "privacy.private_account"
+              ],
+              "existing": true
+            },
+            {
+              "type": "toggle",
+              "id": "privacy.activity_status",
+              "key": "privacy.activity_status",
+              "title": "Activity status",
+              "subtitle": "Show people you message when you're active or were last active. When this is off, you won't see theirs either.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "online",
+                "last seen",
+                "last active"
+              ],
+              "requires": [
+                "privacy.activity_status"
+              ]
+            }
+          ]
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "privacy.find_by_email",
+              "key": "privacy.find_by_email",
+              "title": "Find me by email",
+              "subtitle": "People who have your email address can find your profile.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "discoverability",
+                "email"
+              ],
+              "requires": [
+                "privacy.find_by_email"
+              ],
+              "note": "Replaces today's single Discoverability switch (C1.3)."
+            },
+            {
+              "type": "toggle",
+              "id": "privacy.find_by_phone",
+              "key": "privacy.find_by_phone",
+              "title": "Find me by phone",
+              "subtitle": "People who have your phone number can find your profile.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "discoverability",
+                "phone",
+                "contacts"
+              ],
+              "requires": [
+                "privacy.find_by_phone"
+              ],
+              "note": "Replaces today's single Discoverability switch (C1.3)."
+            },
+            {
+              "type": "toggle",
+              "id": "privacy.search_engines",
+              "key": "privacy.search_engines",
+              "title": "Show my profile in search engines",
+              "subtitle": "Lets Google and other search engines show your public profile page.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "google",
+                "seo",
+                "search engine"
+              ],
+              "requires": [
+                "privacy.search_engines"
+              ],
+              "disabledWhen": {
+                "privacy.private_account": true
+              }
+            }
+          ],
+          "header": "How people find you",
+          "footer": "Private accounts are never shown in search engines."
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "privacy.location_in_posts",
+              "key": "privacy.location_in_posts",
+              "title": "Show location in posts",
+              "subtitle": "Add location information to your posts.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "location",
+                "place"
+              ],
+              "requires": [
+                "privacy.location_in_posts"
+              ],
+              "existing": true
+            },
+            {
+              "type": "action",
+              "id": "privacy.remove_past_locations",
+              "title": "Remove location from past posts",
+              "action": "remove_past_locations",
+              "style": "normal",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "location"
+              ],
+              "requires": [
+                "privacy.remove_past_locations"
+              ],
+              "confirm": {
+                "title": "Remove location from all your past posts?",
+                "message": "This can't be undone.",
+                "button": "Remove",
+                "destructive": true
+              }
+            }
+          ],
+          "header": "Location"
+        },
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "view_as",
+              "title": "View profile as",
+              "to": "screen:view_as",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "preview",
+                "public",
+                "how others see"
+              ],
+              "requires": [
+                "view_as"
+              ]
+            }
+          ],
+          "header": "Preview"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "drops",
+      "title": "Drops",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "drops.audience",
+              "key": "drops.audience",
+              "title": "Who can see your drops",
+              "options": [
+                {
+                  "value": "everyone",
+                  "label": "Everyone",
+                  "detail": "Anyone who can see your profile.",
+                  "hiddenWhen": {
+                    "privacy.private_account": true
+                  }
+                },
+                {
+                  "value": "followers",
+                  "label": "Followers"
+                },
+                {
+                  "value": "close_friends",
+                  "label": "Close friends",
+                  "detail": "Only people on your Close friends list."
+                }
+              ],
+              "default": "followers",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "audience",
+                "who sees"
+              ],
+              "requires": [
+                "drops.audience"
+              ],
+              "note": "Existing accounts keep today's behaviour as their value (C1.3). With a private account, Everyone isn't offered and reads as Followers."
+            },
+            {
+              "type": "link",
+              "id": "close_friends",
+              "title": "Close friends",
+              "to": "screen:list_close_friends",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "close friends",
+                "list"
+              ],
+              "requires": [
+                "lists.close_friends"
+              ],
+              "value": "lists.close_friends.count"
+            },
+            {
+              "type": "link",
+              "id": "drops_hidden",
+              "title": "Hide your drops from",
+              "to": "screen:list_drops_hidden",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "hide",
+                "exclude"
+              ],
+              "requires": [
+                "lists.drops_hidden"
+              ],
+              "value": "lists.drops_hidden.count"
+            }
+          ],
+          "header": "Viewing",
+          "footer": "Drops you post in an event are seen by everyone in the event. \"Hide your drops from\" still applies."
+        },
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "drops.replies",
+              "key": "drops.replies",
+              "title": "Who can reply to your drops",
+              "options": [
+                {
+                  "value": "everyone",
+                  "label": "Everyone who can see them"
+                },
+                {
+                  "value": "following",
+                  "label": "People you follow"
+                },
+                {
+                  "value": "off",
+                  "label": "Off"
+                }
+              ],
+              "default": "everyone",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "reply",
+                "replies"
+              ],
+              "requires": [
+                "drops.replies"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "drops.allow_reshare",
+              "key": "drops.allow_reshare",
+              "title": "Allow adding to their drops",
+              "subtitle": "People who can see your drop can add it to their own drop, with a link back to you.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "reshare",
+                "share",
+                "add to your drop"
+              ],
+              "requires": [
+                "drops.allow_reshare"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "drops.show_ring",
+              "key": "drops.show_ring",
+              "title": "Show the drop ring on your profile",
+              "subtitle": "A blue ring around your photo while you have a live drop.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "ring",
+                "profile"
+              ],
+              "requires": [
+                "drops.show_ring"
+              ]
+            }
+          ],
+          "header": "Interactions"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "messages",
+      "title": "Messages",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "messages.who",
+              "key": "messages.who",
+              "title": "Who can message you",
+              "options": [
+                {
+                  "value": "everyone",
+                  "label": "Everyone"
+                },
+                {
+                  "value": "following",
+                  "label": "People you follow"
+                },
+                {
+                  "value": "followers",
+                  "label": "Followers"
+                },
+                {
+                  "value": "no_one",
+                  "label": "No one"
+                }
+              ],
+              "default": "everyone",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "dm",
+                "message requests"
+              ],
+              "requires": [
+                "messages.who"
+              ],
+              "note": "Keep today's options and values if they differ; record them in the inventory.",
+              "existing": true
+            },
+            {
+              "type": "toggle",
+              "id": "messages.media_from_non_followers",
+              "key": "messages.media_from_non_followers",
+              "title": "Media in message requests",
+              "subtitle": "Photos, videos, files and voice notes from people you don't follow. When this is off, they stay hidden until you accept the request.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "files",
+                "voice notes",
+                "photos",
+                "requests",
+                "strangers"
+              ],
+              "requires": [
+                "messages.media_from_non_followers"
+              ]
+            }
+          ],
+          "footer": "Messages from people you don't follow go to Requests."
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "messages.read_receipts",
+              "key": "messages.read_receipts",
+              "title": "Read receipts",
+              "subtitle": "Show when you've read a message. When this is off, you won't see other people's read receipts either.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "seen",
+                "read"
+              ],
+              "requires": [
+                "messages.read_receipts"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "messages.typing_indicator",
+              "key": "messages.typing_indicator",
+              "title": "Typing indicator",
+              "subtitle": "Show when you're typing. When this is off, you won't see other people typing either.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "typing"
+              ],
+              "requires": [
+                "messages.typing_indicator"
+              ]
+            }
+          ],
+          "header": "Activity"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "mentions",
+      "title": "Mentions",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "mentions.who",
+              "key": "mentions.who",
+              "title": "Who can mention you",
+              "options": [
+                {
+                  "value": "everyone",
+                  "label": "Everyone"
+                },
+                {
+                  "value": "following",
+                  "label": "People you follow"
+                },
+                {
+                  "value": "no_one",
+                  "label": "No one"
+                }
+              ],
+              "default": "everyone",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "mention",
+                "tag",
+                "@"
+              ],
+              "requires": [
+                "mentions.who"
+              ]
+            }
+          ],
+          "footer": "Applies to posts, replies and drops. When someone can't mention you, your handle shows as plain text and you aren't notified."
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "posts",
+      "title": "Posts and replies",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "posts.replies",
+              "key": "posts.replies",
+              "title": "Who can reply to your posts",
+              "options": [
+                {
+                  "value": "everyone",
+                  "label": "Everyone"
+                },
+                {
+                  "value": "following",
+                  "label": "People you follow"
+                },
+                {
+                  "value": "mentioned",
+                  "label": "Only people you mention"
+                }
+              ],
+              "default": "everyone",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "comments",
+                "replies"
+              ],
+              "choiceFooter": "Applies to posts you share from now on.",
+              "requires": [
+                "posts.replies"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "posts.hide_my_counts",
+              "key": "posts.hide_my_counts",
+              "title": "Hide like and view counts on your posts",
+              "subtitle": "Only you will see the numbers.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "likes",
+                "views",
+                "counts"
+              ],
+              "requires": [
+                "posts.hide_my_counts"
+              ]
+            }
+          ]
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "blocked",
+      "title": "Blocked and muted",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "link",
+              "id": "blocked_list",
+              "title": "Blocked accounts",
+              "to": "screen:list_blocked",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "block",
+                "unblock"
+              ],
+              "requires": [],
+              "value": "lists.blocked.count",
+              "existing": true
+            },
+            {
+              "type": "link",
+              "id": "muted_list",
+              "title": "Muted accounts",
+              "to": "screen:list_muted",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "mute",
+                "unmute"
+              ],
+              "requires": [
+                "lists.muted"
+              ],
+              "value": "lists.muted.count"
+            },
+            {
+              "type": "link",
+              "id": "restricted_list",
+              "title": "Restricted accounts",
+              "to": "screen:list_restricted",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "restrict"
+              ],
+              "requires": [
+                "lists.restricted"
+              ],
+              "value": "lists.restricted.count"
+            }
+          ],
+          "footer": "Muted: you won't see their posts or drops, and they won't know. Restricted: they can't see when you're online or have read their messages, their replies to you stay hidden until you approve them, and their messages go to Requests."
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "ai_data",
+      "title": "AI and data",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "ai.train_on_public_posts",
+              "key": "ai.train_on_public_posts",
+              "title": "Use my public posts to improve Lokips AI",
+              "subtitle": "Lets Lokips use your public posts to train and improve its AI features. Private accounts, drops and messages are never used.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "ai",
+                "training",
+                "model"
+              ],
+              "requires": [
+                "ai.train_on_public_posts"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "ai.personalised_feed",
+              "key": "ai.personalised_feed",
+              "title": "Personalise my feed",
+              "subtitle": "Uses who you follow and what you like and watch to choose posts for you. When this is off, For you shows popular and recent posts from topics you follow.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "algorithm",
+                "recommendations",
+                "for you"
+              ],
+              "requires": [
+                "ai.personalised_feed"
+              ]
+            }
+          ]
+        },
+        {
+          "rows": [
+            {
+              "type": "action",
+              "id": "ai.reset_not_interested",
+              "title": "Reset \"Not interested\" choices",
+              "action": "reset_not_interested",
+              "style": "normal",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "not interested",
+                "reset"
+              ],
+              "requires": [
+                "ai.reset_not_interested"
+              ],
+              "confirm": {
+                "title": "Reset your \"Not interested\" choices?",
+                "message": "Posts and topics you marked may show up again.",
+                "button": "Reset",
+                "destructive": true
+              }
+            },
+            {
+              "type": "toggle",
+              "id": "ai.contacts_sync",
+              "key": "ai.contacts_sync",
+              "title": "Sync contacts",
+              "subtitle": "Upload your phone's contacts to find people you know. Turning this off stops new uploads.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "contacts",
+                "address book",
+                "sync"
+              ],
+              "requires": [
+                "ai.contacts_sync",
+                "contacts"
+              ]
+            },
+            {
+              "type": "action",
+              "id": "ai.remove_contacts",
+              "title": "Remove uploaded contacts",
+              "action": "remove_contacts",
+              "style": "normal",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "contacts",
+                "address book"
+              ],
+              "requires": [
+                "contacts"
+              ],
+              "confirm": {
+                "title": "Remove your uploaded contacts?",
+                "message": "Lokips deletes the contacts you've uploaded and turns off Sync contacts.",
+                "button": "Remove",
+                "destructive": true
+              }
+            },
+            {
+              "type": "link",
+              "id": "ai_export",
+              "title": "Download your data",
+              "to": "screen:data_export",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "export"
+              ],
+              "requires": [
+                "data_export"
+              ]
+            }
+          ],
+          "header": "Your data"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "notifications",
+      "title": "Notifications",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "notifications.amount",
+              "key": "notifications.amount",
+              "title": "How many notifications",
+              "options": [
+                {
+                  "value": "fewer",
+                  "label": "Fewer",
+                  "detail": "Up to 2 activity notifications a day."
+                },
+                {
+                  "value": "standard",
+                  "label": "Standard",
+                  "detail": "Up to 5 a day."
+                },
+                {
+                  "value": "all",
+                  "label": "All",
+                  "detail": "Every notification, still grouped."
+                }
+              ],
+              "default": "standard",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "daily",
+                "limit",
+                "too many"
+              ],
+              "requires": [
+                "notifications.amount"
+              ]
+            },
+            {
+              "type": "choice",
+              "id": "notifications.pause",
+              "key": "notifications.pause",
+              "title": "Pause all",
+              "options": [
+                {
+                  "value": "off",
+                  "label": "Off"
+                },
+                {
+                  "value": "1h",
+                  "label": "For 1 hour"
+                },
+                {
+                  "value": "8h",
+                  "label": "For 8 hours"
+                },
+                {
+                  "value": "tomorrow",
+                  "label": "Until 8:00 tomorrow"
+                }
+              ],
+              "default": "off",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "pause",
+                "mute notifications"
+              ],
+              "requires": [
+                "notifications.pause"
+              ],
+              "note": "The server stores the end time; the row's value comes from `notifications.pause_summary` (A2.3), for example \"Until 14:30\".",
+              "value": "notifications.pause_summary"
+            }
+          ]
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "notifications.push.likes",
+              "key": "notifications.push.likes",
+              "title": "Likes",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "likes"
+              ],
+              "requires": [
+                "notifications.push.likes"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.replies",
+              "key": "notifications.push.replies",
+              "title": "Replies",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "replies"
+              ],
+              "requires": [
+                "notifications.push.replies"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.mentions",
+              "key": "notifications.push.mentions",
+              "title": "Mentions",
+              "subtitle": "In posts, replies and drops",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "mentions"
+              ],
+              "requires": [
+                "notifications.push.mentions"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.drop_replies",
+              "key": "notifications.push.drop_replies",
+              "title": "Replies to your drops",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "replies to your drops"
+              ],
+              "requires": [
+                "notifications.push.drop_replies"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.follows",
+              "key": "notifications.push.follows",
+              "title": "New followers",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "new followers"
+              ],
+              "requires": [
+                "notifications.push.follows"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.follow_requests",
+              "key": "notifications.push.follow_requests",
+              "title": "Follow requests",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "follow requests"
+              ],
+              "requires": [
+                "notifications.push.follow_requests",
+                "follow_requests"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.messages",
+              "key": "notifications.push.messages",
+              "title": "Messages",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "messages"
+              ],
+              "requires": [
+                "notifications.push.messages"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.message_requests",
+              "key": "notifications.push.message_requests",
+              "title": "Message requests",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "message requests"
+              ],
+              "requires": [
+                "notifications.push.message_requests"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.reactions",
+              "key": "notifications.push.reactions",
+              "title": "Reactions to your messages",
+              "subtitle": null,
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "reactions to your messages"
+              ],
+              "requires": [
+                "notifications.push.reactions"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.events",
+              "key": "notifications.push.events",
+              "title": "Event activity",
+              "subtitle": "New drops in events you're in",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "event activity"
+              ],
+              "requires": [
+                "notifications.push.events"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.push.lokips",
+              "key": "notifications.push.lokips",
+              "title": "From Lokips",
+              "subtitle": "Product news and tips",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "push",
+                "from lokips"
+              ],
+              "requires": [
+                "notifications.push.lokips"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "info",
+              "id": "push_security",
+              "title": "Security alerts",
+              "value": "always_on",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "security"
+              ],
+              "requires": [
+                "notifications.push"
+              ]
+            }
+          ],
+          "header": "Push notifications"
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "notifications.email.weekly",
+              "key": "notifications.email.weekly",
+              "title": "Weekly summary",
+              "subtitle": "A short email about activity you missed.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "email",
+                "digest"
+              ],
+              "requires": [
+                "notifications.email.weekly"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "toggle",
+              "id": "notifications.email.news",
+              "key": "notifications.email.news",
+              "title": "News and tips",
+              "subtitle": "Occasional emails about new features.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "email",
+                "marketing"
+              ],
+              "requires": [
+                "notifications.email.news"
+              ],
+              "existing": "maybe"
+            },
+            {
+              "type": "info",
+              "id": "email_security",
+              "title": "Security emails",
+              "value": "always_on",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "email",
+                "security"
+              ],
+              "requires": [
+                "notifications.email"
+              ]
+            }
+          ],
+          "header": "Email"
+        },
+        {
+          "rows": [
+            {
+              "type": "action",
+              "id": "open_os_settings",
+              "title": "Open phone settings",
+              "action": "open_os_notification_settings",
+              "style": "normal",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "system",
+                "phone settings"
+              ],
+              "requires": []
+            }
+          ],
+          "footer": "To stop all notifications, turn them off in your phone's settings."
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "study",
+      "title": "Study mode",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "custom",
+              "id": "study_status",
+              "component": "study_status",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [],
+              "requires": [
+                "study"
+              ],
+              "keys": [
+                "study.manual_until",
+                "study.skip_until"
+              ],
+              "note": "Shows Off, \"On until 18:30\" or \"Scheduled\", with Start now or End now (A6.9)."
+            }
+          ],
+          "footer": "Study mode silences notifications. They're waiting in Notifications afterwards. Security alerts always come through."
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "study.schedule_on",
+              "key": "study.schedule_on",
+              "title": "Use a schedule",
+              "subtitle": "Turn on study mode automatically.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "schedule",
+                "timetable"
+              ],
+              "requires": [
+                "study.schedule_on",
+                "study"
+              ]
+            },
+            {
+              "type": "custom",
+              "id": "study_schedule",
+              "component": "study_schedule",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [],
+              "requires": [
+                "study"
+              ],
+              "keys": [
+                "study.days",
+                "study.from",
+                "study.to"
+              ],
+              "note": "Days, From and To. Shown only when Use a schedule is on. Defaults: Monday to Friday, 09:00 to 17:00, in the phone's time zone."
+            }
+          ],
+          "header": "Schedule"
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "study.allow_close_friends",
+              "key": "study.allow_close_friends",
+              "title": "Let messages from close friends through",
+              "subtitle": "Messages from people on your Close friends list still notify you.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "exceptions",
+                "close friends"
+              ],
+              "requires": [
+                "study.allow_close_friends",
+                "study",
+                "lists.close_friends"
+              ]
+            }
+          ],
+          "header": "While it's on"
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ],
+      "intro": "Focus on classes and exams without notifications."
+    },
+    {
+      "id": "feed",
+      "title": "Feed and interests",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "content.default_feed",
+              "key": "content.default_feed",
+              "title": "Feed to open with",
+              "options": [
+                {
+                  "value": "for_you",
+                  "label": "For you"
+                },
+                {
+                  "value": "following",
+                  "label": "Following"
+                }
+              ],
+              "default": "for_you",
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "home",
+                "default feed"
+              ],
+              "requires": [
+                "content.default_feed"
+              ]
+            },
+            {
+              "type": "link",
+              "id": "interests",
+              "title": "Interests",
+              "to": "screen:interests",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "topics",
+                "interests"
+              ],
+              "requires": [],
+              "value": "interests.count",
+              "note": "Today's chips, on their own page. The wider, grouped topic list needs `interests.catalog` (C7).",
+              "existing": true
+            }
+          ]
+        },
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "content.sensitive",
+              "key": "content.sensitive",
+              "title": "Sensitive content",
+              "subtitle": "Show posts that may contain sensitive content.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "nsfw",
+                "sensitive"
+              ],
+              "requires": [
+                "content.sensitive"
+              ],
+              "existing": true
+            },
+            {
+              "type": "toggle",
+              "id": "content.hide_counts",
+              "key": "content.hide_counts",
+              "title": "Hide like and view counts",
+              "subtitle": "On posts you see. People's own posts still show them their numbers.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "likes",
+                "views",
+                "counts",
+                "wellbeing"
+              ],
+              "requires": [
+                "content.hide_counts"
+              ]
+            }
+          ]
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "media",
+      "title": "Media and data",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "media.autoplay",
+              "key": "media.autoplay",
+              "title": "Autoplay videos",
+              "options": [
+                {
+                  "value": "always",
+                  "label": "Always"
+                },
+                {
+                  "value": "wifi",
+                  "label": "Wi-Fi only"
+                },
+                {
+                  "value": "never",
+                  "label": "Never"
+                }
+              ],
+              "default": "always",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "autoplay",
+                "video"
+              ],
+              "requires": []
+            },
+            {
+              "type": "toggle",
+              "id": "media.data_saver",
+              "key": "media.data_saver",
+              "title": "Data saver",
+              "subtitle": "Loads smaller images and videos, and doesn't autoplay on mobile data.",
+              "default": false,
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "data",
+                "mobile data",
+                "save data"
+              ],
+              "requires": []
+            },
+            {
+              "type": "choice",
+              "id": "media.upload_quality",
+              "key": "media.upload_quality",
+              "title": "Upload quality",
+              "options": [
+                {
+                  "value": "standard",
+                  "label": "Standard",
+                  "detail": "Faster uploads."
+                },
+                {
+                  "value": "high",
+                  "label": "High on Wi-Fi",
+                  "detail": "Full quality when you're on Wi-Fi."
+                }
+              ],
+              "default": "standard",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "upload",
+                "hd",
+                "quality"
+              ],
+              "requires": []
+            }
+          ],
+          "footer": "These settings apply to this device only."
+        },
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "media.download.photos",
+              "key": "media.download.photos",
+              "title": "Photos",
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Wi-Fi and mobile data"
+                },
+                {
+                  "value": "wifi",
+                  "label": "Wi-Fi only"
+                },
+                {
+                  "value": "never",
+                  "label": "Never"
+                }
+              ],
+              "default": "all",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "auto-download",
+                "download",
+                "photos"
+              ],
+              "requires": []
+            },
+            {
+              "type": "choice",
+              "id": "media.download.voice",
+              "key": "media.download.voice",
+              "title": "Voice notes",
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Wi-Fi and mobile data"
+                },
+                {
+                  "value": "wifi",
+                  "label": "Wi-Fi only"
+                },
+                {
+                  "value": "never",
+                  "label": "Never"
+                }
+              ],
+              "default": "all",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "auto-download",
+                "download",
+                "voice notes"
+              ],
+              "requires": []
+            },
+            {
+              "type": "choice",
+              "id": "media.download.videos",
+              "key": "media.download.videos",
+              "title": "Videos",
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Wi-Fi and mobile data"
+                },
+                {
+                  "value": "wifi",
+                  "label": "Wi-Fi only"
+                },
+                {
+                  "value": "never",
+                  "label": "Never"
+                }
+              ],
+              "default": "wifi",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "auto-download",
+                "download",
+                "videos"
+              ],
+              "requires": []
+            },
+            {
+              "type": "choice",
+              "id": "media.download.files",
+              "key": "media.download.files",
+              "title": "Files",
+              "options": [
+                {
+                  "value": "all",
+                  "label": "Wi-Fi and mobile data"
+                },
+                {
+                  "value": "wifi",
+                  "label": "Wi-Fi only"
+                },
+                {
+                  "value": "never",
+                  "label": "Never"
+                }
+              ],
+              "default": "never",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android"
+              ],
+              "keywords": [
+                "auto-download",
+                "download",
+                "files"
+              ],
+              "requires": []
+            }
+          ],
+          "header": "Auto-download in chats",
+          "footer": "Anything that isn't downloaded shows a download button."
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "display",
+      "title": "Display",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "choice",
+              "id": "display.theme",
+              "key": "display.theme",
+              "title": "Theme",
+              "options": [
+                {
+                  "value": "system",
+                  "label": "System",
+                  "detail": "Matches your phone."
+                },
+                {
+                  "value": "light",
+                  "label": "Light"
+                },
+                {
+                  "value": "dark",
+                  "label": "Dark"
+                }
+              ],
+              "default": "system",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "dark mode",
+                "light mode",
+                "appearance"
+              ],
+              "requires": [],
+              "note": "Today's Theme setting, now kept on each device. On first run, seed it from today's stored theme so nobody's choice changes (B3). System is new.",
+              "existing": true
+            }
+          ]
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    },
+    {
+      "id": "accessibility",
+      "title": "Accessibility",
+      "groups": [
+        {
+          "rows": [
+            {
+              "type": "toggle",
+              "id": "a11y.captions",
+              "key": "a11y.captions",
+              "title": "Captions on videos",
+              "subtitle": "Shows captions on clips and video drops when they're available.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "captions",
+                "subtitles"
+              ],
+              "requires": [
+                "a11y.captions"
+              ]
+            },
+            {
+              "type": "toggle",
+              "id": "a11y.transcripts",
+              "key": "a11y.transcripts",
+              "title": "Voice note transcripts",
+              "subtitle": "Shows a Transcribe button on voice notes.",
+              "default": true,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "transcribe",
+                "voice"
+              ],
+              "requires": [
+                "a11y.transcripts"
+              ]
+            },
+            {
+              "type": "choice",
+              "id": "a11y.reduce_motion",
+              "key": "a11y.reduce_motion",
+              "title": "Reduce motion",
+              "options": [
+                {
+                  "value": "system",
+                  "label": "Use phone setting"
+                },
+                {
+                  "value": "on",
+                  "label": "On"
+                }
+              ],
+              "default": "system",
+              "scope": "device",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "animation",
+                "motion"
+              ],
+              "requires": []
+            },
+            {
+              "type": "toggle",
+              "id": "a11y.alt_text_reminder",
+              "key": "a11y.alt_text_reminder",
+              "title": "Remind me to add alt text",
+              "subtitle": "Before you post a photo, asks you to describe it for people who use screen readers.",
+              "default": false,
+              "scope": "account",
+              "platforms": [
+                "ios",
+                "android",
+                "web"
+              ],
+              "keywords": [
+                "alt text",
+                "image description"
+              ],
+              "requires": [
+                "a11y.alt_text_reminder"
+              ]
+            }
+          ]
+        }
+      ],
+      "platforms": [
+        "ios",
+        "android",
+        "web"
+      ]
+    }
+  ],
+  "icons": {
+    "lock": {
+      "sfSymbol": "lock",
+      "lucide": "Lock"
+    },
+    "drops": {
+      "sfSymbol": "app's Drops tab icon",
+      "lucide": "app's Drops tab icon"
+    },
+    "message": {
+      "sfSymbol": "bubble.left.and.bubble.right",
+      "lucide": "MessagesSquare"
+    },
+    "at": {
+      "sfSymbol": "at",
+      "lucide": "AtSign"
+    },
+    "reply": {
+      "sfSymbol": "arrowshape.turn.up.left",
+      "lucide": "Reply"
+    },
+    "hand": {
+      "sfSymbol": "hand.raised",
+      "lucide": "Hand"
+    },
+    "sparkles": {
+      "sfSymbol": "sparkles",
+      "lucide": "Sparkles"
+    },
+    "bell": {
+      "sfSymbol": "bell",
+      "lucide": "Bell"
+    },
+    "book": {
+      "sfSymbol": "book.closed",
+      "lucide": "BookOpen"
+    },
+    "layers": {
+      "sfSymbol": "square.stack",
+      "lucide": "Layers"
+    },
+    "volume_x": {
+      "sfSymbol": "speaker.slash",
+      "lucide": "VolumeX"
+    },
+    "play": {
+      "sfSymbol": "play.rectangle",
+      "lucide": "SquarePlay"
+    },
+    "drive": {
+      "sfSymbol": "internaldrive",
+      "lucide": "HardDrive"
+    },
+    "contrast": {
+      "sfSymbol": "circle.lefthalf.filled",
+      "lucide": "Contrast"
+    },
+    "accessibility": {
+      "sfSymbol": "accessibility",
+      "lucide": "Accessibility"
+    },
+    "shield": {
+      "sfSymbol": "checkmark.shield",
+      "lucide": "ShieldCheck"
+    },
+    "flag": {
+      "sfSymbol": "flag",
+      "lucide": "Flag"
+    },
+    "shield_alert": {
+      "sfSymbol": "exclamationmark.shield",
+      "lucide": "ShieldAlert"
+    },
+    "help": {
+      "sfSymbol": "questionmark.circle",
+      "lucide": "CircleHelp"
+    },
+    "support": {
+      "sfSymbol": "bubble.left",
+      "lucide": "MessageCircle"
+    },
+    "bug": {
+      "sfSymbol": "ant",
+      "lucide": "Bug"
+    },
+    "book_text": {
+      "sfSymbol": "text.book.closed",
+      "lucide": "BookText"
+    },
+    "landmark": {
+      "sfSymbol": "building.columns",
+      "lucide": "Landmark"
+    },
+    "doc": {
+      "sfSymbol": "doc.text",
+      "lucide": "FileText"
+    },
+    "code": {
+      "sfSymbol": "chevron.left.forwardslash.chevron.right",
+      "lucide": "Code"
+    }
+  },
+  "extraKeys": [
+    {
+      "key": "notifications.paused_until",
+      "type": "time",
+      "default": null,
+      "scope": "account",
+      "requires": []
+    },
+    {
+      "key": "study.manual_until",
+      "type": "time",
+      "default": null,
+      "scope": "account",
+      "requires": [
+        "study"
+      ]
+    },
+    {
+      "key": "study.skip_until",
+      "type": "time",
+      "default": null,
+      "scope": "account",
+      "requires": [
+        "study"
+      ]
+    },
+    {
+      "key": "study.days",
+      "type": "days",
+      "default": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "scope": "account",
+      "requires": [
+        "study"
+      ]
+    },
+    {
+      "key": "study.from",
+      "type": "clock",
+      "default": "09:00",
+      "scope": "account",
+      "requires": [
+        "study"
+      ]
+    },
+    {
+      "key": "study.to",
+      "type": "clock",
+      "default": "17:00",
+      "scope": "account",
+      "requires": [
+        "study"
+      ]
+    },
+    {
+      "key": "checkup.completed_at",
+      "type": "time",
+      "default": null,
+      "scope": "account",
+      "requires": [
+        "checkup"
+      ]
+    },
+    {
+      "key": "checkup.card_dismissed",
+      "type": "toggle",
+      "default": false,
+      "scope": "account",
+      "requires": [
+        "checkup"
+      ]
+    }
+  ]
+}

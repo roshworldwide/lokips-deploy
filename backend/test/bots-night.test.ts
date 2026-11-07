@@ -76,17 +76,21 @@ describe('one full night in dry-run', () => {
       .get();
 
     const plan = await planNight({ now: T0, runDate: NIGHT, rng: seededRng(99) });
-    expect(plan.planned).toHaveLength(12);
+    // personas.json v3: 10 accounts, and the pack's uniform 4 posts / 0
+    // replies / 10 likes. A reply is never planned now, so `q(..., 'reply')`
+    // is undefined rather than 0 — there is no row to count.
+    expect(plan.planned).toHaveLength(10);
     for (const p of plan.planned) expect(p.dropped).toEqual({ post: 0, reply: 0, like: 0 });
     const counts = await db()
       .prepare(`SELECT bp.persona_name, s.action, COUNT(*) AS n FROM bot_schedule s JOIN bot_personas bp ON bp.id = s.persona_id WHERE s.run_date = ? GROUP BY 1, 2`)
       .all<{ persona_name: string; action: string; n: number }>(NIGHT);
     const q = (n: string, a: string) => counts.find((c) => c.persona_name === n && c.action === a)?.n;
-    expect([q('cricket 1', 'post'), q('cricket 1', 'reply'), q('cricket 1', 'like')]).toEqual([5, 10, 20]);
-    expect([q('politics 5', 'post'), q('politics 5', 'reply'), q('politics 5', 'like')]).toEqual([15, 20, 30]);
+    expect([q('cricket 1', 'post'), q('cricket 1', 'reply'), q('cricket 1', 'like')]).toEqual([4, undefined, 10]);
+    expect([q('politics 1', 'post'), q('politics 1', 'reply'), q('politics 1', 'like')]).toEqual([4, undefined, 10]);
+    expect(counts.some((c) => c.action === 'reply')).toBe(false);
 
     // Planning again is a no-op.
-    expect((await planNight({ now: T0 + MINUTE, runDate: NIGHT })).alreadyPlanned).toBe(12);
+    expect((await planNight({ now: T0 + MINUTE, runDate: NIGHT })).alreadyPlanned).toBe(10);
 
     const publisher = injectPublisher(app);
     let stoppedByCap = 0;
@@ -97,7 +101,16 @@ describe('one full night in dry-run', () => {
 
     // Every row ran exactly once, never early.
     const rows = await db().prepare('SELECT id, due_at, executed_at FROM bot_schedule WHERE run_date = ?').all<{ id: string; due_at: number; executed_at: number | null }>(NIGHT);
-    expect(rows.length).toBe(10 * 65 + 2 * 35);
+    // Derived from personas.json, not spelled out: this used to read
+    // `10 * 65 + 2 * 35` for the old 12-persona spread, and a data change
+    // turned it into a puzzle. One night is every persona's whole allowance.
+    const d = PERSONAS_JSON.defaults;
+    const perNight = PERSONAS_JSON.personas.reduce(
+      (n: number, p: Record<string, number | undefined>) =>
+        n + (p.posts_per_day ?? d.posts_per_day) + (p.replies_per_day ?? d.replies_per_day) + (p.likes_per_day ?? d.likes_per_day),
+      0,
+    );
+    expect(rows.length).toBe(perNight);
     expect(rows.every((r) => r.executed_at !== null)).toBe(true);
     expect(rows.every((r) => r.executed_at! >= r.due_at)).toBe(true);
     const logs = await db()
@@ -119,7 +132,11 @@ describe('one full night in dry-run', () => {
     expect(after).toEqual(before);
 
     const acted = logs.filter((l) => ACTED.includes(l.status));
-    expect(acted.length).toBeGreaterThan(300); // the night genuinely ran
+    // A floor proportional to what was scheduled, not a bare 300: that number
+    // was ~40% of the old 12-persona night and silently became unreachable
+    // when v3 cut the allowance to 140. The point is "the night genuinely
+    // ran", which is a ratio, not a constant.
+    expect(acted.length).toBeGreaterThan(perNight * 0.4);
 
     // §6.3: global hourly cap over any rolling hour.
     for (const l of acted) {

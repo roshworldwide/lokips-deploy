@@ -50,7 +50,7 @@ import { apiOrigin } from './messages.routes.js';
  * Drops v2 (iOS builds 51+, lib/dropMeta.ts and lib/dropRules.ts):
  *   GET    /drops/:id               { drop, person | event, available, canReshare }
  *   GET    /drops/people/:userId    { person }  one account's live drops (profile ring)
- *   GET    /drops/mention-suggestions[?q=]  { people }
+ *   GET    /drops/mention-suggestions[?q=&offset=]  { people, nextOffset? }
  *   POST   /drops/:id/reports       { alreadyReported, hiddenSegmentIds }
  *   POST   /drops takes `meta` (mentions by user id, a reshare); every drop
  *   carries authorIsVerified, authorPlan, mentions and reshare. Who sees an
@@ -134,6 +134,24 @@ async function filePart(req: FastifyRequest, maxBytes: number): Promise<Multipar
   return file;
 }
 
+/** '#RRGGBB' from the phone, else null. A bad value is dropped, never an error. */
+function colorField(v: string | undefined): string | null {
+  return v && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : null;
+}
+
+const POSTER_MAX_BYTES = 300 * 1024;
+
+/**
+ * A video's first frame, sent by the phone as base64 text (`poster`, before the file part).
+ * Only a real JPEG under 300 KB is stored; anything else is ignored.
+ */
+async function storePoster(v: string | undefined): Promise<string | null> {
+  if (!v || v.length > Math.ceil((POSTER_MAX_BYTES * 4) / 3) + 8) return null;
+  const body = Buffer.from(v, 'base64');
+  if (body.length < 4 || body.length > POSTER_MAX_BYTES || !(body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff)) return null;
+  return putObject(`${makeId('dposter')}.jpg`, body, 'image/jpeg');
+}
+
 /** Checks the bytes against the extension and stores them as public media. */
 async function storeMedia(file: MultipartFile, maxBytes: number) {
   const ext = extname(sanitizeFilename(file.filename)).toLowerCase();
@@ -172,6 +190,8 @@ interface DropRow {
   reshare_json: string | null;
   is_verified: number;
   subscription_tier: string | null;
+  color: string | null;
+  poster_url: string | null;
 }
 
 interface EventRow {
@@ -188,7 +208,7 @@ interface EventRow {
 // Params, in order: viewer ×5.
 const DROP_SELECT = `
   SELECT d.id, d.user_id, d.event_id, d.media_url, d.kind, d.start_sec, d.end_sec, d.created_at,
-         d.stickers_json, d.replies_off, d.mentions_json, d.reshare_json,
+         d.stickers_json, d.replies_off, d.mentions_json, d.reshare_json, d.color, d.poster_url,
          u.name, u.username, u.avatar_url, u.is_private, u.is_verified, u.subscription_tier,
          EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = d.user_id) AS follows_author,
          EXISTS (SELECT 1 FROM drop_likes l WHERE l.drop_id = d.id AND l.user_id = ?) AS is_liked,
@@ -203,29 +223,62 @@ interface DropCtx {
   meta: Map<string, { mentions: object[]; reshare?: object }>;
   replyRule: Map<string, unknown>;
   authorFollowsMe: Set<string>;
+  /** Authors the viewer has a pending follow request to. */
+  requested: Set<string>;
+  /**
+   * This request's origin, for [absUrl].
+   *
+   * It rides on the context rather than being threaded through
+   * `serializeDrop`, `serializePerson` and `serializeEvent` separately,
+   * because every one of them already receives the context and they nest.
+   */
+  origin: string;
 }
 
-async function dropCtx(me: string, rows: DropRow[]): Promise<DropCtx> {
+async function dropCtx(me: string, rows: DropRow[], origin: string): Promise<DropCtx> {
   const authors = [...new Set(rows.map((r) => r.user_id))];
-  const [meta, replyRule, followers] = await Promise.all([
+  const inAuthors = authors.map(() => '?').join(',');
+  const [meta, replyRule, followers, pending] = await Promise.all([
     dropMetaFor(rows),
     settingForUsers(authors, 'drops.replies'),
     authors.length > 0
       ? (getDb()
-          .prepare(`SELECT follower_id FROM follows WHERE followed_id = ? AND follower_id IN (${authors.map(() => '?').join(',')})`)
+          .prepare(`SELECT follower_id FROM follows WHERE followed_id = ? AND follower_id IN (${inAuthors})`)
           .all(me, ...authors) as Promise<{ follower_id: string }[]>)
       : Promise.resolve([]),
+    authors.length > 0
+      ? (getDb()
+          .prepare(`SELECT target_id FROM follow_requests WHERE requester_id = ? AND target_id IN (${inAuthors})`)
+          .all(me, ...authors) as Promise<{ target_id: string }[]>)
+      : Promise.resolve([]),
   ]);
-  return { meta, replyRule, authorFollowsMe: new Set(followers.map((f) => f.follower_id)) };
+  return {
+    meta,
+    replyRule,
+    authorFollowsMe: new Set(followers.map((f) => f.follower_id)),
+    requested: new Set(pending.map((p) => p.target_id)),
+    origin,
+  };
 }
 
+/**
+ * **Every URL out of here is absolute.** `S3_PUBLIC_BASE_URL` is set to the
+ * media proxy's own path in production, so `putObject` stores a RELATIVE
+ * `/api/v1/media/<key>` — which is why every other serializer in this codebase
+ * runs its URLs through `absUrl` (see `serializePerson` below, and
+ * `lib/serializers.ts`). This one did not, and three fields went out relative:
+ * `mediaUrl`, `posterUrl` and `authorAvatarUrl`. Android happens to survive it
+ * (`DropsViewModel.mediaUri` resolves against `API_BASE_URL`), but it resolves
+ * only the first two, and nothing on iOS or the web resolves any of them.
+ * Making them absolute is a no-op for a client that was already resolving.
+ */
 function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
   const rule = ctx.replyRule.get(r.user_id);
   const meta = ctx.meta.get(r.id);
   return {
     id: r.id,
     kind: r.kind,
-    mediaUrl: r.media_url,
+    mediaUrl: absUrl(r.media_url, ctx.origin),
     startSec: r.start_sec,
     endSec: r.end_sec,
     postedAt: r.created_at,
@@ -252,6 +305,15 @@ function serializeDrop(r: DropRow, me: string, ctx: DropCtx) {
     // Drops v2 (iOS). Android ignores these.
     authorIsVerified: r.is_verified === 1,
     authorPlan: r.subscription_tier ?? 'free',
+    // Android handoff (drops viewer menu): the viewer's follow state for the author,
+    // omitted on their own drops, plus the avatar the menu shows.
+    authorAvatarUrl: absUrl(r.avatar_url, ctx.origin),
+    ...(r.user_id === me
+      ? {}
+      : { authorFollowState: r.follows_author ? 'following' : ctx.requested.has(r.user_id) ? 'requested' : 'none' }),
+    // Computed by the sending phone (migration 067); absent on older drops.
+    ...(r.color ? { color: r.color } : {}),
+    ...(r.poster_url ? { posterUrl: absUrl(r.poster_url, ctx.origin) } : {}),
     mentions: meta?.mentions ?? [],
     ...(meta?.reshare ? { reshare: meta.reshare } : {}),
   };
@@ -481,7 +543,9 @@ const ReportBody = z
   })
   .strip();
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
-const SuggestQuery = z.object({ q: z.string().max(100).optional() }).strip();
+const SuggestQuery = z
+  .object({ q: z.string().max(100).optional(), offset: z.coerce.number().int().min(0).max(1000).default(0) })
+  .strip();
 const GifQuery = z
   .object({
     q: z.string().max(100).optional(),
@@ -496,7 +560,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.expires_at > ? ${ORDER}`)
       .all(me, me, me, me, me, me, Date.now())) as DropRow[];
-    const ctx = await dropCtx(me, rows);
+    const ctx = await dropCtx(me, rows, apiOrigin(req));
     return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
   });
 
@@ -520,7 +584,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (hidden.has(r.user_id) || !allowed.has(r.user_id) || reported.has(r.media_url)) continue;
       byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
     }
-    const ctx = await dropCtx(me, [...byUser.values()].flat());
+    const ctx = await dropCtx(me, [...byUser.values()].flat(), apiOrigin(req));
     // Most recent drop first; the client then puts unseen rings in front.
     const people = [...byUser.values()]
       .sort((a, b) => b[b.length - 1].created_at - a[a.length - 1].created_at)
@@ -547,7 +611,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (hidden.has(r.user_id) || reported.has(r.media_url)) continue;
       byEvent.set(r.event_id!, [...(byEvent.get(r.event_id!) ?? []), r]);
     }
-    const ctx = await dropCtx(me, [...byEvent.values()].flat());
+    const ctx = await dropCtx(me, [...byEvent.values()].flat(), apiOrigin(req));
     return { events: events.map((e) => serializeEvent(e, byEvent.get(e.id) ?? [], me, ctx)) };
   });
 
@@ -575,6 +639,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const mentionsJson = mentions.length > 0 ? JSON.stringify(mentions) : null;
       const reshareJson = reshare ? JSON.stringify(reshare) : null;
       const upload = await storeMedia(file, DROP_MAX_BYTES);
+      const color = colorField(field(file.fields, 'color'));
+      const posterUrl = upload.kind === 'video' ? await storePoster(field(file.fields, 'poster')) : null;
 
       // Bounded, never rejected (same rule as /uploads): a missing or absurd
       // length degrades to "one window, play to the end" (a photo: 0–0).
@@ -593,8 +659,8 @@ const routes: FastifyPluginAsync = async (app) => {
           await db
             .prepare(
               `INSERT INTO drops (id, user_id, event_id, media_url, kind, start_sec, end_sec, created_at, expires_at,
-                                  stickers_json, replies_off, mentions_json, reshare_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                  stickers_json, replies_off, mentions_json, reshare_json, color, poster_url)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               ids[i],
@@ -610,9 +676,14 @@ const routes: FastifyPluginAsync = async (app) => {
               repliesOff,
               mentionsJson,
               reshareJson,
+              color,
+              posterUrl,
             );
         }
       })();
+      if (reshare) {
+        trackServer('drop_reshared', me, { drop_id: ids[0], original_drop_id: reshare.dropId, original_author_id: reshare.authorId }, req);
+      }
       const ph = ids.map(() => '?').join(',');
       const rows = (await db
         .prepare(`${DROP_SELECT} WHERE d.id IN (${ph}) ${ORDER}`)
@@ -650,7 +721,7 @@ const routes: FastifyPluginAsync = async (app) => {
         req,
       );
 
-      const ctx = await dropCtx(me, rows);
+      const ctx = await dropCtx(me, rows, apiOrigin(req));
       reply.code(201);
       return { drops: rows.map((r) => serializeDrop(r, me, ctx)) };
     },
@@ -661,7 +732,8 @@ const routes: FastifyPluginAsync = async (app) => {
   // themselves. Avatars are absolute: the app loads them as given.
   app.get('/mention-suggestions', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    const q = (parseQuery(req, SuggestQuery).q ?? '').trim().replace(/^@/, '');
+    const query = parseQuery(req, SuggestQuery);
+    const q = (query.q ?? '').trim().replace(/^@/, '');
     const db = getDb();
     const cols = 'u.id, u.name, u.username, u.avatar_url';
     const active = `u.id <> ? AND u.deleted_at IS NULL AND ${activeUserSql('u')}`;
@@ -674,29 +746,34 @@ const routes: FastifyPluginAsync = async (app) => {
           `SELECT ${cols} FROM users u
             WHERE ${active} AND (u.username ILIKE ? OR u.name ILIKE ?)
             ORDER BY (u.username ILIKE ?) DESC, u.is_verified DESC, u.username
-            LIMIT 40`,
+            LIMIT 40 OFFSET ?`,
         )
-        .all(me, `${like}%`, `%${like}%`, `${like}%`)) as Row[];
+        .all(me, `${like}%`, `%${like}%`, `${like}%`, query.offset)) as Row[];
     } else {
       rows = (await db
         .prepare(
           `SELECT ${cols} FROM follows f JOIN users u ON u.id = f.followed_id
             WHERE f.follower_id = ? AND ${active}
             ORDER BY f.created_at DESC
-            LIMIT 40`,
+            LIMIT 40 OFFSET ?`,
         )
-        .all(me, me)) as Row[];
+        .all(me, me, query.offset)) as Row[];
     }
     const hidden = await hiddenUserIds(me);
     const origin = apiOrigin(req);
     const people: { id: string; name: string; handle: string; avatarUrl?: string }[] = [];
+    let used = 0;
     for (const r of rows) {
       if (people.length >= 20) break;
+      used++;
       if (hidden.has(r.id) || !(await mentionAllowed(me, r.id))) continue;
       const avatar = absUrl(r.avatar_url, origin);
       people.push({ id: r.id, name: r.name || r.username, handle: r.username, ...(avatar ? { avatarUrl: avatar } : {}) });
     }
-    return { people };
+    // Up to 40 rows are read and filtered above; `nextOffset` resumes right after the
+    // last one used, and is absent once the list is exhausted.
+    const more = used < rows.length || rows.length === 40;
+    return { people, ...(more ? { nextOffset: query.offset + used } : {}) };
   });
 
   // GIPHY stickers for the composer's GIF tab: trending, or a search. The key
@@ -734,7 +811,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(`${DROP_SELECT} WHERE d.user_id = ? AND d.event_id IS NULL AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
       .all(me, me, me, me, me, userId, Date.now())) as DropRow[]).filter((r) => !reported.has(r.media_url));
     if (rows.length === 0) throw NotFound('No drops to show.');
-    return { person: serializePerson(rows, me, await dropCtx(me, rows)) };
+    return { person: serializePerson(rows, me, await dropCtx(me, rows, apiOrigin(req))) };
   });
 
   /**
@@ -780,7 +857,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     const one = (await db.prepare(`${DROP_SELECT} WHERE d.id = ?`).all(me, me, me, me, me, id)) as DropRow[];
     if (Number(base.expires_at) <= now) {
-      return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+      return { drop: serializeDrop(one[0], me, await dropCtx(me, one, apiOrigin(req))), available: false, canReshare: false };
     }
 
     if (base.event_id) {
@@ -788,13 +865,13 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(`SELECT * FROM drop_events e WHERE e.id = ? AND e.expires_at > ? AND ${authorActiveSql('e')}`)
         .get(base.event_id, now)) as EventRow | undefined;
       if (!event || (!mine && (await isBlockedEitherWay(me, event.user_id)))) {
-        return { drop: serializeDrop(one[0], me, await dropCtx(me, one)), available: false, canReshare: false };
+        return { drop: serializeDrop(one[0], me, await dropCtx(me, one, apiOrigin(req))), available: false, canReshare: false };
       }
       const [hidden, reported] = await Promise.all([hiddenUserIds(me), reportedMedia(me)]);
       const rows = ((await db
         .prepare(`${DROP_SELECT} WHERE d.event_id = ? AND d.expires_at > ? AND ${authorActiveSql('d')} ${ORDER}`)
         .all(me, me, me, me, me, event.id, now)) as DropRow[]).filter((r) => !hidden.has(r.user_id) && !reported.has(r.media_url));
-      const ctx = await dropCtx(me, [...one, ...rows]);
+      const ctx = await dropCtx(me, [...one, ...rows], apiOrigin(req));
       return { drop: serializeDrop(one[0], me, ctx), event: serializeEvent(event, rows, me, ctx), available: true, canReshare: false };
     }
 
@@ -806,7 +883,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .all(me, me, me, me, me, base.user_id, now, ...(seesAuthor ? [] : [base.media_url]))) as DropRow[]).filter(
       (r) => !reported.has(r.media_url),
     );
-    const ctx = await dropCtx(me, rows);
+    const ctx = await dropCtx(me, rows, apiOrigin(req));
     return {
       drop: serializeDrop(one[0], me, ctx),
       person: serializePerson(rows, me, ctx),
@@ -856,7 +933,10 @@ const routes: FastifyPluginAsync = async (app) => {
       const ids = await segmentsOf(drop.user_id, drop.media_url);
       const hiddenSegmentIds = ids.length > 0 ? ids : [id];
       const already = await db.prepare('SELECT 1 FROM drop_reports WHERE reporter_id = ? AND media_url = ?').get(me, drop.media_url);
-      if (already) return { alreadyReported: true, hiddenSegmentIds };
+      if (already) {
+        trackServer('drop_reported', me, { drop_id: id, reason: body.reason, has_details: !!details, in_event: !!(body.eventId ?? drop.event_id), already_reported: true }, req);
+        return { alreadyReported: true, hiddenSegmentIds };
+      }
 
       const reportId = makeId('drpt');
       try {
@@ -888,6 +968,7 @@ const routes: FastifyPluginAsync = async (app) => {
           .get(me, body.clientReportId);
         return { alreadyReported: !same, hiddenSegmentIds };
       }
+      trackServer('drop_reported', me, { drop_id: id, reason: body.reason, has_details: !!details, in_event: !!(body.eventId ?? drop.event_id), already_reported: false }, req);
       // No moderation queue reads drop reports yet, so a person is told.
       void emailProvider()
         .send({
@@ -1046,20 +1127,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const hidden = await hiddenUserIds(me);
     const rows = (await db
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, MAX(x.created_at) AS seen_at, BOOL_OR(x.liked) AS liked
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier, MAX(x.created_at) AS seen_at, BOOL_OR(x.liked) AS liked
            FROM (SELECT user_id, created_at, false AS liked FROM drop_views WHERE drop_id = ?
                  UNION ALL
                  SELECT user_id, created_at, true AS liked FROM drop_likes WHERE drop_id = ?) x
            JOIN users u ON u.id = x.user_id
           WHERE ${activeUserSql('u')}
-          GROUP BY u.id, u.name, u.username, u.avatar_url
+          GROUP BY u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
           ORDER BY seen_at DESC`,
       )
-      .all(id, id)) as { id: string; name: string; username: string; avatar_url: string | null; seen_at: number; liked: boolean }[];
+      .all(id, id)) as { id: string; name: string; username: string; avatar_url: string | null; is_verified: number; subscription_tier: string | null; seen_at: number; liked: boolean }[];
     return {
       viewers: rows
         .filter((r) => !hidden.has(r.id))
-        .map((r) => ({ id: r.id, name: r.name || r.username, handle: r.username, avatar: r.avatar_url, liked: r.liked, viewedAt: r.seen_at })),
+        .map((r) => ({ id: r.id, name: r.name || r.username, handle: r.username, avatar: r.avatar_url, isVerified: r.is_verified === 1, plan: r.subscription_tier ?? 'free', liked: r.liked, viewedAt: r.seen_at })),
     };
   });
 
@@ -1144,7 +1225,7 @@ const routes: FastifyPluginAsync = async (app) => {
         req,
       );
       reply.code(201);
-      return { event: serializeEvent(event, [], me, await dropCtx(me, [])) };
+      return { event: serializeEvent(event, [], me, await dropCtx(me, [], apiOrigin(req))) };
     },
   );
 

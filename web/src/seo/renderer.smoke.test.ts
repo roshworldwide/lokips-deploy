@@ -32,7 +32,7 @@ maybe('renderer (needs dist/index.html — run npm run build first)', () => {
   it('serves the homepage with its real head and landing copy', async () => {
     const res = await render('/');
     expect(res.status).toBe(200);
-    expect(res.body).toContain('<title>Microblogging, Clips &amp; AI Tools in India | Lokips</title>');
+    expect(res.body).toContain('<title>Microblogging, Clips &amp; AI tools marketplace | Lokips</title>');
     // The landing copy survives, so the homepage is never blank.
     expect(res.body).toContain('A microblogging and AI platform');
     // With the API down there is no canonical, but there is no WRONG one either.

@@ -70,13 +70,13 @@ class EditProfileViewModel @Inject constructor(
         val uploadingBanner: Boolean = false,
         val isSubmitting: Boolean = false,
         val error: String? = null,
+        /** Shown under the name field: the badge-symbol rule, on device or as the server sent it. */
+        val nameError: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    // Checkmarks/crowns/badge emoji are stripped from display names (web VERIFY_CHARS parity).
-    private val verifyChars = "✅✓✔☑👑♔♕🟡🟦🟨🔵".toSet()
 
     init {
         sessionManager.user?.let { u ->
@@ -108,7 +108,7 @@ class EditProfileViewModel @Inject constructor(
         }
     }
 
-    fun setName(v: String) = _ui.update { it.copy(name = strip(v).take(50)) }
+    fun setName(v: String) = _ui.update { it.copy(name = v.take(50), nameError = nameRuleError(v)) }
     fun setBio(v: String) = _ui.update { it.copy(bio = v.take(160)) }
     fun setLocation(v: String) = _ui.update { it.copy(location = v.take(30)) }
     fun setWebsite(v: String) = _ui.update { it.copy(website = v.take(100)) }
@@ -131,7 +131,7 @@ class EditProfileViewModel @Inject constructor(
     }
 
     // Company setters
-    fun setCompanyName(v: String) = _ui.update { it.copy(companyName = strip(v).take(100)) }
+    fun setCompanyName(v: String) = _ui.update { it.copy(companyName = v.take(100), nameError = nameRuleError(v)) }
     fun setDescription(v: String) = _ui.update { it.copy(description = v.take(500)) }
     fun setCompanySize(v: String) = _ui.update { it.copy(companySize = v.take(50)) }
     fun setEmail(v: String) = _ui.update { it.copy(email = v.take(100)) }
@@ -165,11 +165,12 @@ class EditProfileViewModel @Inject constructor(
 
     fun save(onDone: () -> Unit) {
         val s = _ui.value
+        if (nameRuleError(if (s.isCompany) s.companyName else s.name) != null) return
         viewModelScope.launch {
             _ui.update { it.copy(isSubmitting = true, error = null) }
             val payload = if (s.isCompany) {
                 UpdateProfilePayload(
-                    name = strip(s.companyName).trim(),
+                    name = s.companyName.trim(),
                     website = s.website.ifEmpty { null },
                     avatar = s.avatarUrl,
                     banner = s.bannerUrl,
@@ -186,7 +187,7 @@ class EditProfileViewModel @Inject constructor(
                 )
             } else {
                 UpdateProfilePayload(
-                    name = strip(s.name).trim(),
+                    name = s.name.trim(),
                     bio = s.bio.trim(),
                     avatar = s.avatarUrl,
                     banner = s.bannerUrl,
@@ -204,9 +205,33 @@ class EditProfileViewModel @Inject constructor(
             }
             val ok = sessionManager.updateProfile(payload)
             if (ok) onDone()
-            else _ui.update { it.copy(isSubmitting = false, error = sessionManager.lastError.value?.message ?: "Couldn't save profile.") }
+            else {
+                val msg = sessionManager.lastError.value?.message
+                // The server's name rule (422) belongs under the name field, word for word.
+                if (msg == NAME_RULE_MESSAGE) _ui.update { it.copy(isSubmitting = false, nameError = msg) }
+                else _ui.update { it.copy(isSubmitting = false, error = msg ?: "Couldn't save profile.") }
+            }
         }
     }
-
-    private fun strip(s: String): String = s.filterNot { it in verifyChars }
 }
+
+/** Same text the backend sends (`lib/displayName.ts`) and iOS shows. */
+internal const val NAME_RULE_MESSAGE = "Names can't include check marks or badge symbols."
+
+/**
+ * Tick- and badge-like symbols a display name may not carry, or it would pass
+ * for the verified seal or a plan badge (handoff 27 Oct 2026, items 5 and 6
+ * Part C). Code points, not chars: most are outside the BMP. Checked after
+ * NFKC so look-alike forms fold into these. It replaced a filter that dropped
+ * single UTF-16 halves and so mangled unrelated emoji in names.
+ */
+private val BADGE_SYMBOLS = setOf(
+    0x2713, 0x2714, 0x2705, 0x2611, 0x1F5F8, 0x1F5F9, 0x221A, 0x1F535, 0x1F4A0, // item 5
+    0x1F451, 0x2654, 0x2655, 0x265A, 0x265B, 0x1F6E1, 0x1F3C5, 0x1F396, 0x1F48E, // item 6
+)
+
+internal fun nameHasBadgeSymbols(name: String): Boolean =
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKC).codePoints().anyMatch { it in BADGE_SYMBOLS }
+
+internal fun nameRuleError(name: String): String? = if (nameHasBadgeSymbols(name)) NAME_RULE_MESSAGE else null
+

@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.data.model.InnovationIdea
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.feature.tools.AIToolCard
 import com.lokips.android.ui.theme.LokipsTheme
@@ -253,8 +254,15 @@ private fun IdeaRow(idea: InnovationIdea) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(idea.authorName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
-            Text("@${idea.authorHandle}", style = LokipsType.sans(12), color = colors.muted)
+            NameWithBadges(
+                text = idea.authorName,
+                isVerified = idea.authorIsVerified,
+                tier = idea.authorPlan,
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = colors.ink,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text("@${idea.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(idea.title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
         if (idea.body.isNotEmpty()) {

@@ -31,7 +31,11 @@ data class CountResponse(val count: Int)
 
 /** `{ isFollowing }` — POST/DELETE `/follows/:id`. */
 @Serializable
-data class IsFollowingResponse(val isFollowing: Boolean)
+data class IsFollowingResponse(
+    val isFollowing: Boolean,
+    /** A private account: the follow is a request waiting on them. */
+    val pending: Boolean = false,
+)
 
 /** `{ isLiked }` — POST `/replies/:id/like`. */
 @Serializable

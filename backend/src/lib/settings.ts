@@ -27,6 +27,7 @@
 import { getDb } from '../db.js';
 import { AppError } from './errors.js';
 import { env } from '../env.js';
+import { identitiesEnabled } from './identities.js';
 
 // ─── Definitions ─────────────────────────────────────────────────────────────
 
@@ -133,9 +134,17 @@ const SUPPORTED_KEYS = [
   'a11y.captions', // read by the app's video players
   'checkup.completed_at',
   'checkup.card_dismissed',
+  'study.schedule_on', // pushAllowedBySettings holds pushes while study mode is on
+  'study.allow_close_friends',
+  'study.manual_until',
+  'study.skip_until',
+  'study.days',
+  'study.from',
+  'study.to',
 ] as const;
 
 const SUPPORTED_FEATURES = [
+  'study',
   'account_status',
   'checkup',
   'data_export',
@@ -163,10 +172,9 @@ const SUPPORTED_FEATURES = [
  *   privacy.location_in_posts, privacy.remove_past_locations   posts carry no location
  *   posts.hide_my_counts, content.*, a11y.transcripts, a11y.alt_text_reminder,
  *   ai.personalised_feed, notifications.amount, notifications.email.*,
- *   study.* / study                                   not applied by server or app
  *   ai.contacts_sync / contacts, ai.reset_not_interested   no such data
  *   lists.restricted                                  no "restrict" behaviour defined
- *   identities                                        no Google/Apple sign-in on the server
+ *   identities                                        until GOOGLE_CLIENT_IDS / APPLE_CLIENT_IDS is set
  *   passkeys                                          until PASSKEYS_ENABLED (needs the app's
  *                                                     webcredentials entitlement + AASA)
  *   grievance                                         until GRIEVANCE_OFFICER_* is configured
@@ -174,6 +182,7 @@ const SUPPORTED_FEATURES = [
 export function supportedList(): string[] {
   const out: string[] = [...SUPPORTED_KEYS, ...SUPPORTED_FEATURES];
   if (passkeysEnabled()) out.push('passkeys');
+  if (identitiesEnabled()) out.push('identities');
   if (grievanceOfficer()) out.push('grievance');
   return out;
 }
@@ -579,16 +588,64 @@ export function pushSettingFor(type: string): string | null {
  * when its toggle is off. Never throws — a settings read failing must not
  * stop a push.
  */
-export async function pushAllowedBySettings(userId: string, type: string, now = Date.now()): Promise<boolean> {
+export async function pushAllowedBySettings(userId: string, type: string, now = Date.now(), actorId?: string | null): Promise<boolean> {
   try {
     const key = pushSettingFor(type);
     const transactional = /^(tx_|password_|subscription_|payout)/.test(type);
     if (transactional) return true;
-    const { values } = await readValues(userId, now);
+    const { values, timeZone } = await readValues(userId, now);
     if (values['notifications.pause'] !== 'off') return false;
     if (key && values[key] === false) return false;
+    if (studyActive(values, timeZone, now)) {
+      // Study mode holds everything but security (above) and, if allowed, a close friend's message.
+      const closeFriend =
+        values['study.allow_close_friends'] !== false &&
+        /message/.test(type) &&
+        !!actorId &&
+        !!(await getDb()
+          .prepare(`SELECT 1 AS x FROM user_lists WHERE user_id = ? AND list = 'close_friends' AND member_id = ?`)
+          .get(userId, actorId));
+      if (!closeFriend) return false;
+    }
     return true;
   } catch {
     return true;
   }
+}
+
+/** Is study mode on right now: a Start now, or the schedule's hours in the person's time zone. */
+export function studyActive(values: SettingsValues, timeZone: string | null, now = Date.now()): boolean {
+  const manual = values['study.manual_until'];
+  if (manual === 'forever') return true;
+  if (typeof manual === 'string' && Date.parse(manual) > now) return true;
+  const skip = values['study.skip_until'];
+  if (typeof skip === 'string' && Date.parse(skip) > now) return false;
+  if (values['study.schedule_on'] !== true) return false;
+  const days = Array.isArray(values['study.days']) ? (values['study.days'] as number[]) : [1, 2, 3, 4, 5];
+  const from = minutes(values['study.from'], 9 * 60);
+  const to = minutes(values['study.to'], 17 * 60);
+  const { day, minute } = localClock(now, timeZone);
+  if (from === to) return false;
+  if (from < to) return days.includes(day) && minute >= from && minute < to;
+  // Overnight (To earlier than From): the evening belongs to the day it starts, the small hours to the next.
+  const yesterday = day === 1 ? 7 : day - 1;
+  return (days.includes(day) && minute >= from) || (days.includes(yesterday) && minute < to);
+}
+
+function minutes(v: unknown, fallback: number): number {
+  const m = typeof v === 'string' ? /^(\d{2}):(\d{2})$/.exec(v) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+}
+
+/** ISO weekday (1 Monday to 7) and minutes since midnight in [timeZone] (UTC if unknown). */
+function localClock(now: number, timeZone: string | null): { day: number; minute: number } {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-US', { timeZone: timeZone ?? 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  } catch {
+    parts = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  }
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const day = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(get('weekday')) + 1;
+  return { day, minute: Number(get('hour')) * 60 + Number(get('minute')) };
 }

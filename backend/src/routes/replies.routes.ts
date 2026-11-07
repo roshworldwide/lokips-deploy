@@ -59,12 +59,12 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   // (and an anonymised bot carries no badge either).
   const authors = new Map<
     string,
-    { name: string; username: string; avatar: string | null; unavailable: boolean; isBot: boolean; isVerified: boolean }
+    { name: string; username: string; avatar: string | null; unavailable: boolean; isBot: boolean; isVerified: boolean; plan: string }
   >();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
     for (const a of (await db
-      .prepare(`SELECT id, name, username, avatar_url, status, is_bot, is_verified FROM users WHERE id IN (${ph})`)
+      .prepare(`SELECT id, name, username, avatar_url, status, is_bot, is_verified, subscription_tier FROM users WHERE id IN (${ph})`)
       .all(...userIds)) as
       | {
           id: string;
@@ -74,6 +74,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
           status: string | null;
           is_bot: number;
           is_verified: number;
+          subscription_tier: string | null;
         }[]) {
       const hidden = isHiddenStatus(a.status);
       authors.set(a.id, {
@@ -83,6 +84,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
         unavailable: hidden,
         isBot: !hidden && a.is_bot === 1,
         isVerified: !hidden && a.is_verified === 1,
+        plan: hidden ? 'free' : (a.subscription_tier ?? 'free'),
       });
     }
   }
@@ -144,6 +146,8 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       // does not. Clients render the name unlinked when this is true.
       isAuthorUnavailable: author?.unavailable ?? false,
       authorIsVerified: author?.isVerified ?? false,
+      // The author's plan badge (handoff 27 Oct 2026, "Badges after every name"); `free` draws none.
+      authorPlan: author?.plan ?? 'free',
       ...authorBotBadge(author?.isBot),
       content: r.content,
       mentionedUsers: JSON.parse(r.mentioned_users_json) as string[],

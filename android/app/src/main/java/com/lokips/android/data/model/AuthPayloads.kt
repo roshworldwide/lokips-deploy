@@ -18,6 +18,14 @@ data class SignUpPayload(
     val password: String,
     val type: UserType = UserType.INDIVIDUAL,
     val interests: List<String> = emptyList(),
+    /**
+     * Refer & User Fest C3. The code `ReferInviteStore` is holding, or null.
+     *
+     * `explicitNulls = false` on the shared `Json` (AppModule) keeps a null
+     * out of the body entirely, which matters: `auth.routes.ts` parses with
+     * Zod `.strict()`.
+     */
+    val inviteCode: String? = null,
 )
 
 /** Body for `POST /auth/login`. The backend accepts email OR username on `identifier`. */
@@ -33,6 +41,32 @@ data class AuthResponse(
     val token: String,
     val user: User,
 )
+
+/**
+ * What `POST /auth/login` answers: `{ token, user }`, or — when the account has
+ * two-step verification on — `{ challenge: "two_step", challengeId }` and no
+ * session yet. Decoding that into [AuthResponse] fails, which is how an account
+ * with two-step on could not log in at all.
+ */
+@Serializable
+data class LoginAnswerDto(
+    val token: String? = null,
+    val user: User? = null,
+    val challenge: String? = null,
+    val challengeId: String? = null,
+)
+
+/** Body for `POST /auth/login/two-step`: a 6-digit [code] or one [backupCode]. */
+@Serializable
+data class TwoStepLoginBody(
+    val challengeId: String,
+    val code: String? = null,
+    val backupCode: String? = null,
+)
+
+/** `GET /auth/config` (public): what the login screen may offer. */
+@Serializable
+data class AuthConfigDto(val passkeys: Boolean = false)
 
 /**
  * `201` from `POST /auth/signup`. The account is NOT created yet — the backend

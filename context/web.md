@@ -51,6 +51,22 @@ bots saw nothing. Full write-up and the route/template table: [../docs/seo.md](.
 
 - `src/routes.ts` is the ONE route list. `routes.test.ts` fails if `App.tsx`
   routes a path it does not know, because the renderer 404s anything unlisted.
+- **`/invite/:code` is listed (6 Nov 2026) but has no page yet.** It was in
+  neither list, so the renderer answered **404** for every invite link — the
+  one URL people paste into WhatsApp, where a 404 means no preview at all. It
+  is now an `APP_ONLY_ROUTES` entry (`noindex, follow`) and the first route to
+  use that type's optional `title` / `description`, so the unfurl says
+  something: `INVITE_TITLE` / `INVITE_DESCRIPTION` in `seo/home.ts`, passed to
+  `genericMeta`, which otherwise answers a bare "Lokips". **A human opening
+  the link still lands on the SPA's 404** — the web app has no invite page;
+  `/invite/*` is an Android App Link today (Refer & User Fest C3).
+- **The home title dropped "in India"** (6 Nov 2026, owner): it is
+  "Microblogging, Clips & AI tools marketplace | Lokips" in `seo/home.ts`,
+  `index.html` (three places) and `pages/Social.tsx`, and "india" is out of
+  `Social.tsx`'s keywords. `scripts/check-seo-template.mjs` asserts the first
+  two still match, so they can only change together; `seo/renderer.smoke.test.ts`
+  asserts the string too. `OG_LOCALE` stays `en_IN` — the product is still
+  India-first, the title just no longer says so.
 - **Two NEW public pages**, both hub pages whose job is outbound links:
   `pages/HashtagPage.tsx` (`/hashtag/:tag`) and `pages/TrendingPage.tsx`
   (`/trending`). The hashtag one was not optional — `linkify` points every

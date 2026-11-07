@@ -27,7 +27,7 @@ class HelpCentreScreenshotTest {
     private fun Frame(dark: Boolean) {
         LokipsTheme(darkTheme = dark) {
             Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
-                HelpCentreContent(onContactSupport = {}, onReportBug = {})
+                HelpCentreContent()
             }
         }
     }

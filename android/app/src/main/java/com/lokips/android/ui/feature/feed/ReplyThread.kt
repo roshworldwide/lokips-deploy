@@ -67,6 +67,7 @@ import com.lokips.android.data.model.Reply
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.LokipsIcons
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -167,12 +168,11 @@ internal fun ReplyRow(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            reply.authorName,
+                        NameWithBadges(
+                            reply.authorName, reply.authorIsVerified, reply.authorPlan,
                             style = LokipsType.sans(14, FontWeight.SemiBold),
                             color = colors.ink,
-                            maxLines = 1,
-                            modifier = Modifier.clickable(
+                            modifier = Modifier.weight(1f, fill = false).clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onOpenProfile(reply.authorHandle) },

@@ -86,13 +86,91 @@ emits them yet. Each is a straightforward addition at its write path.
   parks a `pending_signups` row. Someone who never enters the code never
   became a user.)
 - `video_liked`, `opinion_topic_created`, `opinion_deleted`,
-  `message_request_accepted`, `profile_updated`.
+  `message_request_accepted`. (`profile_updated` and `profile_completed` were
+  wired on 2026-11-04 in `PATCH /users/me`. `profile_completed` fires once per
+  user, guarded by `users.profile_completed_at` (migration 069) rather than by
+  counting events -- the stream is kept 13 months and an account that finished
+  its profile two years ago must still read as completed. The backfill writes
+  the column only, so no automation fires for a profile completed months ago.)
 - Web Network: `wn_tool_uploaded`, `wn_collaboration_accepted`.
   (`wn_search_submitted` was wired on 2026-10-30, in the relevance-ranked
   branch of `GET /tools`. It mints a `query_id` and returns it as
   `searchMeta.queryId` so a client can echo it on `wn_tool_clicked` -- the
   search-to-click rate joins the two on that id, not on same-day proximity.)
 - Money: `devhelp_*`, `tool_promoted`, `creator_eligibility_reached`.
+
+### Attribution: an event with no user counts for nothing
+
+Daily, weekly and monthly active users are `COUNT(DISTINCT user_id)`. An event
+that arrives without a user is stored, is visible in the raw table, makes the
+metric "live" -- and adds nothing to it.
+
+iOS hit exactly this. Once the ingest route was fixed, 18 `session_started`
+rows arrived from real handsets within the hour, every one with `user_id`
+NULL, and iOS DAU stayed at zero. `AnalyticsIngestService` passed
+`requiresAuth: false`, so no Authorization header went out and the server had
+nothing to attribute to. The name misleads: `HTTPClient` reads it as "send the
+token if `tokenStore` has one", and the route is `optionalUser`, so a
+signed-out send still works. It is `true` now.
+
+The server never trusts a `user_id` in the body (spec 4.5) -- the legacy
+adapter deletes it. A client-supplied id is a claim; the token is the fact.
+So a client that wants its events attributed must send the token.
+
+Android does this already: its Retrofit `AuthInterceptor` attaches the bearer
+token to every call including `POST /events`.
+
+### What each client sends, and what the server will store
+
+`test/client-events-catalogued.test.ts` reads the iOS and Android sources and
+fails if either sends a name the catalogue does not have, or a `server` event.
+The sink answers `unknown_event` and drops the rest -- a counter, not an error
+anyone sees, so the first symptom is a dashboard reading zero weeks later.
+
+It found 17 on its first run: the shipped iOS app had been sending
+`camera_opened`, `message_actions_opened`, `voice_record_finished` and twelve
+more into a void since v3. Those are catalogued now, with the props their
+Swift call sites actually pass. Five others -- `corporate_view_opened`,
+`resume_uploaded`, `resume_parse_succeeded`, `resume_parse_failed`,
+`zadran_query_sent` -- are in `RETIRED_EVENTS` (Jobs/Work and Zadran are gone)
+and still have enum cases in `AnalyticsEvent.swift` that nothing fires. The
+test skips retired names for exactly that reason.
+
+It also asserts both apps send `session_started`, because daily, weekly and
+monthly active users are defined as distinct users with that event, and a
+client that never sends one is invisible to all three however much it is used.
+
+### The two ingest routes, and why one was dead
+
+`POST /api/v1/events` is the v3 sink. `POST /api/v1/analytics/events` is the
+v1/v2 envelope two shipped mobile builds still post to.
+
+From migration 060 (which renamed the old table to `analytics_events_v1` and
+built a partitioned v3 one) until 2026-11-04, the legacy route was still
+INSERTing `event` / `properties_json` / `created_at`. Those columns no longer
+existed, so **every call 500ed and every event the iOS app sent was lost** --
+`column "event" of relation "analytics_events" does not exist`, thousands of
+times, in the backend log. The same stale schema broke `lib/campaigns.ts`:
+`candidates()` read `ae.event` and the campaign sweep failed every 15 minutes,
+so in-app campaign prompts never went out at all.
+
+That is the whole reason the admin portal's daily, weekly and monthly active
+users read zero for `ios` and `android` while `web` worked. The web sender
+posts to the v3 route; the app posts to the legacy one. Platform stamping was
+never the problem -- iOS and Android server events were arriving correctly the
+whole time.
+
+The legacy route is now an adapter: it translates the old envelope into the v3
+shape and hands it to `enqueueClientEvent`, the same path the v3 sink uses, so
+those events get the same catalogue validation, the same `is_internal`/`is_bot`
+stamping and the same event bus. Its response keeps `ok` and `accepted`
+because shipped builds read them, and adds `rejected`.
+
+**Android now has an analytics sender** (`core/analytics/EventPoster.kt`), posting
+the v3 envelope to the right route. It sends `session_started` on a cold start
+and again on resume after 30 minutes in the background, the same session rule
+the web sender and the iOS tracker use. That needs an app release to reach
+anyone; iOS needs only this backend deployed.
 
 ### Where the web's client events come from
 
@@ -105,6 +183,23 @@ whole time, so the gap looked like a reporting bug rather than a missing
 sender. Signed-out sessions carry an `anonymous_id` and no user, and
 `COUNT(DISTINCT user_id)` ignores them -- so they make the metric live without
 inflating it.
+
+### Spec section 3, as of 2026-11-04
+
+Everything the admin spec's tracking table asks for is now in place except one
+line, and that one is not a backend change:
+
+| item | state |
+|---|---|
+| `profile_edit_closed`, `drops_closed` | catalogued; client events, the apps send them |
+| `profile_completed` | wired (`PATCH /users/me`, migration 069) |
+| `profile_updated.photo_added` | wired |
+| `post_created.is_first_post` | wired -- asked before the insert, or it is never true |
+| `wn_search_submitted.top_category` | wired |
+| `notification_sent.is_test` | wired (`admin/testPush.ts`) |
+| `notification_created`/`_sent`/`_suppressed`.`source_id` | wired -- `notify()` takes `sourceId`, the automation engine passes the campaign or automation id |
+| `notification_suppressed` reason `disabled` | in the catalogue |
+| **`wn_tool_clicked.query_id`** | **outstanding** -- a client event; the apps must send it, and until they do the search-to-click rate has a numerator of zero |
 
 ## Privacy
 

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.store.DeviceSettings
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.CreatePostPayload
 import com.lokips.android.data.model.PostMediaType
@@ -235,7 +236,7 @@ class ComposePostViewModel @Inject constructor(
     /** Decode → downscale to ≤2048px long edge → JPEG 85 (mirror of iOS uploadImage). */
     private fun resizeImageBytes(uri: Uri): ByteArray? {
         val original = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
-        val maxEdge = 2048
+        val maxEdge = DeviceSettings.uploadMaxEdge(context) // Settings > Upload quality
         val scale = min(1f, maxEdge.toFloat() / maxOf(original.width, original.height))
         val bitmap = if (scale < 1f) {
             Bitmap.createScaledBitmap(original, (original.width * scale).toInt(), (original.height * scale).toInt(), true)
@@ -243,7 +244,7 @@ class ComposePostViewModel @Inject constructor(
             original
         }
         return ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, DeviceSettings.uploadJpegQuality(context), out)
             out.toByteArray()
         }
     }

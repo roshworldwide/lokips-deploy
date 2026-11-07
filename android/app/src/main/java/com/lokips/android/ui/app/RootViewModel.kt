@@ -8,6 +8,7 @@ import com.lokips.android.store.AuthPhase
 import com.lokips.android.store.FeedStore
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.NotificationStore
+import com.lokips.android.core.refer.ReferDeviceCheck
 import com.lokips.android.store.PushTokenStore
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.ToastController
@@ -32,6 +33,7 @@ class RootViewModel @Inject constructor(
     private val notificationStore: NotificationStore,
     private val inboxStore: InboxStore,
     private val pushTokenStore: PushTokenStore,
+    private val referDeviceCheck: ReferDeviceCheck,
     private val authEventBus: AuthEventBus,
     val toastController: ToastController,
     val feedStore: FeedStore,
@@ -57,9 +59,14 @@ class RootViewModel @Inject constructor(
                             notificationStore.refresh()
                             inboxStore.refresh()
                             pushTokenStore.resyncIfPossible()
+                            // Refer & User Fest (C4). Best effort and silent:
+                            // nothing the user can act on, and the Refer page
+                            // already says when a phone is not yet verified.
+                            referDeviceCheck.runFor(phase.user.id)
                         }
                         AuthPhase.SignedOut -> {
                             pushTokenStore.handleSignOut()
+                            referDeviceCheck.forget()
                             notificationStore.reset()
                             inboxStore.reset()
                         }

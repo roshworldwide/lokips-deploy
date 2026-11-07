@@ -364,7 +364,10 @@ internal fun AccountListSection(
                 ) {
                     UserAvatar(account.name, account.avatar, size = 40.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(account.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                        com.lokips.android.ui.components.NameWithBadges(
+                            account.name, account.isVerified, account.tier,
+                            style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink,
+                        )
                         Text("@${account.username}", style = LokipsType.sans(13), color = colors.muted)
                     }
                     SettingsPillButton(

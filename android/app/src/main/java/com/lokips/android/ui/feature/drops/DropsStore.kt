@@ -89,6 +89,11 @@ class DropsStore(
     fun eventFresh(event: DropEvent, viewed: Set<String>): Boolean =
         event.unseen || (event.segments.none { !it.isMine } && "event:${event.id}" !in viewed)
 
+    /** A one-off line for the Drops notice strip, from outside the store. */
+    fun showNotice(text: String) {
+        _notice.value = text
+    }
+
     fun clearNotice() {
         _notice.value = null
     }
@@ -119,7 +124,7 @@ class DropsStore(
      * up one after another. Photos are converted to JPEG first (same as iOS);
      * videos go up as picked.
      */
-    fun post(context: Context, drafts: List<DropDraft>, eventId: String?, repliesOff: Boolean) {
+    fun post(context: Context, drafts: List<DropDraft>, eventId: String?, repliesOff: Boolean, photoSeconds: Int = DropRules.PHOTO_SECONDS) {
         if (drafts.isEmpty()) return
         val app = context.applicationContext
         scope.launch {
@@ -128,9 +133,11 @@ class DropsStore(
                 preview = drafts.first().media.uri,
             )
             val posted = mutableListOf<DropSegment>()
+            var failing: DropDraft? = null
             try {
                 for (draft in drafts) {
-                    posted += postOne(app, draft, eventId, repliesOff)
+                    failing = draft
+                    posted += postOne(app, draft, eventId, repliesOff, photoSeconds)
                 }
                 _notice.value = when {
                     eventId != null -> "Dropped in the event."
@@ -140,6 +147,10 @@ class DropsStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failing?.let { draft ->
+                    val size = withContext(Dispatchers.IO) { mediaSize(app, draft.media.uri) }
+                    DropsTracking.uploadFailed(draft.media.kind, e, size)
+                }
                 _notice.value = if (posted.isEmpty()) "Upload failed. Try again." else "Some drops didn't upload. Try again."
             } finally {
                 if (posted.isNotEmpty()) {
@@ -156,16 +167,84 @@ class DropsStore(
         }
     }
 
-    private suspend fun postOne(app: Context, draft: DropDraft, eventId: String?, repliesOff: Boolean): List<DropSegment> {
+    /**
+     * Item 3, A2.4: flatten the reshare canvas and post it as a photo drop.
+     *
+     * It goes through [post] rather than its own upload path, so it inherits the
+     * banner, the "Your drop is up." notice, the failure copy and the merge into
+     * `mine` — a reshare really is just a photo drop that carries one extra
+     * field.
+     *
+     * Always to the viewer's own drops, never an event: C1 requires `eventId`
+     * to be null for a reshare, and the server refuses otherwise.
+     */
+    fun postReshare(
+        context: Context,
+        dropId: String,
+        media: android.graphics.Bitmap,
+        avatar: android.graphics.Bitmap?,
+        dominant: Int?,
+        rect: NormalizedRect,
+        rotation: Float,
+        handle: String,
+        stickers: List<DropSticker>,
+    ) {
+        val app = context.applicationContext
+        scope.launch {
+            val file = File(app.cacheDir, "drop-reshare-${System.nanoTime()}.jpg")
+            val wrote = withContext(Dispatchers.IO) {
+                runCatching {
+                    val jpeg = DropReshareRender.renderJpeg(
+                        media = media,
+                        rect = rect,
+                        rotationRadians = rotation,
+                        handle = handle,
+                        avatar = avatar,
+                        dominant = dominant,
+                    )
+                    file.writeBytes(jpeg)
+                    true
+                }.getOrDefault(false)
+            }
+            if (!wrote) {
+                _notice.value = "Upload failed. Try again."
+                return@launch
+            }
+            // ponytail: postOne() re-encodes every photo, so the rendered JPEG is
+            // decoded and written once more before upload, and this staged file
+            // outlives the call (the system clears cacheDir, as it does for the
+            // camera shots noted in DropsComposer). Worth a pass-bytes-through
+            // path only if reshares turn out to be common.
+            post(
+                context = app,
+                drafts = listOf(
+                    DropDraft(
+                        media = PickedMedia(id = file.name, uri = Uri.fromFile(file), kind = DropMediaKind.PHOTO),
+                        stickers = stickers,
+                        reshare = ResharePlacement(dropId = dropId, rect = rect, rotation = rotation),
+                    ),
+                ),
+                eventId = null,
+                repliesOff = false,
+            )
+        }
+    }
+
+    private suspend fun postOne(app: Context, draft: DropDraft, eventId: String?, repliesOff: Boolean, photoSeconds: Int): List<DropSegment> {
         val media = draft.media
+        // Mentions leave the sticker list and become `meta` (item 3, C1), so the
+        // drop carries each one once: the server notifies the person and the
+        // viewer draws a tappable pill from `mentions`.
+        val stickers = draft.stickers.filterNot { it is MentionSticker }
+        val meta = draft.postMeta()
         if (media.kind == DropMediaKind.VIDEO) {
-            return repository.postDrop(media.uri, media.kind, eventId, draft.stickers, repliesOff)
+            return repository.postDrop(media.uri, media.kind, eventId, stickers, repliesOff, meta)
         }
         val file = File(app.cacheDir, "drop-${System.nanoTime()}.jpg")
         try {
             val jpeg = readJpeg(app, media.uri, maxSide = 2160)
             withContext(Dispatchers.IO) { file.writeBytes(jpeg) }
-            return repository.postDrop(Uri.fromFile(file), media.kind, eventId, draft.stickers, repliesOff)
+            return repository.postDrop(Uri.fromFile(file), media.kind, eventId, stickers, repliesOff, meta, photoSeconds)
         } finally {
             file.delete()
         }
@@ -237,6 +316,81 @@ class DropsStore(
     }
 
     suspend fun searchPeople(query: String): List<MentionHit> = attempt { repository.searchPeople(query) } ?: emptyList()
+
+    /**
+     * Item 3, A3: load one account's live drops and merge them into the rings,
+     * so "View drop" from a profile opens the real queue. Returns null when the
+     * account has nothing this viewer may see — the signal to drop the ring.
+     *
+     * A person already in [people] is replaced rather than appended, so opening
+     * the same profile twice does not duplicate a ring.
+     */
+    suspend fun ensurePerson(userId: String): DropPerson? {
+        val person = attempt { repository.loadPerson(userId) } ?: return null
+        if (person.id == meId) {
+            // Your own drops live in `mine`, not in the people row.
+            _mine.value = person.segments
+            return person
+        }
+        _people.update { list ->
+            if (list.any { it.id == person.id }) list.map { if (it.id == person.id) person else it }
+            else list + person
+        }
+        return person
+    }
+
+    /**
+     * Item 3, A2.3: load one drop and merge its context in, so a `drop_mention`
+     * card or notification can open the viewer on it. A mentioned person may
+     * always open the drop that names them, even when they could not otherwise
+     * see that author's drops — so this can return a person who is not, and
+     * will not be, in the rings.
+     */
+    suspend fun ensureDrop(id: String): DropLookup? {
+        val found = attempt { repository.loadDrop(id) } ?: return null
+        if (!found.available) return found
+        found.event?.let { event ->
+            _events.update { list ->
+                if (list.any { it.id == event.id }) list.map { if (it.id == event.id) event else it }
+                else list + event
+            }
+        }
+        found.person?.takeIf { it.id != meId }?.let { person ->
+            _people.update { list ->
+                if (list.any { it.id == person.id }) list.map { if (it.id == person.id) person else it }
+                else list + person
+            }
+        }
+        return found
+    }
+
+    fun followState(userId: String): DropFollowState? = repository.followState(userId)
+
+    /** The options sheet's Follow row (item 9, A3): the result as the viewer's notice. */
+    fun setFollowing(userId: String, handle: String, from: DropFollowState) {
+        scope.launch {
+            val now = attempt { repository.setFollowing(userId, follow = from == DropFollowState.NONE) }
+            _notice.value = when {
+                now == null -> "Couldn't update. Try again."
+                now == DropFollowState.FOLLOWING -> "Following @$handle."
+                now == DropFollowState.REQUESTED -> "Follow request sent."
+                from == DropFollowState.REQUESTED -> "Request cancelled."
+                else -> "Unfollowed @$handle."
+            }
+        }
+    }
+
+    suspend fun report(segmentId: String, clientReportId: String, reason: String, details: String?, eventId: String?): DropReportOutcome =
+        repository.report(segmentId, clientReportId, reason, details, eventId)
+
+    /** After a report (A5): every segment of that drop leaves the rings and events for this session. */
+    fun hide(segmentIds: Collection<String>) {
+        val gone = segmentIds.toSet()
+        _people.update { people ->
+            people.map { it.copy(segments = it.segments.filterNot { s -> s.id in gone }) }.filter { it.segments.isNotEmpty() }
+        }
+        _events.update { events -> events.map { it.copy(segments = it.segments.filterNot { s -> s.id in gone }) } }
+    }
 
     /** Runs [block]; returns null if it failed. Cancellation is never swallowed. */
     private suspend fun <T> attempt(block: suspend () -> T): T? =

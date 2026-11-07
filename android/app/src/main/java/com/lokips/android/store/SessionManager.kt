@@ -5,6 +5,7 @@ import com.lokips.android.core.auth.TokenStore
 import com.lokips.android.core.di.ApplicationScope
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.core.network.AuthEventBus
+import com.lokips.android.data.model.AuthResponse
 import com.lokips.android.data.model.UpdateProfilePayload
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
@@ -46,6 +47,7 @@ class SessionManager @Inject constructor(
     private val multiAccountStore: MultiAccountStore,
     private val json: Json,
     private val pushTokenStore: PushTokenStore,
+    private val referInviteStore: com.lokips.android.core.refer.ReferInviteStore,
     @ApplicationContext context: Context,
     @ApplicationScope scope: CoroutineScope,
 ) {
@@ -108,17 +110,62 @@ class SessionManager @Inject constructor(
 
     // MARK: - Sign in / up
 
-    suspend fun signIn(identifier: String, password: String) {
+    /**
+     * Returns the `challengeId` when the account has two-step verification on: the password was
+     * right, there is no session yet, and [signInTwoStep] must finish the login with a code. Null
+     * otherwise — signed in, or failed (see [lastError]).
+     */
+    suspend fun signIn(identifier: String, password: String): String? {
         _lastError.value = null
         try {
             val res = authRepository.signIn(identifier, password)
-            tokenStore.write(res.token)
-            _phase.value = AuthPhase.SignedIn(res.user)
-            saveCachedUser(res.user)
-            multiAccountStore.upsert(res.token, res.user)
+            val token = res.token
+            val user = res.user
+            if (token != null && user != null) {
+                adopt(AuthResponse(token, user))
+            } else if (res.challenge == "two_step" && res.challengeId != null) {
+                return res.challengeId
+            } else {
+                _lastError.value = ApiError.InvalidResponse
+            }
         } catch (e: ApiError) {
             _lastError.value = e
         }
+        return null
+    }
+
+    /** The second step of a two-step login: a 6-digit [code], or one backup code when [isBackup]. */
+    suspend fun signInTwoStep(challengeId: String, code: String, isBackup: Boolean) {
+        _lastError.value = null
+        try {
+            adopt(
+                authRepository.signInTwoStep(
+                    challengeId = challengeId,
+                    code = if (isBackup) null else code,
+                    backupCode = if (isBackup) code else null,
+                ),
+            )
+        } catch (e: ApiError) {
+            _lastError.value = e
+        }
+    }
+
+    /** Logs in with a passkey assertion ([assertionJson] from Credential Manager). It is a whole login: no password, no code. */
+    suspend fun signInWithPasskey(assertionJson: String) {
+        _lastError.value = null
+        try {
+            adopt(authRepository.signInWithPasskey(assertionJson))
+        } catch (e: ApiError) {
+            _lastError.value = e
+        }
+    }
+
+    /** A login that returned a session, however it was reached. */
+    private fun adopt(res: AuthResponse) {
+        tokenStore.write(res.token)
+        _phase.value = AuthPhase.SignedIn(res.user)
+        saveCachedUser(res.user)
+        multiAccountStore.upsert(res.token, res.user)
     }
 
     suspend fun signUp(
@@ -131,7 +178,11 @@ class SessionManager @Inject constructor(
     ) {
         _lastError.value = null
         try {
-            val res = authRepository.signUp(name, username, email, password, type, interests)
+            // Refer & User Fest C3: the invite code goes out from HERE, not from a
+            // sign-up screen, so every path that creates an account carries it —
+            // SignupScreen and CreateCompanyScreen both come through here, and
+            // neither needs to know invite codes exist.
+            val res = authRepository.signUp(name, username, email, password, type, interests, referInviteStore.code)
             // NOTE: no token and no user come back any more — the account is only
             // created once the emailed code is confirmed. Deliberately do NOT touch
             // the token store: when a second account is being added, the current
@@ -341,6 +392,11 @@ class SessionManager @Inject constructor(
         val session = authRepository.confirmEmailVerification(target, code).session
         if (session != null) {
             pendingPreviousUser = null
+            // The account exists as of this response, so the invite has been
+            // spent. Cleared only here and not at sign-up: sign-up merely parks
+            // a pending registration, and a cancelled or restarted one must not
+            // throw away a real invite.
+            referInviteStore.clear()
             tokenStore.write(session.token)
             _phase.value = AuthPhase.SignedIn(session.user)
             saveCachedUser(session.user)

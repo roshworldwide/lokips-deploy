@@ -19,6 +19,9 @@ const EnvSchema = z
     // version gets 426 UpdateRequired (lib/appUpdate.ts). On unless set to
     // off/false/0 — the kill switch if Apple's lookup ever misleads.
     APP_UPDATE_ENFORCE: boolEnv(true),
+    // Android has no public "latest version" lookup, so the floor is ours: a
+    // build (versionCode) below this gets 426 too. 0 = nobody is refused.
+    ANDROID_MIN_VERSION_CODE: z.coerce.number().int().min(0).default(0),
     // true in the admin portal's deployable only (src/admin/server.ts sets it
     // before importing anything that reads env). It makes the ADMIN_* secrets
     // mandatory there and nowhere else.
@@ -104,6 +107,20 @@ const EnvSchema = z
     // leaves every /drops route unregistered (404). ─────────────────────────────
     DROPS_ENABLED: boolEnv(true),
 
+    // ─── Refer & User Fest (Part C, 6 Nov 2026). On by default, like Drops:
+    // the Android section shipped on 4 Nov against an API that did not exist,
+    // so every page in it read "Coming soon". REFER_ENABLED=false leaves
+    // /refer* and /invites/:code unregistered (404) and the app goes back to
+    // reading "Coming soon" — it degrades, it does not break. ────────────────
+    REFER_ENABLED: boolEnv(true),
+    // Play Integrity, for POST /refer/device. BOTH unset (the default) means
+    // every device records 'unverified', which COUNTS toward a referral — see
+    // lib/playIntegrity.ts for why under-enforcing is the only safe default.
+    // Set both to start enforcing; nothing else changes.
+    // PLAY_INTEGRITY_SA_JSON is a Google service-account key, verbatim JSON.
+    PLAY_INTEGRITY_SA_JSON: z.string().optional(),
+    PLAY_INTEGRITY_PACKAGE: z.string().optional(),
+
     // ─── Payments: Razorpay (Phase 3). Required only when PAYMENTS_ENABLED. ──────
     PAYMENTS_ENABLED: boolEnv(false),
     RAZORPAY_KEY_ID: z.string().optional(),
@@ -131,6 +148,14 @@ const EnvSchema = z
     PASSKEYS_ENABLED: boolEnv(false),
     APP_WEBAUTHN_RP_ID: z.string().default('lokips.com'),
     APP_WEBAUTHN_ORIGIN: z.string().default('https://lokips.com'),
+    // Android passkeys: Credential Manager puts `android:apk-key-hash:<base64url SHA-256 of the
+    // signing certificate>` in clientDataJSON. Comma-separated (upload key, Play app-signing key).
+    // Each hash is also the sha256 fingerprint to publish in /.well-known/assetlinks.json.
+    // Linked sign-ins (Settings): OAuth client ids whose ID tokens are accepted, comma-separated.
+    // Google: the WEB client id (Android Credential Manager mints tokens for it). Off while empty.
+    GOOGLE_CLIENT_IDS: z.string().default(''),
+    APPLE_CLIENT_IDS: z.string().default(''),
+    APP_ANDROID_APK_KEY_HASHES: z.string().default(''),
     // The Grievance Officer page (IT Rules 2021) is offered only once these are
     // set — the details must be the real, published ones.
     GRIEVANCE_OFFICER_NAME: z.string().optional(),

@@ -61,7 +61,10 @@ import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.LokipsNotification
 import com.lokips.android.data.model.NotificationFilter
 import com.lokips.android.data.model.NotificationType
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.User
+import com.lokips.android.ui.components.NameWithBadges
+import com.lokips.android.ui.components.NameWithInlineBadges
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.NotificationRepository
 import com.lokips.android.store.NotificationStore
@@ -329,7 +332,13 @@ private fun PendingRequestRow(
             modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onOpenProfile(req.username) },
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(req.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+            NameWithBadges(
+                req.name,
+                isVerified = req.isVerified,
+                tier = req.subscriptionTier,
+                style = LokipsType.sans(15, FontWeight.SemiBold),
+                color = colors.ink,
+            )
             Text("@${req.username} · wants to follow you", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
         }
         if (busy) {
@@ -359,9 +368,12 @@ private fun NotificationRow(group: List<LokipsNotification>, onClick: () -> Unit
     val (icon, tint) = typeIcon(note.type, colors)
     val others = group.distinctBy { it.actorId }.size - 1
     val action = actionText(note, group.size)
-    val line = buildAnnotatedString {
+    // Only the first name gets badges, inline right after it (handoff "Badges after every name", A5).
+    val name = buildAnnotatedString {
+        if (action != null) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(note.actorName) }
+    }
+    val rest = buildAnnotatedString {
         if (action != null) {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(note.actorName) }
             if (others > 0) append(" and $others other${if (others > 1) "s" else ""}")
             append(" $action")
         } else {
@@ -383,7 +395,12 @@ private fun NotificationRow(group: List<LokipsNotification>, onClick: () -> Unit
                 Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(line, style = cssText(15, 20f), color = colors.ink)
+                NameWithInlineBadges(
+                    name = name, plainName = name.text,
+                    isVerified = action != null && note.payload?.userIsVerified == true,
+                    tier = if (action != null) note.payload?.userPlan ?: SubscriptionTier.FREE else SubscriptionTier.FREE,
+                    rest = rest, style = cssText(15, 20f), color = colors.ink,
+                )
                 note.preview?.takeIf { it.isNotBlank() }?.let { preview ->
                     Text(
                         preview,

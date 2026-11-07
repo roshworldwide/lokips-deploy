@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.InnovationIdea
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -239,7 +240,14 @@ private fun IdeaRow(
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(idea.authorName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenProfile() })
+                NameWithBadges(
+                    text = idea.authorName,
+                    isVerified = idea.authorIsVerified,
+                    tier = idea.authorPlan,
+                    style = LokipsType.sans(13, FontWeight.SemiBold),
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenProfile() },
+                )
                 Text("@${idea.authorHandle}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("·", color = colors.muted)
                 Text(RelativeTime.short(idea.createdAt), fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)

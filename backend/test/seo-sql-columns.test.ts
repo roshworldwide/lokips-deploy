@@ -41,13 +41,47 @@ function buildSchema(): Map<string, Set<string>> {
 
   const sources: string[] = [readFileSync(join(SRC, 'schema.pg.sql'), 'utf8')];
   const migDir = join(SRC, 'migrations');
-  for (const f of readdirSync(migDir)) {
-    if (f.endsWith('.ts')) sources.push(readFileSync(join(migDir, f), 'utf8'));
+  // Numeric order, not readdir order: a later migration must be able to undo
+  // an earlier one, which only works if they are applied in sequence.
+  for (const f of readdirSync(migDir)
+    .filter((f) => f.endsWith('.ts'))
+    .sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0))) {
+    sources.push(readFileSync(join(migDir, f), 'utf8'));
   }
   // users.is_bot is created here, outside the migration list.
   sources.push(readFileSync(join(SRC, 'bots', 'schema.ts'), 'utf8'));
 
+  /**
+   * A table that is renamed aside and rebuilt must NOT keep its old columns.
+   *
+   * `analytics_events` is the case that matters: migration 035 created it with
+   * `event` / `properties_json` / `created_at`, and 060 renamed it to
+   * `analytics_events_v1` before creating a new one with `event_name` /
+   * `occurred_at` / `props`. Union the two and every stale column still
+   * resolves — which is precisely how a 500 on every iOS analytics call got
+   * past this test.
+   */
+  const applyRenamesAndDrops = (text: string) => {
+    for (const m of text.matchAll(
+      /ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\s+RENAME\s+TO\s+([a-z_][a-z0-9_]*)/gi,
+    )) {
+      const from = m[1]!.toLowerCase();
+      const to = m[2]!.toLowerCase();
+      const cols = tables.get(from);
+      if (!cols) continue;
+      tables.set(to, cols);
+      tables.delete(from);
+    }
+    for (const m of text.matchAll(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)/gi)) {
+      tables.delete(m[1]!.toLowerCase());
+    }
+  };
+
   for (const text of sources) {
+    // Before this file's CREATE TABLEs: within migration 060 the rename
+    // happens first, and a create that follows must start from nothing.
+    applyRenamesAndDrops(text);
+
     /**
      * CREATE TABLE [IF NOT EXISTS] name ( body ) [trailing clauses] ;
      *
@@ -177,6 +211,11 @@ const FILES = [
   join(SRC, 'admin', 'testPush.ts'),
   join(SRC, 'lib', 'automationEngine.ts'),
   join(SRC, 'lib', 'adminSummaries.ts'),
+  // Added 2026-11-04 after both shipped broken SQL against the post-055
+  // `analytics_events`. Neither was on this list, which is the only reason
+  // the test did not catch them.
+  join(SRC, 'routes', 'analytics.routes.ts'),
+  join(SRC, 'lib', 'campaigns.ts'),
 ];
 
 describe('the reconstructed schema', () => {
@@ -220,6 +259,33 @@ describe('the reconstructed schema', () => {
   });
 });
 
+
+/**
+ * Columns named in an `INSERT INTO <table> (a, b, c)`.
+ *
+ * These carry no alias, so `references()` never saw them and this whole test
+ * was blind to the shape that actually shipped:
+ *
+ *   INSERT INTO analytics_events (event, user_id, properties_json, created_at)
+ *
+ * after migration 055 rebuilt that table as `event_name` / `occurred_at` /
+ * `props`. Every call 500ed, every event the iOS app sent was dropped, and
+ * nothing failed until someone read the admin portal and found ios and
+ * android reading zero.
+ */
+function insertTargets(sql: string): { table: string; column: string }[] {
+  const out: { table: string; column: string }[] = [];
+  for (const m of sql.matchAll(/INSERT\s+INTO\s+([a-z_][a-z0-9_]*)\s*\(([^)]*)\)/gi)) {
+    const table = m[1]!.toLowerCase();
+    if (!SCHEMA.has(table)) continue;
+    for (const raw of m[2]!.split(',')) {
+      const col = raw.trim().toLowerCase();
+      if (/^[a-z_][a-z0-9_]*$/.test(col)) out.push({ table, column: col });
+    }
+  }
+  return out;
+}
+
 describe('every column the SQL names exists', () => {
   for (const file of FILES) {
     const name = file.split(/[\\/]/).pop()!;
@@ -228,6 +294,16 @@ describe('every column the SQL names exists', () => {
       const problems: string[] = [];
 
       for (const sql of sqlStrings(source)) {
+        for (const { table, column } of insertTargets(sql)) {
+          const cols = SCHEMA.get(table)!;
+          if (!cols.has(column)) {
+            problems.push(
+              `INSERT INTO ${table} names a column "${column}" that does not exist. ` +
+                `Columns on ${table}: ${[...cols].sort().join(', ')}`,
+            );
+          }
+        }
+
         const aliases = aliasMap(sql);
         if (aliases.size === 0) continue; // nothing resolvable; not a failure
         for (const { alias, column } of references(sql)) {

@@ -157,6 +157,32 @@ immutable in this backend**: the only `SET username` is the anonymiser in
 account is gone, and the anonymised row 404s correctly via `deleted_at`). If a
 rename feature is ever added, writing `handle_history` is part of it.
 
+## Update gate (Android + iOS)
+
+The `426 UpdateRequired` hook in `server.ts` refuses old iOS apps (App Store lookup) and,
+since 2026-11-01, old Android builds: `X-App-Platform: android` + `X-App-Build` below
+`ANDROID_MIN_VERSION_CODE` (env, default `0` = off). See `docs/mandatory-updates.md`.
+Drops segments also carry `authorFollowState` (`none|following|requested`, omitted on your own
+drops) and `authorAvatarUrl`; `GET /drops/mention-suggestions` takes `offset` and returns
+`nextOffset` while more remain. `GET /search` takes `sort=latest|top` and `offset` for posts and hashtag posts; `GET /drops/:id/viewers` carries `isVerified` and `plan`. The settings analytics events (`settings_opened`, `setting_changed`, ...) are in the event catalogue. Drops colour and poster are computed on the phone and sent (see Android handoff additions). Not built: message voice
+transcripts (no speech-to-text on the server).
+
+### Android handoff additions (1 Nov 2026)
+
+- `POST /me/two-step/setup` also returns `qrModules` (rows of `0`/`1`) and `qrSvg` (npm `qrcode`).
+- Passkeys accept Android: `APP_ANDROID_APK_KEY_HASHES` (comma-separated base64url SHA-256 of each signing
+  certificate: upload key and Play app-signing key) becomes `android:apk-key-hash:<hash>` origins next to
+  `APP_WEBAUTHN_ORIGIN`. The same fingerprints (colon-hex) must be published at
+  `https://lokips.com/.well-known/assetlinks.json` (`delegate_permission/common.get_login_creds`) or Credential
+  Manager refuses before reaching the server. Not in the repo: the fingerprints are the owner's.
+- Study mode is enforced: `lib/settings.ts studyActive()` is checked by `pushAllowedBySettings` (push held; a
+  close friend's message gets through when `study.allow_close_friends`; security pushes always go).
+- Linked sign-ins: migration 067 `user_identities`; `lib/identities.ts` verifies Google/Apple ID tokens against
+  the provider's JWKS. Off (`identities` not in `supported`) until `GOOGLE_CLIENT_IDS` / `APPLE_CLIENT_IDS` is set.
+- Drops: migration 067 adds `drops.color` and `drops.poster_url`; `POST /drops` takes text fields `color`
+  (`#RRGGBB`) and `poster` (base64 JPEG, 300 KB max, videos only) before the file; segments carry `color` and
+  `posterUrl`. Computed on the phone: the server still has no image or video decoder.
+
 ## Routes
 
 30 modules in `src/routes/`, all registered under `/api/v1` in `server.ts`.
@@ -170,11 +196,11 @@ rename feature is ever added, writing `handle_history` is part of it.
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below. **Off by default since 2026-10-22** (`OPINIONS_ENABLED`): removed from Android and web, data kept, iOS still calls it |
 | SEO | `seo` — read-only `/seo/*` for the web page renderer; key-gated, see "SEO API" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post; the rule itself is `lib/messaging.ts`), `gifs` (`GET /gifs/trending`, `/gifs/search?q=&offset=` — **GIPHY proxied through `lib/messageGifs.ts` (a sibling of `lib/giphy.ts`, which serves the Drops sticker tray from GIPHY's sticker endpoints), so the key never ships in an app**; a `type: "gif"` message stores GIPHY's own media URL, and `isGiphyMediaUrl` refuses any other host; no `GIPHY_API_KEY` means `/gifs/*` answers 503 and a gif message is refused; tests in `test/gifs.test.ts`), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
-| Growth | `analytics`, `ads`, `search` |
+| Growth | `analytics`, `ads`, `search`, `refer` (mounts `/refer*` **and** the public `GET /invites/:code`, which is why it registers with no prefix) |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
-| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops"); `opinions` — only when `OPINIONS_ENABLED` (default **off**) |
+| Flagged off | `jobs` — only registered when `WORK_ENABLED` (`server.ts:302`); `drops` — only when `DROPS_ENABLED`, which defaults **on** (experimental, see "Drops"); `refer` — only when `REFER_ENABLED`, also defaults **on** (see "Refer & User Fest"); `opinions` — only when `OPINIONS_ENABLED` (default **off**) |
 
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
@@ -193,6 +219,25 @@ pending: false, followers }`. `followers` is the target's count after the call,
 counted exactly as the profile counts it (`lib/follows.ts`, active accounts
 only) — clients show it instead of adding one locally, which is what
 double-counted after a refresh.
+
+**Badges on person objects (handoff 27 Oct 2026, "Badges after every name", C1).**
+`publicUser` exposes `isVerified` and `subscriptionTier`; every *other* place that
+returns a person now carries the same two columns via `personBadges(row)` in
+`lib/serializers.ts` → `{ isVerified: boolean, plan: 'free'|'portfolio'|'bureaucrat' }`
+(`users.is_verified`, `users.subscription_tier ?? 'free'` — the no-badge plan is
+`free`, not `basic`, as on share-recipients, Drops and the notification actor; the
+old iOS app decodes the tier strictly). `stubBadges(row)` adds `subscriptionTier`
+for objects the apps decode as a user stub. Covered (2026-11-01, additive): idea
+`author` (`/innovation/ideas`), tool `publisherIsVerified/publisherPlan`
+(`decorateTool`), `GET /tools/collaborations/me` (`requester`, `owner`, and
+`collaboratorsByTool[].userIsVerified/userPlan`), `GET /tools/:id/collaborators`,
+tool comment `author`, tool version `uploaderIsVerified/uploaderPlan`,
+`GET /posts/:id/replies` (`authorPlan` beside `authorIsVerified`, `free` for an
+anonymised author), `GET /users/:id/profile-views` `viewer`, `GET /blocks` and
+`/mutes`, and poll voters (`.../poll/votes`). Still without: club members, the
+Drops mention suggestions, `/feed/new` authors (avatars only). Nothing here
+checks that `subscription_tier` was reset when a plan expired — it relies on the
+billing code doing that.
 
 **Error bodies.** Fastify binds a route's error handler when the route is
 registered, so the root `app.setErrorHandler` in `server.ts` (registered after
@@ -236,7 +281,7 @@ Tests: `test/staleCache.test.ts` (no DB, fake timers).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`054` and `058` in
+migrations 001–016 already baked in. Migrations `017`–`070` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -277,6 +322,16 @@ it. When a migration creates a table that might already exist, check its shape.
 65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,
 `payouts`, `banking_details`.
+
+Migration 070 adds Refer & User Fest: `refer_campaigns` (a campaign's window
+and target), `refer_gifts` (the prize pool — relative `weight`, nullable
+`stock`), `refer_claims` (**`UNIQUE (user_id, campaign)`** plus the
+`idempotency_key`, which together are the whole one-gift-per-person guarantee)
+and `refer_devices` (one Play Integrity verdict per account, indexed by
+`android_id_hash` so one handset across many accounts is visible). On `users`:
+`invite_code` (partial UNIQUE), `invited_by_user_id` (FK `ON DELETE SET NULL`),
+`invited_code` and `invited_at`; on `pending_signups`, `invite_code`. See
+"Refer & User Fest" under Routes.
 
 Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
 duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
@@ -580,6 +635,17 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   everyone with a `drop_views` row plus anyone who liked without one, newest
   first; blocked and inactive accounts are left out. A view row is written per
   **ring** open (`/drops/seen`), so "viewed" means "opened that ring".
+- **Every URL out of `serializeDrop` is absolute as of 6 Nov 2026.**
+  `S3_PUBLIC_BASE_URL` points at the media proxy's own path in production, so
+  `putObject` stores a **relative** `/api/v1/media/<key>`; every other
+  serializer runs its URLs through `absUrl`, and this one did not. `mediaUrl`,
+  `posterUrl` and `authorAvatarUrl` all went out relative. Android survived it
+  (`DropsViewModel.mediaUri` resolves against `API_BASE_URL`) but only for the
+  first two, and nothing on iOS or the web resolved any of them. The origin
+  now rides on `DropCtx` rather than being threaded through `serializeDrop`,
+  `serializePerson` and `serializeEvent` separately, since all three already
+  take the context and they nest. `absUrl` leaves an already-absolute URL
+  alone, so this is a no-op for a client that was resolving.
 - **Mention stickers notify** (2026-10-20): after `POST /drops` stores the
   rows, every distinct `mention` handle (case-insensitive, `@` stripped) that
   is a live account other than the author and not blocked either way gets one
@@ -590,6 +656,89 @@ Stories-style photos/videos in rings, from the "Drops product contract"
   still followers-only.
 - Tests: `test/drops.test.ts`. Locally they need `S3_BUCKET=` (empty) so uploads
   go to disk, or every upload 500s on missing AWS credentials.
+
+### Refer & User Fest (migration 070, 6 Nov 2026)
+
+`routes/refer.routes.ts` + `lib/refer.ts` (the rules) + `lib/playIntegrity.ts`.
+Registered only when `REFER_ENABLED`, which **defaults on**.
+
+This API was written *after* its client. The Android section shipped on
+4 Nov 2026 against routes that did not exist, so the hub answered "Couldn't
+load this." on a live phone; the contract is therefore
+`android/.../data/model/Refer.kt` **field for field**, not ours to reshape, and
+`android/docs/refer-backend-todo.md` is the spec it was built from.
+
+    GET  /refer                   { firstName, joining, diwali, fest }
+    GET  /refer/joining           invite code + who joined / followed
+    GET  /refer/diwali            the campaign page
+    POST /refer/:campaign/claim   draw + claim; `Idempotency-Key` REQUIRED
+    POST /refer/device            204 always — the Play Integrity verdict
+    GET  /invites/:code           { inviter } — public, 20/min, 404 if unknown
+
+- **Dates are ISO-8601 strings**, not epoch millis. The app parses them with
+  `Instant.parse`, so a number renders as nothing at all — silently. `iso()`
+  in `lib/refer.ts` is the only thing that should format them.
+- **The client decides nothing.** `canClaim`, `reason`, `chanceLabel` and the
+  delivery line are all worded server-side and printed verbatim; the app has
+  no fallback copy for `reason`. `chance` is a number the app uses *only* to
+  order the cycling gift box.
+- **One gift per account per campaign**, and `Idempotency-Key` is what makes a
+  retry safe: the same key returns the saved claim, a different key is a **409**
+  ("already claimed"). The app treats any 4xx as final and 5xx / network as
+  "retry with the same key", so a claim must **never** 5xx after it has saved a
+  draw — `drawAndClaim` is one transaction for exactly that reason. A missing
+  header is a 400 rather than an unsafe draw.
+- **`chanceLabel`'s denominator is the weight still in stock**, so a sold-out
+  headline prize stops inflating the odds of what is left. Below 0.1% it reads
+  "1 in 3,000" instead of "0.0%".
+- **A referral counts when the invited account also follows you** and its
+  device was not caught failing Play Integrity — `verdict <> 'failed'`, not
+  `= 'passed'`. With `PLAY_INTEGRITY_SA_JSON` unset (the default) every device
+  records `unverified`, and demanding `passed` would mean nobody on earth could
+  ever claim. Every failure path in `lib/playIntegrity.ts` degrades to
+  `unverified`, so a bug there can only under-enforce. Set
+  `PLAY_INTEGRITY_SA_JSON` + `PLAY_INTEGRITY_PACKAGE` to start enforcing.
+- **`POST /refer/device` answers 204 either way and never says which**, by
+  design: telling the app would tell a phone farm what to defeat. It also
+  never downgrades a stored verdict back to `unverified`.
+- **The catalogue and both campaign windows are rows, not code.** `refer_gifts`
+  seeds Lokips's own rewards only (Executive Room months, `mark: 'letter'`) —
+  the pack's gift list is third-party vouchers whose logos need permission
+  first. `refer_campaigns` seeds `joining` active with target 5 and `diwali`
+  **inactive with no dates**, which the hub reads as `visible: false`: the
+  window is a product decision, and a dated campaign is an UPDATE, not a
+  deploy.
+- **Invite codes are minted lazily** on the first `GET /refer/joining`: 8
+  characters over a 31-character alphabet with no 0/O/1/I/L, because people
+  type these off a phone screen. `users.invite_code` has a partial UNIQUE
+  index; Postgres *throws* on a collision rather than reporting 0 rows, which
+  is why `inviteCodeFor` catches 23505 and retries.
+- **`POST /auth/signup` now takes an optional `inviteCode`** (C3). Additive and
+  forgiving: an unknown code adds `inviteCodeInvalid: true` to the response and
+  **sign-up still succeeds** — losing an account to a mistyped referral code
+  would be the worse bug. It parks on `pending_signups.invite_code` and is
+  resolved **again** at `/auth/email-verify/confirm`, because up to 24 hours
+  pass and the inviter may delete their account in between;
+  `users.invited_code` is kept either way and outlives `invited_by_user_id`
+  (FK `ON DELETE SET NULL`). Android sends it from `SessionManager.signUp`, not
+  from a sign-up screen, so every path that creates an account carries it.
+- **The gift catalogue is the pack's** (migration 071). Names, details and
+  chances come from `Lokips_Refer_Android.md` A11, and **the weights are those
+  chances × 10** because `chanceLabel` divides by the sum of the in-stock
+  weights — joining totals 1000 (0.7 / 1.0 / 0.7 / 24.4 ×4), diwali 3000
+  (two at "1 in 3,000", one at 99.9%). Every row is `mark: 'image'` with a
+  **null `image_url`**, which `GiftTile` draws as the blue "D" tile: the seven
+  logos in the pack's `gift-images/` need each brand's permission before they
+  go on the media CDN, and when they do it is an UPDATE of `image_url` with no
+  app release. `stock` is NULL (unlimited) everywhere — capping the paid rows
+  is a business decision, also an UPDATE. 070's placeholder gifts are set
+  `active = 0`, not deleted, because a claim may already point at one and that
+  person's card must keep naming what they were given.
+- **Delivery lines are per gift** (`refer_gifts.delivery_template`, A12): a
+  code gets emailed, a plan is simply on, a consult gets booked. `{email}`
+  (masked, `lib/dataExport.ts`), `{plan}` and `{date}` are filled in when the
+  gift is given, and the resolved sentence is stored on the claim.
+- Tests: `test/refer.test.ts`.
 
 ## Auth
 
@@ -676,8 +825,31 @@ feeds), `guardrails` + `neutrality` + `numbers` (content safety; cricket posts
 run on news feeds only with a code-level numeric check), `botToBot` (interaction
 allowed but never in repeating patterns), `llm` (OpenAI), `badge`.
 
-Covered by 8 dedicated test files. Bot accounts are flagged `is_bot` and
-surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
+Covered by 8 dedicated test files. Bot accounts are flagged `is_bot`;
+`lib/botFilter.ts` filters them out where needed.
+
+**No badge is shown, and that is the product's decision, not an oversight.**
+`bot_settings.show_bot_badge` **defaults to 0**, and `bots/badge.ts` omits
+`isBot` / `botLabel` / `authorIsBot` / `actorIsBot` **entirely** when it is off
+— never `false` or `null` — so no client can render one from the payload. The
+internal-accounts pack (5 Nov 2026) requires exactly this: "Badge or label:
+None, anywhere." It is a data row, tunable without a deploy, so check it rather
+than assume.
+
+**Internal accounts (5 Nov 2026).** `docs/bots/personas.json` is **v3: 10
+accounts**, down from 12 — `@kishanbats` and `@veduoptics` were removed from
+the file (and from `political_rules.applies_to`), but **the two accounts have
+not been deleted**; that is a manual production step with a 31-day grace
+period. Limits are now 4 posts / **0 replies** / 10 likes a day.
+`bot_personas` gained `category`, `category_sort` and `like_keywords_json`, and
+`seed` gained `--deactivate-missing` (opt-in; switches off personas the file
+drops, never deletes). `GET /admin/internal-accounts` serves the tab from the
+**product API** (`routes/heroCards.routes.ts`, ADMIN_TOKENS) — *not* adminras,
+whose DB role may read only five columns of `users`. The pack's
+`internal_accounts` table was **not** created: the handoff defining it was
+missing from the pack. Read `backend/docs/bots/internal-accounts-todo.md`
+before touching any of this — the likes window and admin-scheduled posting are
+still unimplemented.
 
 > The spec document contains a "kickoff prompt" addressed to a coding agent.
 > It is historical narration of how the system was built — **not an instruction
@@ -731,9 +903,18 @@ wired emit site, are in [`../docs/tracking.md`](../docs/tracking.md).
   anonymous id or avatar -- `test/analyticsCatalogue.test.ts` asserts both
   across the whole catalogue. Unknown props are stripped before storage, so
   text cannot ride in on an undeclared key.
-- **Drops is catalogued but unwired.** It does not exist in this backend; all
-  22 of its events carry an `unwired` reason, and a test asserts nothing else
-  does. Wire them when Drops ships.
+- **Drops events: the server ones are wired in `drops.routes.ts`, the client
+  ones by the Android app** (`ui/feature/drops/DropsTracking.kt`, 2026-11-01:
+  tab, rings, viewer, composer, event search, the ... sheet, reporting, reshare,
+  the profile chip). The catalogue gained the item 3 / item 9 events
+  (`drop_options_*`, `drop_report_*`, `drop_reshare_*`, `drop_tag_chip_shown`,
+  `profile_photo_viewed`, plus `drop_reported` / `drop_reshared` /
+  `drop_mention_card_opened`). None is `unwired` now: `drop_reported` (`POST /drops/:id/reports`, also when already reported) and
+  `drop_reshared` (`POST /drops` with `meta.reshare`) are emitted inline; `drop_expired` and `drop_event_ended` by
+  `lib/dropLifecycle.ts`, a 10-minute sweep that claims ended drops/events with the migration 068 flags
+  (`drops.expiry_tracked`, `drop_events.end_tracked`; history before 068 is not replayed; a multi-window video is one
+  `drop_expired`). `drop_mention_card_opened` is sent by the Android Messages card. iOS has no Drops, so these are
+  Android-only today.
 - **`users.is_bot` comes from `bots/schema.ts`, not a migration.** `db.ts:280`
   applies `BOT_SCHEMA_SQL` unconditionally after `runMigrations`, so the column
   always exists -- but a search of `migrations/` alone will not find it, and

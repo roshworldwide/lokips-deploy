@@ -10,7 +10,7 @@ import {
   unmuteUserApi,
 } from '@/lib/api/blocks';
 import { useAuth } from '@/hooks/useAuth';
-import { useLanguage } from '@/contexts/LanguageContext';
+import { useLanguage, translate } from '@/contexts/LanguageContext';
 import { useBlocks } from '@/contexts/BlocksContext';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
@@ -506,21 +506,35 @@ export default function Settings() {
                 // then saved to the account so it follows the user to their
                 // phone (migration 054 + PATCH /users/me).
                 setLanguage(langOpt.code);
+                /**
+                 * Bound to the language being CHOSEN, not to `t`.
+                 *
+                 * `t` comes from this render's closure, and `setLanguage` has
+                 * not re-rendered yet, so `t(...)` here still resolves in the
+                 * OLD language: picking Telugu while on Bengali confirmed it
+                 * in Bengali. The confirmation has to speak the language the
+                 * person just asked for.
+                 */
+                const inNewLanguage = (key: string, fallback: string) =>
+                  translate(langOpt.code, key, fallback);
                 if (!user) {
-                  toast({ title: t('settings.language_saved', 'Language updated') });
+                  toast({ title: inNewLanguage('settings.language_saved', 'Language updated') });
                   return;
                 }
                 try {
                   await updateProfile({ language: langOpt.code });
-                  toast({ title: t('settings.language_saved', 'Language updated') });
+                  toast({ title: inNewLanguage('settings.language_saved', 'Language updated') });
                 } catch {
                   // Never claim it synced when it did not. The interface is
                   // already in the new language on this device; what failed is
                   // only the part that carries it to other devices, and saying
                   // so is the difference between a retry and a silent loss.
                   toast({
-                    title: t('settings.language_local_only', 'Language changed on this device only'),
-                    description: t(
+                    title: inNewLanguage(
+                      'settings.language_local_only',
+                      'Language changed on this device only',
+                    ),
+                    description: inNewLanguage(
                       'settings.language_sync_failed',
                       "We couldn't save it to your account. It may not carry over to your other devices.",
                     ),

@@ -10,20 +10,61 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Haptics — install-time, no runtime prompt. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- In-app camera in chat (messages_composer_v2, CameraX), asked when the camera
+         first opens. NOTE: with CAMERA declared, any ACTION_IMAGE_CAPTURE intent
+         (the Drops composer's) throws SecurityException until it is granted. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!--
+      All three are needed, and `camera.any` alone is NOT enough.
+
+      Declaring CAMERA makes Play imply `android.hardware.camera` (a REAR camera)
+      and `android.hardware.camera.autofocus` as required="true". Naming a
+      different feature — `camera.any` — does not cancel either of them, so the
+      first build that added CAMERA silently dropped every front-camera-only and
+      fixed-focus device: Play reported 459 of them lost against the previous
+      release. Only an explicit required="false" on the implied names takes them
+      back. Keep all three; deleting one is not a tidy-up.
+
+      The app is usable without any camera at all — every picker path is the
+      permissionless Photo Picker — so none of this is a real requirement.
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Voice messages (messages_composer_v2), asked on the first hold of the mic.
+         RECORD_AUDIO implies `android.hardware.microphone` required="true" the same
+         way; this line is what keeps mic-less devices in. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!--
+      NO foreground service (2026-11-06). work/MessageUploadWorker used to upload chat media as a
+      data-sync foreground service ("Sending media", survives the screen going off), which made Play
+      block every release on App content > Foreground service permissions > Data sync, answered with
+      a demo video. The worker is now ordinary deferrable work, so there is nothing to declare.
+
+      `tools:node="remove"` is NOT redundant: work-runtime 2.9.1 declares FOREGROUND_SERVICE in its
+      OWN library manifest, so simply deleting a line here leaves the permission in the MERGED
+      manifest and Play still asks. FOREGROUND_SERVICE_DATA_SYNC was only ever ours, so it is just
+      gone. Always check the merged manifest, never this file.
+
+      Restoring the notification means: this permission back (drop the tools:node), the _DATA_SYNC
+      line back, the SystemForegroundService type block back, setForeground + getForegroundInfo back
+      in the worker, setExpedited back in MessageOutbox — AND the Play declaration with a video.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <!--
-      NO camera / microphone / READ_MEDIA_* permissions are declared, on purpose:
+      NO READ_MEDIA_* / READ_EXTERNAL_STORAGE permissions are declared, on purpose:
       all media selection (compose, avatars, banners, DM attachments) uses the
       permissionless Android Photo Picker (`ActivityResultContracts.PickVisualMedia`,
       Google's recommended API), which grants a scoped read to only the picked URI.
-      The app has no voice/mic feature — matching iOS, whose media flow is the
-      equally permissionless SwiftUI `PhotosPicker`. Declaring unused permissions
-      would only hurt Play review + the Data Safety form.
+      CAMERA and RECORD_AUDIO above are for the in-app cameras (chat and the Drops
+      composer) and voice notes only, asked when first used. Declaring unused
+      permissions would only hurt Play review + the Data Safety form.
 
-      The Drops media page's camera cell hands off to the system camera app
-      (ACTION_IMAGE_CAPTURE via ActivityResultContracts.TakePicture), which needs
-      no CAMERA permission as long as the app doesn't declare it — so don't. The
-      shot is written through the `.drops` FileProvider below.
+      The Drops composer's camera is CameraX too (DropsCamera.kt) and asks CAMERA
+      when first opened. Its shots are written to cache/drops-camera/ and shared
+      through the `.drops` FileProvider below.
     -->
 
     <application
@@ -79,6 +120,8 @@
                 <data android:pathPrefix="/tool/" />
                 <!-- Profiles are /@{username}; pathPrefix "/@" covers them all. -->
                 <data android:pathPrefix="/@" />
+                <!-- Refer & User Fest invite links (pack A14). -->
+                <data android:pathPrefix="/invite/" />
             </intent-filter>
         </activity>
 
@@ -92,6 +135,11 @@
             </intent-filter>
         </service>
 
+        <!-- No SystemForegroundService type block any more: nothing calls setForeground, so
+             WorkManager never starts that service. The library still declares the service itself
+             (untyped, and disabled by default) — harmless, and not something to re-type here. See
+             the FOREGROUND_SERVICE note at the top. -->
+
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="@string/default_notification_channel_id" />
@@ -103,7 +151,7 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/ic_launcher_background" />
 
-        <!-- Drops camera: the system camera writes into cache/drops-camera/ (DropsComposer.cameraFileUri). -->
+        <!-- In-app cameras (Drops DropsCamera.kt, chat MessageCamera.kt) write into cache/drops-camera/; this shares the shot. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.drops"

@@ -64,6 +64,14 @@ export interface NotifyInput extends NotifyContext {
    * notification extension posts back (lib/deliveryReceipt.ts).
    */
   pushExtra?: PushExtra;
+  /**
+   * The campaign or automation this push came from (spec section 3).
+   *
+   * Only `campaign` and `automation` have one. Without it the admin can count
+   * how many pushes went out but not which campaign sent them, which is the
+   * number the campaign screen exists to show.
+   */
+  sourceId?: string;
 }
 
 export interface PushExtra {
@@ -252,6 +260,7 @@ function suppress(
   category: Category,
   reason: SuppressReason,
   recipientId: string | null,
+  sourceId?: string,
 ): NotifyResult {
   // Nudge and re-engagement suppressions write no row but still report, so the
   // dashboards can see what the caps refused (section 5.1).
@@ -260,6 +269,7 @@ function suppress(
     type,
     category,
     reason,
+    ...(sourceId ? { source_id: sourceId } : {}),
   });
   return { notificationId, category, delivered: 'suppressed', reason };
 }
@@ -307,22 +317,22 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
   try {
     // ── 1. Refusals, before anything is written ──────────────────────────────
     if (input.actorId && input.actorId === input.recipientId) {
-      return suppress(notificationId, input.type, category, 'self_action', input.recipientId);
+      return suppress(notificationId, input.type, category, 'self_action', input.recipientId, input.sourceId);
     }
     const flags = await isInternalOrBot(input.recipientId);
     if (flags.internal || flags.bot) {
       // Actions BY house accounts still notify real users (section 2.7); it is
       // notifying a bot that is pointless.
-      return suppress(notificationId, input.type, category, 'internal_or_bot', input.recipientId);
+      return suppress(notificationId, input.type, category, 'internal_or_bot', input.recipientId, input.sourceId);
     }
     if (input.objectDeleted) {
-      return suppress(notificationId, input.type, category, 'object_deleted', input.recipientId);
+      return suppress(notificationId, input.type, category, 'object_deleted', input.recipientId, input.sourceId);
     }
     if (input.actorId && (await isBlockedEitherWay(input.recipientId, input.actorId))) {
-      return suppress(notificationId, input.type, category, 'blocked', input.recipientId);
+      return suppress(notificationId, input.type, category, 'blocked', input.recipientId, input.sourceId);
     }
     if (input.actorId && (await isMuted(input.recipientId, input.actorId))) {
-      return suppress(notificationId, input.type, category, 'muted', input.recipientId);
+      return suppress(notificationId, input.type, category, 'muted', input.recipientId, input.sourceId);
     }
 
     // ── 2. Variant and copy ──────────────────────────────────────────────────
@@ -389,6 +399,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
         type: input.type,
         category,
         actor_is_bot: actorFlags.bot,
+        ...(input.sourceId ? { source_id: input.sourceId } : {}),
       });
     }
 
@@ -401,7 +412,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
           .prepare(`UPDATE notifications SET push_status = 'suppressed', suppressed_reason = ? WHERE id = ?`)
           .run(reason, rowId);
       }
-      return suppress(rowId, input.type, category, reason, input.recipientId);
+      return suppress(rowId, input.type, category, reason, input.recipientId, input.sourceId);
     };
 
     if (category === 'inapp') {
@@ -472,6 +483,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
       variant,
       ...(existing ? { grouped_count: existing.group_count + 1 } : {}),
       dry_run: dryRun,
+      ...(input.sourceId ? { source_id: input.sourceId } : {}),
     });
     return { notificationId: rowId, category, delivered: existing ? 'grouped' : 'sent' };
   } catch (err) {

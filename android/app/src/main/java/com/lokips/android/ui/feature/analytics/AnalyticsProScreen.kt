@@ -59,6 +59,7 @@ import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -244,7 +245,13 @@ private fun UserSections(
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     UserAvatar(name = viewer.name, imageUrl = viewer.avatar, size = 36.dp)
                     Column(Modifier.weight(1f)) {
-                        Text(viewer.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        NameWithBadges(
+                            viewer.name,
+                            isVerified = viewer.isVerified,
+                            tier = viewer.subscriptionTier,
+                            style = LokipsType.sans(14, FontWeight.SemiBold),
+                            color = colors.ink,
+                        )
                         Text("@${viewer.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(RelativeTime.short(v.ts), style = LokipsType.sans(11), color = colors.muted)
@@ -328,10 +335,11 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         UserAvatar(name = ui.name, imageUrl = ui.avatar, size = 48.dp)
         Column {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(ui.name, style = LokipsType.sans(18, FontWeight.Black), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (ui.isVerified) Text("✔", style = LokipsType.sans(14, FontWeight.Bold), color = colors.blue)
-            }
+            // The seal, not a "✔" character (handoff "Verified badge": no tick glyphs as badges).
+            com.lokips.android.ui.components.NameWithBadges(
+                ui.name, ui.isVerified, ui.subscriptionTier,
+                style = LokipsType.sans(18, FontWeight.Black), color = colors.ink,
+            )
             Text("@${ui.username}", style = LokipsType.sans(13), color = colors.muted)
         }
     }
@@ -352,7 +360,13 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAvatar(name = viewer.name, imageUrl = viewer.avatar, size = 36.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(viewer.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    NameWithBadges(
+                        viewer.name,
+                        isVerified = viewer.isVerified,
+                        tier = viewer.subscriptionTier,
+                        style = LokipsType.sans(14, FontWeight.SemiBold),
+                        color = colors.ink,
+                    )
                     Text("@${viewer.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                 }
                 Text(RelativeTime.short(v.ts), style = LokipsType.sans(11), color = colors.muted)
@@ -664,6 +678,7 @@ class AnalyticsProViewModel @Inject constructor(
         val username: String = "",
         val avatar: String? = null,
         val isVerified: Boolean = false,
+        val subscriptionTier: com.lokips.android.data.model.SubscriptionTier = com.lokips.android.data.model.SubscriptionTier.FREE,
         // Engagement totals come only from /analytics/dashboard, which leaves
         // bot activity out. Null (shown as a dash) when it couldn't be loaded:
         // summing the posts' visible counters would count bots back in.
@@ -774,6 +789,7 @@ class AnalyticsProViewModel @Inject constructor(
                     username = user.username,
                     avatar = user.avatar,
                     isVerified = user.isVerified,
+                    subscriptionTier = user.subscriptionTier,
                     totalImpressions = overview?.totalImpressions,
                     totalLikes = overview?.totalLikes,
                     totalReposts = overview?.totalReposts,

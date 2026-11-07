@@ -40,3 +40,14 @@ yet. The app's own check stays on; it only acts on what Apple says.
 - **A release goes out to everyone at once.** The moment Apple shows the new
   version, older copies must update. Apple's lookup usually lags the store
   slightly, not leads it.
+
+## Android (2026-11-01)
+
+Google Play has no public "latest version" lookup, so the floor is ours:
+`ANDROID_MIN_VERSION_CODE` (default `0` = nobody is refused). The app sends
+`X-App-Platform: android` and `X-App-Build: <versionCode>` on every call; a build
+below the floor gets the same `426 UpdateRequired` (message points to Google Play).
+The app then shows an undismissable Update dialog (`ForcedUpdate`,
+`core/update/AppUpdatePrompt.kt`) that opens the Play listing. Raise the number in
+`deploy/ec2/.env.production` after a release is live on Play. `APP_UPDATE_ENFORCE=off`
+switches this off too.

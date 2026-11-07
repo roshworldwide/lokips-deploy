@@ -6,6 +6,13 @@ import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import java.io.IOException
 
+/**
+ * The backend's code for "confirm it's you before this action". It is put in
+ * `error` as well as `code` server-side (`lib/settings.ts`) precisely so a
+ * client that reads `error` first does not mistake it for a dead session.
+ */
+internal const val REAUTH_REQUIRED = "reauth_required"
+
 /** Field-level validation error from a Zod rejection: `{ path, message }`. */
 @Serializable
 data class FieldError(
@@ -48,8 +55,15 @@ private fun HttpException.toApiError(json: Json): ApiError {
 
     val path = response()?.raw()?.request?.url?.encodedPath ?: ""
     return when (val status = code()) {
-        // Wrong password / bad OTP is not an expired session — show the truth.
-        401 -> if (isCredentialPath(path)) ApiError.InvalidCredentials else ApiError.Unauthorized
+        // Three different things arrive as 401, and only the last is a dead
+        // session. `reauth_required` is checked FIRST because it can come from
+        // any endpoint, not just a known credential path.
+        401 -> when {
+            envelope?.error == REAUTH_REQUIRED -> ApiError.ReauthRequired
+            // Wrong password / bad OTP is not an expired session — show the truth.
+            isCredentialPath(path) -> ApiError.InvalidCredentials
+            else -> ApiError.Unauthorized
+        }
         403 -> ApiError.Forbidden(envelope?.message ?: "Forbidden")
         404 -> ApiError.NotFound(envelope?.message)
         409 -> ApiError.Conflict(envelope?.message ?: "Conflict")

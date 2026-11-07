@@ -108,6 +108,7 @@ internal fun ProfileViewsContent(
                     val viewer = visit.viewer!!
                     UserRow(
                         name = viewer.name, username = viewer.username, avatar = viewer.avatar,
+                        isVerified = viewer.isVerified, tier = viewer.subscriptionTier,
                         onClick = { onOpenProfile(viewer.username) },
                         trailing = { Text(RelativeTime.short(visit.ts), style = LokipsType.sans(13), color = colors.muted) },
                     )

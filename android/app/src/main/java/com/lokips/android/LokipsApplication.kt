@@ -8,9 +8,12 @@ import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.video.VideoFrameDecoder
 import com.lokips.android.core.common.AppForegroundTracker
 import com.lokips.android.core.push.notificationSoundUri
+import com.lokips.android.store.DataSaverInterceptor
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -28,10 +31,18 @@ import javax.inject.Inject
 class LokipsApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject lateinit var foregroundTracker: AppForegroundTracker
+    @Inject lateinit var eventPoster: com.lokips.android.core.analytics.EventPoster
+    @Inject lateinit var inviteStore: com.lokips.android.core.refer.ReferInviteStore
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(VideoFrameDecoder.Factory()) }
+            .components {
+                add(VideoFrameDecoder.Factory())
+                // Animated GIFs (message GIFs): the platform decoder from API 28, Coil's own below.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
+                // Settings > Media and data > Data saver: smaller decodes on mobile data.
+                add(DataSaverInterceptor(context))
+            }
             .build()
 
     override fun onCreate() {
@@ -39,6 +50,11 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
         createDefaultNotificationChannel()
         // Before any activity starts, so the first ON_START is seen as a launch.
         foregroundTracker.start()
+        eventPoster.start()
+        // Play only hands out the install referrer for a short window after
+        // install, so an invite code that came through the store has to be
+        // read now, not when sign-up is reached.
+        inviteStore.readInstallReferrerOnce()
     }
 
     /**

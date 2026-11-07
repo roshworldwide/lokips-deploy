@@ -19,6 +19,8 @@ data class Post(
     val authorAvatar: String? = null,
     /** Author's paid tier — drives the crown badge in author rows (backend `authorSubscriptionTier`). */
     val authorSubscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
+    /** Author's verified seal (backend `authorIsVerified`, absent before the 27 Oct 2026 badge work). */
+    val authorIsVerified: Boolean = false,
 
     val content: String,
     val media: List<String>,

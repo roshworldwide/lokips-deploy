@@ -23,9 +23,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.BasicTextField
@@ -43,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -51,6 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -76,7 +88,7 @@ import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.components.VerifiedBadge
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
@@ -85,6 +97,7 @@ import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,10 +139,37 @@ fun SearchScreen(
     onOpenTool: (String) -> Unit = {},
     /** A clip tile: open the Clips player on that post. */
     onOpenClip: (String) -> Unit = {},
+    /** The bottom bar's Search tapped while this screen is current. */
+    reselect: Flow<Unit>? = null,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val feedStore = LocalFeedStore.current
+    val handles = remember { SearchHandles() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // Handoff 27 Oct 2026, item 12, A3: on results (or mid-typing) → back to the
+    // Search home; on the home scrolled down → to the top; already at the top →
+    // focus the field with the keyboard up.
+    LaunchedEffect(reselect) {
+        reselect?.collect {
+            val s = viewModel.ui.value
+            if (s.searchSubmitted || s.query.isNotEmpty()) { viewModel.clearQuery(); return@collect }
+            val atTop = when (s.tab) {
+                SearchTab.TRENDING -> handles.trending.isAtTop()
+                SearchTab.NEWS -> handles.news.isAtTop()
+                SearchTab.CLIPS -> handles.clips.firstVisibleItemIndex == 0 && handles.clips.firstVisibleItemScrollOffset == 0
+            }
+            if (!atTop) when (s.tab) {
+                SearchTab.TRENDING -> handles.trending.animateScrollToItem(0)
+                SearchTab.NEWS -> handles.news.animateScrollToItem(0)
+                SearchTab.CLIPS -> handles.clips.animateScrollToItem(0)
+            } else {
+                runCatching { handles.field.requestFocus() }
+                keyboard?.show()
+            }
+        }
+    }
 
     // Seed + submit once per incoming query, so re-tapping the same hashtag from
     // within results still re-runs it (a new nav entry = a new composition).
@@ -165,6 +205,7 @@ fun SearchScreen(
         onExitResults = { viewModel.exitResults() },
         onSelectResultTab = { viewModel.selectResultTab(it) },
         onSelectPostSort = { viewModel.selectPostSort(it) },
+        onLoadPosts = { viewModel.loadPosts(it) },
         onToggleToolLike = { viewModel.toggleToolLike(it) },
         onClear = { viewModel.clearQuery() },
         onVoice = { voiceLauncher.launch(voiceIntent()) },
@@ -179,8 +220,20 @@ fun SearchScreen(
         onOpenTool = onOpenTool,
         onOpenClip = onOpenClip,
         cachePosts = { feedStore.cache(it) },
+        handles = handles,
     )
 }
+
+/** The browse lists' scroll positions and the field's focus, hoisted so the bar's Search tap can reach them. */
+@Stable
+internal class SearchHandles {
+    val trending = LazyListState()
+    val news = LazyListState()
+    val clips = LazyGridState()
+    val field = FocusRequester()
+}
+
+private fun LazyListState.isAtTop() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
 
 /**
  * Stateless body of [SearchScreen] — takes the resolved [SearchViewModel.UiState]
@@ -195,6 +248,7 @@ internal fun SearchContent(
     onExitResults: () -> Unit = {},
     onSelectResultTab: (ResultTab) -> Unit = {},
     onSelectPostSort: (PostSort) -> Unit = {},
+    onLoadPosts: (PostSort) -> Unit = {},
     onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit = {},
     onOpenTool: (String) -> Unit = {},
     onClear: () -> Unit = {},
@@ -209,6 +263,7 @@ internal fun SearchContent(
     onOpenHashtag: (String) -> Unit = {},
     onOpenClip: (String) -> Unit = {},
     cachePosts: (List<Post>) -> Unit = {},
+    handles: SearchHandles = remember { SearchHandles() },
 ) {
     val colors = LokipsTheme.colors
 
@@ -231,6 +286,7 @@ internal fun SearchContent(
             onSubmit = onSubmit,
             onClear = onClear,
             onVoice = onVoice,
+            focus = handles.field,
         )
 
         // ── RESULTS mode: Posts / People / Tools / Clips ────────────────────
@@ -241,6 +297,7 @@ internal fun SearchContent(
                 ui = ui,
                 onSelectResultTab = onSelectResultTab,
                 onSelectPostSort = onSelectPostSort,
+                onLoadPosts = onLoadPosts,
                 onOpenPost = onOpenPost,
                 onOpenProfile = onOpenProfile,
                 onOpenHashtag = onOpenHashtag,
@@ -279,6 +336,7 @@ internal fun SearchContent(
                 topics = ui.topics,
                 isLoading = ui.topicsLoading,
                 onOpenHashtag = onOpenHashtag,
+                listState = handles.trending,
             )
 
             SearchTab.NEWS -> NewsTab(
@@ -292,6 +350,7 @@ internal fun SearchContent(
                 onOpenProfile = onOpenProfile,
                 onOpenHashtag = onOpenHashtag,
                 cachePosts = cachePosts,
+                listState = handles.news,
             )
 
             SearchTab.CLIPS -> ClipsTab(
@@ -301,6 +360,7 @@ internal fun SearchContent(
                 onOpenClip = onOpenClip,
                 onRetry = onRetryClips,
                 cachePosts = cachePosts,
+                gridState = handles.clips,
             )
         }
     }
@@ -386,10 +446,7 @@ private fun SearchSuggestions(
                 ) {
                     UserAvatar(name = u.name, imageUrl = u.avatar, size = 38.dp)
                     Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(u.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                            if (u.isVerified) VerifiedBadge(size = 13.dp)
-                        }
+                        NameWithBadges(u.name, u.isVerified, u.subscriptionTier, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
                         Text("@${u.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                         if (u.bio.isNotBlank()) {
                             Text(u.bio, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
@@ -435,6 +492,7 @@ private fun SearchResultsSection(
     ui: SearchViewModel.UiState,
     onSelectResultTab: (ResultTab) -> Unit,
     onSelectPostSort: (PostSort) -> Unit,
+    onLoadPosts: (PostSort) -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
@@ -500,19 +558,18 @@ private fun SearchResultsSection(
 
     when (ui.resultTab) {
         ResultTab.POSTS -> {
-            // Hashtag queries return hashtagPosts; plain queries return posts.
-            val basePosts = (results.posts ?: emptyList()) + (results.hashtagPosts ?: emptyList())
-            val posts = basePosts.distinctBy { it.id }.let { list ->
-                when (ui.postSort) {
-                    PostSort.TOP -> list.sortedByDescending { it.likes + it.comments }
-                    PostSort.LATEST -> list.sortedByDescending { it.createdAt }
-                }
-            }
+            // The server sorts and pages each choice (`GET /search?sort=&offset=`); nothing is re-ordered here.
+            val page = ui.sortedPosts[ui.postSort] ?: SortedPosts()
+            val posts = page.posts
+            LaunchedEffect(ui.submittedQuery, ui.postSort) { onLoadPosts(ui.postSort) }
             LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
+            // One scroll position per choice, per query; saveable so back from a post returns to it.
+            val latestList = rememberSaveable(ui.submittedQuery, saver = LazyListState.Saver) { LazyListState() }
+            val topList = rememberSaveable(ui.submittedQuery, saver = LazyListState.Saver) { LazyListState() }
             Column(Modifier.fillMaxSize()) {
-                // Top / Latest toggle (desktop parity).
+                // Latest / Top toggle (desktop parity).
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PostSort.entries.forEach { sort ->
@@ -524,15 +581,27 @@ private fun SearchResultsSection(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .border(1.dp, if (selected) colors.blue else colors.border, RoundedCornerShape(50))
-                                .clickable { onSelectPostSort(sort) }
+                                .selectable(selected = selected, role = Role.Tab) { onSelectPostSort(sort) }
                                 .padding(horizontal = 14.dp, vertical = 5.dp),
                         )
                     }
                 }
-                if (posts.isEmpty()) {
+                if (posts.isEmpty() && (page.loading || !page.done && !page.failed)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else if (posts.isEmpty() && page.failed) {
+                    ResultsEmpty("Couldn't load posts. Check your connection and try again.")
+                } else if (posts.isEmpty()) {
                     ResultsEmpty("No posts found for \"${ui.query.trim()}\"")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
+                    val listState = if (ui.postSort == PostSort.LATEST) latestList else topList
+                    // Near the end: ask for the next page of this sort.
+                    val nearEnd by remember(listState, posts.size) {
+                        androidx.compose.runtime.derivedStateOf {
+                            (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= posts.size - 4
+                        }
+                    }
+                    LaunchedEffect(nearEnd, posts.size) { if (nearEnd) onLoadPosts(ui.postSort) }
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         items(posts, key = { it.id }) { post ->
                             PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
                             HorizontalDivider(color = colors.border)
@@ -631,6 +700,7 @@ private fun SearchField(
     onSubmit: () -> Unit,
     onClear: () -> Unit,
     onVoice: () -> Unit,
+    focus: FocusRequester = remember { FocusRequester() },
 ) {
     val colors = LokipsTheme.colors
     // The FrostGlass mock's bar (HeroCards.kt): 40dp pill, 18dp icon, 15sp placeholder.
@@ -662,7 +732,7 @@ private fun SearchField(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
         if (query.isEmpty()) {
@@ -720,6 +790,7 @@ private fun TrendingTab(
     topics: List<TrendingTopic>,
     isLoading: Boolean,
     onOpenHashtag: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -739,7 +810,7 @@ private fun TrendingTab(
                 Text("Trending topics appear as people post", style = LokipsType.sans(12), color = colors.muted)
             }
 
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
             if (hero != null) {
                 item(key = "card-hero") { HeroBand(listOf(hero)) { openHeroCard(context, it, onOpenHashtag) } }
             }
@@ -770,6 +841,7 @@ private fun NewsTab(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     cachePosts: (List<Post>) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -792,7 +864,7 @@ private fun NewsTab(
                 )
             }
 
-        else -> LazyColumn(Modifier.fillMaxSize()) {
+        else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
             if (cards.heroes.isNotEmpty()) {
                 item(key = "card-heroes") { HeroBand(cards.heroes) { openHeroCard(context, it, onOpenHashtag) } }
             }
@@ -843,6 +915,7 @@ private fun ClipsTab(
     onOpenClip: (String) -> Unit,
     onRetry: () -> Unit,
     cachePosts: (List<Post>) -> Unit,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     val colors = LokipsTheme.colors
     // The player looks the tapped clip up in the shared store before fetching it.
@@ -865,7 +938,7 @@ private fun ClipsTab(
                 Text("Videos people post show up here as clips", style = LokipsType.sans(12), color = colors.muted)
             }
 
-        else -> ClipGrid(clips = clips, onOpenClip = onOpenClip)
+        else -> ClipGrid(clips = clips, onOpenClip = onOpenClip, state = gridState)
     }
 }
 
@@ -912,10 +985,7 @@ private fun UserRow(
         ) {
             UserAvatar(user.name, user.avatar, size = 42.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                    if (user.isVerified) VerifiedBadge(userType = user.type, size = 14.dp)
-                }
+                NameWithBadges(user.name, user.isVerified, user.subscriptionTier, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
                 Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted)
                 if (user.bio.isNotEmpty()) {
                     Text(user.bio, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)
@@ -958,8 +1028,16 @@ private fun voiceIntent(): Intent =
 /** Tabs of the submitted-search results view (web `SearchResultsPage`, Blank 65). */
 enum class ResultTab(val label: String) { POSTS("Posts"), PEOPLE("People"), TOOLS("Tools"), CLIPS("Clips") }
 
-/** Sort for the Posts results: Top = most engaged, Latest = newest. */
-enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
+/** Sort for the Posts results, Latest first and the default (handoff 27 Oct 2026, item 11; iOS `PostSortOption`). */
+enum class PostSort(val label: String, val wire: String) { LATEST("Latest", "latest"), TOP("Top", "top") }
+
+/** One sort's server-paged Posts results. `done` once a page came back short. */
+data class SortedPosts(
+    val posts: List<Post> = emptyList(),
+    val loading: Boolean = false,
+    val done: Boolean = false,
+    val failed: Boolean = false,
+)
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -1002,7 +1080,9 @@ class SearchViewModel @Inject constructor(
         val results: SearchResults? = null,
         val resultsLoading: Boolean = false,
         val resultTab: ResultTab = ResultTab.POSTS,
-        val postSort: PostSort = PostSort.TOP,
+        val postSort: PostSort = PostSort.LATEST,
+        /** Posts results per sort, sorted and paged by the server; reset with each new query. */
+        val sortedPosts: Map<PostSort, SortedPosts> = emptyMap(),
         /** The results' Clips tab (`GET /search?type=clips`); null = not fetched for this query yet. */
         val resultClips: List<Post>? = null,
         val resultClipsLoading: Boolean = false,
@@ -1196,6 +1276,9 @@ class SearchViewModel @Inject constructor(
         _ui.update {
             it.copy(
                 searchSubmitted = true, submittedQuery = q,
+                // Every new search opens on Latest, even if Top was picked for the last one.
+                postSort = if (q == it.submittedQuery) it.postSort else PostSort.LATEST,
+                sortedPosts = if (q == it.submittedQuery) it.sortedPosts else emptyMap(),
                 resultsLoading = cached == null, results = cached,
                 resultClips = null, resultClipsLoading = false, resultClipsFailed = false,
             )
@@ -1257,6 +1340,24 @@ class SearchViewModel @Inject constructor(
         if (tab == ResultTab.CLIPS && s.searchSubmitted && s.resultClips == null && !s.resultClipsLoading) loadResultClips()
     }
 
+    /** The next server page of [sort]'s Posts results; a no-op while one is loading or the list is spent. */
+    fun loadPosts(sort: PostSort) {
+        val q = _ui.value.submittedQuery
+        val cur = _ui.value.sortedPosts[sort] ?: SortedPosts()
+        if (q.isEmpty() || cur.loading || cur.done) return
+        _ui.update { it.copy(sortedPosts = it.sortedPosts + (sort to cur.copy(loading = true, failed = false))) }
+        viewModelScope.launch {
+            val got = runCatching { searchRepository.posts(q, sort.wire, offset = cur.posts.size, limit = POSTS_PAGE) }.getOrNull()
+            _ui.update { st ->
+                if (st.submittedQuery != q) return@update st
+                val prev = st.sortedPosts[sort] ?: SortedPosts()
+                val next = if (got == null) prev.copy(loading = false, failed = true)
+                else SortedPosts((prev.posts + got).distinctBy { p -> p.id }, loading = false, done = got.size < POSTS_PAGE)
+                st.copy(sortedPosts = st.sortedPosts + (sort to next))
+            }
+        }
+    }
+
     fun selectPostSort(sort: PostSort) {
         _ui.update { it.copy(postSort = sort) }
     }
@@ -1315,5 +1416,6 @@ class SearchViewModel @Inject constructor(
         const val CLIPS_GRID = 21
         /** The results' Clips tab (the endpoint allows up to 50). */
         const val RESULT_CLIPS = 30
+        const val POSTS_PAGE = 25
     }
 }

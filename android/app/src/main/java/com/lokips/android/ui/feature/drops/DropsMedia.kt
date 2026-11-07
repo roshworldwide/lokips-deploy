@@ -15,6 +15,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseOutExpo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -69,6 +70,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.lokips.android.store.applyCaptionSetting
 import com.lokips.android.R
 import com.lokips.android.core.common.MediaAspect
 import com.lokips.android.ui.components.stroked
@@ -163,9 +165,15 @@ private fun upright(bitmap: Bitmap, orientation: Int?): Bitmap {
     return turned
 }
 
+/** Every circle on the Drops page (handoff 27 Oct 2026, item 13): 76 dp, a 2.5 dp ring drawn inside it, a 3 dp gap. */
+internal val CircleSize = 76.dp
+internal val RingWidth = 2.5.dp
+internal val RingGap = 3.dp
+
 /**
- * The prototype's `.drop-ring`: a 4 dp blue ring (silver, with a soft shadow,
- * once watched) around a 3 dp [gap] border, the photo clipped round inside.
+ * The `.drop-ring`: a [RingWidth] blue ring (silver, with a soft shadow, once
+ * watched) drawn inside the circle, a [RingGap] [gap], the photo clipped round
+ * inside. `border` strokes inside the bounds, so no parent can shave the ring.
  */
 @Composable
 internal fun DropRing(
@@ -178,10 +186,9 @@ internal fun DropRing(
         modifier
             .aspectRatio(1f)
             .then(if (fresh) Modifier else Modifier.shadow(1.5.dp, CircleShape))
-            .background(if (fresh) DropsPalette.Blue else DropsPalette.Silver, CircleShape)
-            .padding(4.dp)
             .background(gap, CircleShape)
-            .padding(3.dp)
+            .border(RingWidth, if (fresh) DropsPalette.Blue else DropsPalette.Silver, CircleShape)
+            .padding(RingWidth + RingGap)
             .clip(CircleShape),
         content = content,
     )
@@ -238,6 +245,8 @@ internal fun SegmentVideo(
     modifier: Modifier = Modifier,
     loop: Boolean = false,
     muted: Boolean = false,
+    /** The server's poster, shown through the player's transparent shutter until the first frame is decoded. */
+    poster: Uri? = null,
 ) {
     val context = LocalContext.current
     val ended by rememberUpdatedState(onEnded)
@@ -245,6 +254,7 @@ internal fun SegmentVideo(
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            applyCaptionSetting(context)
             setMediaItem(MediaItem.fromUri(uri), startMs.toLong())
             prepare()
         }
@@ -273,12 +283,15 @@ internal fun SegmentVideo(
     LaunchedEffect(playing, started) { player.playWhenReady = playing && started }
     LaunchedEffect(muted) { player.volume = if (muted) 0f else 1f }
     val fill = MediaAspect.shouldFill(shape, MediaAspect.Frame.VERTICAL)
-    AndroidView(
-        factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.drops_player, null) as PlayerView).also { it.player = player } },
-        // Here, not in `factory`: the shape is only known once the decoder reports the size.
-        update = { it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
-        modifier = modifier,
-    )
+    Box(modifier) {
+        if (poster != null) DropPhoto(poster, contentDescription = null, modifier = Modifier.fillMaxSize())
+        AndroidView(
+            factory = { ctx -> (LayoutInflater.from(ctx).inflate(R.layout.drops_player, null) as PlayerView).also { it.player = player } },
+            // Here, not in `factory`: the shape is only known once the decoder reports the size.
+            update = { it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 /** Drops' dark full-screen layers (viewer, media page, events): a dialog window laid out edge to edge, light bar icons. */
@@ -366,13 +379,6 @@ internal object DropsIcons {
             "m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11c-.11.7-.72 1.22-1.43 1.22H17",
             "m11 2 .33.82c.34.86-.2 1.82-1.11 1.98C9.52 4.9 9 5.52 9 6.23V7",
             "M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z",
-        )
-    }
-    val Sticker: ImageVector by lazy {
-        stroked(
-            "Sticker",
-            "M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z",
-            "M14 3v4a2 2 0 0 0 2 2h4", "M8 13h.01", "M16 13h.01", "M10 16s.8 1 2 1c1.3 0 2-1 2-1",
         )
     }
     val AtSign: ImageVector by lazy {

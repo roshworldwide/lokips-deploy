@@ -461,7 +461,7 @@ export async function render(rawPath: string): Promise<Res> {
   // through to the public branch. App-only is the deliberate "do not index"
   // decision, so it has to take precedence over an accidental public match.
   if (appOnly) {
-    return page(200, genericMeta(appOnly.robots), '', null, CACHE.private);
+    return page(200, genericMeta(appOnly.robots, appOnly), '', null, CACHE.private);
   }
   if (!hit) return notFound();
 

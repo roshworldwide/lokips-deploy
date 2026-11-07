@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,14 +26,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,11 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.lokips.android.data.model.SubscriptionTier
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.theme.LokipsTheme
 import kotlinx.coroutines.delay
-
-/** The Drops ring and the circles' width, `4.85rem` in the prototype. */
-private val TileWidth = 77.6.dp
 
 /**
  * The Drops screen. Show it from the existing Drops tab. It has no bottom bar of its own.
@@ -91,6 +93,12 @@ fun DropsScreen(
     var viewer by remember { mutableStateOf<List<ViewerRoute>?>(null) }
 
     LaunchedEffect(store) { store.refresh() }
+    // drops_tab_opened / drops_closed (the admin's "Left Drops" trigger): once per visit to the tab.
+    DisposableEffect(Unit) {
+        val openedAt = System.currentTimeMillis()
+        DropsTracking.tabOpened()
+        onDispose { DropsTracking.tabClosed(openedAt) }
+    }
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(2_800)
@@ -129,40 +137,41 @@ fun DropsScreen(
 
             // One row that scrolls sideways. It never wraps onto a second line.
             LazyRow(
-                modifier = Modifier.padding(top = 8.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(13.6.dp),
+                modifier = Modifier.padding(top = 4.dp),
+                // 4 dp above and below so no ring (or a seen ring's shadow) touches the row's clip edge.
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "me") {
                     if (latest != null) {
-                        Tile("Your drop", "Open your drop", Modifier.width(TileWidth), onClick = { viewer = listOf(ViewerRoute.Mine) }) {
-                            DropRing(fresh = mineFresh, gap = colors.background) { RingPicture(latest.mediaUri) }
+                        Tile("Your drop", "Open your drop", Modifier.width(CircleSize), onClick = { viewer = listOf(ViewerRoute.Mine) }) {
+                            DropRing(fresh = mineFresh, gap = colors.background) { RingPicture(latest.thumbUri) }
                         }
                     } else {
-                        Tile("Your drop", "Your drop. Add a photo or video.", Modifier.width(TileWidth), onClick = { composer = ComposerTarget(null) }) {
+                        Tile("Your drop", "Your drop. Add a photo or video.", Modifier.width(CircleSize), onClick = { composer = ComposerTarget(null) }) {
                             PlusMark(colors.background)
                         }
                     }
                 }
                 items(myEvents, key = { "event:" + it.id }) { event ->
-                    Tile(event.name, "Open ${event.name}", Modifier.width(TileWidth), onClick = { viewer = listOf(ViewerRoute.Event(event.id)) }) {
+                    Tile(event.name, "Open ${event.name}", Modifier.width(CircleSize), onClick = { viewer = listOf(ViewerRoute.Event(event.id)) }) {
                         DropRing(fresh = store.eventFresh(event, viewed), gap = colors.background) { RingPicture(event.coverUri) }
                     }
                 }
                 if (latest != null) {
                     item(key = "add") {
-                        Tile("+ Drop", "Add a drop", Modifier.width(TileWidth), onClick = { composer = ComposerTarget(null) }) {
+                        Tile("+ Drop", "Add a drop", Modifier.width(CircleSize), lines = 1, onClick = { composer = ComposerTarget(null) }) {
                             PlusMark(colors.background)
                         }
                     }
                 }
                 item(key = "new") {
-                    Tile("New event", "Create event", Modifier.width(TileWidth), onClick = { creating = true }) {
+                    Tile("New event", "Create event", Modifier.width(CircleSize), lines = 1, onClick = { creating = true }) {
                         NewEventMark(ink = colors.ink, paper = colors.background)
                     }
                 }
                 item(key = "in") {
-                    Tile("Drop in event", "Drop in event", Modifier.width(TileWidth), onClick = { picking = true }) {
+                    Tile("Drop in event", "Drop in event", Modifier.width(CircleSize), lines = 1, onClick = { picking = true }) {
                         DropInEventMark(ink = colors.ink, paper = colors.background)
                     }
                 }
@@ -186,7 +195,7 @@ fun DropsScreen(
 
             if (shownPeople.isNotEmpty()) {
                 TileGrid(shownPeople, Modifier.padding(top = 32.dp)) { person ->
-                    Tile(person.name, "Open ${person.name}'s drop", onClick = {
+                    Tile(person.name, "Open ${person.name}'s drop", isVerified = person.isVerified, onClick = {
                         val start = ordered.indexOfFirst { it.id == person.id }.coerceAtLeast(0)
                         viewer = ordered.drop(start).map { ViewerRoute.Person(it.id) }
                     }) {
@@ -204,7 +213,10 @@ fun DropsScreen(
                         .height(36.dp)
                         .clip(CircleShape)
                         .background(colors.hover)
-                        .clickable(role = Role.Button) { showMore = !showMore }
+                        .clickable(role = Role.Button) {
+                            if (!showMore) DropsTracking.peopleExpanded(ordered.size - DropRules.PEOPLE_PAGE)
+                            showMore = !showMore
+                        }
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -282,7 +294,7 @@ fun DropsScreen(
 
 private data class ComposerTarget(val eventId: String?)
 
-/** Four per row inside the screen's vertical scroll (so no lazy grid): `.drop-tray`. */
+/** Four per row inside the screen's vertical scroll (so no lazy grid): `.drop-tray`. Each item sits centred in its column. */
 @Composable
 private fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
     Column(
@@ -291,48 +303,69 @@ private fun <T> TileGrid(items: List<T>, modifier: Modifier = Modifier, content:
     ) {
         items.chunked(4).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.4.dp)) {
-                row.forEach { item -> Box(Modifier.weight(1f)) { content(item) } }
+                row.forEach { item -> Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { content(item) } }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-/** A circle and its 11 sp label (two lines at most), with an optional caption. */
+/**
+ * A [CircleSize] circle and its 11 sp label ([lines] at most: 2 under photos, 1
+ * under the add circles), with an optional caption. In a column narrower than
+ * 76 dp it shrinks and stays a circle. Circle and label are one touch target;
+ * the press ripple is round and stays on the circle (handoff item 13, A2, A4).
+ */
 @Composable
 private fun Tile(
     label: String,
     clickLabel: String,
     modifier: Modifier = Modifier,
     caption: String? = null,
+    lines: Int = 2,
+    isVerified: Boolean = false,
     onClick: () -> Unit,
     mark: @Composable () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier
+            .widthIn(max = CircleSize)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = press, indication = null, onClickLabel = clickLabel, role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
             Modifier
-                .widthIn(max = TileWidth)
-                .fillMaxWidth(),
-        ) { mark() }
-        Text(
-            label,
-            color = colors.ink,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+                .fillMaxWidth()
+                .aspectRatio(1f),
+        ) {
+            mark()
+            // A sibling, not a clip on the mark: a seen ring's shadow falls just outside the circle.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(CircleShape)
+                    .indication(press, ripple()),
+            )
+        }
+        val style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 13.sp)
+        if (isVerified) {
+            // Under the circles the seal shows and the plan badge doesn't: the label is only as wide as the ring.
+            NameWithBadges(label, isVerified = true, tier = SubscriptionTier.FREE, style = style, color = colors.ink, showPlan = false)
+        } else {
+            Text(
+                label,
+                color = colors.ink,
+                style = style,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (caption != null) {
             Text(caption, color = colors.muted, fontSize = 10.sp, modifier = Modifier.offset(y = (-4).dp))
         }
@@ -346,30 +379,32 @@ private fun RingPicture(image: Uri?) {
     }
 }
 
-/** `.drop-add`: a blue 3 dp circle with a plus. */
+/** `.drop-add`: a blue [RingWidth] circle with a 26 dp plus. */
 @Composable
 private fun PlusMark(paper: Color) {
     Box(
         Modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
+            .fillMaxSize()
             .background(paper, CircleShape)
-            .border(3.dp, DropsPalette.Blue, CircleShape),
+            .border(RingWidth, DropsPalette.Blue, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Filled.Add, contentDescription = null, tint = DropsPalette.Blue, modifier = Modifier.size(24.dp))
+        Icon(Icons.Filled.Add, contentDescription = null, tint = DropsPalette.Blue, modifier = Modifier.size(26.dp))
     }
 }
 
-/** `.event-mark`: "New event!" handwritten on two lines, tilted, with the plus in the lower middle. */
+/**
+ * `.event-mark`: "New event!" handwritten on two lines, tilted, with the plus in
+ * the lower middle. The ring stays ink, as on iOS (handoff item 13 asks for blue;
+ * the iOS build wins where they disagree).
+ */
 @Composable
 private fun NewEventMark(ink: Color, paper: Color) {
     BoxWithConstraints(
         Modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
+            .fillMaxSize()
             .background(paper, CircleShape)
-            .border(3.dp, ink, CircleShape),
+            .border(RingWidth, ink, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -407,8 +442,7 @@ private fun NewEventMark(ink: Color, paper: Color) {
 private fun DropInEventMark(ink: Color, paper: Color) {
     Box(
         Modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
+            .fillMaxSize()
             .background(ink, CircleShape),
         contentAlignment = Alignment.Center,
     ) {

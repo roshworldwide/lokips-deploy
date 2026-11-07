@@ -74,6 +74,7 @@ import androidx.compose.foundation.Canvas
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Post
 import com.lokips.android.ui.app.LocalCurrentUser
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -220,7 +221,11 @@ internal fun XReplyModal(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(post.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                            NameWithBadges(
+                                post.authorName, post.authorIsVerified, post.authorSubscriptionTier,
+                                style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                             Text("@${post.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                             Text("·", color = colors.muted)
                             Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(12), color = colors.muted)

@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -29,10 +32,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,12 +45,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.LokipsTextField
-import com.lokips.android.ui.components.PillKind
-import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.data.model.LokipsService
+import com.lokips.android.data.model.SupportTicketType
+import kotlinx.coroutines.flow.first
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -82,8 +86,8 @@ private val ALL_FAQS = listOf(
     Faq("account", "How do I edit my profile?", "Go to your Profile page and click \"Edit Profile\". You can change your display name, bio, profile picture, banner image, and other details."),
     Faq("account", "How do I change my username?", "Go to Settings & Privacy → Account → Username → Edit. Your username must be unique and can contain letters, numbers, and underscores."),
     Faq("account", "How do I change my password?", "Go to Settings & Privacy → Account → Password → Change. You'll need to enter your current password and then your new password twice."),
-    Faq("account", "How do I delete my account?", "Go to Settings & Privacy, then find the \"Delete your account\" button and tap it. Proceed with caution — this action cannot be reverted."),
-    Faq("account", "How do I make my account private?", "Go to Settings & Privacy → Privacy & Safety → toggle \"Private Account\". When enabled: only approved followers can send you a collaboration request on projects/tools in your profile or the Web Network, only approved followers can send you direct messages, and your followers/following lists are only visible to approved followers. Your posts remain visible to everyone."),
+    Faq("account", "How do I delete my account?", "Go to Settings & Privacy, tap your profile at the top, then tap \"Delete account\". Proceed with caution — this action cannot be reverted."),
+    Faq("account", "How do I make my account private?", "Go to Settings & Privacy → Privacy → toggle \"Private account\". When enabled: only approved followers can send you a collaboration request on projects/tools in your profile or the Web Network, only approved followers can send you direct messages, and your followers/following lists are only visible to approved followers. Your posts remain visible to everyone."),
     Faq("account", "How do I manage my notifications?", "Go to Notifications from the menu to view everything. To customize what you're alerted about, go to Settings & Privacy → Notifications and toggle likes, comments, follows, collaboration requests, and more."),
     // Feed & Posts
     Faq("feed", "How do I create a post?", "Click on the \"What's going on?\" composer at the top of your Social feed. Type your content, optionally add images, and click \"Post\". You can also create thread posts by clicking the thread icon."),
@@ -109,12 +113,12 @@ private val ALL_FAQS = listOf(
     Faq("messages", "How do I send a direct message?", "Go to Messages from the sidebar. Click the \"+\" button, search for a user, and start chatting. You can also start a DM from someone's profile page."),
     Faq("messages", "Can I send images and files in messages?", "Yes! Click the \"+\" button in the chat input to attach photos, videos, documents, or share your location."),
     Faq("messages", "How do I reply to a specific message?", "Double-tap (or long-press on mobile) on any message to reply to it. Your reply will show a reference to the original message."),
-    Faq("messages", "Can I control who messages me?", "Yes! Go to Settings & Privacy → Privacy & Safety → \"Who can send you direct messages\". If your account is private, only approved followers can message you by default."),
+    Faq("messages", "Can I control who messages me?", "Yes! Go to Settings & Privacy → Privacy → Messages → \"Who can message you\". If your account is private, only approved followers can message you by default."),
     // Privacy & Safety
     Faq("privacy", "How do I block someone?", "Click ⋯ on their post → click their @username → select \"Block\". Blocked users can't see your profile or interact with your content."),
     Faq("privacy", "How do I mute someone?", "Click ⋯ on their post → click their @username → select \"Mute\". Muted users' posts won't appear in your feed, but they can still follow you."),
-    Faq("privacy", "How do I unblock or unmute someone?", "Go to Settings & Privacy → Blocked & Muted. You'll see lists of blocked and muted users with options to unblock/unmute."),
-    Faq("privacy", "How do I mute specific words?", "Go to Settings & Privacy → Content Preferences → Muted Words. Add any words you want to filter. Posts containing those words won't appear in your feed."),
+    Faq("privacy", "How do I unblock or unmute someone?", "Go to Settings & Privacy → Privacy → Blocked and muted. You'll see lists of blocked and muted users with options to unblock/unmute."),
+    Faq("privacy", "How do I mute specific words?", "Go to Settings & Privacy → Muted words. Add any words you want to filter. Posts containing those words won't appear in your feed."),
     Faq("privacy", "Is my data safe?", "Yes, your data is secured with us. For more details, see our Terms of Service and Privacy Policy pages from Settings & Privacy."),
     // Finance & Billing
     Faq("billing", "What is the Executive Room?", "The Executive Room is where you purchase subscriptions — Portfolio starting at ₹499/month and Bureaucrat at ₹999/month. Subscribers enjoy benefits like earlier payout eligibility, higher RPM, more reach, and other perks."),
@@ -149,23 +153,35 @@ private val QUICK_LINKS = listOf(
 )
 
 /**
- * Help Centre (FAQ) — port of web `HelpCentre.tsx`. Static search + category
- * filter + expandable FAQ accordion + quick links + a "Still need help?" block.
- * PUSHED → back arrow. [onContactSupport] opens the ticket hub; [onReportBug]
- * opens the file-a-ticket screen.
+ * Help & support, in one screen: web `HelpCentre.tsx`'s search, topic filter,
+ * expandable answers and quick links, then [ContactSection] — write to the team,
+ * ask for a call, see your tickets. It replaced four screens (Help Centre, the
+ * Support hub, New ticket, Request a callback).
+ *
+ * [toContact] opens it scrolled to that last section (Contact support, Report a
+ * problem); [type] preselects the ticket's category. PUSHED → back arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HelpCentreScreen(
     onBack: () -> Unit,
-    onContactSupport: () -> Unit,
-    onReportBug: () -> Unit,
+    toContact: Boolean = false,
+    type: SupportTicketType = SupportTicketType.GENERAL,
 ) {
     val colors = LokipsTheme.colors
+    val listState = rememberLazyListState()
+
+    // The contact section is the last item, so "end of the list" is where it is.
+    LaunchedEffect(toContact) {
+        if (toContact) {
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+            listState.scrollToItem(listState.layoutInfo.totalItemsCount - 1)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
-            title = { Text("Help Centre", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = { Text("Help & support", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
@@ -174,8 +190,8 @@ fun HelpCentreScreen(
         HorizontalDivider(color = colors.border)
 
         HelpCentreContent(
-            onContactSupport = onContactSupport,
-            onReportBug = onReportBug,
+            listState = listState,
+            footer = { item(key = "contact") { ContactSection(initialType = type) } },
         )
     }
 }
@@ -183,9 +199,10 @@ fun HelpCentreScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HelpCentreContent(
-    onContactSupport: () -> Unit,
-    onReportBug: () -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    /** Items after the quick links — the screen puts [ContactSection] here. */
+    footer: LazyListScope.() -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val uriHandler = LocalUriHandler.current
@@ -212,6 +229,7 @@ internal fun HelpCentreContent(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
     ) {
@@ -312,41 +330,9 @@ internal fun HelpCentreContent(
             Spacer(Modifier.size(12.dp))
         }
 
-        // Still need help?
-        item {
-            Spacer(Modifier.size(20.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth().lokipsCard(padding = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("Still need help?", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
-                Text(
-                    "Our support team is here to assist you.",
-                    style = LokipsType.sans(14),
-                    color = colors.muted,
-                )
-                Spacer(Modifier.size(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    LokipsPillButton(
-                        text = "📧 Contact Support",
-                        onClick = onContactSupport,
-                        height = 40.dp,
-                        fontSize = 14,
-                    )
-                    LokipsPillButton(
-                        text = "🐛 Report a Bug",
-                        onClick = onReportBug,
-                        kind = PillKind.OUTLINE,
-                        height = 40.dp,
-                        fontSize = 14,
-                    )
-                }
-            }
-        }
+        // Still need help? (the screen puts ContactSection here)
+        item { Spacer(Modifier.size(20.dp)) }
+        footer()
     }
 }
 

@@ -58,6 +58,7 @@ import com.lokips.android.data.model.AdStatus
 import com.lokips.android.data.model.AdCampaignType
 import com.lokips.android.data.model.CreateAdCampaignPayload
 import com.lokips.android.data.model.PostMediaType
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.repository.AdRepository
 import com.lokips.android.core.payments.userMessage
 import com.lokips.android.data.repository.PaymentsRepository
@@ -66,6 +67,7 @@ import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsTextField
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -122,6 +124,8 @@ fun CampaignWizardScreen(
         currentUserName = vm.currentUserName,
         currentUserHandle = vm.currentUserHandle,
         currentUserId = vm.currentUserId,
+        currentUserIsVerified = vm.currentUserIsVerified,
+        currentUserTier = vm.currentUserTier,
         onBack = onBack,
         onLoadContent = { vm.loadContent(it) },
         onSubmit = { type, subType, contentId, amount, durationDays, goal, websiteUrl, billingName, billingEmail, billingGst, onCreated, onError ->
@@ -149,6 +153,8 @@ internal fun CampaignWizardContent(
     currentUserName: String,
     currentUserHandle: String,
     currentUserId: String?,
+    currentUserIsVerified: Boolean = false,
+    currentUserTier: SubscriptionTier = SubscriptionTier.FREE,
     onBack: () -> Unit,
     onLoadContent: (AdCampaignType) -> Unit,
     onSubmit: (
@@ -278,6 +284,8 @@ internal fun CampaignWizardContent(
                         t == AdCampaignType.PROFILE -> ProfileStep(
                             userName = currentUserName,
                             userHandle = currentUserHandle,
+                            isVerified = currentUserIsVerified,
+                            tier = currentUserTier,
                             onPromote = {
                                 selectedContentId = currentUserId
                                 durationUnit = "hours"
@@ -495,7 +503,7 @@ private fun SubTypeStep(onSelect: (String) -> Unit) {
 // ─── Step 1b: Profile promotion ────────────────────────────────────────────────
 
 @Composable
-private fun ProfileStep(userName: String, userHandle: String, onPromote: () -> Unit) {
+private fun ProfileStep(userName: String, userHandle: String, isVerified: Boolean, tier: SubscriptionTier, onPromote: () -> Unit) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(
@@ -514,7 +522,7 @@ private fun ProfileStep(userName: String, userHandle: String, onPromote: () -> U
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             UserAvatar(name = userName, imageUrl = null, size = 64.dp)
-            Text(userName, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+            NameWithBadges(userName, isVerified, tier, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
             if (userHandle.isNotEmpty()) Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted)
         }
         PillAction(text = "Promote My Profile →", enabled = true, onClick = onPromote)
@@ -1053,6 +1061,8 @@ class CampaignWizardViewModel @Inject constructor(
     val currentUserId: String? get() = sessionManager.user?.id
     val currentUserName: String get() = sessionManager.user?.let { it.name.ifEmpty { it.username } } ?: ""
     val currentUserHandle: String get() = sessionManager.user?.username ?: ""
+    val currentUserIsVerified: Boolean get() = sessionManager.user?.isVerified ?: false
+    val currentUserTier: SubscriptionTier get() = sessionManager.user?.subscriptionTier ?: SubscriptionTier.FREE
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()

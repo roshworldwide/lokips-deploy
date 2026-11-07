@@ -1,7 +1,10 @@
 package com.lokips.android.data.repository
 
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.AuthResponse
+import com.lokips.android.data.model.LoginAnswerDto
+import com.lokips.android.data.model.TwoStepLoginBody
 import com.lokips.android.data.model.ChangePasswordPayload
 import com.lokips.android.data.model.EmailVerifyConfirmPayload
 import com.lokips.android.data.model.EmailVerifyConfirmResponse
@@ -42,8 +45,28 @@ class AuthRepository @Inject constructor(
     suspend fun exists(identifier: String): Pair<Boolean, String?> =
         apiCall(json) { api.authExists(identifier).let { it.exists to it.userId } }
 
-    suspend fun signIn(identifier: String, password: String): AuthResponse =
+    /** A session, or — with two-step verification on — a `challengeId` and no session yet (see [LoginAnswerDto]). */
+    suspend fun signIn(identifier: String, password: String): LoginAnswerDto =
         apiCall(json) { api.signIn(SignInPayload(identifier, password)) }
+
+    /** The code step of a two-step login: exactly one of [code] (6 digits) and [backupCode]. */
+    suspend fun signInTwoStep(challengeId: String, code: String?, backupCode: String?): AuthResponse =
+        apiCall(json) { api.signInTwoStep(TwoStepLoginBody(challengeId, code, backupCode)) }
+
+    /** Whether the server offers passkeys (`PASSKEYS_ENABLED`). Public; false when it can't be asked. */
+    suspend fun passkeysOffered(): Boolean =
+        try {
+            apiCall(json) { api.authConfig().passkeys }
+        } catch (e: ApiError) {
+            false
+        }
+
+    /** The WebAuthn request options, as the JSON text Credential Manager takes. */
+    suspend fun passkeyOptions(): String = apiCall(json) { api.passkeyLoginOptions() }.toString()
+
+    /** [assertionJson] is Credential Manager's `authenticationResponseJson`, sent as it is. A passkey never asks for the two-step code. */
+    suspend fun signInWithPasskey(assertionJson: String): AuthResponse =
+        apiCall(json) { api.passkeySignIn(json.parseToJsonElement(assertionJson)) }
 
     /**
      * Reserve the account and trigger the verification email. Returns the PENDING
@@ -58,9 +81,10 @@ class AuthRepository @Inject constructor(
         password: String,
         type: UserType = UserType.INDIVIDUAL,
         interests: List<String> = emptyList(),
+        inviteCode: String? = null,
     ): SignUpPendingResponse =
         apiCall(json) {
-            api.signUp(SignUpPayload(name, username, email, password, type, interests))
+            api.signUp(SignUpPayload(name, username, email, password, type, interests, inviteCode))
         }
 
     suspend fun signOut() {

@@ -31,7 +31,7 @@ beforeEach(async () => {
 });
 
 describe('§5 seeding', () => {
-  it('creates the 12 personas as bot accounts with the per-persona overrides', async () => {
+  it('creates the 10 personas as bot accounts with the uniform v3 limits', async () => {
     const rows = await db()
       .prepare(
         `SELECT u.username, u.name, u.is_bot, u.is_verified, u.email, bp.persona_name, bp.persona_kind, bp.political_rules_apply,
@@ -39,19 +39,24 @@ describe('§5 seeding', () => {
            FROM bot_personas bp JOIN users u ON u.id = bp.user_id ORDER BY bp.persona_name`,
       )
       .all<Record<string, unknown>>();
-    expect(rows).toHaveLength(12);
+    // personas.json v3 (internal accounts pack, 5 Nov 2026): 10 accounts, not
+    // 12 — @kishanbats (cricket 2) and @veduoptics (politics 5) were removed.
+    expect(rows).toHaveLength(10);
     expect(rows.every((r) => r.is_bot === 1 && r.is_verified === 0)).toBe(true);
     expect(rows.every((r) => String(r.email).endsWith('@bots.lokips.internal'))).toBe(true);
     expect(rows.every((r) => r.active_start_ist === '08:00' && r.active_end_ist === '23:59')).toBe(true);
     const by = (n: string) => rows.find((r) => r.persona_name === n)!;
-    for (const c of ['cricket 1', 'cricket 2']) expect([by(c).posts_per_day, by(c).replies_per_day, by(c).likes_per_day]).toEqual([5, 10, 20]);
-    expect([by('news 1').posts_per_day, by('news 1').replies_per_day, by('news 1').likes_per_day]).toEqual([15, 20, 30]);
+    // The pack's section 3 is "The same for every account": 4 posts, NO
+    // replies, 10 likes. The old per-persona spread (cricket 5/10/20, news
+    // 15/20/30) is gone, so this asserts uniformity rather than two samples —
+    // a single persona left on the old numbers is what we want to catch.
+    expect(rows.map((r) => [r.posts_per_day, r.replies_per_day, r.likes_per_day])).toEqual(rows.map(() => [4, 0, 10]));
     expect(by('market 1').numbers_mode).toBe('none');
     expect(String(by('market 1').extra_rules)).toMatch(/SEBI/);
     expect(by('news 2').numbers_mode).toBe('source_only');
     expect(by('news 2').username).toBe('shital0998'); // "@Shital0998" lowercased like every username
     const political = rows.filter((r) => r.political_rules_apply === 1).map((r) => r.persona_name).sort();
-    expect(political).toEqual(['news 1', 'news 2', 'politics 1', 'politics 2', 'politics 3', 'politics 4', 'politics 5']);
+    expect(political).toEqual(['news 1', 'news 2', 'politics 1', 'politics 2', 'politics 3', 'politics 4']);
     const rules = await db().prepare('SELECT key FROM bot_rules ORDER BY key').all<{ key: string }>();
     expect(rules.map((r) => r.key)).toEqual(['global', 'political']);
     expect((await db().prepare('SELECT COUNT(*) AS c FROM bot_sources').get<{ c: number }>())!.c).toBe(0);
@@ -61,9 +66,9 @@ describe('§5 seeding', () => {
     await db().prepare("UPDATE bot_personas SET tone = 'tuned in the DB' WHERE persona_name = 'news 1'").run();
     const r = await seedPersonas(PERSONAS_JSON);
     expect(r.created).toEqual([]);
-    expect(r.unchanged).toHaveLength(12);
+    expect(r.unchanged).toHaveLength(10);
     expect((await db().prepare("SELECT tone FROM bot_personas WHERE persona_name = 'news 1'").get<{ tone: string }>())!.tone).toBe('tuned in the DB');
-    expect((await db().prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get<{ c: number }>())!.c).toBe(12);
+    expect((await db().prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get<{ c: number }>())!.c).toBe(10);
   });
 
   it('never converts a real user whose handle collides', async () => {
@@ -108,7 +113,7 @@ describe('R4 kill switch and R5 dry run', () => {
     const u = await insertRealUser('drytarget');
     await insertPost(u, 'Watching the match tonight with chai, who is your pick?', Date.now() - 10 * 60_000);
     const before = await db().prepare('SELECT (SELECT COUNT(*) FROM posts) AS p, (SELECT COUNT(*) FROM replies) AS r, (SELECT COUNT(*) FROM post_likes) AS l').get<{ p: number; r: number; l: number }>();
-    const ids = [await scheduleRow('cricket 1', 'post', Date.now() - 3000), await scheduleRow('cricket 1', 'reply', Date.now() - 2000), await scheduleRow('cricket 2', 'like', Date.now() - 1000)];
+    const ids = [await scheduleRow('cricket 1', 'post', Date.now() - 3000), await scheduleRow('cricket 1', 'reply', Date.now() - 2000), await scheduleRow('news 1', 'like', Date.now() - 1000)];
     await runTick(deps());
     const after = await db().prepare('SELECT (SELECT COUNT(*) FROM posts) AS p, (SELECT COUNT(*) FROM replies) AS r, (SELECT COUNT(*) FROM post_likes) AS l').get<{ p: number; r: number; l: number }>();
     expect(after).toEqual(before);
@@ -131,7 +136,7 @@ describe('§3 publishing rule — through the same routes real users use', () =>
 
     const p = await scheduleRow('cricket 1', 'post', Date.now() - 3000);
     const r = await scheduleRow('cricket 1', 'reply', Date.now() - 2000);
-    const l = await scheduleRow('cricket 2', 'like', Date.now() - 1000);
+    const l = await scheduleRow('news 1', 'like', Date.now() - 1000);
     await runTick(deps());
 
     const bot = await personaId('cricket 1');
@@ -150,7 +155,7 @@ describe('§3 publishing rule — through the same routes real users use', () =>
     expect(reply).toEqual({ user_id: bot.userId, post_id: postId });
 
     expect((await logFor(l))!.status).toBe('published');
-    const liker = await personaId('cricket 2');
+    const liker = await personaId('news 1');
     expect(await db().prepare('SELECT 1 AS ok FROM post_likes WHERE post_id = ? AND user_id = ?').get(postId, liker.userId)).toEqual({ ok: 1 });
 
     // Counters and notifications come from the normal code path.
@@ -258,7 +263,7 @@ describe('§7 guardrails inside the runner', () => {
   });
 
   it('R7: a number that IS in the attached source item passes', async () => {
-    const { id } = await personaId('cricket 2');
+    const { id } = await personaId('cricket 1');
     const src = makeId('bso');
     await db().prepare('INSERT INTO bot_sources (id, persona_id, kind, url, label, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(src, id, 'rss', 'https://example.com/cricket.xml', 'ESPNcricinfo', Date.now());
     const item = makeId('bsi');
@@ -266,7 +271,7 @@ describe('§7 guardrails inside the runner', () => {
       .prepare('INSERT INTO bot_source_items (id, source_id, external_id, title, summary, url, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(item, src, 'x1', 'Rohit Sharma out for 12 as India lose early wicket', 'Early blow in Ahmedabad', 'https://example.com/r12', Date.now() - 60_000, Date.now() - 60_000);
     llm.script.bot_post = (req) => ({ action: 'post', text: 'Noooo Rohit gone for 12 (ESPNcricinfo). Middle order, over to you', source_item_id: req.user.match(/\[id: ([^\]]+)\]/)![1] });
-    const sid = await scheduleRow('cricket 2', 'post', Date.now() - 1000);
+    const sid = await scheduleRow('cricket 1', 'post', Date.now() - 1000);
     await runTick(deps());
     const log = (await logFor(sid))!;
     expect(log.status).toBe('dry_run');
@@ -354,7 +359,7 @@ describe('§7 guardrails inside the runner', () => {
     expect((await logFor(a))!.target_post_id).toBe(pid);
     // The author edits it into a distress post: the cached "clean" label must not be reused.
     await db().prepare('UPDATE posts SET content = ? WHERE id = ?').run('DISTRESS everything feels hopeless now', pid);
-    const b = await scheduleRow('cricket 2', 'like', Date.now() - 1000);
+    const b = await scheduleRow('news 1', 'like', Date.now() - 1000);
     await runTick(deps());
     expect((await logFor(b))!.target_post_id).not.toBe(pid);
     const label = await db().prepare('SELECT distress FROM bot_post_labels WHERE post_id = ?').get<{ distress: number }>(pid);
@@ -490,7 +495,7 @@ describe('§7 guardrails inside the runner', () => {
       const u = await insertRealUser('pileon');
       for (let i = 0; i < 4; i++) await insertPost(u, `${llm.sentence()} cricket evening`, Date.now() - (i + 1) * 60_000);
       const ids = [];
-      for (const n of ['cricket 1', 'cricket 2', 'news 1', 'news 2']) ids.push(await scheduleRow(n, 'like', Date.now() - 5000 + ids.length));
+      for (const n of ['cricket 1', 'news 1', 'news 2', 'market 1']) ids.push(await scheduleRow(n, 'like', Date.now() - 5000 + ids.length));
       await runTick(deps());
       const got = await db()
         .prepare(`SELECT COUNT(*) AS c FROM bot_activity_log WHERE target_author_id = ? AND status IN ('published','dry_run','pending_approval')`)
@@ -570,18 +575,29 @@ describe('recheck fixes', () => {
 
   it('§7.9: a persona never likes a post about one of its skip topics', async () => {
     const u = await insertRealUser('betpromo');
-    const pid = await insertPost(u, 'BETPOST join my cricket betting group', Date.now() - 60_000);
+    const betting = await insertPost(u, 'BETPOST join my cricket betting group', Date.now() - 60_000);
+    // The control used to be a second cricket persona without the betting skip
+    // topic. personas.json v3 deletes cricket 2, and cricket 1 inherited its
+    // betting skip — losing that guard along with the account was not
+    // acceptable — so there is no cricket persona that would like the post.
+    // A non-cricket persona is no control either: it would skip this post for
+    // being off its beat, which proves nothing about skip topics.
+    //
+    // So the contrast is now two posts, one persona: the skip-topic post must
+    // be passed over in favour of the clean one, which is the behaviour the
+    // rule is actually for.
+    const clean = await insertPost(u, 'Great Test match today, what a session', Date.now() - 30_000);
     llm.script.post_labels = (req) => ({
       labels: labelPosts(req).map((p) => ({
         ref: p.ref, topics: ['cricket'], is_political: false, distress: false, identity_question: false, communal: false,
         sensitive: p.text.includes('BETPOST') ? ['betting and gambling promotion'] : [],
       })),
     });
-    const two = await scheduleRow('cricket 2', 'like', Date.now() - 2000); // skip_topics include betting promotion
-    const one = await scheduleRow('cricket 1', 'like', Date.now() - 1000); // theirs don't
+    const like = await scheduleRow('cricket 1', 'like', Date.now() - 1000);
     await runTick(deps());
-    expect((await logFor(two))!).toMatchObject({ status: 'skipped', reject_reason: 'no_target' });
-    expect((await logFor(one))!.target_post_id).toBe(pid);
+    const log = (await logFor(like))!;
+    expect(log.target_post_id).not.toBe(betting);
+    expect(log.target_post_id).toBe(clean);
   });
 
   it('§6.6: on an India match day a failed selection posts without a source, never a random match item', async () => {

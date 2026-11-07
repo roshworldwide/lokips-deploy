@@ -293,6 +293,7 @@ fun CreateEventScreen(store: DropsStore, onClose: () -> Unit) {
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                DropsTracking.eventCreateFailed()
                                 error = "Couldn't create the event. Try again."
                             } finally {
                                 busy = false
@@ -389,6 +390,7 @@ fun PickEventScreen(store: DropsStore, onOpen: (String) -> Unit, onClose: () -> 
             delay(800)
             submitted = next
             searching = false
+            DropsTracking.eventSearchSubmitted(queryLength = next.length, results = events.count { it.matches(next) }, fromSuggestion = raw != null)
             listState.scrollToItem(0)
         }
     }
@@ -456,6 +458,7 @@ fun PickEventScreen(store: DropsStore, onOpen: (String) -> Unit, onClose: () -> 
                                 .size(32.dp)
                                 .clip(CircleShape)
                                 .clickable(onClickLabel = "Clear search", role = Role.Button) {
+                                    DropsTracking.eventSearchCleared()
                                     query = ""
                                     suggestOpen = false
                                     focus.requestFocus()

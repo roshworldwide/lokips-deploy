@@ -28,7 +28,11 @@ import { makeId } from './paginate.js';
 
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const rpID = () => env.APP_WEBAUTHN_RP_ID;
-const origin = () => env.APP_WEBAUTHN_ORIGIN;
+/** The web/iOS origin plus one `android:apk-key-hash:` origin per configured signing-cert hash. */
+const origin = (): string[] => [
+  ...env.APP_WEBAUTHN_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean),
+  ...env.APP_ANDROID_APK_KEY_HASHES.split(',').map((h) => h.trim()).filter(Boolean).map((h) => `android:apk-key-hash:${h}`),
+];
 
 /** The `challenge` the authenticator signed over, from clientDataJSON. */
 function signedChallenge(clientDataJSON: unknown): string | null {

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.outlined.BarChart
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lokips.android.ui.theme.LokipsTheme
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -93,6 +95,10 @@ internal fun StickerDesk(
     onPlace: (DropSticker) -> Unit,
     onClose: () -> Unit,
     searchPeople: suspend (String) -> List<MentionHit>,
+    /** Item 3, A2.1: who this drop already names, for the ticks and the cap. */
+    mentioned: List<MentionSticker> = emptyList(),
+    /** Tapping an already-mentioned person removes their sticker (A2.1). */
+    onRemoveMention: (MentionSticker) -> Unit = {},
 ) {
     if (panel == null) return
     if (panel == StickerPanel.TEXT) {
@@ -120,7 +126,15 @@ internal fun StickerDesk(
             StickerPanel.TIME -> TimePanel(place)
             StickerPanel.HASHTAG -> HashtagPanel(place)
             StickerPanel.LOCATION -> LocationPanel(place)
-            StickerPanel.MENTION -> MentionPanel(place, searchPeople)
+            StickerPanel.MENTION -> MentionPanel(
+                place = place,
+                searchPeople = searchPeople,
+                mentioned = mentioned,
+                onRemoveMention = {
+                    onRemoveMention(it)
+                    onClose()
+                },
+            )
             StickerPanel.LINK -> LinkPanel(place)
             StickerPanel.TEXT -> Unit
         }
@@ -138,7 +152,7 @@ private fun Sheet(title: String, onClose: () -> Unit, content: @Composable Colum
         Box(
             Modifier
                 .fillMaxSize()
-                .background(DropsPalette.Ink.copy(alpha = 0.4f))
+                .background(DropsPalette.Scrim)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = onClose),
         )
         Column(
@@ -147,7 +161,7 @@ private fun Sheet(title: String, onClose: () -> Unit, content: @Composable Colum
                 .fillMaxWidth()
                 .heightIn(max = maxHeight * 0.78f)
                 .shadow(16.dp, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(DropsPalette.Paper, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                .background(LokipsTheme.colors.surface, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                 .navigationBarsPadding(),
         ) {
             Box(
@@ -155,13 +169,13 @@ private fun Sheet(title: String, onClose: () -> Unit, content: @Composable Colum
                     .padding(top = 12.dp)
                     .align(Alignment.CenterHorizontally)
                     .size(40.dp, 4.dp)
-                    .background(DropsPalette.Line, CircleShape),
+                    .background(LokipsTheme.colors.border, CircleShape),
             )
             Row(
                 Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, color = DropsPalette.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(title, color = LokipsTheme.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Box(
                     Modifier
                         .size(44.dp)
@@ -169,7 +183,7 @@ private fun Sheet(title: String, onClose: () -> Unit, content: @Composable Colum
                         .clickable(onClickLabel = "Close sheet", role = Role.Button, onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close sheet", tint = DropsPalette.Ink, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Close, contentDescription = "Close sheet", tint = LokipsTheme.colors.ink, modifier = Modifier.size(20.dp))
                 }
             }
             Column(
@@ -207,19 +221,19 @@ private fun MenuPanel(onPanel: (StickerPanel) -> Unit, place: (DropSticker) -> U
             Box(
                 Modifier
                     .size(44.dp)
-                    .background(DropsPalette.Wash, CircleShape),
+                    .background(LokipsTheme.colors.hover, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = DropsPalette.Ink, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = LokipsTheme.colors.ink, modifier = Modifier.size(20.dp))
             }
-            Text(label, color = DropsPalette.Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = LokipsTheme.colors.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
     }
     // The sticker pack, a section per group, in the pack's order.
     DROP_ART.groupBy { it.group }.forEach { (group, art) ->
         Text(
             group,
-            color = DropsPalette.Ink,
+            color = LokipsTheme.colors.ink,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 20.dp, bottom = 12.dp),
@@ -231,7 +245,7 @@ private fun MenuPanel(onPanel: (StickerPanel) -> Unit, place: (DropSticker) -> U
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(DropsPalette.Wash)
+                    .background(LokipsTheme.colors.hover)
                     .clickable(onClickLabel = sticker.label, role = Role.Button) { place(ImageSticker(src = sticker.id)) }
                     .padding(4.dp),
             )
@@ -247,7 +261,7 @@ private fun GifPanel(place: (DropSticker) -> Unit) {
     if (hits.isEmpty()) {
         Text(
             "No GIFs for that.",
-            color = DropsPalette.Muted,
+            color = LokipsTheme.colors.muted,
             fontSize = 14.sp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -262,7 +276,7 @@ private fun GifPanel(place: (DropSticker) -> Unit) {
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(6.dp))
-                .background(DropsPalette.Wash)
+                .background(LokipsTheme.colors.hover)
                 .clickable(onClickLabel = name.uppercase(), role = Role.Button) {
                     place(GifSticker(src = name, title = name.uppercase()))
                 },
@@ -283,7 +297,7 @@ private fun PollPanel(place: (DropSticker) -> Unit) {
         if (options.size < 4) {
             Text(
                 "Add option",
-                color = DropsPalette.Blue,
+                color = LokipsTheme.colors.blue,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -332,7 +346,7 @@ private fun TimePanel(place: (DropSticker) -> Unit) {
         } else {
             Text(
                 label,
-                color = DropsPalette.Ink,
+                color = LokipsTheme.colors.ink,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
@@ -375,37 +389,89 @@ private fun LocationPanel(place: (DropSticker) -> Unit) {
     }
 }
 
-/** People come from the app's user search; nobody is invented. */
+/**
+ * Item 3, A2.1. People come from `/drops/mention-suggestions`, which applies the
+ * recipient's own "who can mention me" setting and hides blocks in either
+ * direction — nobody is invented, and nobody who said no appears.
+ *
+ * Before typing it lists people the viewer follows; from the first character it
+ * searches, debounced 250 ms. A person already named carries a tick, and tapping
+ * them removes their sticker instead of adding a second one.
+ */
 @Composable
-private fun MentionPanel(place: (DropSticker) -> Unit, searchPeople: suspend (String) -> List<MentionHit>) {
+private fun MentionPanel(
+    place: (DropSticker) -> Unit,
+    searchPeople: suspend (String) -> List<MentionHit>,
+    mentioned: List<MentionSticker>,
+    onRemoveMention: (MentionSticker) -> Unit,
+) {
     var value by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<MentionHit>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var capped by remember { mutableStateOf(false) }
     val search by rememberUpdatedState(searchPeople)
-    LaunchedEffect(value) {
-        if (value.removePrefix("@").isBlank()) {
-            hits = emptyList()
-            return@LaunchedEffect
-        }
-        delay(250)
-        hits = search(value)
+    val query = value.removePrefix("@").trim()
+
+    LaunchedEffect(query) {
+        loading = true
+        // A blank query is not "no results" any more: it is the suggestion list.
+        if (query.isNotEmpty()) delay(250)
+        hits = search(query)
+        loading = false
     }
-    Field(value, { value = it }, "@name")
+
+    Field(value, { value = it; capped = false }, "@name")
+
+    if (capped) {
+        Text(
+            "You can mention up to ${DropRules.MAX_MENTIONS} people in a drop.",
+            color = DropsPalette.Pink,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+
     Column(Modifier.padding(top = 12.dp)) {
+        if (hits.isEmpty() && !loading) {
+            Text(
+                "No people found.",
+                color = LokipsTheme.colors.muted,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        }
         hits.forEach { person ->
+            val already = mentioned.firstOrNull { it.userId == person.id }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clickable(onClickLabel = "Mention ${person.name}") {
-                        place(MentionSticker(handle = person.handle, name = person.name))
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        onClickLabel = if (already != null) "Remove ${person.name}" else "Mention ${person.name}",
+                    ) {
+                        when {
+                            already != null -> onRemoveMention(already)
+                            mentioned.size >= DropRules.MAX_MENTIONS -> capped = true
+                            else -> place(
+                                MentionSticker(handle = person.handle, name = person.name, userId = person.id),
+                            )
+                        }
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 DropAvatar(person.avatarUri, person.name, Modifier.size(36.dp).clip(CircleShape), fontSize = 14.sp)
                 Column(Modifier.weight(1f)) {
-                    Text(person.name, color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("@${person.handle}", color = DropsPalette.Muted, fontSize = 12.sp, maxLines = 1)
+                    Text(person.name, color = LokipsTheme.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("@${person.handle}", color = LokipsTheme.colors.muted, fontSize = 12.sp, maxLines = 1)
+                }
+                if (already != null) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = "Mentioned",
+                        tint = LokipsTheme.colors.blue,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -424,7 +490,7 @@ private fun LinkPanel(place: (DropSticker) -> Unit) {
     val label = href.takeIf { it.isNotEmpty() }?.let { Uri.parse(it).host?.removePrefix("www.") }.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Field(value, { value = it.take(280) }, "lokips.com")
-        if (label.isNotEmpty()) Text("Sticker shows $label", color = DropsPalette.Muted, fontSize = 14.sp)
+        if (label.isNotEmpty()) Text("Sticker shows $label", color = LokipsTheme.colors.muted, fontSize = 14.sp)
         PlaceButton(label.isNotEmpty()) { place(LinkSticker(href = href, label = label)) }
     }
 }
@@ -458,15 +524,15 @@ private fun Field(
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = true,
-        textStyle = TextStyle(color = DropsPalette.Ink, fontSize = 16.sp),
-        cursorBrush = SolidColor(DropsPalette.Blue),
+        textStyle = TextStyle(color = LokipsTheme.colors.ink, fontSize = 16.sp),
+        cursorBrush = SolidColor(LokipsTheme.colors.blue),
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .background(DropsPalette.Wash, CircleShape),
+            .background(LokipsTheme.colors.hover, CircleShape),
         decorationBox = { field ->
             Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, color = DropsPalette.Muted, fontSize = 16.sp)
+                if (value.isEmpty()) Text(placeholder, color = LokipsTheme.colors.muted, fontSize = 16.sp)
                 field()
             }
         },
@@ -482,8 +548,8 @@ private fun Row44(text: String, trailing: String? = null, onClick: () -> Unit) {
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, color = DropsPalette.Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-        trailing?.let { Text(it, color = DropsPalette.Muted, fontSize = 12.sp) }
+        Text(text, color = LokipsTheme.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        trailing?.let { Text(it, color = LokipsTheme.colors.muted, fontSize = 12.sp) }
     }
 }
 
@@ -491,7 +557,7 @@ private fun Row44(text: String, trailing: String? = null, onClick: () -> Unit) {
 private fun LinkText(text: String, onClick: () -> Unit) {
     Text(
         text,
-        color = DropsPalette.Blue,
+        color = LokipsTheme.colors.blue,
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
@@ -508,12 +574,12 @@ private fun Toggle(text: String, on: Boolean, modifier: Modifier = Modifier, ico
         modifier
             .height(44.dp)
             .clip(CircleShape)
-            .background(if (on) DropsPalette.Blue else DropsPalette.Wash)
+            .background(if (on) LokipsTheme.colors.blue else LokipsTheme.colors.hover)
             .clickable(role = Role.RadioButton, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val color = if (on) DropsPalette.Paper else DropsPalette.Ink
+        val color = if (on) LokipsTheme.colors.onBrand else LokipsTheme.colors.ink
         icon?.let { Icon(it, contentDescription = null, tint = color, modifier = Modifier.padding(end = 4.dp).size(16.dp)) }
         Text(text, color = color, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }

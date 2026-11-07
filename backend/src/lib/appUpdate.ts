@@ -71,6 +71,23 @@ export function iosClient(headers: Record<string, string | string[] | undefined>
   return legacy ? { version: legacy[1], osVersion: null } : null;
 }
 
+export const ANDROID_UPDATE_MESSAGE =
+  'This version of Lokips is no longer supported. Update the app from Google Play to keep using it.';
+
+/**
+ * The Android app's build from `X-App-Platform: android` + `X-App-Build`
+ * (its versionCode); null for anything else or an unreadable build.
+ */
+export function androidBuild(headers: Record<string, string | string[] | undefined>): number | null {
+  if (headers['x-app-platform'] !== 'android') return null;
+  const build = headers['x-app-build'];
+  return typeof build === 'string' && /^\d{1,9}$/.test(build) ? Number(build) : null;
+}
+
+export function isAndroidUpdateRequired(build: number | null, minBuild: number): boolean {
+  return build !== null && minBuild > 0 && build < minBuild;
+}
+
 export function isUpdateRequired(client: IosClient | null, live: LiveVersion | null): boolean {
   if (!client || !live) return false;
   if (compareVersions(client.version, live.version) >= 0) return false;

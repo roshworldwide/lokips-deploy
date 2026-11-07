@@ -10,6 +10,7 @@ import { AppError, Conflict, Unauthorized, BadRequest, NotFound } from '../lib/e
 import { NAME_RULE_MESSAGE, nameHasBadgeSymbols } from '../lib/displayName.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { userByInviteCode } from '../lib/refer.js';
 import { selfUser, safeParse, type UserRow } from '../lib/serializers.js';
 import {
   assertNotLocked,
@@ -137,6 +138,16 @@ const SignupBody = z
     password: passwordField,
     type: z.enum(['individual', 'company', 'club']).default('individual'),
     interests: z.array(z.string().min(1).max(60)).max(50).default([]),
+    /**
+     * Refer & User Fest C3 (migration 070). Optional, and an unknown code
+     * never fails sign-up — the response says `inviteCodeInvalid: true` and
+     * the account is created anyway. Losing an account over a mistyped
+     * referral code would be a far worse bug than losing the referral.
+     *
+     * This schema is `.strict()`, which is why the field had to exist here
+     * before any client could send it.
+     */
+    inviteCode: z.string().trim().max(64).nullish(),
   })
   .strict();
 
@@ -259,13 +270,22 @@ const routes: FastifyPluginAsync = async (app) => {
     // drop their old reservation so it does not collide with itself.
     await db.prepare('DELETE FROM pending_signups WHERE email = ?').run(body.email);
 
+    /**
+     * Resolved here only to tell the client straight away; it is resolved
+     * AGAIN at /auth/email-verify/confirm, because the inviter may delete
+     * their account during the 24 hours in between and the code is stored
+     * either way (users.invited_code outlives users.invited_by_user_id).
+     */
+    const inviteCode = body.inviteCode && body.inviteCode !== '' ? body.inviteCode : null;
+    const inviteCodeInvalid = inviteCode ? !(await userByInviteCode(inviteCode)) : false;
+
     const now = Date.now();
     const passwordHash = await hashPassword(body.password);
     try {
       await db
         .prepare(
-          `INSERT INTO pending_signups (id, name, username, email, password_hash, type, interests_json, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pending_signups (id, name, username, email, password_hash, type, interests_json, created_at, expires_at, invite_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           makeId('psg'),
@@ -277,6 +297,7 @@ const routes: FastifyPluginAsync = async (app) => {
           JSON.stringify(body.interests),
           now,
           now + PENDING_SIGNUP_TTL_MS,
+          inviteCode,
         );
     } catch (err) {
       // Lost a race against a concurrent signup for the same email (the only
@@ -288,6 +309,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const { code, expiresAt } = await issueEmailOtp(req, body.email);
     reply.code(201);
     const res: Record<string, unknown> = { pending: true, email: body.email, expiresAt };
+    // Additive, and only when there is something to say: a client that knows
+    // nothing about invite codes sees exactly the response it always did.
+    if (inviteCodeInvalid) res.inviteCodeInvalid = true;
     if (env.NODE_ENV !== 'production') res.devCode = code;
     return res;
   });
@@ -668,6 +692,7 @@ const routes: FastifyPluginAsync = async (app) => {
           password_hash: string;
           type: string;
           interests_json: string;
+          invite_code: string | null;
         }
       | undefined;
 
@@ -683,14 +708,37 @@ const routes: FastifyPluginAsync = async (app) => {
       const now = Date.now();
       const joined = new Date(now).toISOString();
       const interests = (safeParse<string[]>(pending.interests_json) ?? []).slice(0, 50);
+      /**
+       * Refer & User Fest C3. Resolved here, not at sign-up, because up to 24
+       * hours pass in between and the inviter may have deleted their account.
+       * The code is stored whatever the answer: `invited_code` is the record
+       * that an invite happened, and it outlives `invited_by_user_id` (whose
+       * FK is ON DELETE SET NULL).
+       */
+      const inviter = pending.invite_code ? await userByInviteCode(pending.invite_code) : null;
       try {
         await db.transaction(async () => {
           await db
             .prepare(
-              `INSERT INTO users (id, name, username, email, password_hash, type, joined_date, created_at, updated_at, email_verified, email_verified_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+              `INSERT INTO users (id, name, username, email, password_hash, type, joined_date, created_at, updated_at, email_verified, email_verified_at,
+                                  invited_by_user_id, invited_code, invited_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
             )
-            .run(id, pending.name, pending.username, pending.email, pending.password_hash, pending.type, joined, now, now, now);
+            .run(
+              id,
+              pending.name,
+              pending.username,
+              pending.email,
+              pending.password_hash,
+              pending.type,
+              joined,
+              now,
+              now,
+              now,
+              inviter?.id ?? null,
+              pending.invite_code,
+              pending.invite_code ? now : null,
+            );
           const ins = db.prepare('INSERT INTO user_interests (user_id, interest) VALUES (?, ?) ON CONFLICT DO NOTHING');
           for (const i of interests) await ins.run(id, i);
           await db.prepare('DELETE FROM pending_signups WHERE id = ?').run(pending.id);

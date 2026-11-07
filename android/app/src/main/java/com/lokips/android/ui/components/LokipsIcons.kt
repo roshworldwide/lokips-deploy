@@ -61,6 +61,9 @@ object LokipsIcons {
     /** Round speech bubble, tail bottom-left — Messages. */
     val MessageCircle: ImageVector by lazy { stroked("MessageCircle", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z") }
 
+    /** Outline magnifying glass — the bottom bar's Search (handoff 27 Oct 2026, item 12). */
+    val Search: ImageVector by lazy { stroked("Search", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z", "M20 20l-4.2-4.2") }
+
     /**
      * Rounded-rectangle speech bubble, tail dropping from the bottom edge left
      * of centre — Reply, everywhere a reply is meant (action bars, reply
@@ -68,6 +71,38 @@ object LokipsIcons {
      */
     val Reply: ImageVector by lazy {
         stroked("Reply", "M6 21v-4a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7z")
+    }
+
+    /**
+     * Two people handing over a gift inside a circle, with a ribbon under it —
+     * Refer & User Fest (the artwork the owner sent, 4 Nov 2026), redrawn on
+     * the same 24-unit grid as the rest of this set so it sits at the drawer's
+     * stroke weight instead of arriving as a flat raster at one size.
+     *
+     * The source art is thin black line work on white; a PNG would have shown
+     * black-on-black in dark mode and could not be tinted.
+     */
+    val ReferGift: ImageVector by lazy {
+        stroked(
+            "ReferGift",
+            // Left person: head, then shoulders + the arm reaching in.
+            "M4.4 5.4a1.85 1.85 0 1 0 0 3.7a1.85 1.85 0 1 0 0-3.7z",
+            "M1.6 17.2v-6a2.8 2.8 0 0 1 5.6 0v1.1",
+            "M3 12.6c.5 1.5 1.6 2.7 3.1 3.3",
+            // Right person, mirrored.
+            "M19.6 5.4a1.85 1.85 0 1 0 0 3.7a1.85 1.85 0 1 0 0-3.7z",
+            "M22.4 17.2v-6a2.8 2.8 0 0 0-5.6 0v1.1",
+            "M21 12.6c-.5 1.5-1.6 2.7-3.1 3.3",
+            // The circle between them, and the gift inside it: lid, box, bow.
+            "M12 9.4a5.3 5.3 0 1 0 0 10.6a5.3 5.3 0 1 0 0-10.6z",
+            "M9.7 14.1h4.6v3.6H9.7z",
+            "M12 14.1v3.6",
+            "M12 14.1c-1.3 0-1.9-.6-1.9-1.2s.7-.9 1.2-.5c.4.4.7 1 .7 1.7z",
+            "M12 14.1c1.3 0 1.9-.6 1.9-1.2s-.7-.9-1.2-.5c-.4.4-.7 1-.7 1.7z",
+            // The ribbon tails below.
+            "M8.2 19.7v2.7l1.9-.9l1.9.9v-2.7",
+            "M15.8 19.7v2.7l-1.9-.9l-1.9.9",
+        )
     }
 }
 

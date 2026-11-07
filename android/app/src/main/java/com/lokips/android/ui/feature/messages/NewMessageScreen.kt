@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,13 +49,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
+import com.lokips.android.data.model.Conversation
+import com.lokips.android.data.model.ShareRecipient
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UserRepository
+import com.lokips.android.store.InboxStore
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.components.VerifiedBadge
+import com.lokips.android.ui.components.NameWithBadges
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
@@ -88,11 +96,13 @@ fun NewMessageScreen(
         onBack = onBack,
         onQueryChange = { viewModel.onQueryChange(it) },
         onClearQuery = { viewModel.clearQuery() },
-        onPickUser = { user ->
-            viewModel.pick(user, onOpenConversation) { msg ->
+        onPick = { userId ->
+            viewModel.pick(userId, onOpenConversation) { msg ->
                 toast.show(msg, Icons.Filled.Cancel, colors.error)
             }
         },
+        onRetry = viewModel::reloadSuggestions,
+        onNearEnd = viewModel::loadMoreSuggestions,
     )
 }
 
@@ -107,7 +117,9 @@ internal fun NewMessageContent(
     onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
-    onPickUser: (User) -> Unit,
+    onPick: (userId: String) -> Unit,
+    onRetry: () -> Unit,
+    onNearEnd: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
 
@@ -161,12 +173,7 @@ internal fun NewMessageContent(
 
         val trimmed = ui.query.trim()
         when {
-            trimmed.isEmpty() ->
-                EmptyStateView(
-                    icon = Icons.Outlined.Group,
-                    title = "Search Lokips",
-                    message = "Find someone by name or @handle to start a conversation.",
-                )
+            trimmed.isEmpty() -> Suggestions(ui, onPick, onRetry, onNearEnd)
 
             ui.isSearching && ui.results.isEmpty() ->
                 Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
@@ -181,36 +188,108 @@ internal fun NewMessageContent(
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(ui.results, key = { it.id }) { user ->
-                    UserRow(user = user, onTap = { onPickUser(user) })
+                    PersonRow(user.name, user.username, user.avatar, user.isVerified, user.subscriptionTier) { onPick(user.id) }
                 }
             }
         }
     }
 }
 
+/**
+ * The list before anything is typed (handoff 27 Oct 2026, item 10, matching
+ * iOS `NewMessageView`): `GET /share-recipients` in the server's order —
+ * people this account may message, its own followers first — minus anyone it
+ * already has a conversation with (requests in either direction are
+ * conversations too). Empty states wait for the last page.
+ */
 @Composable
-private fun UserRow(user: User, onTap: () -> Unit) {
+private fun Suggestions(
+    ui: NewMessageViewModel.UiState,
+    onPick: (String) -> Unit,
+    onRetry: () -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val people = ui.visibleSuggestions
+    when {
+        people.isEmpty() && ui.suggestionsError ->
+            Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't load people.", style = LokipsType.sans(15), color = colors.muted)
+                Text(
+                    "Try again",
+                    style = LokipsType.sans(15, FontWeight.SemiBold),
+                    color = colors.blue,
+                    modifier = Modifier.padding(top = 12.dp).clip(LokipsShapes.pill).clickable(onClick = onRetry).padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
+        people.isEmpty() && !ui.suggestionsDone ->
+            Column { repeat(6) { PlaceholderRow() } }
+
+        people.isEmpty() ->
+            Text(
+                if (ui.followingCount == 0) "When you follow people, they'll show up here."
+                else "You've messaged everyone you follow. Search to find someone new.",
+                style = LokipsType.sans(15), color = colors.muted,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(people, key = { it.id }) { p ->
+                PersonRow(p.name, p.username, p.avatar, p.isVerified, p.plan) { onPick(p.id) }
+                if (p.id == people.last().id) androidx.compose.runtime.LaunchedEffect(p.id) { onNearEnd() }
+            }
+            if (!ui.suggestionsDone) item { PlaceholderRow() }
+        }
+    }
+}
+
+@Composable
+private fun PersonRow(
+    name: String,
+    username: String,
+    avatar: String?,
+    isVerified: Boolean,
+    tier: SubscriptionTier,
+    onTap: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     Column {
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 64.dp)
                 .clickable { onTap() }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatar(user.name, user.avatar, size = 44.dp)
+            UserAvatar(name, avatar, size = 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                    if (user.isVerified) VerifiedBadge(userType = user.type, size = 13.dp)
-                }
-                Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted)
+                NameWithBadges(name.ifBlank { username }, isVerified, tier, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                Text("@$username", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted)
         }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 70.dp))
+        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
+    }
+}
+
+/** Grey circle + two grey bars — the loading state (no spinner). */
+@Composable
+private fun PlaceholderRow() {
+    val tone = LokipsTheme.colors.hover
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(tone))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.width(140.dp).height(12.dp).clip(LokipsShapes.pill).background(tone))
+            Box(Modifier.width(90.dp).height(10.dp).clip(LokipsShapes.pill).background(tone))
+        }
     }
 }
 
@@ -218,18 +297,83 @@ private fun UserRow(user: User, onTap: () -> Unit) {
 class NewMessageViewModel @Inject constructor(
     private val userRepository: UserRepository,
     private val messageRepository: MessageRepository,
+    private val inboxStore: InboxStore,
+    sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
         val query: String = "",
         val results: List<User> = emptyList(),
         val isSearching: Boolean = false,
-    )
+        /** Before typing: share-recipients pages, already minus existing chats. */
+        val suggestions: List<ShareRecipient> = emptyList(),
+        val suggestionsDone: Boolean = false,
+        val suggestionsError: Boolean = false,
+        val followingCount: Int = 0,
+        /** Chat partners from the inbox (requests included); filtered at render so a late inbox load still applies. */
+        val chatPartners: Set<String> = emptySet(),
+    ) {
+        val visibleSuggestions: List<ShareRecipient>
+            get() = suggestions.filter { it.id !in chatPartners }
+    }
 
-    private val _ui = MutableStateFlow(UiState())
+    private val meId = sessionManager.user?.id.orEmpty()
+    private val _ui = MutableStateFlow(UiState(followingCount = sessionManager.user?.following ?: 0))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var searchJob: Job? = null
+    private var cursor: String? = null
+    private var pageJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            inboxStore.conversations.collect { convos ->
+                _ui.update { it.copy(chatPartners = chatPartners(convos, meId)) }
+            }
+        }
+        reloadSuggestions()
+    }
+
+    fun reloadSuggestions() {
+        pageJob?.cancel()
+        cursor = null
+        _ui.update { it.copy(suggestions = emptyList(), suggestionsDone = false, suggestionsError = false) }
+        pageJob = viewModelScope.launch { loadPage(first = true); fillIfFilteredShort() }
+    }
+
+    /** The last row came into view; a null cursor (last page) makes this a no-op. */
+    fun loadMoreSuggestions() {
+        if (pageJob?.isActive == true || cursor == null || _ui.value.suggestionsDone) return
+        pageJob = viewModelScope.launch { loadPage(first = false); fillIfFilteredShort() }
+    }
+
+    private suspend fun loadPage(first: Boolean) {
+        try {
+            val page = messageRepository.shareRecipients(cursor = if (first) null else cursor, limit = 30)
+            cursor = page.nextCursor
+            _ui.update { s ->
+                val known = s.suggestions.mapTo(HashSet()) { it.id }
+                s.copy(
+                    suggestions = s.suggestions + page.recipients.filter { it.id != meId && it.id !in known },
+                    suggestionsDone = page.nextCursor == null,
+                    suggestionsError = false,
+                )
+            }
+        } catch (_: ApiError) {
+            _ui.update { it.copy(suggestionsError = true, suggestionsDone = true) }
+        }
+    }
+
+    /**
+     * Filtering can leave a page nearly empty, and then the near-end trigger
+     * never fires — keep loading until a screenful (12) shows or pages run out.
+     */
+    private suspend fun fillIfFilteredShort() {
+        var guard = 0
+        while (_ui.value.visibleSuggestions.size < 12 && cursor != null && !_ui.value.suggestionsError && guard++ < 10) {
+            loadPage(first = false)
+        }
+    }
 
     fun onQueryChange(query: String) {
         _ui.update { it.copy(query = query) }
@@ -267,10 +411,10 @@ class NewMessageViewModel @Inject constructor(
         }
     }
 
-    fun pick(user: User, onOpenConversation: (String) -> Unit, onError: (String) -> Unit) {
+    fun pick(userId: String, onOpenConversation: (String) -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             try {
-                val id = messageRepository.findOrCreate(targetUserId = user.id)
+                val id = messageRepository.findOrCreate(targetUserId = userId)
                 onOpenConversation(id)
             } catch (e: ApiError) {
                 onError(e.message ?: "Couldn't open conversation")
@@ -280,3 +424,7 @@ class NewMessageViewModel @Inject constructor(
         }
     }
 }
+
+/** Everyone the viewer already has a conversation with (requests in either direction included). */
+internal fun chatPartners(conversations: List<Conversation>, meId: String): Set<String> =
+    conversations.flatMapTo(HashSet()) { c -> c.participants.map { it.id }.filter { it != meId } }

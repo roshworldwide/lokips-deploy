@@ -206,6 +206,17 @@ data class LocationSticker(
     override fun placed(x: Float, y: Float, scale: Float, rotation: Float) = copy(x = x, y = y, scale = scale, rotation = rotation)
 }
 
+/**
+ * Naming someone on a drop. Placed and previewed locally like any sticker, but
+ * **not** sent in the `stickers` part: on upload it becomes a
+ * `meta.mentions` entry (item 3, C1), which is what notifies the person and
+ * makes the pill tappable in the viewer. One representation, so a drop never
+ * draws the same mention twice.
+ *
+ * [userId] is what `meta.mentions` is keyed on, and is the one thing the picker
+ * must not drop on the floor. Defaulted so a sticker decoded from an older drop
+ * (which had no id) still reads; such a mention simply cannot be re-posted.
+ */
 @Serializable
 @SerialName("mention")
 data class MentionSticker(
@@ -216,6 +227,7 @@ data class MentionSticker(
     override val rotation: Float = 0f,
     val handle: String,
     val name: String,
+    val userId: String = "",
 ) : DropSticker() {
     override fun placed(x: Float, y: Float, scale: Float, rotation: Float) = copy(x = x, y = y, scale = scale, rotation = rotation)
 }
@@ -604,16 +616,91 @@ internal fun StickerStage(
     }
 }
 
-/** Whether [p] (stage pixels) lands on this sticker, in its own rotated and scaled frame. */
-private fun DropSticker.hit(p: Offset, size: IntSize?, stageW: Float, stageH: Float, slop: Float): Boolean {
-    if (size == null) return false
-    val dx = p.x - x / 100f * stageW
-    val dy = p.y - y / 100f * stageH
-    val rad = -rotation / 180f * PI.toFloat()
-    val lx = (dx * cos(rad) - dy * sin(rad)) / scale
-    val ly = (dx * sin(rad) + dy * cos(rad)) / scale
-    return abs(lx) <= size.width / 2f + slop && abs(ly) <= size.height / 2f + slop
+/**
+ * Whether [p] (stage pixels) lands inside a rotated, scaled box centred on
+ * ([cx], [cy]) stage pixels, whose unrotated half-extents are [halfW]/[halfH]
+ * pixels. [radians] is clockwise-positive about that centre.
+ *
+ * The one piece of hit geometry in the Drops module. Two conventions meet here
+ * and are deliberately kept out of it: a [DropSticker] stores its centre as a
+ * **percent** of the frame and its rotation in **degrees**, while a
+ * [DropMention] and a [DropReshare] (item 3, C1) use **0..1** and **radians**.
+ * Each adapter converts; nothing else re-derives the maths.
+ */
+internal fun hitsRotatedBox(
+    p: Offset,
+    cx: Float,
+    cy: Float,
+    halfW: Float,
+    halfH: Float,
+    radians: Float,
+    slop: Float,
+): Boolean {
+    val dx = p.x - cx
+    val dy = p.y - cy
+    val rad = -radians
+    val lx = dx * cos(rad) - dy * sin(rad)
+    val ly = dx * sin(rad) + dy * cos(rad)
+    return abs(lx) <= halfW + slop && abs(ly) <= halfH + slop
 }
+
+/** Whether [p] (stage pixels) lands on this sticker, in its own rotated and scaled frame. */
+internal fun DropSticker.hit(p: Offset, size: IntSize?, stageW: Float, stageH: Float, slop: Float): Boolean {
+    if (size == null) return false
+    // Percent → pixels, degrees → radians. `slop` is scaled with the box to
+    // reproduce the original test exactly (it compared `local / scale` against
+    // `half + slop`), so dragging a scaled sticker feels no different.
+    return hitsRotatedBox(
+        p = p,
+        cx = x / 100f * stageW,
+        cy = y / 100f * stageH,
+        halfW = size.width / 2f * scale,
+        halfH = size.height / 2f * scale,
+        radians = rotation / 180f * PI.toFloat(),
+        slop = slop * scale,
+    )
+}
+
+/**
+ * Whether [p] (stage pixels) lands on this mention's pill (item 3, A2.5): its
+ * rotated rectangle plus 8 dp of slop, which the caller passes in pixels.
+ *
+ * [halfW]/[halfH] are the drawn pill's half-extents in pixels *before* [scale],
+ * measured by the layer that drew it — the sticker stage does the same, because
+ * a pill's width depends on the handle's length.
+ */
+internal fun DropMention.hit(
+    p: Offset,
+    halfW: Float,
+    halfH: Float,
+    stageW: Float,
+    stageH: Float,
+    slop: Float,
+): Boolean = hitsRotatedBox(
+    p = p,
+    cx = x * stageW,
+    cy = y * stageH,
+    halfW = halfW * scale,
+    halfH = halfH * scale,
+    radians = rotation,
+    slop = slop,
+)
+
+/**
+ * Whether [p] (stage pixels) lands on the reshared drop's card (item 3, A2.5).
+ * Its rect is already the card's frame after scaling and before rotation, so
+ * there is no separate scale to apply.
+ */
+internal fun DropReshare.hit(p: Offset, stageW: Float, stageH: Float, slop: Float): Boolean =
+    hitsRotatedBox(
+        p = p,
+        cx = (rect.x + rect.w / 2f) * stageW,
+        cy = (rect.y + rect.h / 2f) * stageH,
+        halfW = rect.w / 2f * stageW,
+        halfH = rect.h / 2f * stageH,
+        radians = rotation,
+        slop = slop,
+    )
 
 // ── Faces ────────────────────────────────────────────────────────────────────
 

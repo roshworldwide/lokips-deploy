@@ -4,12 +4,13 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { AppError, NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
-import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
+import { publicUser, selfUser, stubBadges, type UserRow } from '../lib/serializers.js';
 import { botBadge } from '../bots/badge.js';
 import { isCvPublished } from '../lib/cvPublished.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { activeUserSql } from '../lib/accountStatus.js';
 import { permanentlyDeleteUser } from '../lib/accountLifecycle.js';
+import { trackServer } from '../lib/analytics/track.js';
 import {
   confirmPassword,
   deactivateAccount,
@@ -321,6 +322,19 @@ const routes: FastifyPluginAsync = async (app) => {
     if (body.name !== undefined && nameHasBadgeSymbols(body.name)) throw new AppError(422, 'NameNotAllowed', NAME_RULE_MESSAGE);
     const db = getDb();
 
+    /**
+     * The before-state, for the two events section 3 asks for.
+     *
+     * `photo_added` is "went from no photo to a photo", and
+     * `profile_completed` is "has a photo AND a bio for the first time" — both
+     * are transitions, so neither can be read off the row after the update.
+     */
+    const before = (await db
+      .prepare('SELECT avatar_url, bio, profile_completed_at FROM users WHERE id = ?')
+      .get(userId)) as
+      | { avatar_url: string | null; bio: string | null; profile_completed_at: number | string | null }
+      | undefined;
+
     const sets: string[] = [];
     const vals: unknown[] = [];
     for (const [key, val] of Object.entries(body)) {
@@ -354,6 +368,34 @@ const routes: FastifyPluginAsync = async (app) => {
       }
     })();
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+
+    /**
+     * Section 3. Both of these feed admin automation triggers ("Profile photo
+     * added", "Completed profile") and the signup funnel, and neither had an
+     * emitter — so both triggers could never fire.
+     *
+     * After the transaction, never inside it: a rollback would otherwise leave
+     * an event behind claiming something happened.
+     */
+    const had = (v: string | null | undefined) => (v ?? '').trim() !== '';
+    const photoAdded = !had(before?.avatar_url) && had(row.avatar_url);
+    // Only when something actually changed. A PATCH that sets nothing — the
+    // clients send one on a few screens — is not a profile update, and
+    // counting it would put a step in the funnel that nobody took.
+    if (sets.length > 0 || body.interests) {
+      trackServer('profile_updated', userId, { photo_added: photoAdded }, req);
+    }
+
+    // Once per user, guarded by the column rather than by counting events:
+    // the event stream is kept 13 months and an account that completed its
+    // profile two years ago must still read as completed.
+    if (before?.profile_completed_at == null && had(row.avatar_url) && had(row.bio)) {
+      await db
+        .prepare('UPDATE users SET profile_completed_at = ? WHERE id = ? AND profile_completed_at IS NULL')
+        .run(Date.now(), userId);
+      trackServer('profile_completed', userId, {}, req);
+    }
+
     return { user: selfUser(row, await loadExtras(userId)) };
   });
 
@@ -461,15 +503,15 @@ const routes: FastifyPluginAsync = async (app) => {
     if (id !== me) throw Forbidden('cannot view others’ profile views');
     const rows = (await getDb()
       .prepare(
-        `SELECT pv.ts, u.id, u.name, u.username, u.avatar_url
+        `SELECT pv.ts, u.id, u.name, u.username, u.avatar_url, u.is_verified, u.subscription_tier
          FROM profile_views pv LEFT JOIN users u ON u.id = pv.viewer_id
          WHERE pv.viewed_id = ? ORDER BY pv.ts DESC LIMIT 100`,
       )
-      .all(id)) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null }[];
+      .all(id)) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null; is_verified: number | null; subscription_tier: string | null }[];
     return {
       views: rows.map((r) => ({
         ts: r.ts,
-        viewer: r.id ? { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url } : null,
+        viewer: r.id ? { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url, ...stubBadges(r) } : null,
       })),
     };
   });

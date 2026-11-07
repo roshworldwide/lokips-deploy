@@ -12,6 +12,10 @@ data class InnovationAuthor(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Badges after the name (handoff 27 Oct 2026, item 6). Absent on older servers: no badge. */
+    val isVerified: Boolean = false,
+    /** Plan badge after the seal. Missing, null or unknown decodes to FREE. */
+    val plan: SubscriptionTier = SubscriptionTier.FREE,
 )
 
 /**
@@ -37,6 +41,8 @@ data class InnovationIdea(
     val authorName: String get() = author?.name ?: "Unknown"
     val authorHandle: String get() = author?.username ?: ""
     val authorAvatar: String? get() = author?.avatar
+    val authorIsVerified: Boolean get() = author?.isVerified ?: false
+    val authorPlan: SubscriptionTier get() = author?.plan ?: SubscriptionTier.FREE
 }
 
 @Serializable

@@ -31,6 +31,9 @@ data class LokipsNotification(
         val userName: String? = null,
         val userHandle: String? = null,
         val userAvatar: String? = null,
+        /** The actor's badges, drawn inline after their name (absent on older servers). */
+        val userIsVerified: Boolean = false,
+        val userPlan: SubscriptionTier = SubscriptionTier.FREE,
         val postPreview: String? = null,
         /** The post's first photo, on post rows — the list's thumbnail. */
         val postImage: String? = null,

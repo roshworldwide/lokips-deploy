@@ -7,7 +7,10 @@
  *
  * Locally: npx tsx --env-file=.env src/bots/cli.ts <command>
  *
- *   seed [--file <path>] [--update]     load personas.json (stdin when no --file)
+ *   seed [--file <path>] [--update] [--deactivate-missing]
+ *                                       load personas.json (stdin when no --file).
+ *                                       --deactivate-missing switches off any persona the
+ *                                       file no longer lists. It never deletes anything.
  *   add-source --persona "<name>" --url <url> --label <label> [--kind rss|api] [--leaning <l>]
  *   ingest [--force]                    fetch due sources now
  *   plan [--date YYYY-MM-DD] [--force]  plan a day (default: today, even before 00:05)
@@ -69,7 +72,10 @@ export async function runCli(argv: string[]): Promise<number> {
       case 'seed': {
         const file = flag(args, 'file');
         const text = file ? readFileSync(file, 'utf8') : await readStdin();
-        const report = await seedPersonas(JSON.parse(text), { update: has(args, 'update') });
+        const report = await seedPersonas(JSON.parse(text), {
+          update: has(args, 'update'),
+          deactivateMissing: has(args, 'deactivate-missing'),
+        });
         console.log(JSON.stringify(report, null, 2));
         return report.conflicts.length ? 2 : 0;
       }
